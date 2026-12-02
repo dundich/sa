@@ -140,7 +140,11 @@ public sealed record PgConfigurationConnection
     {
         try
         {
+            // The literal is a redaction marker, not a credential: S2068 matches on the
+            // property name and cannot tell the difference.
+#pragma warning disable S2068
             return new NpgsqlConnectionStringBuilder(connectionString) { Password = "***" }.ConnectionString;
+#pragma warning restore S2068
         }
         catch
         {

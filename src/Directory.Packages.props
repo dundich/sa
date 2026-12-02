@@ -26,6 +26,12 @@
 
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.403" />
+    <!--
+      Sonar analyzers are pinned here and referenced from src/Libraries/Directory.Build.props
+      only. The package ships with every rule enabled by default, so the allowlist in
+      src/Libraries/.globalconfig decides what actually runs.
+    -->
+    <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.37.0.15768" />
     <PackageVersion Include="Npgsql" Version="10.0.3" />
     <PackageVersion Include="StackExchange.Redis" Version="3.4.31" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="$(MicrosoftExtensionsResilienceVersion)" />

@@ -64,6 +64,16 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="All" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="All" />
+    <!--
+      Static analysis for the shipped surface only. Tests, samples and benchmarks are
+      excluded on purpose: they exercise patterns (assertion helpers, reflection, ad-hoc
+      cancellation) that a library-oriented analyzer profile should not police, and
+      keeping the analyzer out of those projects keeps their builds fast.
+
+      PrivateAssets=All keeps the analyzer out of the package metadata and out of any
+      project that consumes these libraries, so a consumer's build is unaffected.
+    -->
+    <PackageReference Include="SonarAnalyzer.CSharp" PrivateAssets="All" />
   </ItemGroup>
 
   <ItemGroup>
