@@ -37,9 +37,23 @@ internal sealed class JobContext(IJobSettings settings) : IJobContext
 
     IEnumerable<IJobSnapshot> IJobContext.Stack => Stack.Reverse();
 
-    public IServiceProvider ServiceProvider { get; set; } = NullJobServices.Instance;
+    private IServiceProvider _serviceProvider = NullJobServices.Instance;
+    private ILogger? _logger;
 
-    public ILogger Logger => ServiceProvider.GetService<ILogger<JobContext>>()
+    public IServiceProvider ServiceProvider
+    {
+        get => _serviceProvider;
+        set
+        {
+            _serviceProvider = value;
+            // The logger belongs to the scope that was just replaced; resolve it lazily again.
+            _logger = null;
+        }
+    }
+
+    // Cached per scope: a job that logs on every iteration would otherwise pay a DI lookup per
+    // call. The setter above invalidates it when the executor scope changes.
+    public ILogger Logger => _logger ??= _serviceProvider.GetService<ILogger<JobContext>>()
         ?? NullLogger<JobContext>.Instance;
 
     internal IJobSnapshot ToSnapshot() => new JobSnapshot(this);

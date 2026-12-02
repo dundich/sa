@@ -120,7 +120,9 @@ internal sealed class ScheduleBuilder : IScheduleBuilder
         return this;
     }
 
-    private static Guid GetId(Guid? jobId) => jobId.GetValueOrDefault(Guid.NewGuid());
+    // `??` rather than GetValueOrDefault(Guid.NewGuid()): the argument is evaluated eagerly, so an
+    // explicit job id still paid for a GUID (and a RNG syscall) it never used.
+    private static Guid GetId(Guid? jobId) => jobId ?? Guid.NewGuid();
 
     /// <summary>
     /// Records a job registration and rejects a duplicate explicit id on a different type
