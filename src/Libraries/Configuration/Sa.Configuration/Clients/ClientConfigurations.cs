@@ -34,14 +34,14 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
     private readonly ClientConfigurationOptions _options;
     private readonly string? _hiddenSectionPath;
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<RowLoader> _loaders = [];
+    private readonly ClientRowLoader _rowLoader;
+    private readonly ClientOverlayFactory _overlayFactory;
     private readonly SemaphoreSlim _loadGate = new(1, 1);
-    private readonly object _loadersGate = new();
+    private readonly object _stateGate = new();
     private readonly object _tokenGate = new();
 
     private Dictionary<string, Dictionary<string, string?>> _rows = new(StringComparer.OrdinalIgnoreCase);
     private IServiceProvider _services = EmptyServiceProvider.Instance;
-    private Func<IReadOnlyList<ISaConfigurationTransform>>? _transforms;
     private CancellationTokenSource _reloadCts = new();
     private bool _loaded;
     private int _disposed;
@@ -64,7 +64,8 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
         _core = core;
         _options = options;
         _hiddenSectionPath = hiddenSectionPath;
-        _transforms = FindTransforms(core);
+        _rowLoader = new ClientRowLoader(options);
+        _overlayFactory = new ClientOverlayFactory(core);
     }
 
     /// <inheritdoc/>
@@ -77,7 +78,7 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
 
             HashSet<string> clients;
 
-            lock (_loadersGate)
+            lock (_stateGate)
             {
                 clients = new HashSet<string>(_rows.Keys, StringComparer.OrdinalIgnoreCase);
             }
@@ -108,12 +109,12 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
 
         // The entry is created while the rows are read: a reload that finished in between would
         // otherwise drop the client and the entry would resurrect it from the previous snapshot.
-        lock (_loadersGate)
+        lock (_stateGate)
         {
             known = _rows.TryGetValue(client, out Dictionary<string, string?>? values);
 
             if (known)
-                _entries.GetOrAdd(client, _ => CreateRowEntry(client, values!, ActiveTransforms()));
+                _entries.GetOrAdd(client, _ => CreateRowEntry(client, values!, _overlayFactory.ActiveTransforms()));
         }
 
         if (!known && _options.ThrowForUnknownClient)
@@ -139,7 +140,7 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
 
         bool known;
 
-        lock (_loadersGate)
+        lock (_stateGate)
         {
             known = _rows.ContainsKey(client);
         }
@@ -216,10 +217,15 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
 
         try
         {
-            Dictionary<string, Dictionary<string, string?>> rows = await LoadRowsAsync(_services, cancellationToken)
+            // Dispose may have run while this call waited on the gate; do not repopulate a
+            // registry whose entries were already disposed.
+            if (Volatile.Read(ref _disposed) == 1)
+                return;
+
+            Dictionary<string, Dictionary<string, string?>> rows = await _rowLoader.LoadAsync(_services, cancellationToken)
                 .ConfigureAwait(false);
 
-            lock (_loadersGate)
+            lock (_stateGate)
             {
                 _rows = rows;
                 _loaded = true;
@@ -268,7 +274,11 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
             _reloadCts.Cancel();
         }
 
-        _loadGate.Dispose();
+        // _loadGate is deliberately not disposed: a ReloadAsync/EnsureLoaded call may already be
+        // waiting on it when the container tears down, and disposing a SemaphoreSlim under a waiter
+        // turns an orderly shutdown into ObjectDisposedException. It owns no unmanaged resource
+        // unless AvailableWaitHandle is used (it is not). Both callers re-check _disposed after
+        // acquiring, so an in-flight load cannot repopulate the disposed registry.
     }
 
     internal void SetServices(IServiceProvider services)
@@ -286,7 +296,7 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
     {
         ArgumentNullException.ThrowIfNull(transforms);
 
-        _transforms = transforms;
+        _overlayFactory.SetTransforms(transforms);
     }
 
     internal void AddLoader(RowLoader loader)
@@ -294,9 +304,10 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
         ArgumentNullException.ThrowIfNull(loader);
         ThrowIfDisposed();
 
-        lock (_loadersGate)
+        _rowLoader.Add(loader);
+
+        lock (_stateGate)
         {
-            _loaders.Add(loader);
             _loaded = false;
         }
     }
@@ -318,10 +329,10 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
         // A view obtained while the client was unknown has to see it after the reload that
         // discovered it, so the entry is created here on first read — the same way GetClient does
         // it. Without this the stale view and a fresh GetClient would answer differently.
-        lock (_loadersGate)
+        lock (_stateGate)
         {
             if (_rows.TryGetValue(client, out Dictionary<string, string?>? values))
-                return _entries.GetOrAdd(client, _ => CreateRowEntry(client, values, ActiveTransforms())).Root;
+                return _entries.GetOrAdd(client, _ => CreateRowEntry(client, values, _overlayFactory.ActiveTransforms())).Root;
         }
 
         return null;
@@ -343,17 +354,22 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
 
         try
         {
-            lock (_loadersGate)
+            // Same race as ReloadAsync: Dispose may have cleared the entries while this call
+            // waited for the gate.
+            if (Volatile.Read(ref _disposed) == 1)
+                return;
+
+            lock (_stateGate)
             {
                 if (_loaded)
                     return;
             }
 
-            Dictionary<string, Dictionary<string, string?>> rows = LoadRowsAsync(_services, CancellationToken.None)
+            Dictionary<string, Dictionary<string, string?>> rows = _rowLoader.LoadAsync(_services, CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();
 
-            lock (_loadersGate)
+            lock (_stateGate)
             {
                 _rows = rows;
                 _loaded = true;
@@ -365,49 +381,11 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
         }
     }
 
-    private async Task<Dictionary<string, Dictionary<string, string?>>> LoadRowsAsync(
-        IServiceProvider services,
-        CancellationToken cancellationToken)
-    {
-        RowLoader[] loaders;
-
-        lock (_loadersGate)
-        {
-            loaders = [.. _loaders];
-        }
-
-        Dictionary<string, Dictionary<string, string?>> rows = new(StringComparer.OrdinalIgnoreCase);
-
-        foreach (RowLoader loader in loaders)
-        {
-            IReadOnlyList<ClientSetting> settings = await loader(services, cancellationToken)
-                .ConfigureAwait(false);
-
-            foreach (ClientSetting setting in settings)
-            {
-                // The same rule the core database layer applies: a blank row must not blank the
-                // setting for the client — it delegates to the core value instead. Blanks a
-                // transform produced are written after this point and are not affected.
-                if (_options.SkipEmptyValues && string.IsNullOrWhiteSpace(setting.Value))
-                    continue;
-
-                if (!rows.TryGetValue(setting.ClientId, out Dictionary<string, string?>? values))
-                    rows[setting.ClientId] = values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-
-                // The same canonical spelling the core pass uses, so `sa__pg__host` and
-                // `sa:pg:host` are one setting here too.
-                values[ConfigurationKey.Normalize(setting.Key)] = setting.Value;
-            }
-        }
-
-        return rows;
-    }
-
     private void ApplyRows(
         Dictionary<string, Dictionary<string, string?>> rows,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<ISaConfigurationTransform>? transforms = ActiveTransforms();
+        IReadOnlyList<ISaConfigurationTransform>? transforms = _overlayFactory.ActiveTransforms();
 
         foreach (KeyValuePair<string, Entry> pair in _entries)
         {
@@ -422,7 +400,7 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
 
             if (rows.TryGetValue(pair.Key, out Dictionary<string, string?>? values))
             {
-                provider.Replace(BuildData(values, transforms, pair.Key));
+                provider.Replace(_overlayFactory.BuildData(values, transforms, pair.Key));
                 entry.Root.Reload();
                 continue;
             }
@@ -441,116 +419,12 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
         }
     }
 
-    /// <summary>
-    /// Rewrites one client's rows through the transform chain the core pass runs: placeholders are
-    /// substituted and key aliases are resolved against the client's own values first and the core
-    /// values second.
-    /// </summary>
-    /// <remarks>
-    /// A derived value is kept only when it differs from the core, so the overlay holds what is
-    /// specific to the client and everything else keeps reading the core live instead of freezing a
-    /// snapshot of it. A value the pass blanked (an unresolved placeholder) stays local to the
-    /// client, because <c>null</c> in the overlay would silently fall back to the core value.
-    /// </remarks>
-    private Dictionary<string, string?> BuildData(
-        IReadOnlyDictionary<string, string?> rows,
-        IReadOnlyList<ISaConfigurationTransform>? transforms,
-        string clientId)
-    {
-        Dictionary<string, string?> data = new(rows, StringComparer.OrdinalIgnoreCase);
-
-        if (transforms is not { Count: > 0 })
-            return data;
-
-        ClientTransformView view = new(
-            new Dictionary<string, string?>(rows, StringComparer.OrdinalIgnoreCase),
-            _core,
-            clientId);
-
-        // Values derived for keys the client does not own are kept aside until the whole chain has
-        // run. An earlier transform can produce an intermediate value which a later transform
-        // replaces with the core value; writing it straight into `data` would leave the intermediate
-        // frozen in the overlay when the final value is then skipped as "same as core".
-        Dictionary<string, string?> derived = new(StringComparer.OrdinalIgnoreCase);
-
-        foreach (ISaConfigurationTransform transform in transforms)
-        {
-            // Snapshot: writing to the view is how the next transform sees this one's output.
-            foreach (TransformChange change in TransformChanges.Apply(transform, view).ToArray())
-            {
-                string key = ConfigurationKey.Normalize(change.Key);
-                bool own = rows.ContainsKey(key);
-
-                if (change.IsCoreFallback)
-                {
-                    // A core-derived value belongs to the core pass: do not freeze it into the
-                    // overlay and do not let it override the client's own value. It stays visible
-                    // to later transforms (with IsCoreFallback set), so a context rule can opt in;
-                    // the simple per-key overload skips it.
-                    derived.Remove(key);
-
-                    if (!own)
-                    {
-                        data.Remove(key);
-                        view.Set(key, change.Value);
-                        view.SetOrigin(key, true);
-                    }
-
-                    continue;
-                }
-
-                view.Set(key, change.Value);
-                view.SetOrigin(key, false);
-
-                if (own)
-                {
-                    // An unresolved placeholder must not leak as a literal, and it must not fall
-                    // through to the core value either: the client's blank stays the client's.
-                    data[key] = change.Value ?? string.Empty;
-                    continue;
-                }
-
-                if (change.Value is null)
-                {
-                    derived.Remove(key);
-                    data.Remove(key);
-                    continue;
-                }
-
-                derived[key] = change.Value;
-            }
-        }
-
-        foreach (KeyValuePair<string, string?> pair in derived)
-        {
-            // Only a real deviation from the core is worth storing; an equal value keeps the client
-            // reading the core live instead of freezing a copy of it.
-            if (string.Equals(_core[pair.Key], pair.Value, StringComparison.Ordinal))
-                data.Remove(pair.Key);
-            else
-                data[pair.Key] = pair.Value;
-        }
-
-        return data;
-    }
-
-    private IReadOnlyList<ISaConfigurationTransform>? ActiveTransforms() => _transforms?.Invoke();
-
-    /// <summary>
-    /// Finds the core pass on the builder the client registry was registered with, so the transforms
-    /// apply even when no runtime is registered. The runtime attaches them otherwise.
-    /// </summary>
-    private static Func<IReadOnlyList<ISaConfigurationTransform>>? FindTransforms(IConfiguration core)
-        => core is IConfigurationBuilder builder && SaConfigurationState.Find(builder) is { } state
-            ? state.BuildTransforms
-            : null;
-
     private Entry CreateRowEntry(
         string client,
         IReadOnlyDictionary<string, string?> values,
         IReadOnlyList<ISaConfigurationTransform>? transforms)
     {
-        ClientValuesProvider provider = new(BuildData(values, transforms, client));
+        ClientValuesProvider provider = _overlayFactory.CreateProvider(values, transforms, client);
 
         return new Entry(new ConfigurationRoot([provider]), provider);
     }
@@ -585,23 +459,6 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
 
         /// <summary>Whether the entry came from <see cref="AttachAsync"/> rather than a provider.</summary>
         public bool IsAttached => Values is null;
-    }
-
-    /// <summary>
-    /// Holds one client's grouped rows. The registry pushes a fresh snapshot on every reload, so a
-    /// client view reads current values without rebuilding the root.
-    /// </summary>
-    private sealed class ClientValuesProvider : ConfigurationProvider
-    {
-        public ClientValuesProvider(IReadOnlyDictionary<string, string?> values) => Replace(values);
-
-        public void Replace(IReadOnlyDictionary<string, string?> values)
-            => Data = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
-
-        // The registry owns the data; a provider reload must not read anything on its own.
-        public override void Load()
-        {
-        }
     }
 
     private sealed class EmptyServiceProvider : IServiceProvider

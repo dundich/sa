@@ -1,4 +1,5 @@
 using Sa.Configuration.SecretStore;
+using Sa.Configuration.SecretStore.Engine;
 
 namespace Sa.ConfigurationTests;
 
@@ -15,11 +16,11 @@ public class SecretsCipherTests
     [Fact]
     public void EncryptValue_MatchesKnownAnswer()
     {
-        byte[] masterKey = SecretsCipher.DeriveKey(Passphrase, ZeroSalt, SecretsCipher.MinimumIterations);
+        byte[] masterKey = SecretsCipherCrypto.DeriveKey(Passphrase, ZeroSalt, SecretsCipher.MinimumIterations);
 
         // Generated independently with Python's cryptography package:
         // PBKDF2-HMAC-SHA256(passphrase, salt, 100000, 32) + AESGCM(blob = nonce || tag || ciphertext).
-        string encrypted = SecretsCipher.EncryptValue("api_key", "secret", masterKey, ZeroNonce);
+        string encrypted = SecretsCipherCrypto.EncryptValue("api_key", "secret", masterKey, ZeroNonce);
 
         Assert.Equal("AAAAAAAAAAAAAAAAB3HXnCWfDzDJQQxyFm91q5lhWQsEPQ==", encrypted);
     }
@@ -27,10 +28,10 @@ public class SecretsCipherTests
     [Fact]
     public void EncryptValue_UnicodeAndEquals_MatchesKnownAnswer()
     {
-        byte[] masterKey = SecretsCipher.DeriveKey(Passphrase, ZeroSalt, SecretsCipher.MinimumIterations);
+        byte[] masterKey = SecretsCipherCrypto.DeriveKey(Passphrase, ZeroSalt, SecretsCipher.MinimumIterations);
         byte[] nonce = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
-        string encrypted = SecretsCipher.EncryptValue("db_password", "pä£s=word", masterKey, nonce);
+        string encrypted = SecretsCipherCrypto.EncryptValue("db_password", "pä£s=word", masterKey, nonce);
 
         Assert.Equal("AAECAwQFBgcICQoLbXTcfJ47nCu7Qn7CTPspDMNlXGPBsWoxYBus", encrypted);
     }
