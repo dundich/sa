@@ -245,6 +245,7 @@ internal sealed partial class PartRepository(
         string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
     {
         int droppedCount = 0;
+        Exception? firstError = null;
         List<PartByRangeInfo> list = await GetPartsToDate(tableName, toDate, cancellationToken).ConfigureAwait(false);
 
         LogStartingToDrop(tableName, toDate);
@@ -276,7 +277,11 @@ internal sealed partial class PartRepository(
                 }
                 catch (Exception ex)
                 {
+                    // One bad partition must not starve the rest, but the run as a whole still
+                    // fails: swallowing every drop error made a cleanup with a broken DDL look
+                    // like a successful, empty run. Mirrors MigrateAsync.
                     LogFailedToDrop(ex, part.Id);
+                    firstError ??= ex;
                 }
             }
             else
@@ -286,6 +291,11 @@ internal sealed partial class PartRepository(
         }
 
         FinishedDropping(droppedCount);
+
+        if (firstError is not null)
+        {
+            ExceptionDispatchInfo.Capture(firstError).Throw();
+        }
 
         return droppedCount;
     }
@@ -483,6 +493,7 @@ internal sealed partial class PartRepository(
         await ExecuteDDLAsync(tableSettings.EnsureArchiveSql(archiveSchemaName), cancellationToken).ConfigureAwait(false);
 
         int archivedCount = 0;
+        Exception? firstError = null;
 
         foreach (PartByRangeInfo part in list)
         {
@@ -514,11 +525,19 @@ internal sealed partial class PartRepository(
             }
             catch (Exception ex)
             {
+                // Same rule as DropPartsToDateAsync: keep going through the remaining partitions,
+                // then report the first failure so the cleanup run is not silently successful.
                 LogFailedToArchive(ex, part.Id);
+                firstError ??= ex;
             }
         }
 
         FinishedArchiving(archivedCount);
+
+        if (firstError is not null)
+        {
+            ExceptionDispatchInfo.Capture(firstError).Throw();
+        }
 
         return archivedCount;
     }
