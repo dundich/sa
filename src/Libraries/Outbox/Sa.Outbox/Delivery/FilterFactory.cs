@@ -10,6 +10,12 @@ namespace Sa.Outbox.Delivery;
 /// </summary>
 internal sealed class FilterFactory(IOutboxMessageMetadataProvider metadata)
 {
+    /// <summary>
+    /// Read once: the property is a native call plus a string allocation on every read, and the
+    /// filter is built per tenant per delivery iteration.
+    /// </summary>
+    private static readonly string MachineName = Environment.MachineName;
+
     public OutboxMessageFilter CreateFilter<TMessage>(
         int tenantId,
         string consumerGroupId,
@@ -38,7 +44,7 @@ internal sealed class FilterFactory(IOutboxMessageMetadataProvider metadata)
         // concatenate, allocating an intermediate 32-character string per filter (i.e. per tenant
         // per delivery iteration). TryFormat writes straight into the destination.
         Guid guid = Guid.CreateVersion7();
-        string machine = Environment.MachineName;
+        string machine = MachineName;
 
         return string.Create(
             machine.Length + 1 + 32,

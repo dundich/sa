@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Outbox.PlugServices;
+using System.Collections.Concurrent;
 
 namespace Sa.Outbox.Delivery;
 
@@ -22,11 +23,25 @@ internal interface IOutboxStorage
 /// </summary>
 internal sealed class OutboxStorage(IServiceProvider services) : IOutboxStorage
 {
+    /// <summary>
+    /// The delivery manager is a keyed singleton and <see cref="DeliveryTenant"/> asks for it once
+    /// per tenant per iteration; caching removes those container lookups from the delivery loop.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, IOutboxDeliveryManager> _deliveryManagers =
+        new(StringComparer.Ordinal);
+
     public IOutboxBulkWriter Writer(string providerKey)
         => OutboxProviderResolution.Required<IOutboxBulkWriter>(services, providerKey);
 
     public IOutboxDeliveryManager DeliveryManager(string providerKey)
-        => OutboxProviderResolution.Required<IOutboxDeliveryManager>(services, providerKey);
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerKey);
+
+        return _deliveryManagers.GetOrAdd(
+            providerKey,
+            static (key, sp) => OutboxProviderResolution.Required<IOutboxDeliveryManager>(sp, key),
+            services);
+    }
 
     public IOutboxTenantDetector? TenantDetector(string providerKey)
         // Unkeyed first: a detector registered without a key is an explicit global override (the
