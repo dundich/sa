@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Sa.Outbox.Delivery;
 
 namespace Sa.Outbox.PlugServices;
 
@@ -103,7 +104,10 @@ public static class OutboxProviderSetup
 
         services.TryAddKeyedSingleton<IOutboxProviderRegistry>(
             providerKey,
-            (sp, _) => new OutboxProviderRegistry(providerKey, sp));
+            (sp, _) => new OutboxProviderRegistry(
+                providerKey,
+                sp.GetServices<OutboxProviderRegistration>(),
+                sp.GetServices<DeliveryGroupSettingsRegistration>()));
 
         if (string.Equals(providerKey, OutboxScope.DefaultKey, StringComparison.Ordinal))
         {

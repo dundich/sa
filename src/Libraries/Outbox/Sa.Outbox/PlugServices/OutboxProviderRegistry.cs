@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using Sa.Outbox.Delivery;
 
 namespace Sa.Outbox.PlugServices;
@@ -12,11 +11,14 @@ internal sealed class OutboxProviderRegistry : IOutboxProviderRegistry
 {
     public OutboxProviderDescriptor Descriptor { get; }
 
-    public OutboxProviderRegistry(string providerKey, IServiceProvider services)
+    public OutboxProviderRegistry(
+        string providerKey,
+        IEnumerable<OutboxProviderRegistration> registrations,
+        IEnumerable<DeliveryGroupSettingsRegistration> groupRegistrations)
     {
         OutboxProviderRegistration[] registered =
         [
-            .. services.GetServices<OutboxProviderRegistration>()
+            .. registrations
                 .Where(r => string.Equals(r.ProviderKey, providerKey, StringComparison.Ordinal)),
         ];
 
@@ -44,7 +46,7 @@ internal sealed class OutboxProviderRegistry : IOutboxProviderRegistry
         // Presence checks use the registration marker, never service construction: building a
         // provider's chain can open connections and load state, and the registry is also read while
         // delivery job settings are being built.
-        bool hasConsumerGroups = services.GetServices<DeliveryGroupSettingsRegistration>()
+        bool hasConsumerGroups = groupRegistrations
             .Any(g => string.Equals(g.ProviderKey, providerKey, StringComparison.Ordinal));
 
         if (hasConsumerGroups && !registration.HasDeliveryManager)
