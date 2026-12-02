@@ -19,6 +19,12 @@ internal sealed class DeliveryProcessor(
         OutboxConsumerSettings settings,
         CancellationToken cancellationToken)
     {
+        // `settings` is the immutable snapshot DeliveryJob<TMessage>.Execute captured once for this
+        // cycle, so a runtime Pause()/Resume() is observed by the next job execution, not inside the
+        // drain below. Re-reading IOutboxConsumerManager per iteration would let a pause interrupt a
+        // batch in flight — rented tasks, an in-flight lock renewal and uncommitted statuses — and
+        // trade a bounded wait for an unbounded recovery. Do not "fix" that by polling the manager
+        // here.
         if (settings.Paused)
         {
             // Consumer group is paused — do not poll.
@@ -40,24 +46,6 @@ internal sealed class DeliveryProcessor(
         bool continueProcessing;
         do
         {
-            // Re-checked every iteration, but deliberately against the *same* immutable snapshot.
-            // `settings` was captured once by DeliveryJob<TMessage>.Execute, so a runtime Pause()
-            // or Resume() cannot be observed here — by design.
-            //
-            // Why not re-read IOutboxConsumerManager per iteration: interrupting a drain in flight
-            // is more dangerous than letting it finish. A partially drained batch means rented tasks,
-            // an in-flight lock renewal and uncommitted per-message statuses, so aborting mid-cycle
-            // trades a bounded wait for an unbounded recovery. The wait is bounded by
-            // MaxProcessingIterations and by PerTenantTimeout, and Pause() takes effect on the next
-            // job execution.
-            //
-            // Do not "fix" this by injecting IOutboxConsumerManager and polling it here.
-            if (settings.Paused)
-            {
-                await Task.Delay(PausedPollDelay, cancellationToken).ConfigureAwait(false);
-                return totalProcessed;
-            }
-
             if (iterations > 0 && settings.IterationDelay > TimeSpan.Zero)
             {
                 await Task.Delay(settings.IterationDelay, cancellationToken).ConfigureAwait(false);
@@ -154,9 +142,13 @@ internal sealed class DeliveryProcessor(
                     Interlocked.Add(ref processed, tenantProcessed);
                 }).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            // ignore
+            // A stop is not a completed cycle: the scheduler recognises it by the token equality,
+            // exactly as the sequential pass does. Returning the partial count here made the
+            // parallel configuration report a normal run and feed the idle back-off with a number
+            // that describes interrupted work rather than finished work.
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
 
         return processed;

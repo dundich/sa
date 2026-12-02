@@ -158,6 +158,27 @@ public class DeliveryProcessorTests
     }
 
     /// <summary>
+    /// The parallel pass must not absorb the cycle's own cancellation either. The sequential case
+    /// above has always rethrown; the parallel one used to catch <c>OperationCanceledException</c>
+    /// and return the partial count, so a stop read as a completed run at the scheduler.
+    /// </summary>
+    [Fact]
+    public async Task CallerCancellationIsNotAbsorbedInTheParallelPass()
+    {
+        using var cts = new CancellationTokenSource();
+
+        var processor = CreateProcessor([1, 2], _ =>
+        {
+            cts.Cancel();
+            return Task.FromCanceled<int>(cts.Token);
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => processor.ProcessMessages<TestMessage>(
+                CreateSettings(perTenantMaxDegreeOfParallelism: 2), cts.Token));
+    }
+
+    /// <summary>
     /// The sequential pass must not open another tenant's rent after the stop: the old loop walked
     /// every remaining tenant, each doing round trips against a cancelled token.
     /// </summary>
