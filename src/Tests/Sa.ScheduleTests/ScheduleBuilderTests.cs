@@ -182,6 +182,30 @@ public class ScheduleBuilderTests
     }
 
     [Fact]
+    public void JobBuilder_WithInitialDelay_Negative_Throws()
+    {
+        var services = new ServiceCollection();
+        var builder = new ScheduleBuilder(services);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => builder.AddJob<TestJob>().WithInitialDelay(TimeSpan.FromSeconds(-1)));
+    }
+
+    [Fact]
+    public void JobBuilder_EveryTime_NonPositive_Throws()
+    {
+        var services = new ServiceCollection();
+        var builder = new ScheduleBuilder(services);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => builder.AddJob<TestJob>().EveryTime(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => builder.AddJob<TestJob>().EveryTime(TimeSpan.FromSeconds(-1)));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => builder.AddJob<TestJob>().EverySeconds(0));
+    }
+
+    [Fact]
     public void JobBuilder_WithTag_SetsTag()
     {
         var services = new ServiceCollection();

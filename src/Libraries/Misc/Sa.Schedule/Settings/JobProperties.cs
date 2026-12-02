@@ -37,6 +37,9 @@ internal sealed class JobProperties : IJobProperties
 
     public JobProperties WithInitialDelay(TimeSpan time)
     {
+        // The configuration path already rejects a negative delay (
+        // ScheduleOptionsValidator); the code path must not accept what configuration rejects.
+        ArgumentOutOfRangeException.ThrowIfLessThan(time, TimeSpan.Zero);
         InitialDelay = time;
         return this;
     }
