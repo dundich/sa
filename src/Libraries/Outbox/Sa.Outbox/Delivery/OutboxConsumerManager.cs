@@ -1,6 +1,5 @@
 
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Sa.Outbox.Delivery;
 /// <summary>
@@ -12,12 +11,11 @@ namespace Sa.Outbox.Delivery;
 /// the same group id. The legacy string overloads address the default provider and keep working
 /// while the id is unambiguous.
 /// </remarks>
-internal sealed partial class OutboxConsumerManager : IOutboxConsumerManager
+internal sealed class OutboxConsumerManager : IOutboxConsumerManager
 {
     private readonly Dictionary<OutboxGroupKey, OutboxConsumerSettings> _settings = [];
-    private readonly Dictionary<OutboxGroupKey, List<Action<OutboxConsumerSettings>>> _listeners = [];
     private readonly Lock _lock = new();
-    private readonly ILogger _logger;
+    private readonly OutboxConsumerSettingsNotifier _notifier;
 
     /// <summary>
     /// Creates an empty manager (no delivery groups). Used by unit tests and anywhere a manager
@@ -25,7 +23,7 @@ internal sealed partial class OutboxConsumerManager : IOutboxConsumerManager
     /// </summary>
     internal OutboxConsumerManager(ILogger<OutboxConsumerManager>? logger = null)
     {
-        _logger = logger ?? NullLogger<OutboxConsumerManager>.Instance;
+        _notifier = new OutboxConsumerSettingsNotifier(logger);
     }
 
     /// <summary>
@@ -87,15 +85,10 @@ internal sealed partial class OutboxConsumerManager : IOutboxConsumerManager
                 return false;
 
             _settings[key] = settings;
-
-            if (!_listeners.ContainsKey(key))
-            {
-                _listeners[key] = [];
-            }
         }
 
         // Notify subscribers OUTSIDE the lock to avoid deadlocks
-        NotifyListeners(key, settings);
+        _notifier.Notify(key, settings);
         return true;
     }
 
@@ -165,7 +158,7 @@ internal sealed partial class OutboxConsumerManager : IOutboxConsumerManager
             }
 
             // Notify subscribers OUTSIDE the lock to avoid deadlocks
-            NotifyListeners(key, newSettings);
+            _notifier.Notify(key, newSettings);
             return;
         }
     }
@@ -288,7 +281,10 @@ internal sealed partial class OutboxConsumerManager : IOutboxConsumerManager
         lock (_lock)
         {
             _settings.Remove(key);
-            _listeners.Remove(key);
+            // Remove does not invoke callbacks, so it is safe under this lock and keeps the
+            // subscription removal ordered with a concurrent Subscribe (which takes the notifier's
+            // lock) instead of leaving a window where a just-added listener survives Unregister.
+            _notifier.Remove(key);
         }
     }
 
@@ -330,52 +326,7 @@ internal sealed partial class OutboxConsumerManager : IOutboxConsumerManager
 
     /// <inheritdoc/>
     public IDisposable Subscribe(OutboxGroupKey key, Action<OutboxConsumerSettings> onChanged)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key.GroupId);
-        ArgumentNullException.ThrowIfNull(onChanged);
-
-        var subscription = new Subscription(this, key, onChanged);
-
-        lock (_lock)
-        {
-            if (!_listeners.TryGetValue(key, out var list))
-            {
-                _listeners[key] = list = [];
-            }
-
-            list.Add(onChanged);
-        }
-
-        return subscription;
-    }
-
-    internal void NotifyListeners(OutboxGroupKey key, OutboxConsumerSettings newSettings)
-    {
-        Action<OutboxConsumerSettings>[] listeners;
-
-        lock (_lock)
-        {
-            // Snapshot. The list is mutated by Subscribe/Dispose, and firing outside the lock
-            // used to enumerate that live list — InvalidOperationException, or a skipped callback.
-            if (!_listeners.TryGetValue(key, out var list) || list.Count == 0)
-                return;
-
-            listeners = list.ToArray();
-        }
-
-        foreach (var listener in listeners)
-        {
-            try
-            {
-                listener(newSettings);
-            }
-            catch (Exception ex)
-            {
-                // Debug.WriteLine is compiled out of Release, so a throwing listener used to vanish.
-                LogListenerError(_logger, ex, key.ToString());
-            }
-        }
-    }
+        => _notifier.Subscribe(key, onChanged);
 
     /// <summary>
     /// The legacy guard: a plain <see cref="ArgumentException"/> for null, empty and whitespace,
@@ -430,38 +381,4 @@ internal sealed partial class OutboxConsumerManager : IOutboxConsumerManager
         }
     }
 
-    [LoggerMessage(
-        EventId = 2101,
-        Level = LogLevel.Error,
-        Message = "Listener error for consumer group '{ConsumerGroupId}'")]
-    private static partial void LogListenerError(ILogger logger, Exception exception, string consumerGroupId);
-
-    private sealed class Subscription : IDisposable
-    {
-        private readonly OutboxConsumerManager _manager;
-        private readonly OutboxGroupKey _key;
-        private readonly Action<OutboxConsumerSettings> _callback;
-        private bool _disposed;
-
-        internal Subscription(OutboxConsumerManager manager, OutboxGroupKey key, Action<OutboxConsumerSettings> callback)
-        {
-            _manager = manager;
-            _key = key;
-            _callback = callback;
-        }
-
-        public void Dispose()
-        {
-            if (_disposed) return;
-            _disposed = true;
-
-            lock (_manager._lock)
-            {
-                if (_manager._listeners.TryGetValue(_key, out var list))
-                {
-                    list.Remove(_callback);
-                }
-            }
-        }
-    }
 }

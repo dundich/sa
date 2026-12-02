@@ -84,39 +84,34 @@ public sealed record OutboxConsumerSettings
             errors.Add("ConsumerGroupId cannot be null or empty.");
 
         // TimeSpans: non-negative (>= Zero)
-        CheckTsNonNeg(nameof(Interval), Interval);
-        CheckTsNonNeg(nameof(InitialDelay), InitialDelay);
-        CheckTsNonNeg(nameof(IterationDelay), IterationDelay);
-        CheckTsNonNeg(nameof(LockRenewal), LockRenewal);
-        CheckTsNonNeg(nameof(BatchingWindow), BatchingWindow);
-        CheckTsNonNeg(nameof(PerTenantTimeout), PerTenantTimeout);
-        CheckTsNonNeg(nameof(IdleMaxInterval), IdleMaxInterval);
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(Interval), Interval));
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(InitialDelay), InitialDelay));
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(IterationDelay), IterationDelay));
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(LockRenewal), LockRenewal));
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(BatchingWindow), BatchingWindow));
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(PerTenantTimeout), PerTenantTimeout));
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(IdleMaxInterval), IdleMaxInterval));
 
         // TimeSpans: strictly positive (> Zero)
-        CheckTsPos(nameof(LockDuration), LockDuration);
-        CheckTsPos(nameof(LookbackInterval), LookbackInterval);
+        Add(OutboxConsumerSettingsValidation.Positive(nameof(LockDuration), LockDuration));
+        Add(OutboxConsumerSettingsValidation.Positive(nameof(LookbackInterval), LookbackInterval));
 
         // Integers: non-negative (>= 0)
-        CheckIntNonNeg(nameof(ConcurrencyLimit), ConcurrencyLimit);
-        CheckIntNonNeg(nameof(RetryCountOnError), RetryCountOnError);
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(ConcurrencyLimit), ConcurrencyLimit));
+        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(RetryCountOnError), RetryCountOnError));
 
         // Integers: strictly positive (> 0)
-        CheckIntPos(nameof(MaxBatchSize), MaxBatchSize);
-        CheckIntPos(nameof(MaxConcurrency), MaxConcurrency);
-        CheckIntPos(nameof(MaxDeliveryAttempts), MaxDeliveryAttempts);
+        Add(OutboxConsumerSettingsValidation.Positive(nameof(MaxBatchSize), MaxBatchSize));
+        Add(OutboxConsumerSettingsValidation.Positive(nameof(MaxConcurrency), MaxConcurrency));
+        Add(OutboxConsumerSettingsValidation.Positive(nameof(MaxDeliveryAttempts), MaxDeliveryAttempts));
 
         // Special: >= -1
-        CheckIntGeMinus1(nameof(MaxProcessingIterations), MaxProcessingIterations);
+        Add(OutboxConsumerSettingsValidation.AtLeastMinusOne(
+            nameof(MaxProcessingIterations),
+            MaxProcessingIterations));
 
         // Cross-field validations
-        // Valid values are -1 (all processors) or a positive degree; both 0 and values below -1
-        // would throw from ParallelOptions.MaxDegreeOfParallelism during delivery.
-        if (PerTenantMaxDegreeOfParallelism == 0 || PerTenantMaxDegreeOfParallelism < -1)
-        {
-            errors.Add(
-                $"PerTenantMaxDegreeOfParallelism cannot be {PerTenantMaxDegreeOfParallelism}. " +
-                "Use -1 for all processors, 1 for sequential, or > 1 for parallel.");
-        }
+        Add(OutboxConsumerSettingsValidation.ParallelDegree(PerTenantMaxDegreeOfParallelism));
 
         if (string.IsNullOrWhiteSpace(ProviderKey))
             errors.Add("ProviderKey cannot be null or empty.");
@@ -133,37 +128,12 @@ public sealed record OutboxConsumerSettings
                 $"IdleMaxInterval ({IdleMaxInterval}) must be greater than or equal to Interval ({Interval}) when set.");
         }
 
-        void CheckTsNonNeg(string name, TimeSpan ts)
-        {
-            if (ts.Ticks < 0)
-                errors.Add($"{name} must be >= TimeSpan.Zero, got {ts}.");
-        }
-
-        void CheckTsPos(string name, TimeSpan ts)
-        {
-            if (ts <= TimeSpan.Zero)
-                errors.Add($"{name} must be > TimeSpan.Zero, got {ts}.");
-        }
-
-        void CheckIntNonNeg(string name, int value)
-        {
-            if (value < 0)
-                errors.Add($"{name} must be >= 0, got {value}.");
-        }
-
-        void CheckIntPos(string name, int value)
-        {
-            if (value <= 0)
-                errors.Add($"{name} must be > 0, got {value}.");
-        }
-
-        void CheckIntGeMinus1(string name, int value)
-        {
-            if (value < -1)
-                errors.Add($"{name} must be >= -1, got {value}.");
-        }
-
         return errors;
+
+        void Add(string? error)
+        {
+            if (error is not null) errors.Add(error);
+        }
     }
 
     /// <summary>

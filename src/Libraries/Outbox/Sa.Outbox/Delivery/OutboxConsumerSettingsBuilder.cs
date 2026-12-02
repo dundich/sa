@@ -1,8 +1,9 @@
 namespace Sa.Outbox.Delivery;
 
 /// <summary>
-/// Fluent builder for creating or mutating <see cref="OutboxConsumerSettings"/>.
-/// Use for bootstrap configuration (startup) and partial runtime updates via <c>BuildCopy</c>.
+/// Fluent builder for creating <see cref="OutboxConsumerSettings"/> at bootstrap. Runtime updates
+/// go through <see cref="IOutboxConsumerManager.Apply(OutboxGroupKey, Func{OutboxConsumerSettings, OutboxConsumerSettings})"/>,
+/// which takes a transform over the current immutable snapshot.
 /// </summary>
 public sealed class OutboxConsumerSettingsBuilder
 {
@@ -130,7 +131,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithConcurrencyLimit(int concurrencyLimit)
     {
-        if (concurrencyLimit < 0) throw new ArgumentException("ConcurrencyLimit must be >= 0.", nameof(concurrencyLimit));
+        ThrowIf(OutboxConsumerSettingsValidation.NonNegative(nameof(OutboxConsumerSettings.ConcurrencyLimit), concurrencyLimit), nameof(concurrencyLimit));
         _concurrencyLimit = concurrencyLimit;
         return this;
     }
@@ -140,7 +141,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithMaxConcurrency(int maxConcurrency)
     {
-        if (maxConcurrency <= 0) throw new ArgumentException("MaxConcurrency must be > 0.", nameof(maxConcurrency));
+        ThrowIf(OutboxConsumerSettingsValidation.Positive(nameof(OutboxConsumerSettings.MaxConcurrency), maxConcurrency), nameof(maxConcurrency));
         _maxConcurrency = maxConcurrency;
         return this;
     }
@@ -150,7 +151,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithRetryCountOnError(int retryCountOnError)
     {
-        if (retryCountOnError < 0) throw new ArgumentException("RetryCountOnError must be >= 0.", nameof(retryCountOnError));
+        ThrowIf(OutboxConsumerSettingsValidation.NonNegative(nameof(OutboxConsumerSettings.RetryCountOnError), retryCountOnError), nameof(retryCountOnError));
         _retryCountOnError = retryCountOnError;
         return this;
     }
@@ -172,7 +173,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithMaxBatchSize(int maxBatchSize)
     {
-        if (maxBatchSize <= 0) throw new ArgumentException("MaxBatchSize must be > 0.", nameof(maxBatchSize));
+        ThrowIf(OutboxConsumerSettingsValidation.Positive(nameof(OutboxConsumerSettings.MaxBatchSize), maxBatchSize), nameof(maxBatchSize));
         _maxBatchSize = maxBatchSize;
         return this;
     }
@@ -182,7 +183,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithMaxProcessingIterations(int maxProcessingIterations)
     {
-        if (maxProcessingIterations < -1) throw new ArgumentException("MaxProcessingIterations must be >= -1.", nameof(maxProcessingIterations));
+        ThrowIf(OutboxConsumerSettingsValidation.AtLeastMinusOne(nameof(OutboxConsumerSettings.MaxProcessingIterations), maxProcessingIterations), nameof(maxProcessingIterations));
         _maxProcessingIterations = maxProcessingIterations;
         return this;
     }
@@ -202,7 +203,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithIterationDelay(TimeSpan iterationDelay)
     {
-        if (iterationDelay.Ticks < 0) throw new ArgumentException("IterationDelay must be >= TimeSpan.Zero.", nameof(iterationDelay));
+        ThrowIf(OutboxConsumerSettingsValidation.NonNegative(nameof(OutboxConsumerSettings.IterationDelay), iterationDelay), nameof(iterationDelay));
         _iterationDelay = iterationDelay;
         return this;
     }
@@ -216,8 +217,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithIdleBackoff(TimeSpan maxInterval)
     {
-        if (maxInterval <= TimeSpan.Zero)
-            throw new ArgumentException("IdleMaxInterval must be > TimeSpan.Zero.", nameof(maxInterval));
+        ThrowIf(OutboxConsumerSettingsValidation.Positive(nameof(OutboxConsumerSettings.IdleMaxInterval), maxInterval), nameof(maxInterval));
         _idleMaxInterval = maxInterval;
         return this;
     }
@@ -237,8 +237,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithLockDuration(TimeSpan lockDuration)
     {
-        if (lockDuration <= TimeSpan.Zero)
-            throw new ArgumentException("LockDuration must be > TimeSpan.Zero.", nameof(lockDuration));
+        ThrowIf(OutboxConsumerSettingsValidation.Positive(nameof(OutboxConsumerSettings.LockDuration), lockDuration), nameof(lockDuration));
         _lockDuration = lockDuration;
         return this;
     }
@@ -259,12 +258,12 @@ public sealed class OutboxConsumerSettingsBuilder
     /// <summary>
     /// Sets the lock renewal time. Must be greater than TimeSpan.Zero and less than
     /// <see cref="WithLockDuration(TimeSpan)"/> value.
-    /// Cross-field validation is performed at <see cref="Build"/> time.
+    /// Cross-field validation runs in <see cref="OutboxConsumerSettings.ThrowIfInvalid"/> when the
+    /// built settings are registered or applied; <see cref="Build"/> itself only fills in defaults.
     /// </summary>
     public OutboxConsumerSettingsBuilder WithLockRenewal(TimeSpan lockRenewal)
     {
-        if (lockRenewal <= TimeSpan.Zero)
-            throw new ArgumentException("LockRenewal must be > TimeSpan.Zero.", nameof(lockRenewal));
+        ThrowIf(OutboxConsumerSettingsValidation.Positive(nameof(OutboxConsumerSettings.LockRenewal), lockRenewal), nameof(lockRenewal));
         _lockRenewal = lockRenewal;
         return this;
     }
@@ -274,7 +273,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithLookbackInterval(TimeSpan lookbackInterval)
     {
-        if (lookbackInterval.Ticks <= 0) throw new ArgumentException("LookbackInterval must be > TimeSpan.Zero.", nameof(lookbackInterval));
+        ThrowIf(OutboxConsumerSettingsValidation.Positive(nameof(OutboxConsumerSettings.LookbackInterval), lookbackInterval), nameof(lookbackInterval));
         _lookbackInterval = lookbackInterval;
         return this;
     }
@@ -284,7 +283,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithMaxDeliveryAttempts(int maxDeliveryAttempts)
     {
-        if (maxDeliveryAttempts <= 0) throw new ArgumentException("MaxDeliveryAttempts must be > 0.", nameof(maxDeliveryAttempts));
+        ThrowIf(OutboxConsumerSettingsValidation.Positive(nameof(OutboxConsumerSettings.MaxDeliveryAttempts), maxDeliveryAttempts), nameof(maxDeliveryAttempts));
         _maxDeliveryAttempts = maxDeliveryAttempts;
         return this;
     }
@@ -294,7 +293,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithBatchingWindow(TimeSpan batchingWindow)
     {
-        if (batchingWindow.Ticks < 0) throw new ArgumentException("BatchingWindow must be >= TimeSpan.Zero.", nameof(batchingWindow));
+        ThrowIf(OutboxConsumerSettingsValidation.NonNegative(nameof(OutboxConsumerSettings.BatchingWindow), batchingWindow), nameof(batchingWindow));
         _batchingWindow = batchingWindow;
         return this;
     }
@@ -309,7 +308,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithPerTenantTimeout(TimeSpan perTenantTimeout)
     {
-        if (perTenantTimeout.Ticks < 0) throw new ArgumentException("PerTenantTimeout must be >= TimeSpan.Zero.", nameof(perTenantTimeout));
+        ThrowIf(OutboxConsumerSettingsValidation.NonNegative(nameof(OutboxConsumerSettings.PerTenantTimeout), perTenantTimeout), nameof(perTenantTimeout));
         _perTenantTimeout = perTenantTimeout;
         return this;
     }
@@ -319,14 +318,7 @@ public sealed class OutboxConsumerSettingsBuilder
     /// </summary>
     public OutboxConsumerSettingsBuilder WithPerTenantMaxDegreeOfParallelism(int degree)
     {
-        if (degree == 0 || degree < -1)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(degree),
-                degree,
-                "PerTenantMaxDegreeOfParallelism must be -1 (all processors) or greater than 0.");
-        }
-
+        ThrowIfRange(OutboxConsumerSettingsValidation.ParallelDegree(degree), nameof(degree), degree);
         _perTenantMaxDegreeOfParallelism = degree;
         return this;
     }
@@ -365,5 +357,15 @@ public sealed class OutboxConsumerSettingsBuilder
     {
         _tag = tag;
         return this;
+    }
+
+    private static void ThrowIf(string? error, string paramName)
+    {
+        if (error is not null) throw new ArgumentException(error, paramName);
+    }
+
+    private static void ThrowIfRange(string? error, string paramName, int actualValue)
+    {
+        if (error is not null) throw new ArgumentOutOfRangeException(paramName, actualValue, error);
     }
 }
