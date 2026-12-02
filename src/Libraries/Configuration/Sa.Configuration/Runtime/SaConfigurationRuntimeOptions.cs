@@ -46,4 +46,33 @@ public sealed class SaConfigurationRuntimeOptions
 
     /// <summary>Delay before the first periodic reload. <see langword="null"/> means one full interval.</summary>
     public TimeSpan? DynamicReloadInitialDelay { get; set; }
+
+    /// <summary>
+    /// Validates the values that are only meaningful when <see cref="DynamicReload"/> is on.
+    /// </summary>
+    /// <remarks>
+    /// A non-positive interval would make <c>PeriodicTimer</c> throw inside the background loop,
+    /// where nobody observes it until shutdown; a negative initial delay is just as unusable.
+    /// </remarks>
+    internal void Validate()
+    {
+        if (!DynamicReload)
+            return;
+
+        if (DynamicReloadInterval <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(DynamicReloadInterval),
+                DynamicReloadInterval,
+                "DynamicReloadInterval must be greater than zero when DynamicReload is enabled.");
+        }
+
+        if (DynamicReloadInitialDelay is { } initialDelay && initialDelay < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(DynamicReloadInitialDelay),
+                initialDelay,
+                "DynamicReloadInitialDelay must not be negative.");
+        }
+    }
 }

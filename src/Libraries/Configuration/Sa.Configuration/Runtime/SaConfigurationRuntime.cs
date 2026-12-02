@@ -27,6 +27,7 @@ public sealed class SaConfigurationRuntime : ISaConfigurationReloader, IDisposab
 
     private IServiceProvider? _services;
     private int _initialized;
+    private int _disposed;
 
     private SaConfigurationRuntime()
     {
@@ -96,8 +97,18 @@ public sealed class SaConfigurationRuntime : ISaConfigurationReloader, IDisposab
         _services = services;
     }
 
-    /// <summary>Releases the reload gate.</summary>
-    public void Dispose() => _gate.Dispose();
+    /// <summary>
+    /// Marks the runtime as disposed. Reload and initialization calls after this point are no-ops.
+    /// </summary>
+    /// <remarks>
+    /// The reload gate is deliberately not disposed: a background initial load or a periodic
+    /// reload may already be waiting on it when the container tears down, and disposing a
+    /// <see cref="SemaphoreSlim"/> under a waiter turns an orderly shutdown into
+    /// <see cref="ObjectDisposedException"/>. It owns no unmanaged resource unless
+    /// <see cref="SemaphoreSlim.AvailableWaitHandle"/> is used (it is not), so leaving it to the GC
+    /// is safe.
+    /// </remarks>
+    public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
 
     /// <inheritdoc/>
     public void ReloadDynamic() => ReloadDynamicAsync().AsTask().GetAwaiter().GetResult();
@@ -105,10 +116,16 @@ public sealed class SaConfigurationRuntime : ISaConfigurationReloader, IDisposab
     /// <inheritdoc/>
     public async ValueTask ReloadDynamicAsync(CancellationToken cancellationToken = default)
     {
+        if (Volatile.Read(ref _disposed) == 1)
+            return;
+
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
+            if (Volatile.Read(ref _disposed) == 1)
+                return;
+
             foreach (IConfigurationProvider provider in Snapshot(_dynamic))
                 await ReloadProviderAsync(provider, cancellationToken).ConfigureAwait(false);
 
@@ -132,21 +149,36 @@ public sealed class SaConfigurationRuntime : ISaConfigurationReloader, IDisposab
     /// <inheritdoc/>
     public async ValueTask EnsureInitializedAsync(CancellationToken cancellationToken = default)
     {
+        if (Volatile.Read(ref _disposed) == 1)
+            return;
+
         if (Interlocked.Exchange(ref _initialized, 1) == 0)
         {
             Func<CancellationToken, ValueTask>[] initializers = Snapshot(_initializers);
 
-            if (initializers.Length > 0 && _services is null)
+            try
             {
-                throw new InvalidOperationException(
-                    "The configuration uses a late-bound data source, but no service provider is attached. "
-                    + "Register the runtime with services.AddSaConfigurationRuntime(builder.Configuration) "
-                    + "and resolve ISaConfigurationReloader from the container, or pass the connection "
-                    + "explicitly with the ConnectionString/DataSource strategy.");
-            }
+                if (initializers.Length > 0 && _services is null)
+                {
+                    throw new InvalidOperationException(
+                        "The configuration uses a late-bound data source, but no service provider is attached. "
+                        + "Register the runtime with services.AddSaConfigurationRuntime(builder.Configuration) "
+                        + "and resolve ISaConfigurationReloader from the container, or pass the connection "
+                        + "explicitly with the ConnectionString/DataSource strategy.");
+                }
 
-            foreach (Func<CancellationToken, ValueTask> initializer in initializers)
-                await initializer(cancellationToken).ConfigureAwait(false);
+                foreach (Func<CancellationToken, ValueTask> initializer in initializers)
+                    await initializer(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // A failed initializer must be retryable: the late-bound data source may be
+                // temporarily unavailable at startup. Consuming the one-shot flag before the work
+                // succeeded made every later EnsureInitializedAsync skip the initializer and keep
+                // reloading an unconfigured layer.
+                Volatile.Write(ref _initialized, 0);
+                throw;
+            }
         }
 
         await ReloadDynamicAsync(cancellationToken).ConfigureAwait(false);

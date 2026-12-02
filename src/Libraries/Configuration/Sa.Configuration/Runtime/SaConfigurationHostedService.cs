@@ -20,15 +20,21 @@ namespace Sa.Configuration;
 /// </para>
 /// </remarks>
 internal sealed partial class SaConfigurationHostedService(IServiceProvider services, SaConfigurationRuntimeOptions options)
-    : IHostedLifecycleService
+    : IHostedLifecycleService, IDisposable
 {
     private CancellationTokenSource? _polling;
     private Task? _pollingLoop;
+    private CancellationTokenSource? _backgroundInit;
+    private Task? _backgroundInitLoop;
+    private ISaConfigurationReloader? _reloader;
+    private ILogger? _logger;
 
-    private ISaConfigurationReloader Reloader => services.GetRequiredService<ISaConfigurationReloader>();
+    private ISaConfigurationReloader Reloader
+        => _reloader ??= services.GetRequiredService<ISaConfigurationReloader>();
 
     private ILogger Logger
-        => services.GetService<ILogger<SaConfigurationHostedService>>() ?? NullLogger<SaConfigurationHostedService>.Instance;
+        => _logger ??= services.GetService<ILogger<SaConfigurationHostedService>>()
+            ?? NullLogger<SaConfigurationHostedService>.Instance;
 
     public Task StartingAsync(CancellationToken cancellationToken) => options.InitialLoad switch
     {
@@ -49,10 +55,13 @@ internal sealed partial class SaConfigurationHostedService(IServiceProvider serv
 
     public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StoppingAsync(CancellationToken cancellationToken)
+        => StopBackgroundInitializationAsync(cancellationToken);
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        await StopBackgroundInitializationAsync(cancellationToken).ConfigureAwait(false);
+
         if (_polling is null)
             return;
 
@@ -92,19 +101,57 @@ internal sealed partial class SaConfigurationHostedService(IServiceProvider serv
 
     private Task StartBackgroundInitializationAsync()
     {
-        _ = Task.Run(async () =>
+        // Tracked and cancellable: an untracked Task.Run with CancellationToken.None could still be
+        // querying the database after the host (and the container it resolves from) was disposed.
+        var backgroundInit = new CancellationTokenSource();
+        _backgroundInit = backgroundInit;
+        _backgroundInitLoop = Task.Run(
+            () => InitializeBackgroundAsync(backgroundInit.Token),
+            CancellationToken.None);
+
+        return Task.CompletedTask;
+    }
+
+    private async Task InitializeBackgroundAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Reloader.EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal shutdown: the host stopped before the background load finished.
+        }
+        catch (Exception exception)
+        {
+            Log.BackgroundInitialLoadFailed(Logger, exception);
+        }
+    }
+
+    private async Task StopBackgroundInitializationAsync(CancellationToken cancellationToken)
+    {
+        if (_backgroundInit is null)
+            return;
+
+        await _backgroundInit.CancelAsync().ConfigureAwait(false);
+
+        if (_backgroundInitLoop is not null)
         {
             try
             {
-                await Reloader.EnsureInitializedAsync(CancellationToken.None).ConfigureAwait(false);
+                // Bounded by the host's token: a data source that ignores cancellation must not
+                // hold shutdown open forever.
+                await _backgroundInitLoop.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception)
+            catch (OperationCanceledException)
             {
-                Log.BackgroundInitialLoadFailed(Logger, exception);
+                // The host deadline won; the task has already observed its own cancellation.
             }
-        }, CancellationToken.None);
+        }
 
-        return Task.CompletedTask;
+        _backgroundInit.Dispose();
+        _backgroundInit = null;
+        _backgroundInitLoop = null;
     }
 
     private async Task PollAsync(CancellationToken cancellationToken)
@@ -137,6 +184,22 @@ internal sealed partial class SaConfigurationHostedService(IServiceProvider serv
         {
             // Normal shutdown.
         }
+    }
+
+    /// <summary>
+    /// Releases the cancellation sources on container teardown. <see cref="StopAsync"/> normally
+    /// already does this; the fallback keeps a host that only disposes the service from leaking them.
+    /// </summary>
+    public void Dispose()
+    {
+        // The normal path is StopAsync/StoppingAsync, which already cancels and nulls both. This
+        // fallback still cancels before disposing so a host that only disposes the service does not
+        // leave the background task waiting on an uncancelled token.
+        _backgroundInit?.Cancel();
+        _polling?.Cancel();
+
+        _backgroundInit?.Dispose();
+        _polling?.Dispose();
     }
 
     private static partial class Log

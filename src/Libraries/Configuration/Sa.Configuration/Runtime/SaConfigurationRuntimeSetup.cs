@@ -46,6 +46,7 @@ public static class SaConfigurationRuntimeSetup
 
         SaConfigurationRuntimeOptions options = new();
         configure?.Invoke(options);
+        options.Validate();
 
         services.TryAddSingleton(runtime);
         services.TryAddSingleton<ISaConfigurationReloader>(sp =>

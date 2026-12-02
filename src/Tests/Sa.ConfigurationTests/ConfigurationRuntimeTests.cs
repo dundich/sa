@@ -105,6 +105,90 @@ public class ConfigurationRuntimeTests
     }
 
     [Fact]
+    public void AddSaConfigurationRuntime_RejectsNonPositiveReloadInterval()
+    {
+        var builder = new ConfigurationBuilder();
+        builder.AddSaConfiguration(sa => sa.UseSecrets(Secrets()));
+
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => services.AddSaConfigurationRuntime(
+            builder,
+            options =>
+            {
+                options.DynamicReload = true;
+                options.DynamicReloadInterval = TimeSpan.Zero;
+            }));
+    }
+
+    [Fact]
+    public void AddSaConfigurationRuntime_RejectsNegativeInitialDelay()
+    {
+        var builder = new ConfigurationBuilder();
+        builder.AddSaConfiguration(sa => sa.UseSecrets(Secrets()));
+
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => services.AddSaConfigurationRuntime(
+            builder,
+            options =>
+            {
+                options.DynamicReload = true;
+                options.DynamicReloadInitialDelay = TimeSpan.FromSeconds(-1);
+            }));
+    }
+
+    [Fact]
+    public async Task EnsureInitialized_RetriesInitializers_AfterAFailure()
+    {
+        var builder = new ConfigurationBuilder();
+        builder.AddSaConfiguration(sa => sa.UseSecrets(Secrets()));
+        builder.Add(new DynamicSource(new Dictionary<string, string?>()));
+
+        SaConfigurationRuntime runtime = SaConfigurationRuntime.GetOrAdd(builder);
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        runtime.AttachServices(provider);
+        int attempts = 0;
+
+        runtime.RegisterInitializer((_, _) =>
+        {
+            attempts++;
+
+            if (attempts == 1)
+                throw new InvalidOperationException("transient");
+
+            return ValueTask.CompletedTask;
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => runtime.EnsureInitializedAsync(TestContext.Current.CancellationToken).AsTask());
+
+        await runtime.EnsureInitializedAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task BackgroundInitialLoad_IsCancelledAndAwaitedOnStop()
+    {
+        var reloader = new BlockingReloader();
+        var services = new ServiceCollection();
+        services.AddSingleton<ISaConfigurationReloader>(reloader);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using var hosted = new SaConfigurationHostedService(
+            provider,
+            new SaConfigurationRuntimeOptions { InitialLoad = SaDynamicInitialLoad.Background });
+
+        await hosted.StartingAsync(TestContext.Current.CancellationToken);
+        await reloader.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await hosted.StoppingAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(reloader.Cancelled.Task.IsCompleted);
+    }
+
+    [Fact]
     public void AddSaConfigurationRuntime_RegistersAOneShotHook_WhenInitialLoadIsHosted()
     {
         var builder = new ConfigurationBuilder();
@@ -165,6 +249,35 @@ public class ConfigurationRuntimeTests
 
         Assert.Throws<ArgumentException>(() => builder.AddSaConfiguration(
             sa => sa.Use(new SnapshotSource(new Dictionary<string, string?>()), SaConfigurationLayer.Dynamic)));
+    }
+
+    /// <summary>Blocks the background initial load until the host cancels it.</summary>
+    private sealed class BlockingReloader : ISaConfigurationReloader
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int DynamicSourceCount => 0;
+
+        public void ReloadDynamic() { }
+
+        public ValueTask ReloadDynamicAsync(CancellationToken cancellationToken = default)
+            => ValueTask.CompletedTask;
+
+        public async ValueTask EnsureInitializedAsync(CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                Cancelled.TrySetResult();
+                throw;
+            }
+        }
     }
 
     /// <summary>Builds a fresh provider on every build, like a JSON source does.</summary>

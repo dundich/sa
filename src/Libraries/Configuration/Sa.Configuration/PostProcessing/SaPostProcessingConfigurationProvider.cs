@@ -76,7 +76,9 @@ internal sealed class SaPostProcessingConfigurationProvider(
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1)
-            return; _innerSubscription?.Dispose();
+            return;
+
+        _innerSubscription?.Dispose();
         _innerSubscription = null;
 
         (_inner as IDisposable)?.Dispose();
