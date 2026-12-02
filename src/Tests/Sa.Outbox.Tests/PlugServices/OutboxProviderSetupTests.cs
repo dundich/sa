@@ -132,13 +132,21 @@ public class OutboxProviderSetupTests
     [Fact]
     public void Registry_NoProviderRegistered_Throws()
     {
+        // Registered through a factory that supplies the key: registering the implementation type
+        // directly would fail on DI activation (no `string` in the container) and never reach the
+        // "no provider registered" guard this test is about.
         var services = new ServiceCollection();
-        services.AddSingleton<IOutboxProviderRegistry, OutboxProviderRegistry>();
+        services.AddSingleton<IOutboxProviderRegistry>(sp => new OutboxProviderRegistry(
+            OutboxScope.DefaultKey,
+            sp.GetServices<OutboxProviderRegistration>(),
+            sp.GetServices<DeliveryGroupSettingsRegistration>()));
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        Assert.Throws<InvalidOperationException>(
+        var ex = Assert.Throws<InvalidOperationException>(
             () => sp.GetRequiredService<IOutboxProviderRegistry>());
+
+        Assert.Contains("No outbox storage provider is registered under the key", ex.Message);
     }
 
     [Fact]
