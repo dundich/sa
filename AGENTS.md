@@ -143,5 +143,50 @@ Dependency graph (who references whom): `Sa.Utils.WorkQueue` → `Sa.Schedule` �
 - `test_ci()` runs `--filter "Category!=Local"`; 4 test files carry `[Trait("Category", "Local")]` (all in `Sa.Configuration.PostgreSqlTests`). Nothing invokes `test_ci()` at the moment — the GitHub workflow runs the full suite on Linux and `Sa.Media.FFmpegTests` on Windows.
 - Each lib declares `<InternalsVisibleTo Include="<Name>.Tests" />`, so tests can touch `internal` members.
 
+## Review and refactoring practices (agents)
+
+Work in this order: correctness (cancellation, shutdown/dispose, swallowed failures, one-shot
+state, stream ownership, background work), contract consistency (sequential vs parallel, docs vs
+thrown exceptions), perf-neutral SOLID/GRASP, then mechanical SRP splits. Review the requested
+scope; report uncertain findings instead of rewriting unrelated code.
+
+**Cancellation.** Never swallow caller cancellation — rethrow `OperationCanceledException` with
+the caller's token. Sequential and `Parallel.ForEachAsync` paths must behave the same; test the
+parallel path (`PerTenantMaxDegreeOfParallelism != 1`). Absorb OCE only for item-local timeouts or
+lost locks. Track background work with a CTS + `Task`, cancel it in `StoppingAsync`/`StopAsync`,
+and bounded-wait with the host token; no untracked `Task.Run(..., CancellationToken.None)`.
+
+**Dispose.** Do not dispose `SemaphoreSlim`/`ReaderWriterLockSlim`/long-lived CTS under a possible
+waiter — use a `_disposed` flag, keep the primitive for the GC, and re-check the flag after
+acquiring the gate. Token sources handed to consumers are cancelled, not disposed. Document and
+test a changed post-Dispose contract.
+
+**Streams.** Never retry with a stream an earlier attempt may have consumed: rewind seekable
+streams to the captured initial `Position`; for non-seekable ones stop the failover after a storage
+starts reading. Interceptor vetoes do not consume the stream.
+
+**One-shot state/validation.** Consume a one-shot flag only after success; reset it on a transient
+failure so the next call retries. Validate at registration/start (`PeriodicTimer` needs > 0,
+`ParallelOptions` needs -1 or > 0), share one source of bounds between builder and `Validate()`,
+and validate identifiers/file names before DDL or paths.
+
+**Partial failure.** Per-item isolation means continue, not success: remember the first exception
+and rethrow after the loop when the run must fail. A definitive "not found" may beat errors; an
+infrastructure failure may not.
+
+**SOLID/perf.** Keep public types as facades with unchanged signatures/docs; move one
+responsibility to internal collaborators. For large stateful classes a `partial` split by lifecycle
+is acceptable. Do not replace zero-copy `Memory<T>` contracts with lists/tasks, add virtual calls
+or allocations to per-message loops, or rebuild SQL templates per call. Cache stable values
+(machine name, logger, reloader, keyed provider manager). Public API changes need
+`PublicAPI.Unshipped.txt`, a version/baseline decision and `dotnet pack`; internal splits do not.
+
+**Verify/commit.** Add a regression test for every fix (both path-dependent branches). Run the
+affected test project, then the full gate described in *The full gate must build the configuration
+it tests*; also run `dotnet format src/Sa.slnx --no-restore --verify-no-changes` and `dotnet pack`
+for public/package changes. Integration suites need Docker. One logical conventional commit per
+change; the body states failure mode, fix and tests; keep SRP splits separate from behavior fixes;
+no generated artifacts.
+
 ## NuGet / packaging quirks
 - `nuget.config` at the repository root sets the global package cache to **`.packages`** (not the default `~/.nuget/packages`) and maps `Sa.*` to a local folder feed `./src/nupkgs` (nuget.org for everything else, and `auditSources` points at nuget.org because a folder feed carries no advisories). Because it sits at the root, restore resolves the same config from any cwd.
