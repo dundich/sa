@@ -70,6 +70,8 @@ public sealed class InMemoryFileStorage(
         Stream fileStream,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(fileStream);
         EnsureWritable();
 
         metadata.Validate();
@@ -125,6 +127,8 @@ public sealed class InMemoryFileStorage(
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(fileId);
+        ArgumentNullException.ThrowIfNull(loadStream);
 
         if (!CanProcess(fileId))
             return false;
@@ -168,12 +172,15 @@ public sealed class InMemoryFileStorage(
             && fileId.AsSpan().StartsWith(SchemePrefix.AsSpan(), StringComparison.Ordinal);
 
     /// <inheritdoc />
-    public async Task<FileMetadata?> GetMetadataAsync(string fileId, CancellationToken cancellationToken = default)
+    public Task<FileMetadata?> GetMetadataAsync(string fileId, CancellationToken cancellationToken = default)
     {
-        if (!_storage.ContainsKey(fileId)) return null;
+        ArgumentNullException.ThrowIfNull(fileId);
+
+        if (!CanProcess(fileId) || !_storage.ContainsKey(fileId))
+            return Task.FromResult<FileMetadata?>(null);
 
         if (!FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp, out var basket, out var tenantId, out _, out var fileName))
-            return null;
+            return Task.FromResult<FileMetadata?>(null);
 
         var metadata = new FileMetadata
         {
@@ -183,6 +190,6 @@ public sealed class InMemoryFileStorage(
             TenantId = tenantId
         };
 
-        return metadata;
+        return Task.FromResult<FileMetadata?>(metadata);
     }
 }

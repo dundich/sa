@@ -96,6 +96,17 @@ internal sealed class HybridFileStorageContainer : IDisposable
     public IEnumerable<IFileStorage> OrderCandidates(string? basket, IEnumerable<IFileStorage> candidates)
         => _ordering.Apply(basket, candidates);
 
-    /// <summary>Releases the reader/writer lock.</summary>
-    public void Dispose() => _lock.Dispose();
+    /// <summary>
+    /// No-op: the reader/writer lock is deliberately not disposed.
+    /// </summary>
+    /// <remarks>
+    /// An operation may be enumerating the container (or waiting for a storage mutation) when the
+    /// container is torn down; disposing the lock under that caller turns an orderly shutdown into
+    /// <see cref="ObjectDisposedException"/>. It owns no unmanaged resource unless wait handles are
+    /// used, so leaving it to the GC is safe. Keeping <see cref="IDisposable"/> preserves the DI
+    /// lifetime contract.
+    /// </remarks>
+    public void Dispose()
+    {
+    }
 }

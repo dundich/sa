@@ -40,15 +40,40 @@ internal sealed class HybridFileStorage(
     {
 
         ArgumentNullException.ThrowIfNull(basket);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(fileStream);
 
         // One snapshot for the writability check and for the operation itself.
         IReadOnlyList<IFileStorage> chain = container.GetBasket(basket);
         EnsureWritable(chain);
 
+        // Failover reuses the caller's stream. A seekable stream is rewound to the position the
+        // upload started at before the next storage; a non-seekable one cannot be replayed, so a
+        // storage that already started reading ends the chain instead of letting the next storage
+        // store a truncated file. A candidate the interceptor vetoed never reads the stream and
+        // therefore does not set `consumed`.
+        long startPosition = fileStream.CanSeek ? fileStream.Position : 0;
+        bool consumed = false;
+
         return await ExecuteStorageOperationAsync(
             chain.Where(static c => !c.IsReadOnly),
-            async (storage, ct) => await interceptors.ExecuteBeforeUploadAsync(storage, input, fileStream, ct).ConfigureAwait(false),
-            async (storage, ct) => await storage.UploadAsync(input, fileStream, ct).ConfigureAwait(false),
+            async (storage, ct) =>
+            {
+                if (consumed)
+                {
+                    if (!fileStream.CanSeek)
+                        return false;
+
+                    fileStream.Position = startPosition;
+                }
+
+                return await interceptors.ExecuteBeforeUploadAsync(storage, input, fileStream, ct).ConfigureAwait(false);
+            },
+            async (storage, ct) =>
+            {
+                consumed = true;
+                return await storage.UploadAsync(input, fileStream, ct).ConfigureAwait(false);
+            },
             async (storage, result, ct) => await interceptors.ExecuteAfterUploadAsync(storage, result, ct).ConfigureAwait(false),
             async (storage, e, ct) => await interceptors.ExecuteOnUploadErrorAsync(storage, e, ct).ConfigureAwait(false),
             // A non-throwing upload result is definitive: the chain stops at the first storage
@@ -65,6 +90,7 @@ internal sealed class HybridFileStorage(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(fileId);
+        ArgumentNullException.ThrowIfNull(loadStream);
 
         return await ExecuteStorageOperationAsync(
             ReadCandidates(fileId),

@@ -24,4 +24,26 @@ public sealed class BatchOptions
     /// Прогресс-коллбэк: сообщает о завершении каждой операции (успех/ошибка).
     /// </summary>
     public IProgress<BatchOperationProgress>? Progress { get; set; }
+
+    /// <summary>
+    /// Validates the values before they reach <see cref="ParallelOptions"/> and the timeout source.
+    /// </summary>
+    internal void Validate()
+    {
+        if (MaxDegreeOfParallelism == 0 || MaxDegreeOfParallelism < -1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(MaxDegreeOfParallelism),
+                MaxDegreeOfParallelism,
+                "MaxDegreeOfParallelism must be -1 (no limit) or greater than zero.");
+        }
+
+        if (OperationTimeout < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(OperationTimeout),
+                OperationTimeout,
+                "OperationTimeout must not be negative.");
+        }
+    }
 }

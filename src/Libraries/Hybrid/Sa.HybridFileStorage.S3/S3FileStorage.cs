@@ -138,11 +138,17 @@ internal sealed class S3FileStorage(
     }
 
     /// <summary>
-    /// Releases the bucket-initialization gate at container shutdown. A directly constructed
-    /// (non-DI) instance may be left undisposed: a <see cref="SemaphoreSlim"/> without a wait
-    /// handle allocates no OS resource.
+    /// No-op: the bucket-initialization gate is deliberately not disposed.
     /// </summary>
-    public void Dispose() => _bucketGate.Dispose();
+    /// <remarks>
+    /// An upload may already be waiting on the gate when the container tears down; disposing it
+    /// under that waiter turns an orderly shutdown into <see cref="ObjectDisposedException"/>.
+    /// A <see cref="SemaphoreSlim"/> without a wait handle allocates no OS resource, so leaving it
+    /// to the GC is safe. Keeping <see cref="IDisposable"/> preserves the DI lifetime contract.
+    /// </remarks>
+    public void Dispose()
+    {
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static string GetFilePath(string fileId)

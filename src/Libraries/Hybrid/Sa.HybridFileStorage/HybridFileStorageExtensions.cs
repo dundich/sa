@@ -144,6 +144,8 @@ public static class HybridFileStorageExtensions
         ArgumentNullException.ThrowIfNull(basket);
 
         var opts = options ?? new BatchOptions();
+        opts.Validate();
+
         var fileList = fileIds as IList<string> ?? [.. fileIds];
 
         if (fileList.Count == 0)
