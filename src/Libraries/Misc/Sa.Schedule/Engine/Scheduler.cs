@@ -83,10 +83,17 @@ internal sealed class Scheduler(
 
     public async ValueTask DisposeAsync()
     {
-        if (!_disposed)
+        if (_disposed) return;
+        _disposed = true;
+
+        try
         {
-            _disposed = true;
             await StopAsync();
+        }
+        finally
+        {
+            // A throwing Stop must not leave the remaining jobs (and their controllers/scopes)
+            // undisposed; each job still gets its own teardown.
             foreach (var job in Jobs)
             {
                 await job.DisposeAsync();

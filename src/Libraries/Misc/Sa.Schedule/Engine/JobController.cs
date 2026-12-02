@@ -118,18 +118,33 @@ internal sealed partial class JobController(
             // gate down — same exit as a cancelled wait.
             if (waiters is null) throw new OperationCanceledException(cancellationToken);
 
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken, _shutdownCts.Token);
+            CancellationTokenSource cts;
 
             try
             {
-                await waiters.Task.WaitAsync(cts.Token);
+                cts = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken, _shutdownCts.Token);
             }
-            catch (OperationCanceledException)
+            catch (ObjectDisposedException)
             {
-                // WaitAsync throws TaskCanceledException (a subclass) —
-                // normalize to the plain OCE the caller's loop expects.
+                // Shutdown() disposed the source between the _disposed check above and this
+                // registration. Exit exactly like a cancelled wait: the caller's loop treats it as
+                // a stop, not as a fault that would run the job's error policy during teardown.
                 throw new OperationCanceledException(cancellationToken);
+            }
+
+            using (cts)
+            {
+                try
+                {
+                    await waiters.Task.WaitAsync(cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // WaitAsync throws TaskCanceledException (a subclass) —
+                    // normalize to the plain OCE the caller's loop expects.
+                    throw new OperationCanceledException(cancellationToken);
+                }
             }
 
             // Woken by a resume — re-check the state: the job may have been
