@@ -385,12 +385,15 @@ nu_push() {
   local api_key="${2:-${NUGET_API_KEY:-}}"
   _step "Push packages to $nuget_source"
 
-  # Find both *.nupkg and *.snupkg. An empty dist/ must fail loudly: the loop below would
-  # otherwise do nothing and the script would report success without pushing anything.
+  # Only *.nupkg: `dotnet nuget push` sends the sibling *.snupkg on its own to a server feed, so
+  # pushing the symbol package explicitly duplicates every upload and nuget.org answers the second
+  # one with a 409 Conflict (swallowed by --skip-duplicate, but noisy and reported as a failure by
+  # older SDKs). A folder feed never took symbols anyway. An empty dist/ must still fail loudly:
+  # the loop below would otherwise do nothing and the script would report success.
   local packages=()
   while IFS= read -r -d '' package; do
     packages+=("$package")
-  done < <(find "$DIST_FOLDER" -maxdepth 1 \( -name "*.nupkg" -o -name "*.snupkg" \) -print0 | sort -z)
+  done < <(find "$DIST_FOLDER" -maxdepth 1 -name "*.nupkg" -print0 | sort -z)
 
   if [[ ${#packages[@]} -eq 0 ]]; then
     echo "ERROR: в $DIST_FOLDER нет пакетов — сначала ./build-sh/do-package.sh" >&2
