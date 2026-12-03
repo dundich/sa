@@ -292,7 +292,7 @@ PgOutboxSettings
 | `MsgPayloadType` | `msg_payload_type` | `BIGINT NOT NULL DEFAULT 0` | Хэш типа payload (murmurHash3), совпадает с реестром `__type$` |
 | `MsgPayload` | `msg_payload` | `BYTEA NOT NULL` | Сериализованный payload сообщения |
 | `MsgPayloadSize` | `msg_payload_size` | `INT NOT NULL DEFAULT 0` | Размер payload в байтах |
-| `MsgTraceId` | `msg_trace_id` | `UUID NOT NULL DEFAULT '{Guid.Empty}'` | Trace id, переданный вызывающим кодом или сгенерированный; непустой в каждой строке, которую пишет эта версия, индексирован для `GetByTraceIdAsync` |
+| `MsgTraceId` | `msg_trace_id` | `UUID NOT NULL DEFAULT '{Guid.Empty}'` | Trace id, переданный вызывающим кодом или сгенерированный; непустой в каждой строке, которую пишет эта версия; `GetByTraceIdAsync` отвечает по нему сканом в окне tenant + даты — отдельного индекса у колонки нет |
 | `MsgCreatedAt` | `msg_created_at` | `BIGINT NOT NULL DEFAULT 0` | Время создания (unix-секунды); timestamp-колонка партиционирования |
 
 И `msg_id`, и сгенерированный `msg_trace_id` берутся из `Sa.Outbox.IdGen.IOutboxIdGenerator`

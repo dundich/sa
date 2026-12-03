@@ -412,24 +412,15 @@ ON {settings.GetQualifiedMsgTableName()} (
     // part of the CREATE TABLE definition for new deployments; an existing deployment gains it here.
     // Rows written before the upgrade keep the zero GUID, which is exactly the "no trace id" value —
     // a lookup by a generated id therefore never matches them.
+    //
+    // Deliberately NO index on msg_trace_id (see also Bulk/Readme: "Do not add indexes to __msg$").
+    // GetByTraceIdAsync is bounded by tenant + day window, so it scans the pruned leaves exactly
+    // like the unindexed payload-id lookups; a per-leaf index would cost WAL and write throughput on
+    // every message to accelerate a tracking read that is rare by design.
     public readonly string SqlAddTraceIdColumnToMsgTable =
 $"""
 ALTER TABLE {settings.GetQualifiedMsgTableName()}
 ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceId} UUID NOT NULL DEFAULT '{Guid.Empty}'
-;
-""";
-
-
-    // Index for IPgOutboxMessageTracker.GetByTraceIdAsync. Declared on the ROOT like the cursor
-    // index, so PostgreSQL propagates it to every existing and future leaf. Not UNIQUE: a
-    // caller-supplied trace id is not constrained to be unique, and a duplicate must not make a
-    // publish fail.
-    public readonly string SqlCreateMsgTraceIndex =
-$"""
-CREATE INDEX IF NOT EXISTS {$"ix_{settings.Message.TableName}_trace".QuoteDerivedIdentifier()}
-ON {settings.GetQualifiedMsgTableName()} (
-  {settings.Message.Fields.MsgTraceId}
-)
 ;
 """;
 

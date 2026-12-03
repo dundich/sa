@@ -416,10 +416,13 @@ Rules for high-volume publishing and what to measure in production — in a sepa
 ### Schema addition: `msg_trace_id`
 
 0.22 adds the `msg_trace_id` column to the message table. An existing database receives it from the
-Partitional post-hook (`SqlAddTraceIdColumnToMsgTable`, `SqlCreateMsgTraceIndex`), which runs on a
-migration pass. The new binaries reference the column on every path — publish (`COPY` list), delivery
-(captured reader ordinals) and all tracking projections — so on an un-migrated database not only the
-trace lookup but publishing and the delivery job fail with "column does not exist".
+Partitional post-hook (`SqlAddTraceIdColumnToMsgTable`), which runs on a migration pass. The column
+deliberately gets no index — the trace lookup is bounded by tenant + day window and scans the
+pruned leaves like the unindexed payload-id lookups (see the `__msg$` index rule in
+[Bulk/Readme.md](Bulk/Readme.md)). The new binaries reference the column on every path — publish
+(`COPY` list), delivery (captured reader ordinals) and all tracking projections — so on an
+un-migrated database not only the trace lookup but publishing and the delivery job fail with
+"column does not exist".
 
 Order the migration pass against the rollout, depending on the setting:
 

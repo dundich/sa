@@ -42,7 +42,6 @@ internal static class Setup
                         {sql.SqlAddMsgSeqColumnToMsgTable}
                         {sql.SqlAddTraceIdColumnToMsgTable}
                         {sql.SqlCreateMsgCursorIndex}
-                        {sql.SqlCreateMsgTraceIndex}
                         """)
                 ;
 

@@ -20,7 +20,7 @@ namespace Sa.Outbox.PostgreSqlTests;
 /// <item>before the pass, the new binary fails on <c>COPY</c> because the column is missing — the
 /// column is part of every write, delivery and tracking projection, not just
 /// <c>GetByTraceIdAsync</c>;</item>
-/// <item>after the pass, the column and its index exist on every relation of the message
+/// <item>after the pass, the column exists on every relation of the message
 /// hierarchy, and publishing plus the trace lookup work.</item>
 /// </list>
 /// </summary>
@@ -120,29 +120,8 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         return rows[0];
     }
 
-    private async Task<(int Relations, int WithIndex)> CountRelationsWithTraceIndexAsync()
-    {
-        // Matched by definition, not name: PostgreSQL gives every child index its own name.
-        string sql = $"""
-            SELECT
-              count(*)::int,
-              count(*) FILTER (WHERE EXISTS (
-                SELECT 1
-                  FROM pg_index i
-                 WHERE i.indrelid = c.oid
-                   AND pg_get_indexdef(i.indexrelid) LIKE '%(msg_trace_id)'))::int
-              FROM pg_partition_tree('{Root}'::regclass) t
-              JOIN pg_class c ON c.oid = t.relid;
-            """;
-
-        List<(int, int)> rows = await DataSource.ExecuteReaderListAsync(
-            sql, r => (r.GetInt32(0), r.GetInt32(1)), Token);
-
-        return rows[0];
-    }
-
     [Fact]
-    public async Task ExistingSchema_GainsTheColumnAndIndex_AndPublishingWorksAfterTheMigrationPass()
+    public async Task ExistingSchema_GainsTheColumn_AndPublishingWorksAfterTheMigrationPass()
     {
         await MigrateAsync();
 
@@ -170,9 +149,6 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         var (relationsAfter, columnAfter) = await CountRelationsWithColumnAsync();
         Assert.Equal(relationsAfter, columnAfter);
         Assert.True(relationsAfter >= relationsBefore);
-
-        var (_, indexedAfter) = await CountRelationsWithTraceIndexAsync();
-        Assert.Equal(relationsAfter, indexedAfter);
 
         // Publishing and the lookup the feature exists for both work after the pass.
         Guid traceId = Guid.CreateVersion7();

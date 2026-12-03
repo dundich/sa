@@ -208,16 +208,15 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void Upgrade_AddsTraceIdColumnAndIndexIdempotently()
+    public void Upgrade_AddsTraceIdColumnIdempotently()
     {
         // Same add-post-sql hook as msg_seq: an existing deployment gains the column on the next
-        // migration pass, a fresh database treats both statements as no-ops. The index must not be
-        // UNIQUE — a caller-supplied trace id is not constrained to be unique.
+        // migration pass, a fresh database treats the statement as a no-op. No trace index — the
+        // lookup is bounded by tenant + window, the Bulk/Readme rule against new __msg$ indexes.
         var builder = Create();
 
         Assert.Contains("ADD COLUMN IF NOT EXISTS msg_trace_id UUID NOT NULL", builder.SqlAddTraceIdColumnToMsgTable, StringComparison.Ordinal);
-        Assert.Contains("CREATE INDEX IF NOT EXISTS \"ix_outbox__msg$_trace\"", builder.SqlCreateMsgTraceIndex, StringComparison.Ordinal);
-        Assert.DoesNotContain("UNIQUE", builder.SqlCreateMsgTraceIndex, StringComparison.Ordinal);
+        Assert.DoesNotContain("CREATE INDEX", builder.SqlAddTraceIdColumnToMsgTable, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -503,7 +502,6 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlAddGroupOffsetSeqColumnToOffsetTable), b.SqlAddGroupOffsetSeqColumnToOffsetTable),
         (nameof(b.SqlAddTraceIdColumnToMsgTable), b.SqlAddTraceIdColumnToMsgTable),
         (nameof(b.SqlCreateMsgCursorIndex), b.SqlCreateMsgCursorIndex),
-        (nameof(b.SqlCreateMsgTraceIndex), b.SqlCreateMsgTraceIndex),
         (nameof(b.SqlError), b.SqlError(1)),
         (nameof(b.SqlFinishDelivery), b.SqlFinishDelivery(1)),
         .. AllTrackingTemplates(b),
