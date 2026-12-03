@@ -24,6 +24,11 @@ namespace Sa.Outbox.PostgreSqlTests;
 /// hierarchy, and publishing plus the trace lookup work.</item>
 /// </list>
 /// </summary>
+/// <remarks>
+/// Exactly one <c>[Fact]</c> on purpose: the test drops <c>msg_trace_id</c> from the fixture database
+/// and re-migrates it. A second test in this class could interleave with the drop, so extend this
+/// test rather than adding another one.
+/// </remarks>
 public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
     : IClassFixture<PgTraceIdUpgradeTests.Fixture>
 {
