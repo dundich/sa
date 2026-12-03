@@ -356,7 +356,11 @@ cmd_publish() {
       nu_push "https://api.nuget.org/v3/index.json" "$key" || _fail "nuget.org push красный"
     fi
     _step "Push packages into the local feed (src/nupkgs)"
-    nu_push "$ROOT/src/nupkgs" || _fail "локальный фид красный"
+    if [[ $DRY_RUN -eq 1 ]]; then
+      echo "  [dry-run] push $nupkg .nupkg + $snupkg .snupkg into src/nupkgs"
+    else
+      nu_push "$ROOT/src/nupkgs" || _fail "локальный фид красный"
+    fi
   fi
 
   if [[ $OPT_NO_GITHUB -eq 0 ]]; then
