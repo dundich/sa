@@ -417,11 +417,25 @@ Rules for high-volume publishing and what to measure in production — in a sepa
 
 0.22 adds the `msg_trace_id` column to the message table. An existing database receives it from the
 Partitional post-hook (`SqlAddTraceIdColumnToMsgTable`, `SqlCreateMsgTraceIndex`), which runs on a
-migration pass. The new binaries reference the column on publish, on delivery and in every tracking
-projection, so run that pass — for example by starting the host with the partitional job enabled —
-before they serve traffic; otherwise publishing and all tracking reads fail with "column does not
-exist". Rows written before the upgrade keep the `'{Guid.Empty}'` default, which is why
-`GetByTraceIdAsync` rejects an empty `Guid`.
+migration pass. The new binaries reference the column on every path — publish (`COPY` list), delivery
+(captured reader ordinals) and all tracking projections — so on an un-migrated database not only the
+trace lookup but publishing and the delivery job fail with "column does not exist".
+
+Order the migration pass against the rollout, depending on the setting:
+
+- `MigrationSettings.AsBackgroundJob = true` (the default): the scheduled job runs `StartImmediate`,
+  so the first pass executes right after startup — concurrently with the delivery job and any
+  incoming traffic, not before them. Until it completes, publishes and deliveries fail with
+  `OutboxPublishException`/missing-column errors. On a healthy database the pass is fast (the column
+  gets a constant default, so PostgreSQL does not rewrite the table), but a short startup window
+  remains.
+- `MigrationSettings.AsBackgroundJob = false`: the job is disabled and the application owns the
+  migration — call `IMigrationService.MigrateAsync` during deployment, before the new binaries serve
+  traffic.
+
+Old (0.21) binaries against the upgraded schema are safe: the `COPY` column list does not name the
+new column and rows they write keep the `'{Guid.Empty}'` default — which is why `GetByTraceIdAsync`
+rejects an empty `Guid`.
 
 ### Code changes
 
