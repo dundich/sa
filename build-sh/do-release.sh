@@ -90,7 +90,9 @@ _parse_flags() {
     esac
     shift
   done
-  NOTES_FILE="${NOTES_FILE:-$DIST_FOLDER/release-$VERSION.md}"
+  # The default notes path needs VERSION, so it is resolved in _load_versions,
+  # which every command runs after parsing. Defaulting here would bake in an
+  # empty VERSION and produce dist/release-.md.
 }
 
 # ── Version bookkeeping ─────────────────────────────────────────
