@@ -46,6 +46,12 @@ public readonly record struct OutboxPublishItem(string PayloadId, Guid TraceId);
 /// </remarks>
 public sealed class OutboxPublishException : OutboxException
 {
+    /// <summary>
+    /// The array backing <see cref="Items"/>. Kept so <see cref="WithAcceptedBefore"/> hands the
+    /// widened copy the same read-only content instead of copying it again.
+    /// </summary>
+    private readonly OutboxPublishItem[] _items;
+
     /// <summary>Initializes a new instance.</summary>
     /// <param name="message">The error message.</param>
     /// <param name="sent">How many messages were accepted before the failing chunk.</param>
@@ -61,8 +67,9 @@ public sealed class OutboxPublishException : OutboxException
     }
 
     /// <summary>
-    /// Initializes a new instance that takes ownership of <paramref name="items"/>. The caller
-    /// allocates that array exclusively for the exception, so no second copy is needed.
+    /// Initializes a new instance that takes ownership of <paramref name="items"/>. The publisher
+    /// allocates that array exclusively for the exception, so no second copy is needed; it must be
+    /// treated as read-only content afterwards (<see cref="WithAcceptedBefore"/> shares it).
     /// </summary>
     internal OutboxPublishException(
         string message,
@@ -72,6 +79,7 @@ public sealed class OutboxPublishException : OutboxException
         : base(message, innerException)
     {
         Sent = sent;
+        _items = items;
         Items = Array.AsReadOnly(items);
     }
 
@@ -97,8 +105,13 @@ public sealed class OutboxPublishException : OutboxException
     /// <c>IOutboxMessagePublisher</c>, which publish one tenant at a time and would otherwise report
     /// only the count of the last group.
     /// </summary>
+    /// <remarks>
+    /// The widened copy shares <see cref="Items"/> with this instance — the backing array is never
+    /// mutated — but it is a new exception object, so its own stack names the rethrow site while the
+    /// provider's original failure stays in <see cref="Exception.InnerException"/>.
+    /// </remarks>
     internal OutboxPublishException WithAcceptedBefore(ulong sent)
-        => new(Describe(Items.Count, sent), sent, Items, InnerException);
+        => new(Describe(_items.Length, sent), sent, _items, InnerException);
 
     /// <summary>The error message of the failing chunk. Shared with the publisher's throw path.</summary>
     internal static string Describe(int failedCount, ulong sent)
