@@ -58,7 +58,32 @@ services.AddSaPostgreSqlDataSource(b => b
 var dataSource = serviceProvider.GetRequiredService<IPgDataSource>();
 ```
 
-Единственная опция — `ConnectionString`. Пулинг, таймауты и search path настраиваются внутри самой строки (например, `Host=…;Minimum Pool Size=5;Maximum Pool Size=100;Search Path=storage;Timeout=15`).
+Основная опция — `ConnectionString`: пулинг, таймаут установки соединения и search path настраиваются внутри самой строки (например, `Host=…;Minimum Pool Size=5;Maximum Pool Size=100;Search Path=storage;Timeout=15`).
+
+`ApplicationName` — отдельная опция, а не только ключ `Application Name` внутри строки: имя можно положить в конфигурацию рядом со строкой и перекрыть им значение из строки.
+
+```csharp
+services.AddSaPostgreSqlDataSource(b => b
+    .Options(ob => ob.Configure(o =>
+    {
+        o.ConnectionString = "Host=db;Database=mydb;Username=usr;Password=pwd";
+        o.ApplicationName = "orders-api";
+    })));
+
+// appsettings.json:
+// { "Postgres": { "ConnectionString": "Host=…", "ApplicationName": "orders-api" } }
+```
+
+Значение попадает в `application_name` (`pg_stat_activity`, `current_setting('application_name')`). `null` или пробелы оставляют строку подключения нетронутой — действует ключ `Application Name` (или дефолт Npgsql); непустое значение перекрывает этот ключ, а остальные параметры — пулинг, таймаут установки соединения, `Search Path` — сохраняются. Когда `ConnectionString` пуст и data source заимствует `NpgsqlDataSource` из DI, опция не применяется: пул принадлежит его регистрации, поэтому имя задаётся там (`AddNpgsqlDataSource(cs, b => b.ConnectionStringBuilder.ApplicationName = "…")`).
+
+`CommandTimeout` — таймаут выполнения одной команды в секундах, то есть ключ `Command Timeout` строки. `null` оставляет ключ (или дефолт Npgsql — 30 секунд) как есть, `0` — без ограничения:
+
+```csharp
+o.CommandTimeout = 180;             // код
+// { "Postgres": { "CommandTimeout": 180 } }  — конфигурация
+```
+
+Таймаут действует на все команды этого источника; таймаут установки соединения и ожидания пула — по-прежнему ключ `Timeout` в строке (15 секунд по умолчанию). Отрицательное значение падает на валидации при первом resolve, а к заимствованному `NpgsqlDataSource` опция, как и `ApplicationName`, не применяется.
 
 ### Из секции конфигурации
 

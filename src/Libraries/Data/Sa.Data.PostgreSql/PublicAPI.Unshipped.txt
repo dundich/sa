@@ -1,1 +1,5 @@
 #nullable enable
+Sa.Data.PostgreSql.PgDataSourceOptions.ApplicationName.get -> string?
+Sa.Data.PostgreSql.PgDataSourceOptions.ApplicationName.set -> void
+Sa.Data.PostgreSql.PgDataSourceOptions.CommandTimeout.get -> int?
+Sa.Data.PostgreSql.PgDataSourceOptions.CommandTimeout.set -> void

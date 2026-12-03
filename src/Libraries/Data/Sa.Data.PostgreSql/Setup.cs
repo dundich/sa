@@ -193,7 +193,7 @@ public static class Setup
 
         if (!string.IsNullOrWhiteSpace(options.ConnectionString))
         {
-            return new PgDataSource(options.ConnectionString);
+            return new PgDataSource(ApplyOverrides(options));
         }
 
         var borrowed = key.Length == 0
@@ -211,6 +211,32 @@ public static class Setup
         }
 
         return new PgDataSource(borrowed);
+    }
+
+    // The explicit options win over the matching keys in the connection string, and null (the
+    // normalised "not set") leaves the string untouched, so "absent" and "set in the string"
+    // behave identically. Rebuilding through NpgsqlConnectionStringBuilder keeps every other
+    // keyword (pooling, connect Timeout, Search Path) exactly as it was.
+    private static string ApplyOverrides(PgDataSourceOptions options)
+    {
+        if (options.ApplicationName is null && options.CommandTimeout is null)
+        {
+            return options.ConnectionString;
+        }
+
+        var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString);
+
+        if (options.ApplicationName is not null)
+        {
+            builder.ApplicationName = options.ApplicationName;
+        }
+
+        if (options.CommandTimeout is { } commandTimeout)
+        {
+            builder.CommandTimeout = commandTimeout;
+        }
+
+        return builder.ConnectionString;
     }
 }
 

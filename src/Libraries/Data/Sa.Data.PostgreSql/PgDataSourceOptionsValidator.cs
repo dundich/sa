@@ -34,6 +34,14 @@ internal sealed class PgDataSourceOptionsValidator : IValidateOptions<PgDataSour
             return ValidateOptionsResult.Skip;
         }
 
+        // Проверяется до ветки «пустая строка»: отрицательный таймаут — ошибка сама по себе,
+        // независимо от того, откуда берётся пул. 0 допустим — это «без ограничения» у Npgsql.
+        if (options.CommandTimeout is < 0)
+        {
+            return ValidateOptionsResult.Fail(
+                "PgDataSourceOptions:CommandTimeout cannot be negative (0 means no limit).");
+        }
+
         if (string.IsNullOrWhiteSpace(options.ConnectionString))
         {
             // IsService/IsKeyedService проверяют *наличие* регистрации любого lifetime, не

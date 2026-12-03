@@ -66,7 +66,32 @@ services.AddSaPostgreSqlDataSource(b => b
 var dataSource = serviceProvider.GetRequiredService<IPgDataSource>();
 ```
 
-The only option is `ConnectionString`. Pooling, timeout, and search path are configured inside the string itself (e.g. `Host=…;Minimum Pool Size=5;Maximum Pool Size=100;Search Path=storage;Timeout=15`).
+The connection string is the main option. Pooling, the connect timeout, and search path are configured inside the string itself (e.g. `Host=…;Minimum Pool Size=5;Maximum Pool Size=100;Search Path=storage;Timeout=15`).
+
+`ApplicationName` is a separate option rather than only the `Application Name` keyword inside the string, so the name can sit next to the string in configuration and override what the string carries:
+
+```csharp
+services.AddSaPostgreSqlDataSource(b => b
+    .Options(ob => ob.Configure(o =>
+    {
+        o.ConnectionString = "Host=db;Database=mydb;Username=usr;Password=pwd";
+        o.ApplicationName = "orders-api";
+    })));
+
+// appsettings.json:
+// { "Postgres": { "ConnectionString": "Host=…", "ApplicationName": "orders-api" } }
+```
+
+The value becomes `application_name` in `pg_stat_activity` / `current_setting('application_name')`. `null` or whitespace leaves the connection string untouched, so the `Application Name` keyword (or the Npgsql default) still applies; a non-empty value overrides that keyword while every other keyword — pooling, connect timeout, `Search Path` — is preserved. When `ConnectionString` is empty and the source borrows an `NpgsqlDataSource` from DI, the option is ignored: the pool belongs to that registration, so set the name there (`AddNpgsqlDataSource(cs, b => b.ConnectionStringBuilder.ApplicationName = "…")`).
+
+`CommandTimeout` is the per-command timeout in seconds — the string's `Command Timeout` keyword. `null` leaves the keyword (or the Npgsql default of 30 seconds) in place, `0` means no limit:
+
+```csharp
+o.CommandTimeout = 180;             // code
+// { "Postgres": { "CommandTimeout": 180 } }  — configuration
+```
+
+It covers every command on the source; the connect/pool-wait timeout is still `Timeout` in the connection string (15 seconds by default). A negative value fails validation on the first resolve, and, like `ApplicationName`, the option does not apply to a borrowed `NpgsqlDataSource`.
 
 ### From a configuration section
 
