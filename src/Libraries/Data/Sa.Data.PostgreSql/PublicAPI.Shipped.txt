@@ -50,3 +50,7 @@ Sa.Data.PostgreSql.PgTransaction.Transaction.get -> Npgsql.NpgsqlTransaction!
 Sa.Data.PostgreSql.PgTransaction.CommitAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Sa.Data.PostgreSql.PgTransaction.RollbackAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Sa.Data.PostgreSql.PgTransaction.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Sa.Data.PostgreSql.PgDataSourceOptions.ApplicationName.get -> string?
+Sa.Data.PostgreSql.PgDataSourceOptions.ApplicationName.set -> void
+Sa.Data.PostgreSql.PgDataSourceOptions.CommandTimeout.get -> int?
+Sa.Data.PostgreSql.PgDataSourceOptions.CommandTimeout.set -> void

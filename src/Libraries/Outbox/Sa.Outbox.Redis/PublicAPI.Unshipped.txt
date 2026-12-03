@@ -1,3 +1,1 @@
 #nullable enable
-Sa.Outbox.Redis.Poison.RedisOutboxPoisonMessage.TraceId.get -> System.Guid
-Sa.Outbox.Redis.Poison.RedisOutboxPoisonMessage.TraceId.init -> void

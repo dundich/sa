@@ -584,3 +584,31 @@ Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.Resumed() -> Sa.Outbox.Delivery
 Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithTag(object! tag) -> Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!
 Sa.Outbox.Delivery.OutboxConsumerSettings.ThrowIfInvalid() -> void
 override Sa.Outbox.Delivery.OutboxConsumerSettings.ToString() -> string!
+Sa.Outbox.Delivery.OutboxDeliveryMessage<TMessage>.TraceId.get -> System.Guid
+Sa.Outbox.Delivery.OutboxDeliveryMessage<TMessage>.TraceId.init -> void
+Sa.Outbox.Exceptions.OutboxPublishException
+Sa.Outbox.Exceptions.OutboxPublishException.Items.get -> System.Collections.Generic.IReadOnlyList<Sa.Outbox.Exceptions.OutboxPublishItem>!
+Sa.Outbox.Exceptions.OutboxPublishException.OutboxPublishException(string! message, ulong sent, System.Collections.Generic.IReadOnlyList<Sa.Outbox.Exceptions.OutboxPublishItem>! items, System.Exception? innerException) -> void
+Sa.Outbox.Exceptions.OutboxPublishException.Sent.get -> ulong
+Sa.Outbox.Exceptions.OutboxPublishItem
+Sa.Outbox.Exceptions.OutboxPublishItem.Deconstruct(out string! PayloadId, out System.Guid TraceId) -> void
+Sa.Outbox.Exceptions.OutboxPublishItem.Equals(Sa.Outbox.Exceptions.OutboxPublishItem other) -> bool
+Sa.Outbox.Exceptions.OutboxPublishItem.OutboxPublishItem() -> void
+Sa.Outbox.Exceptions.OutboxPublishItem.OutboxPublishItem(string! PayloadId, System.Guid TraceId) -> void
+Sa.Outbox.Exceptions.OutboxPublishItem.PayloadId.get -> string!
+Sa.Outbox.Exceptions.OutboxPublishItem.PayloadId.init -> void
+Sa.Outbox.Exceptions.OutboxPublishItem.TraceId.get -> System.Guid
+Sa.Outbox.Exceptions.OutboxPublishItem.TraceId.init -> void
+Sa.Outbox.IdGen.IOutboxIdGenerator
+Sa.Outbox.IdGen.IOutboxIdGenerator.GenId(System.DateTimeOffset timestamp) -> System.Guid
+Sa.Outbox.IOutboxContext.TraceId.get -> System.Guid
+Sa.Outbox.IOutboxBuilder.AddMetadataWithTraceId<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null, System.Func<TMessage, System.Guid>? getTraceId = null) -> Sa.Outbox.IOutboxBuilder!
+Sa.Outbox.IOutboxPublishable.GetTraceId() -> System.Guid
+Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadataWithTraceId<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null, System.Func<TMessage, System.Guid>? getTraceId = null) -> Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder!
+Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.TraceId.get -> System.Guid
+Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.TraceId.init -> void
+~override Sa.Outbox.Exceptions.OutboxPublishItem.Equals(object obj) -> bool
+~override Sa.Outbox.Exceptions.OutboxPublishItem.ToString() -> string
+override Sa.Outbox.Exceptions.OutboxPublishItem.GetHashCode() -> int
+static Sa.Outbox.Exceptions.OutboxPublishItem.operator !=(Sa.Outbox.Exceptions.OutboxPublishItem left, Sa.Outbox.Exceptions.OutboxPublishItem right) -> bool
+static Sa.Outbox.Exceptions.OutboxPublishItem.operator ==(Sa.Outbox.Exceptions.OutboxPublishItem left, Sa.Outbox.Exceptions.OutboxPublishItem right) -> bool

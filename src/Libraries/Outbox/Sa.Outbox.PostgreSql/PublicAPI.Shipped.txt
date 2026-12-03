@@ -32,7 +32,6 @@ const Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.GroupUpdatedAt = "g
 Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings
 Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.PgOutboxCleanupSettings() -> void
 Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions
-Sa.Outbox.PostgreSql.IdGen.IOutboxIdGenerator
 Sa.Outbox.PostgreSql.PgOutboxPublishExtensions
 Sa.Outbox.PostgreSql.Poison.IPgOutboxPoisonHandler
 Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonAction.Default = 0 -> Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonAction
@@ -175,7 +174,6 @@ Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.ExecutionInterval.set
 Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.ExecutionInterval.get -> System.TimeSpan
 Sa.Outbox.PostgreSql.Configuration.PgPollingSettings.UseBudget(System.TimeSpan deliveryBudget) -> Sa.Outbox.PostgreSql.Configuration.PgPollingSettings!
 Sa.Outbox.PostgreSql.Configuration.PgPollingSettings.UseProfile(Sa.Outbox.PostgreSql.Configuration.PgPollingProfile profile = Sa.Outbox.PostgreSql.Configuration.PgPollingProfile.Balanced) -> Sa.Outbox.PostgreSql.Configuration.PgPollingSettings!
-Sa.Outbox.PostgreSql.IdGen.IOutboxIdGenerator.GenId(System.DateTimeOffset timestamp) -> System.Guid
 Sa.Outbox.PostgreSql.Configuration.PgPollingSettings.WithBatchingWindow(System.TimeSpan batchingWindow) -> Sa.Outbox.PostgreSql.Configuration.PgPollingSettings!
 Sa.Outbox.PostgreSql.Configuration.PgPollingSettings.Disable() -> Sa.Outbox.PostgreSql.Configuration.PgPollingSettings!
 Sa.Outbox.PostgreSql.Configuration.PgPollingSettings.WithPerTenantParallelism(int degree) -> Sa.Outbox.PostgreSql.Configuration.PgPollingSettings!
@@ -744,3 +742,13 @@ static Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.operator !=(Sa.Outbox.Pos
 static Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.operator ==(Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry? left, Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry? right) -> bool
 static Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery.operator !=(Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery? left, Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery? right) -> bool
 static Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery.operator ==(Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery? left, Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery? right) -> bool
+const Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.MsgTraceId = "msg_trace_id" -> string!
+const Sa.Outbox.PostgreSql.Tracking.TrackingLimits.MaxRows = 5000 -> int
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgTraceId.get -> string!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgTraceId.set -> void
+Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.TraceId.get -> System.Guid
+Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.TraceId.init -> void
+Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetByTraceIdAsync(System.Guid traceId, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace!>!>
+Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace.TraceId.get -> System.Guid
+Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace.TraceId.init -> void
+Sa.Outbox.PostgreSql.Tracking.TrackingLimits

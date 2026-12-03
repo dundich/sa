@@ -108,3 +108,5 @@ Sa.Outbox.Redis.Configuration.RedisOutboxConsumeSettings.MaxDeliveryAttempts.set
 Sa.Outbox.Redis.Configuration.RedisOutboxKeySettings.StreamKey(int tenantId, string! part, string! payloadType) -> string!
 Sa.Outbox.Redis.Configuration.RedisOutboxKeySettings.TenantsKey() -> string!
 static Sa.Outbox.Redis.Configuration.RedisOutboxConsumeSettings.Defaults.PendingClaimIdle.get -> System.TimeSpan
+Sa.Outbox.Redis.Poison.RedisOutboxPoisonMessage.TraceId.get -> System.Guid
+Sa.Outbox.Redis.Poison.RedisOutboxPoisonMessage.TraceId.init -> void

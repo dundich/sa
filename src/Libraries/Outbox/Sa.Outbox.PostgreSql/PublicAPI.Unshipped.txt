@@ -1,13 +1,1 @@
 #nullable enable
-const Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.MsgTraceId = "msg_trace_id" -> string!
-const Sa.Outbox.PostgreSql.Tracking.TrackingLimits.MaxRows = 5000 -> int
-Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgTraceId.get -> string!
-Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgTraceId.set -> void
-Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.TraceId.get -> System.Guid
-Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.TraceId.init -> void
-Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetByTraceIdAsync(System.Guid traceId, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace!>!>
-Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace.TraceId.get -> System.Guid
-Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace.TraceId.init -> void
-Sa.Outbox.PostgreSql.Tracking.TrackingLimits
-*REMOVED*Sa.Outbox.PostgreSql.IdGen.IOutboxIdGenerator
-*REMOVED*Sa.Outbox.PostgreSql.IdGen.IOutboxIdGenerator.GenId(System.DateTimeOffset timestamp) -> System.Guid
