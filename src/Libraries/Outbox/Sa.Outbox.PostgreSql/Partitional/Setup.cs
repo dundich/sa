@@ -40,7 +40,9 @@ internal static class Setup
                     .AddPostSql(() => $"""
                         {sql.SqlCreateTypeTable}
                         {sql.SqlAddMsgSeqColumnToMsgTable}
+                        {sql.SqlAddTraceIdColumnToMsgTable}
                         {sql.SqlCreateMsgCursorIndex}
+                        {sql.SqlCreateMsgTraceIndex}
                         """)
                 ;
 

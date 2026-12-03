@@ -1,8 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Outbox.Delivery;
+using Sa.Outbox.IdGen;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Configuration;
-using Sa.Outbox.PostgreSql.IdGen;
 using Sa.Outbox.Publication;
 using Sa.Schedule;
 
@@ -60,8 +60,9 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
 
         public Fixture() : base()
         {
-            // Registered after the base ctor ran AddSaOutboxUsingPostgreSql, whose IdGen setup
-            // does RemoveAll+AddSingleton — the last registration wins, so this replaces it.
+            // The core registers the default generator with TryAdd in the base ctor; a plain
+            // AddSingleton afterwards wins at resolution time and steers both the trace id and the
+            // provider's msg_id.
             Services.AddSingleton<IOutboxIdGenerator>(IdGen);
 
             Services.AddSaOutbox(builder => builder

@@ -35,6 +35,32 @@ public class InMemoryDeliveryTests
     }
 
     [Fact]
+    public async Task Rent_DeliversThePublishedTraceId()
+    {
+        var clock = new TestClock(InMemoryTestHost.Start);
+        using ServiceProvider provider = InMemoryTestHost.Build(clock: clock);
+
+        Guid traceId = Guid.CreateVersion7();
+
+        await provider.Writer().InsertBulk(
+            new Sa.Outbox.PlugServices.OutboxMessageBatch<TestMessage>(
+                new[]
+                {
+                    new Sa.Outbox.PlugServices.OutboxMessageBatchItem<TestMessage>("id-0", new TestMessage("traced"))
+                    {
+                        TraceId = traceId,
+                    },
+                },
+                new OutboxPartInfo(1, "root", clock.Now)),
+            TestToken);
+
+        IOutboxContextOperations<TestMessage>[] buffer = InMemoryTestHost.RentBuffer<TestMessage>(1);
+        Assert.Equal(1, await RentAsync(provider, clock, buffer, "tx-1"));
+
+        Assert.Equal(traceId, buffer[0].TraceId);
+    }
+
+    [Fact]
     public async Task Return_Retry_HonoursTheDelayAndAdvancesTheAttempt()
     {
         var clock = new TestClock(InMemoryTestHost.Start);

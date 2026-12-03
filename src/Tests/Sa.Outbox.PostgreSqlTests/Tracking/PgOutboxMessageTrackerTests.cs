@@ -22,6 +22,10 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
 
     private static readonly PermanentException s_permanent = new("boom");
 
+    /// <summary>What each consumed message saw as <see cref="IOutboxContext.TraceId"/>.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> s_seenTraceIds
+        = new(StringComparer.Ordinal);
+
     private sealed class PermanentException(string message) : Exception(message);
 
     private enum PlanKind
@@ -83,6 +87,8 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         {
             foreach (IOutboxContextOperations<TestMessage> message in messages.Span)
             {
+                s_seenTraceIds[message.Payload.PayloadId] = message.TraceId;
+
                 if (Plans.TryGet(message.Payload.PayloadId, out Plan plan))
                 {
                     plan.Apply(message);
@@ -117,7 +123,10 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
                     .WithTenants((_, tenants) => tenants.WithTenantIds(TenantId))
                     // TestMessage is not IOutboxPublishable, so without this every row would carry an
                     // empty msg_payload_id and the tracker would have nothing to look up.
-                    .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>("status", m => m.PayloadId))
+                    .WithMetadata((_, metadata) => metadata.AddMetadataWithTraceId<TestMessage>(
+                        "status",
+                        m => m.PayloadId,
+                        m => m.TraceId))
                     .WithDeliveries(deliveries =>
                     {
                         foreach (string group in Groups.All)
@@ -155,12 +164,18 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
 
     private static string PayloadId(string test) => $"{test}_{Guid.NewGuid():N}";
 
-    private async Task PublishAsync(string payloadId)
+    private async Task PublishAsync(string payloadId, Guid traceId = default)
     {
         ulong published = await fixture.ServiceProvider
             .GetRequiredService<IOutboxMessagePublisher>()
             .Publish(
-                [new TestMessage { PayloadId = payloadId, Content = payloadId, TenantId = TenantId }],
+                [new TestMessage
+                {
+                    PayloadId = payloadId,
+                    Content = payloadId,
+                    TenantId = TenantId,
+                    TraceId = traceId,
+                }],
                 m => m.TenantId,
                 Ct);
 
@@ -259,6 +274,33 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         Assert.Equal(trace.MessageId, byId.MessageId);
         Assert.Equal(trace.MsgSeq, byId.MsgSeq);
         Assert.Equal(payloadId, byId.PayloadId);
+    }
+
+    [Fact]
+    public async Task GetByTraceId_AfterOk_ReturnsTheSameMessageAndTheConsumerSeesTheId()
+    {
+        string payloadId = PayloadId(nameof(GetByTraceId_AfterOk_ReturnsTheSameMessageAndTheConsumerSeesTheId));
+        Guid traceId = Guid.CreateVersion7();
+
+        await DrainAsync();
+        Plans.Set(payloadId, new Plan(PlanKind.Ok, TimeSpan.Zero));
+        await PublishAsync(payloadId, traceId);
+
+        Assert.Equal(1L, await ProcessAsync(Groups.Ok));
+
+        PgOutboxMessageTrace trace = Assert.Single(
+            await Tracker.GetByTraceIdAsync(traceId, TenantId, cancellationToken: Ct));
+
+        Assert.Equal(traceId, trace.TraceId);
+        Assert.Equal(payloadId, trace.PayloadId);
+        Assert.Equal(DeliveryStatusCode.Ok, Assert.Single(trace.Deliveries).StatusCode);
+
+        // The delivery path reads the same column: the consumer must see the publishing-side id.
+        Assert.Equal(traceId, s_seenTraceIds[payloadId]);
+
+        // The zero GUID is the "no trace id" value, not a wildcard.
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await Tracker.GetByTraceIdAsync(Guid.Empty, TenantId, cancellationToken: Ct));
     }
 
     [Fact]
@@ -537,6 +579,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
             MessageId = Guid.NewGuid(),
             MsgSeq = 1,
             PayloadId = "payload",
+            TraceId = Guid.NewGuid(),
             TenantId = TenantId,
             Part = "part",
             CreatedAt = DateTimeOffset.UtcNow,

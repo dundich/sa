@@ -76,12 +76,14 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
 
         fixture.Handler.Reset();
 
+        Guid traceId = Guid.CreateVersion7();
+
         try
         {
             Settings.ConsumeSettings.PendingClaimIdle = TimeSpan.FromMilliseconds(50);
             Settings.ConsumeSettings.MaxDeliveryAttempts = 1;
 
-            await Publisher.Publish([new TestMessage("poison")], tenant, ct);
+            await Publisher.Publish([new TestMessage("poison", TraceId: traceId)], tenant, ct);
 
             OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "poison-handler-group");
             IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
@@ -98,6 +100,7 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
             RedisOutboxPoisonMessage message = Assert.Single(fixture.Handler.Messages);
 
             Assert.Equal("poison", message.PayloadId);
+            Assert.Equal(traceId, message.TraceId);
             Assert.Equal(tenant, message.TenantId);
             Assert.Equal(filter.ConsumerGroupId, message.ConsumerGroup);
             Assert.Equal(filter.Part, message.Part);
@@ -126,7 +129,9 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
 
         fixture.Handler.Reset();
 
-        await Publisher.Publish([new TestMessage("broken", 42)], tenant, ct);
+        Guid traceId = Guid.CreateVersion7();
+
+        await Publisher.Publish([new TestMessage("broken", 42, traceId)], tenant, ct);
 
         OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "permanent-handler-group");
         IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
@@ -139,6 +144,7 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
         RedisOutboxPoisonMessage message = Assert.Single(fixture.Handler.Messages);
 
         Assert.Equal("broken", message.PayloadId);
+        Assert.Equal(traceId, message.TraceId);
         Assert.Equal(DeliveryStatusCode.Error, message.StatusCode);
         Assert.Equal("permanent", message.StatusMessage);
         Assert.NotNull(message.Exception);

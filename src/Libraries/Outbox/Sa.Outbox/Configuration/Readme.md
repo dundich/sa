@@ -191,6 +191,23 @@ default provider also exposes them unkeyed. Several calls for one scope compose 
 order — each receives the previous result — while a repeated `AddSaOutbox` for the same scope
 replaces the callbacks it recorded before instead of applying them twice.
 
+### Publication failures
+
+A storage failure surfaces as `Sa.Outbox.Exceptions.OutboxPublishException`. It exposes `Sent` (how
+many messages were **accepted** before the failing chunk) and `Items` (the payload id and trace id of
+each message in that chunk). A retry keeps the same trace id only when the caller supplied it; an id
+the outbox generated is reported for correlation and idempotency but cannot be fed back through
+`Publish`. `Sent` and `Items` are best effort, not an exact ledger: chunks before the failing one stay
+accepted, and a provider that writes before its own bookkeeping — Redis appends the stream entries
+before updating the tenant set — may already have stored part of the reported chunk. Retrying is
+therefore at-least-once and must be idempotent on the payload id. Publishing inside a caller-supplied
+transaction changes what `Sent` means: nothing is committed until that transaction commits, so the
+earlier chunks roll back with it. Cancellation, argument errors and an unsupported publish context are
+not wrapped and reach the caller unchanged; every other exception, including an unexpected provider
+failure, is treated as a storage failure so the failing chunk is never lost. The tenant-grouping
+overloads (`Publish(messages, getTenantId)` and the `IOutboxPublishable` one) publish one tenant at a
+time, but a failure in a later group still reports everything the earlier groups accepted in `Sent`.
+
 ---
 
 ## Serialization
@@ -276,7 +293,20 @@ options.AddMetadata<MyMessage>(partName: "orders", getPayloadId: m => m.Id);
 
 // Option 2: derive from IOutboxPublishable
 options.AddMetadata<MyMessage>();
+
+// Option 3: also supply a per-message trace id
+options.AddMetadataWithTraceId<MyMessage>(
+    partName: "orders",
+    getPayloadId: m => m.Id,
+    getTraceId: m => m.TraceId);
 ```
+
+`trace_id` identifies one message end to end. It is resolved per message from `getTraceId`, then
+from `IOutboxPublishable.GetTraceId()`; a message that supplies neither gets a v7 `Guid` generated at
+publish time. A caller that needs the id later must supply its own — `Publish` returns the message
+count, not the generated ids. The id is persisted with the message, exposed as
+`IOutboxContext.TraceId` during delivery, and can be looked up with
+`IPgOutboxMessageTracker.GetByTraceIdAsync` in the PostgreSQL provider.
 
 Both `class` and `struct` payloads are accepted. For a value type, register its metadata
 (`AddMetadata<T>()` when it implements `IOutboxPublishable`, or `AddMetadata<T>(partName, getter)`)

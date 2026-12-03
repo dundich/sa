@@ -88,7 +88,10 @@ internal sealed class StartDeliveryCommand(
             Payload: payload,
             PartInfo: outboxPart,
             DeliveryInfo: deliveryInfo,
-            RentToken: new OutboxRentToken(deliveryInfo.TaskId, deliveryInfo.DeliveryId));
+            RentToken: new OutboxRentToken(deliveryInfo.TaskId, deliveryInfo.DeliveryId))
+        {
+            TraceId = NpgsqlOutboxReader.MsgReader.GetTraceId(reader, in msgOrdinals),
+        };
     }
 
     private static OutboxPartInfo ReadOutboxMsgPart(NpgsqlDataReader reader, in NpgsqlOutboxReader.TaskQueueReader.Ordinals o, int tenantId)

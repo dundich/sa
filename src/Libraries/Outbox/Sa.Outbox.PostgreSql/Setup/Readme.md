@@ -304,9 +304,9 @@ object storage, or raise an alert — register `IPgOutboxPoisonHandler`:
 )
 ```
 
-The handler receives `PgOutboxPoisonMessage`: `OutboxId`, `TaskId`, `PayloadId`, `PayloadType`,
-`ConsumerGroup`, `TenantId`, `Part`, `Attempt`, `StatusCode`, `StatusMessage`, `Exception`, and the
-payload serialized with the core `IOutboxMessageSerializer`.
+The handler receives `PgOutboxPoisonMessage`: `OutboxId`, `TaskId`, `PayloadId`, `TraceId`,
+`PayloadType`, `ConsumerGroup`, `TenantId`, `Part`, `Attempt`, `StatusCode`, `StatusMessage`,
+`Exception`, and the payload serialized with the core `IOutboxMessageSerializer`.
 
 It is called for every `Error`/`Error5xx` and for `MaximumAttemptsError`, **before** the task is
 finalized, and its return value selects the strategy:

@@ -24,6 +24,17 @@ public sealed record PgOutboxMessageTrace
     /// <summary>The caller-supplied payload id (<c>msg_payload_id</c>). Not unique.</summary>
     public required string PayloadId { get; init; }
 
+    /// <summary>
+    /// The per-message trace id (<c>msg_trace_id</c>): the caller-supplied id or the v7 UUID the
+    /// outbox generated at publish time. Not unique. <see cref="Guid.Empty"/> for a row written
+    /// before the trace-id schema upgrade.
+    /// </summary>
+    /// <remarks>
+    /// Not <c>required</c>: the member was added after the record shipped, and a constructor that
+    /// does not set it stays source-compatible instead of failing to compile.
+    /// </remarks>
+    public Guid TraceId { get; init; }
+
     /// <summary>The tenant that owns the message.</summary>
     public required int TenantId { get; init; }
 

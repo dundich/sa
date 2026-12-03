@@ -154,6 +154,13 @@ runtime-управление — в отдельном документе: [Conf
   и регистрирует их через `AddOutboxProvider` с дескриптором (имя + возможности).
 - Единая стратегия сериализации: `IOutboxMessageSerializer` и JSON-fallback живут в ядре, поэтому
   один и тот же сериализатор используют все провайдеры (см. *Сериализация* выше).
+- Единый генератор идентификаторов: `Sa.Outbox.IdGen.IOutboxIdGenerator` (по умолчанию UUID v7;
+  в 0.22 перенесён сюда из `Sa.Outbox.PostgreSql.IdGen`) регистрируется ядром и используется
+  дважды — публикатор вызывает его, чтобы проставить trace id, когда вызывающий передал `Guid.Empty`,
+  а провайдер — для identity сообщения в хранилище (в PostgreSQL это `msg_id`). Это два отдельных
+  вызова, поэтому значения различаются; зарегистрируйте свой генератор в любом месте контейнера
+  (дефолтный добавляется только если регистрации нет, а более поздняя регистрация всё равно
+  выигрывает), чтобы изменить оба, но сохраняйте уникальность и временной порядок.
 - У постоянных (permanent) исходов есть терминальный путь и подключаемый обработчик
   (`IPgOutboxPoisonHandler` / `IRedisOutboxPoisonHandler`).
 
@@ -235,9 +242,9 @@ services.AddOutboxProvider(
 >
 > **Форма для провайдеров (0.18).** У `IOutboxBulkWriter` ровно один абстрактный метод — batch с
 > общей part-информацией и без обёрток на сообщение; прежние per-message перегрузки удалены.
-> `OutboxDeliveryMessage<T>` — плоская запись (`PayloadId`, `Payload`, `PartInfo`, `DeliveryInfo`) с
-> явным `RentToken`, который провайдер получает обратно в `IOutboxContext.RentToken`. Подробности и
-> миграция — в [`PlugServices/Readme-ru.md`](PlugServices/Readme-ru.md).
+> `OutboxDeliveryMessage<T>` — плоская запись (`PayloadId`, `Payload`, `PartInfo`, `DeliveryInfo`,
+> `TraceId`) с явным `RentToken`, который провайдер получает обратно в `IOutboxContext.RentToken`.
+> Подробности и миграция — в [`PlugServices/Readme-ru.md`](PlugServices/Readme-ru.md).
 
 ### Как сохранить payload после вызова
 

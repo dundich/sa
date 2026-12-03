@@ -8,7 +8,16 @@ namespace Sa.Outbox.PlugServices;
 /// <typeparam name="TMessage">The type of the payload.</typeparam>
 public readonly record struct OutboxMessageBatchItem<TMessage>(
     string PayloadId,
-    TMessage Payload);
+    TMessage Payload)
+{
+    /// <summary>
+    /// The trace identifier of this message. The publisher fills it from the message metadata, or
+    /// generates a v7 <see cref="Guid"/> when none was supplied, so providers never see an empty id.
+    /// A property rather than a third positional parameter keeps the existing constructor source
+    /// compatible for custom providers.
+    /// </summary>
+    public Guid TraceId { get; init; }
+}
 
 /// <summary>
 /// A publish batch with one shared <see cref="PartInfo"/>. Every message of a publish call has

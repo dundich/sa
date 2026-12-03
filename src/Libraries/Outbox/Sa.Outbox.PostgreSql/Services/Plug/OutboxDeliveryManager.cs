@@ -131,6 +131,7 @@ internal sealed partial class OutboxDeliveryManager(
                 OutboxId = context.OutboxId,
                 TaskId = context.DeliveryInfo.TaskId,
                 PayloadId = context.PayloadId,
+                TraceId = context.TraceId,
                 PayloadType = typeof(TMessage).FullName ?? typeof(TMessage).Name,
                 ConsumerGroup = context.DeliveryInfo.PartInfo.Part,
                 TenantId = context.PartInfo.TenantId,

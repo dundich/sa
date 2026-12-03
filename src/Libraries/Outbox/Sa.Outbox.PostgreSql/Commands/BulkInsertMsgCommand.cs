@@ -1,8 +1,8 @@
 using Npgsql;
 using NpgsqlTypes;
 using Sa.Data.PostgreSql;
+using Sa.Outbox.IdGen;
 using Sa.Outbox.PlugServices;
-using Sa.Outbox.PostgreSql.IdGen;
 using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.TypeResolve;
@@ -148,6 +148,7 @@ internal sealed class BulkInsertMsgCommand(
     ///     ,tenant_id
     ///     ,msg_part
     ///     ,msg_payload_id
+    ///     ,msg_trace_id
     ///     ,msg_payload_type
     ///     ,msg_payload
     ///     ,msg_payload_size
@@ -169,7 +170,7 @@ internal sealed class BulkInsertMsgCommand(
 
         foreach (OutboxMessageBatchItem<TMessage> row in batch.Messages.Span)
         {
-            WriteRow(writer, payloadTypeCode, row.PayloadId, row.Payload, partInfo, stream);
+            WriteRow(writer, payloadTypeCode, row.PayloadId, row.TraceId, row.Payload, partInfo, stream);
         }
     }
 
@@ -177,6 +178,7 @@ internal sealed class BulkInsertMsgCommand(
         NpgsqlBinaryImporter writer,
         long payloadTypeCode,
         string payloadId,
+        Guid traceId,
         TMessage payload,
         OutboxPartInfo partInfo,
         PooledMemoryStream stream)
@@ -193,6 +195,8 @@ internal sealed class BulkInsertMsgCommand(
         writer.Write(partInfo.Part, NpgsqlDbType.Text);
         // payload_id
         writer.Write(payloadId, NpgsqlDbType.Text);
+        // trace_id
+        writer.Write(traceId, NpgsqlDbType.Uuid);
         // payload_type
         writer.Write(payloadTypeCode, NpgsqlDbType.Bigint);
         // payload

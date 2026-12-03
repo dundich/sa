@@ -45,6 +45,7 @@ All templates are built at construction time using column/table names resolved f
 | `SqlLoadConsumerGroup` | Bulk-inserts tasks from the message table into the task queue, returning copied-row count plus the max `msg_seq` of the inserted rows — the new consumption cursor (C2). ORDER BY / WHERE / RETURNING all live on `msg_seq`, never on the v7 id |
 | `SqlResolveMsgIdFloor` / `SqlResolveDateFloor` | Legacy floor translation (C2): turn a v7-id or date `WithMinOffset` floor into the exclusive `msg_seq` boundary — `MAX(msg_seq)` of messages that still sort below the floor, 0 when none. Cached per (consumer group, tenant) by the loader |
 | `SqlAddMsgSeqColumnToMsgTable` / `SqlAddMsgSeqColumnToTaskTable` / `SqlAddGroupOffsetSeqColumnToOffsetTable` | Idempotent C14-style upgrade hooks (`ADD COLUMN IF NOT EXISTS`, run from the Partitional post-hook on every migration pass): bring an existing deployment's schema up to the C2 shape. They only touch the schema — backfilling cursor values on a populated DB stays a recorded manual step |
+| `SqlAddTraceIdColumnToMsgTable` / `SqlCreateMsgTraceIndex` | Same idempotent upgrade pair for `msg_trace_id`: adds the column to an existing message table and creates the trace-id index on the partition root. Run by the Partitional post-hook; upgrade an existing database with a migration pass before new binaries write or read messages |
 
 ### Dynamic templates (generated per-call)
 

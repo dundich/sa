@@ -24,6 +24,12 @@ public sealed record RedisOutboxPoisonMessage
     public Guid OutboxId { get; init; }
     /// <summary>PayloadId.</summary>
     public required string PayloadId { get; init; }
+    /// <summary>
+    /// The per-message trace id, the same value the publish side supplied (or the outbox generated)
+    /// and the consumer saw as <see cref="IOutboxContext.TraceId"/>. <see cref="Guid.Empty"/> for an
+    /// entry written before the trace field existed.
+    /// </summary>
+    public Guid TraceId { get; init; }
     /// <summary>PayloadType.</summary>
     public required string PayloadType { get; init; }
     /// <summary>ConsumerGroup.</summary>

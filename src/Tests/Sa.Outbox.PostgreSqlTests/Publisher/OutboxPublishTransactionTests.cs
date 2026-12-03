@@ -1,5 +1,6 @@
 using Npgsql;
 using Sa.Data.PostgreSql;
+using Sa.Outbox.Exceptions;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Publication;
 using Sa.Outbox.Publication;
@@ -91,10 +92,14 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
         await using NpgsqlConnection conn = await NpgsqlDataSource.Create(builder.ConnectionString).OpenConnectionAsync(Ct);
         await using NpgsqlTransaction tx = await conn.BeginTransactionAsync(Ct);
 
-        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+        OutboxPublishException ex = await Assert.ThrowsAsync<OutboxPublishException>(
             () => Publisher.Publish([Msg(110)], tenantId: 110, tx, Ct).AsTask());
 
-        Assert.Contains("different database", ex.Message, StringComparison.OrdinalIgnoreCase);
+        InvalidOperationException inner = Assert.IsType<InvalidOperationException>(ex.InnerException);
+        Assert.Contains("different database", inner.Message, StringComparison.Ordinal);
+
+        // The failed chunk is still reported, so the caller can retry it against the right database.
+        Assert.NotEqual(Guid.Empty, Assert.Single(ex.Items).TraceId);
     }
 
     [Fact]

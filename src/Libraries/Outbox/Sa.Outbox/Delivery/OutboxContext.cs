@@ -47,6 +47,7 @@ internal sealed class OutboxContext<TMessage> : IOutboxContextOperations<TMessag
 
     public Guid OutboxId => _delivery.OutboxId;
     public string PayloadId => _delivery.PayloadId;
+    public Guid TraceId => _delivery.TraceId;
     public TMessage Payload => _delivery.Payload;
     public OutboxPartInfo PartInfo => _delivery.PartInfo;
     public OutboxTaskDeliveryInfo DeliveryInfo => _delivery.DeliveryInfo;

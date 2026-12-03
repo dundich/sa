@@ -92,6 +92,9 @@ internal sealed class InMemoryOutboxDeliveryManager(
                 LastErrorId: 0,
                 Status: default,
                 PartInfo: new OutboxPartInfo(record.TenantId, filter.ConsumerGroupId, filter.NowDate)),
-            RentToken: new OutboxRentToken(record.Id, record.RentGeneration));
+            RentToken: new OutboxRentToken(record.Id, record.RentGeneration))
+        {
+            TraceId = record.TraceId,
+        };
     }
 }

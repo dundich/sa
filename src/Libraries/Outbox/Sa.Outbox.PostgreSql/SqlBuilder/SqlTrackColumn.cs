@@ -27,4 +27,7 @@ internal static class SqlTrackColumn
     public const string DeliveredAt = "t_delivered";
     public const string LockExpiresOn = "t_lock";
     public const string ErrorId = "t_error";
+
+    /// <summary>The message's trace id (<c>msg_trace_id</c>), selected last in the projection.</summary>
+    public const string TraceId = "m_trace";
 }

@@ -196,6 +196,28 @@ public class SqlOutboxBuilderTests
         var sql = ExecutableSql(Create().SqlBulkMsgCopy);
 
         Assert.DoesNotContain("msg_seq", sql, StringComparison.Ordinal);
+        Assert.Contains("msg_trace_id", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MessageFields_IncludeMsgTraceId()
+    {
+        var sql = ExecutableSql(string.Join('\n', new PgOutboxTableSettings().Message.Fields.All()));
+
+        Assert.Contains("msg_trace_id UUID NOT NULL", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Upgrade_AddsTraceIdColumnAndIndexIdempotently()
+    {
+        // Same add-post-sql hook as msg_seq: an existing deployment gains the column on the next
+        // migration pass, a fresh database treats both statements as no-ops. The index must not be
+        // UNIQUE — a caller-supplied trace id is not constrained to be unique.
+        var builder = Create();
+
+        Assert.Contains("ADD COLUMN IF NOT EXISTS msg_trace_id UUID NOT NULL", builder.SqlAddTraceIdColumnToMsgTable, StringComparison.Ordinal);
+        Assert.Contains("CREATE INDEX IF NOT EXISTS \"ix_outbox__msg$_trace\"", builder.SqlCreateMsgTraceIndex, StringComparison.Ordinal);
+        Assert.DoesNotContain("UNIQUE", builder.SqlCreateMsgTraceIndex, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -430,11 +452,13 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlTrackMessagesByPayloads), b.SqlTrackMessagesByPayloads),
         (nameof(b.SqlTrackMessagesByPayloadsAndPart), b.SqlTrackMessagesByPayloadsAndPart),
         (nameof(b.SqlTrackMessageById), b.SqlTrackMessageById),
+        (nameof(b.SqlTrackMessagesByTraceId), b.SqlTrackMessagesByTraceId),
         (nameof(b.SqlTrackMessagesByPayloadNoTask), b.SqlTrackMessagesByPayloadNoTask),
         (nameof(b.SqlTrackMessagesByPayloadAndPartNoTask), b.SqlTrackMessagesByPayloadAndPartNoTask),
         (nameof(b.SqlTrackMessagesByPayloadsNoTask), b.SqlTrackMessagesByPayloadsNoTask),
         (nameof(b.SqlTrackMessagesByPayloadsAndPartNoTask), b.SqlTrackMessagesByPayloadsAndPartNoTask),
         (nameof(b.SqlTrackMessageByIdNoTask), b.SqlTrackMessageByIdNoTask),
+        (nameof(b.SqlTrackMessagesByTraceIdNoTask), b.SqlTrackMessagesByTraceIdNoTask),
         (nameof(b.SqlTrackHistory), b.SqlTrackHistory),
         (nameof(b.SqlTrackCounts), b.SqlTrackCounts),
         (nameof(b.SqlTrackSearch), b.SqlTrackSearch),
@@ -477,7 +501,9 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlAddMsgSeqColumnToMsgTable), b.SqlAddMsgSeqColumnToMsgTable),
         (nameof(b.SqlAddMsgSeqColumnToTaskTable), b.SqlAddMsgSeqColumnToTaskTable),
         (nameof(b.SqlAddGroupOffsetSeqColumnToOffsetTable), b.SqlAddGroupOffsetSeqColumnToOffsetTable),
+        (nameof(b.SqlAddTraceIdColumnToMsgTable), b.SqlAddTraceIdColumnToMsgTable),
         (nameof(b.SqlCreateMsgCursorIndex), b.SqlCreateMsgCursorIndex),
+        (nameof(b.SqlCreateMsgTraceIndex), b.SqlCreateMsgTraceIndex),
         (nameof(b.SqlError), b.SqlError(1)),
         (nameof(b.SqlFinishDelivery), b.SqlFinishDelivery(1)),
         .. AllTrackingTemplates(b),

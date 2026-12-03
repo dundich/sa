@@ -280,8 +280,16 @@ public readonly record struct OutboxDeliveryMessage<TMessage>(
     TMessage Payload,
     OutboxPartInfo PartInfo,
     OutboxTaskDeliveryInfo DeliveryInfo,
-    OutboxRentToken RentToken = default);
+    OutboxRentToken RentToken = default)
+{
+    public Guid TraceId { get; init; }
+}
 ```
+
+`TraceId` — per-message id со стороны публикации: значение, заданное вызывающим кодом, или `Guid`
+v7, сгенерированный при публикации. Это `init`-свойство, а не позиционный параметр, чтобы
+существующий вызов конструктора провайдера продолжал компилироваться; провайдер, который его не
+читает, просто сообщает `Guid.Empty`.
 
 - Провайдер заполняет токен при аренде и читает его обратно из `IOutboxContext.RentToken`
   в `ReturnDelivery`/`ExtendDelivery` — без парсинга `OutboxId` и без побочных таблиц.

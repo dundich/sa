@@ -308,6 +308,7 @@ public class ErrorDeliveryGroupingTests
     {
         public Guid OutboxId { get; } = OutboxId;
         public string PayloadId { get; } = PayloadId;
+        public Guid TraceId { get; } = Guid.Empty;
         public OutboxPartInfo PartInfo { get; } = PartInfo;
         public OutboxTaskDeliveryInfo DeliveryInfo { get; } = DeliveryInfo;
         public OutboxRentToken RentToken { get; } = OutboxRentToken.None;

@@ -199,6 +199,13 @@ Sa.Schedule job  (одна на consumer group; Interval / InitialDelay / IdleMa
    упакованный в `Guid`, `TaskId` выводится из той же пары, `Attempt = deliveryCount - 1`, payload
    десериализуется через core-сериализатор `IOutboxMessageSerializer` (`Sa.Outbox.Serialization`; по умолчанию — UTF-8 JSON).
 
+`IOutboxContext.TraceId` читается из поля `x` записи: это id, который передал публикатор (или
+сгенерировал outbox), он стабилен при повторных claim-ах и доставках. У записи, созданной до
+появления поля, он равен `Guid.Empty`. Своего поиска по trace id в Redis нет — в отличие от трекера
+PostgreSQL, провайдер не предоставляет `GetByTraceIdAsync`; после выхода записи из доставки id
+доступен только обработчику «ядовитых» сообщений (`RedisOutboxPoisonMessage.TraceId`) и в теле
+stream через `XRANGE`.
+
 ### Завершение: фиксация исхода
 
 - успех (`Ok`, `Created`, `301`, …) → `XACK`;

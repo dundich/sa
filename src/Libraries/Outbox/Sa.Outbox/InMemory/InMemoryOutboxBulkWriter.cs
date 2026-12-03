@@ -44,6 +44,7 @@ internal sealed class InMemoryOutboxBulkWriter(
                 Part = batch.PartInfo.Part,
                 PayloadType = typeof(TMessage).Name,
                 PayloadId = item.PayloadId,
+                TraceId = item.TraceId,
                 Payload = OutboxPayloadCodec.Serialize(serializer, item.Payload),
                 CreatedAt = batch.PartInfo.CreatedAt,
             });

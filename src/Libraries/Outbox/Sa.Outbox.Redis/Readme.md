@@ -198,6 +198,13 @@ Sa.Schedule job  (one per consumer group, Interval / InitialDelay / IdleMaxInter
    into a `Guid`, `TaskId` is derived from the same pair, `Attempt = deliveryCount - 1`, payload is
    deserialized with the core `IOutboxMessageSerializer` (`Sa.Outbox.Serialization`; the default is UTF-8 JSON).
 
+`IOutboxContext.TraceId` is read from the entry's `x` field: the id the publish side supplied (or
+the outbox generated), stable across reclaims and redeliveries. An entry written before the field
+existed reports `Guid.Empty`. Redis has no trace lookup of its own — unlike the PostgreSQL tracker,
+the provider offers no `GetByTraceIdAsync`; after the entry leaves the delivery path the id is only
+available to the poison handler (`RedisOutboxPoisonMessage.TraceId`) and in the stream body via
+`XRANGE`.
+
 ### Finish: appending the outcome
 
 - success (`Ok`, `Created`, `301`, …) → `XACK`;

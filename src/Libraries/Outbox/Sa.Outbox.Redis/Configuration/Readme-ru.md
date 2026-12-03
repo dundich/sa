@@ -110,10 +110,14 @@ cfg.WithPoisonHandler(sp => new MyPoisonHandler(sp.GetRequiredService<MyStore>()
 public sealed class MyPoisonHandler(MyStore store) : IRedisOutboxPoisonHandler
 {
     public ValueTask Handle(RedisOutboxPoisonMessage message, CancellationToken cancellationToken)
-        => store.Save(message.PayloadId, message.PayloadType, message.StatusCode,
+        => store.Save(message.PayloadId, message.PayloadType, message.TraceId, message.StatusCode,
                       message.Exception, message.Payload, cancellationToken);
 }
 ```
+
+`TraceId` — тот же id, что публикатор записал в сообщение (или сгенерировал) и что consumer видел
+как `IOutboxContext.TraceId`; у записи, созданной до появления поля, он равен `Guid.Empty`. Для Redis
+это единственное место, где id доступен после того, как сообщение перестало доставляться.
 
 Обработчик вызывается **до** `XACK`. Успешный возврат означает «можно подтверждать»; исключение
 оставляет запись pending, и она будет забрана снова — то есть обработка at-least-once, дубликаты

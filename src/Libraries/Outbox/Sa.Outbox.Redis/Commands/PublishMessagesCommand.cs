@@ -43,6 +43,7 @@ internal sealed class PublishMessagesCommand(
             NameValueEntry[] fields =
             [
                 new(RedisOutboxFields.PayloadId, item.PayloadId),
+                new(RedisOutboxFields.TraceId, item.TraceId.ToString("D")),
                 new(RedisOutboxFields.PayloadType, typeName),
                 new(RedisOutboxFields.CreatedAt, createdAt),
                 new(RedisOutboxFields.Payload, OutboxPayloadCodec.Serialize(serializer, item.Payload)),

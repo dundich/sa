@@ -1,6 +1,6 @@
-using Sa.Outbox.PostgreSql.IdGen;
+using Sa.Outbox.IdGen;
 
-namespace Sa.Outbox.PostgreSqlTests.IdGen;
+namespace Sa.Outbox.Tests.IdGen;
 
 public class OutboxIdGeneratorTests
 {

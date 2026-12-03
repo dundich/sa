@@ -23,6 +23,7 @@ internal static class RedisOutboxPoisonMessageFactory
         {
             OutboxId = RedisStreamId.ToOutboxId(entry.Id),
             PayloadId = (string?)entry[RedisOutboxFields.PayloadId] ?? string.Empty,
+            TraceId = RedisStreamEntry.GetTraceId(entry),
             PayloadType = (string?)entry[RedisOutboxFields.PayloadType] ?? filter.PayloadType,
             ConsumerGroup = filter.ConsumerGroupId,
             TenantId = filter.TenantId,
@@ -48,6 +49,7 @@ internal static class RedisOutboxPoisonMessageFactory
         {
             OutboxId = context.OutboxId,
             PayloadId = context.PayloadId,
+            TraceId = context.TraceId,
             PayloadType = typeof(TMessage).FullName ?? typeof(TMessage).Name,
             ConsumerGroup = filter.ConsumerGroupId,
             TenantId = filter.TenantId,

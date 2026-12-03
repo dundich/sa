@@ -17,6 +17,7 @@ public sealed class FakeOutboxContext<TMessage>(
 
     public Guid OutboxId { get; set; } = Guid.NewGuid();
     public string PayloadId { get; set; } = payloadId;
+    public Guid TraceId { get; set; } = Guid.NewGuid();
     public TMessage Payload { get; set; } = default!;
     public OutboxPartInfo PartInfo { get; set; } = new(1, "part-1", DateTimeOffset.UtcNow);
     public OutboxRentToken RentToken { get; set; } = OutboxRentToken.None;

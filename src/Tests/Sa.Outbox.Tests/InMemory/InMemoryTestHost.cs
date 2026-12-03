@@ -38,7 +38,12 @@ internal static class InMemoryTestHost
         OutboxMessageBatchItem<T>[] items = new OutboxMessageBatchItem<T>[payloads.Length];
 
         for (int i = 0; i < payloads.Length; i++)
-            items[i] = new OutboxMessageBatchItem<T>($"id-{i}", payloads[i]);
+        {
+            items[i] = new OutboxMessageBatchItem<T>($"id-{i}", payloads[i])
+            {
+                TraceId = Guid.CreateVersion7(),
+            };
+        }
 
         return new OutboxMessageBatch<T>(items, new OutboxPartInfo(tenantId, part, createdAt ?? Start));
     }

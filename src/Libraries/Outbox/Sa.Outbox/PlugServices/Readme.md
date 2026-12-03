@@ -284,8 +284,16 @@ public readonly record struct OutboxDeliveryMessage<TMessage>(
     TMessage Payload,
     OutboxPartInfo PartInfo,
     OutboxTaskDeliveryInfo DeliveryInfo,
-    OutboxRentToken RentToken = default);
+    OutboxRentToken RentToken = default)
+{
+    public Guid TraceId { get; init; }
+}
 ```
+
+`TraceId` is the per-message id from the publish side: the caller-supplied value or a v7 `Guid`
+generated at publish time. It is an `init` property rather than a positional parameter so an existing
+provider's constructor call still compiles; a provider that does not read it simply reports
+`Guid.Empty`.
 
 - The provider fills the token on rent and reads it back from `IOutboxContext.RentToken` in
   `ReturnDelivery`/`ExtendDelivery` — no parsing of `OutboxId`, no side tables.

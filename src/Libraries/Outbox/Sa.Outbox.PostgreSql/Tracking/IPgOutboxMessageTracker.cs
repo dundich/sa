@@ -126,6 +126,50 @@ public interface IPgOutboxMessageTracker
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Returns every message stored under the given per-message trace id
+    /// (<c>msg_trace_id</c>), each with a state per consumer group.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The trace id is the one the publisher supplied through the message metadata (or
+    /// <see cref="IOutboxPublishable.GetTraceId"/>) at publish time. A caller that supplied the id
+    /// therefore knows it without having to retain <c>msg_id</c>, and can call this method after a
+    /// publish to collect the delivery states.
+    /// </para>
+    /// <para>
+    /// The column is not UNIQUE: publishing the same trace id for two messages returns both, in
+    /// publish order. A message written before the trace-id schema upgrade has the zero GUID and is
+    /// not matched by a generated id.
+    /// </para>
+    /// </remarks>
+    /// <param name="traceId">The trace id to look up. <see cref="Guid.Empty"/> is rejected.</param>
+    /// <param name="tenantId">The tenant the messages belong to; required for partition pruning.</param>
+    /// <param name="fromDate">Start of the data window (inclusive). Defaults to seven days before <paramref name="toDate"/>.</param>
+    /// <param name="toDate">End of the data window (inclusive). Defaults to the current time.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The matching messages, each with its per-group states; empty when none is in the window.</returns>
+    /// <exception cref="ArgumentException"><paramref name="traceId"/> is <see cref="Guid.Empty"/>.</exception>
+    /// <exception cref="InvalidOperationException">The read would return more than
+    /// <see cref="TrackingLimits.MaxRows"/> rows.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The resolved window is empty: <paramref name="fromDate"/>
+    /// (or the default seven-day lookback from <paramref name="toDate"/>) is not earlier than
+    /// <paramref name="toDate"/> (or the current time). The parameter named in the exception is the
+    /// one the caller supplied.</exception>
+    ValueTask<IReadOnlyList<PgOutboxMessageTrace>> GetByTraceIdAsync(
+        Guid traceId,
+        int tenantId,
+        DateTimeOffset? fromDate = null,
+        DateTimeOffset? toDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        // Default implementation keeps a third-party tracker compiling; one that predates the
+        // trace-id schema cannot answer the lookup. The provider's own tracker overrides this.
+        throw new NotSupportedException(
+            "This tracker does not support trace-id lookups. Update to a provider version that "
+            + "implements IPgOutboxMessageTracker.GetByTraceIdAsync.");
+    }
+
+    /// <summary>
     /// Returns the consumer groups the storage has seen for a tenant, with their consumption cursors.
     /// </summary>
     /// <remarks>

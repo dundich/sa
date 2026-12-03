@@ -232,6 +232,10 @@ internal sealed partial class RentDeliveryCommand(
         string payloadId = (string?)entry[RedisOutboxFields.PayloadId] ?? string.Empty;
         long createdAt = (long)entry[RedisOutboxFields.CreatedAt];
 
+        // A stream entry written by an older version has no trace field. The core publisher always
+        // stamps a non-empty id, so Guid.Empty here means exactly that: the entry predates the field.
+        Guid traceId = RedisStreamEntry.GetTraceId(entry);
+
         TMessage payload = OutboxPayloadCodec.Deserialize<TMessage>(serializer, (byte[]?)entry[RedisOutboxFields.Payload] ?? [])
             ?? throw new InvalidOperationException(
                 $"The Redis Outbox entry '{entry.Id}' of type '{typeof(TMessage).FullName}' deserialized to null.");
@@ -260,7 +264,10 @@ internal sealed partial class RentDeliveryCommand(
             Payload: payload,
             PartInfo: partInfo,
             DeliveryInfo: deliveryInfo,
-            RentToken: rentToken);
+            RentToken: rentToken)
+        {
+            TraceId = traceId,
+        };
     }
 
     /// <summary>

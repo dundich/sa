@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 
@@ -13,6 +14,7 @@ internal static class Setup
         string scopeKey = OutboxScope.DefaultKey)
     {
         services.AddMessagesMetadata();
+        services.AddOutboxIdGen();
 
         if (configure != null)
         {
@@ -48,6 +50,7 @@ internal static class Setup
         services.TryAddKeyedSingleton<IOutboxMessagePublisher>(scopeKey, (sp, _) =>
             new OutboxMessagePublisher(
                 sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<IOutboxIdGenerator>(),
                 OutboxProviderResolution.Required<IOutboxBulkWriter>(sp, scopeKey),
                 sp.GetRequiredKeyedService<OutboxPublishSettings>(scopeKey),
                 sp.GetRequiredService<IOutboxMessageMetadataProvider>(),

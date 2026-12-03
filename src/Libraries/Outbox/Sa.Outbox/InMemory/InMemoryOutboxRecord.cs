@@ -27,6 +27,9 @@ internal sealed class InMemoryOutboxRecord
 
     public string PayloadId { get; init; } = string.Empty;
 
+    /// <summary>The per-message trace id, supplied by the publisher or generated at publish time.</summary>
+    public Guid TraceId { get; init; }
+
     public byte[] Payload { get; init; } = [];
 
     public DateTimeOffset CreatedAt { get; init; }

@@ -20,6 +20,16 @@ public interface IOutboxContext
     string PayloadId { get; }
 
     /// <summary>
+    /// Gets the per-message trace identifier. It is the caller-supplied id from the publishing side,
+    /// or a v7 <see cref="Guid"/> the outbox generated when none was supplied.
+    /// </summary>
+    /// <remarks>
+    /// Has a default implementation so an existing provider's context implementation keeps compiling;
+    /// a provider that does not surface the id reports <see cref="Guid.Empty"/>.
+    /// </remarks>
+    Guid TraceId => Guid.Empty;
+
+    /// <summary>
     /// Gets information about the part of the Outbox message being processed.
     /// </summary>
     OutboxPartInfo PartInfo { get; }

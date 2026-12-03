@@ -2,7 +2,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
+using Sa.Outbox.Redis.Commands;
 using Sa.Outbox.Redis.Configuration;
+using Sa.Outbox.Serialization;
 using StackExchange.Redis;
 
 namespace Sa.Outbox.RedisTests;
@@ -33,6 +35,57 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
     }
 
     [Fact]
+    public async Task Publish_WithTraceId_DeliversTheCallerSuppliedTraceId()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+        Guid traceId = Guid.CreateVersion7();
+
+        IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
+        await publisher.Publish([new TestMessage("traced", TraceId: traceId)], tenant, ct);
+
+        OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "trace-group");
+        IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
+
+        int rented = await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct);
+
+        Assert.Equal(1, rented);
+        Assert.Equal(traceId, buffer[0].TraceId);
+    }
+
+    [Fact]
+    public async Task Rent_EntryWrittenBeforeTheTraceField_ReportsEmptyTraceId()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+
+        OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "legacy-group");
+
+        // What a producer of an older version wrote: every field the provider needs except the trace
+        // id. The fallback is the only reason a delivery can report an empty id, so it must be
+        // covered explicitly — an upgraded deployment keeps old entries until retention trims them.
+        IOutboxMessageSerializer serializer = Services.GetRequiredService<IOutboxMessageSerializer>();
+        using var payload = new MemoryStream();
+        serializer.Serialize(payload, new TestMessage("legacy"));
+
+        await Database.StreamAddAsync(
+            StreamKey(tenant, filter),
+            [
+                new NameValueEntry(RedisOutboxFields.PayloadId, "legacy"),
+                new NameValueEntry(RedisOutboxFields.PayloadType, typeof(TestMessage).Name),
+                new NameValueEntry(RedisOutboxFields.CreatedAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
+                new NameValueEntry(RedisOutboxFields.Payload, payload.ToArray()),
+            ]);
+
+        IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
+
+        Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+
+        Assert.Equal("legacy", buffer[0].Payload.PayloadId);
+        Assert.Equal(Guid.Empty, buffer[0].TraceId);
+    }
+
+    [Fact]
     public async Task PublishRentFinish_Success_AcknowledgesMessages()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -52,6 +105,8 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         Assert.Equal(3, rented);
         Assert.Equal(["a", "b", "c"], buffer.Take(rented).Select(m => m.Payload.PayloadId));
         Assert.All(buffer.Take(rented), m => Assert.Equal(0, m.DeliveryInfo.Attempt));
+        Assert.All(buffer.Take(rented), m => Assert.NotEqual(Guid.Empty, m.TraceId));
+        Assert.Equal(rented, buffer.Take(rented).Select(m => m.TraceId).Distinct().Count());
 
         foreach (IOutboxContextOperations<TestMessage> context in buffer.Take(rented))
             context.Ok();

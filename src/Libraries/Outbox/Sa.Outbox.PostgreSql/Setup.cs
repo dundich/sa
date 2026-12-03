@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql.Commands;
 using Sa.Outbox.PostgreSql.Configuration;
-using Sa.Outbox.PostgreSql.IdGen;
 using Sa.Outbox.PostgreSql.Interceptors;
 using Sa.Outbox.PostgreSql.Partitional;
 using Sa.Outbox.PostgreSql.Services;
@@ -56,7 +55,6 @@ public static class Setup
             .AddOutboxSqlBuilder(pg)
             .AddOutboxRepositories(scopeKey)
             .AddOutboxPartitional(scopeKey)
-            .AddOutboxIdGen()
             .AddOutboxCommands(scopeKey)
             .AddOutboxTypeResolver(scopeKey)
             .AddOutboxJobInterceptors(scopeKey)

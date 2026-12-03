@@ -18,4 +18,11 @@ internal static class RedisOutboxFields
 
     /// <summary>Creation instant, Unix milliseconds.</summary>
     public const string CreatedAt = "c";
+
+    /// <summary>
+    /// The per-message trace id, as a <see cref="Guid"/> in its "D" format. Text, not the 16 raw
+    /// bytes, on purpose: an entry is inspected with <c>XRANGE</c> (there is no dead-letter stream),
+    /// and a readable id in that output is worth the ~20 extra bytes per entry.
+    /// </summary>
+    public const string TraceId = "x";
 }

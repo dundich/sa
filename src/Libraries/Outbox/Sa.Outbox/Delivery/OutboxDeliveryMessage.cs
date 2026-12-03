@@ -35,4 +35,12 @@ public readonly record struct OutboxDeliveryMessage<TMessage>(
     TMessage Payload,
     OutboxPartInfo PartInfo,
     OutboxTaskDeliveryInfo DeliveryInfo,
-    OutboxRentToken RentToken = default);
+    OutboxRentToken RentToken = default)
+{
+    /// <summary>
+    /// The per-message trace id: the caller-supplied id from the publishing side, or a v7
+    /// <see cref="Guid"/> the outbox generated when none was supplied. An init property rather than a
+    /// positional parameter keeps the existing constructor source compatible for custom providers.
+    /// </summary>
+    public Guid TraceId { get; init; }
+}

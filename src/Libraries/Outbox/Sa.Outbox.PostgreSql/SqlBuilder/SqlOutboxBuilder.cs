@@ -34,6 +34,7 @@ COPY {settings.GetQualifiedMsgTableName()} (
   {settings.Message.Fields.TenantId},
   {settings.Message.Fields.MsgPart},
   {settings.Message.Fields.MsgPayloadId},
+  {settings.Message.Fields.MsgTraceId},
   {settings.Message.Fields.MsgPayloadType},
   {settings.Message.Fields.MsgPayload},
   {settings.Message.Fields.MsgPayloadSize},
@@ -123,7 +124,8 @@ updated_tasks AS (
 )
 SELECT
   ut.*,
-  m.{settings.Message.Fields.MsgPayload}
+  m.{settings.Message.Fields.MsgPayload},
+  m.{settings.Message.Fields.MsgTraceId}
 FROM updated_tasks ut
 INNER JOIN {settings.GetQualifiedMsgTableName()} m
   ON ut.{settings.TaskQueue.Fields.MsgId} = m.{settings.Message.Fields.MsgId}
@@ -406,6 +408,32 @@ ON {settings.GetQualifiedMsgTableName()} (
 """;
 
 
+    // Trace-id schema upgrade, run from the same add-post-sql hook as the msg_seq one. The column is
+    // part of the CREATE TABLE definition for new deployments; an existing deployment gains it here.
+    // Rows written before the upgrade keep the zero GUID, which is exactly the "no trace id" value —
+    // a lookup by a generated id therefore never matches them.
+    public readonly string SqlAddTraceIdColumnToMsgTable =
+$"""
+ALTER TABLE {settings.GetQualifiedMsgTableName()}
+ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceId} UUID NOT NULL DEFAULT '{Guid.Empty}'
+;
+""";
+
+
+    // Index for IPgOutboxMessageTracker.GetByTraceIdAsync. Declared on the ROOT like the cursor
+    // index, so PostgreSQL propagates it to every existing and future leaf. Not UNIQUE: a
+    // caller-supplied trace id is not constrained to be unique, and a duplicate must not make a
+    // publish fail.
+    public readonly string SqlCreateMsgTraceIndex =
+$"""
+CREATE INDEX IF NOT EXISTS {$"ix_{settings.Message.TableName}_trace".QuoteDerivedIdentifier()}
+ON {settings.GetQualifiedMsgTableName()} (
+  {settings.Message.Fields.MsgTraceId}
+)
+;
+""";
+
+
     // ── Tracking (IPgOutboxMessageTracker) ──────────────────────────────────────────────────────
     // Read-only projections. The message table is LIST-partitioned by (tenant_id, msg_part) and by
     // day on msg_created_at; the task, delivery and error tables by (tenant_id, consumer_group) and
@@ -431,6 +459,12 @@ ON {settings.GetQualifiedMsgTableName()} (
     public readonly string SqlTrackMessageById = BuildTrackMessages(
         settings,
         $"m.{settings.Message.Fields.MsgId}={SqlParam.MsgId}",
+        partFilter: null,
+        joinTask: true);
+
+    public readonly string SqlTrackMessagesByTraceId = BuildTrackMessages(
+        settings,
+        $"m.{settings.Message.Fields.MsgTraceId}={SqlParam.TraceId}",
         partFilter: null,
         joinTask: true);
 
@@ -463,6 +497,12 @@ ON {settings.GetQualifiedMsgTableName()} (
     public readonly string SqlTrackMessageByIdNoTask = BuildTrackMessages(
         settings,
         $"m.{settings.Message.Fields.MsgId}={SqlParam.MsgId}",
+        partFilter: null,
+        joinTask: false);
+
+    public readonly string SqlTrackMessagesByTraceIdNoTask = BuildTrackMessages(
+        settings,
+        $"m.{settings.Message.Fields.MsgTraceId}={SqlParam.TraceId}",
         partFilter: null,
         joinTask: false);
 
@@ -741,7 +781,8 @@ SELECT
   m.{msg.TenantId} AS "{SqlTrackColumn.TenantId}",
   m.{msg.MsgPart} AS "{SqlTrackColumn.Part}",
   m.{msg.MsgCreatedAt} AS "{SqlTrackColumn.CreatedAt}",
-{taskColumns}
+{taskColumns},
+  m.{msg.MsgTraceId} AS "{SqlTrackColumn.TraceId}"
 {from}
 WHERE
   m.{msg.TenantId}={SqlParam.TenantId}

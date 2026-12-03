@@ -1,5 +1,6 @@
 using Sa.Outbox;
 using Sa.Outbox.Delivery;
+using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
@@ -47,6 +48,7 @@ internal static class Program
 
         var publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 1024 },
             metadata);

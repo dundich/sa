@@ -111,10 +111,14 @@ cfg.WithPoisonHandler(sp => new MyPoisonHandler(sp.GetRequiredService<MyStore>()
 public sealed class MyPoisonHandler(MyStore store) : IRedisOutboxPoisonHandler
 {
     public ValueTask Handle(RedisOutboxPoisonMessage message, CancellationToken cancellationToken)
-        => store.Save(message.PayloadId, message.PayloadType, message.StatusCode,
+        => store.Save(message.PayloadId, message.PayloadType, message.TraceId, message.StatusCode,
                       message.Exception, message.Payload, cancellationToken);
 }
 ```
+
+`TraceId` is the same id the publisher stamped on the message (or generated) and the consumer saw as
+`IOutboxContext.TraceId`; it is `Guid.Empty` for an entry written before the field existed. In Redis
+this is the only place the id survives after the message stops being delivered.
 
 The handler runs **before** `XACK`. Returning normally means the provider may acknowledge; throwing
 means the entry is left pending and will be claimed again, so handling is at-least-once and the

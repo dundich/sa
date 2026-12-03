@@ -16,6 +16,17 @@ namespace Sa.Outbox.Publication;
 /// A provider whose storage commands cannot observe the token (Redis cannot cancel an XADD that is
 /// already in flight) checks it at the seam instead, before the first write of each chunk.
 /// </para>
+/// <para>
+/// A storage failure surfaces as <see cref="Sa.Outbox.Exceptions.OutboxPublishException"/>, which
+/// carries the messages of the failing chunk and how many had already been accepted. The failed
+/// chunk is not rolled back by the core: a publish larger than <c>MaxBatchSize</c> keeps the chunks
+/// accepted before it, and a provider that writes before doing its own bookkeeping (Redis) may
+/// already have stored part of the reported chunk. Retry is therefore at-least-once and must be
+/// idempotent on the payload id. Inside a caller-supplied publish context (for example a database
+/// transaction) nothing is committed until the caller commits, so <c>Sent</c> counts accepted, not
+/// committed, messages. Cancellation, argument errors and unsupported contexts are not wrapped and
+/// reach the caller unchanged; every other exception is treated as a storage failure.
+/// </para>
 /// </remarks>
 public interface IOutboxMessagePublisher
 {
@@ -60,6 +71,12 @@ public interface IOutboxMessagePublisher
     /// Publishes messages grouped by tenant using a caller-supplied tenant ID resolver.
     /// Messages are automatically partitioned by tenant before publishing.
     /// </summary>
+    /// <remarks>
+    /// Each tenant is published as its own call, so a failure in a later group must not lose the
+    /// count of the groups already accepted: the thrown
+    /// <see cref="Sa.Outbox.Exceptions.OutboxPublishException.Sent"/> carries the messages published
+    /// by every earlier tenant plus those accepted before the failing chunk.
+    /// </remarks>
     async ValueTask<ulong> Publish<TMessage>(
         IReadOnlyCollection<TMessage> messages,
         Func<TMessage, int> getTenantId,
@@ -69,7 +86,14 @@ public interface IOutboxMessagePublisher
         ulong totals = 0;
         foreach (IGrouping<int, TMessage> group in messages.ToLookup(getTenantId))
         {
-            totals += await Publish<TMessage>([.. group], group.Key, context, cancellationToken);
+            try
+            {
+                totals += await Publish<TMessage>([.. group], group.Key, context, cancellationToken);
+            }
+            catch (Sa.Outbox.Exceptions.OutboxPublishException ex) when (totals > 0)
+            {
+                throw ex.WithAcceptedBefore(totals + ex.Sent);
+            }
         }
 
         return totals;
@@ -90,6 +114,12 @@ public interface IOutboxMessagePublisher
     /// Publishes messages grouped by tenant, deriving each tenant ID from
     /// <see cref="IOutboxPublishable.GetTenantId"/>.
     /// </summary>
+    /// <remarks>
+    /// Each tenant is published as its own call, so a failure in a later group must not lose the
+    /// count of the groups already accepted: the thrown
+    /// <see cref="Sa.Outbox.Exceptions.OutboxPublishException.Sent"/> carries the messages published
+    /// by every earlier tenant plus those accepted before the failing chunk.
+    /// </remarks>
     async ValueTask<ulong> Publish<TMessage>(
         IReadOnlyCollection<TMessage> messages,
         object? context,
@@ -99,7 +129,14 @@ public interface IOutboxMessagePublisher
         ulong totals = 0;
         foreach (var group in messages.ToLookup(m => m.GetTenantId()))
         {
-            totals += await Publish<TMessage>([.. group], group.Key, context, cancellationToken);
+            try
+            {
+                totals += await Publish<TMessage>([.. group], group.Key, context, cancellationToken);
+            }
+            catch (Sa.Outbox.Exceptions.OutboxPublishException ex) when (totals > 0)
+            {
+                throw ex.WithAcceptedBefore(totals + ex.Sent);
+            }
         }
 
         return totals;

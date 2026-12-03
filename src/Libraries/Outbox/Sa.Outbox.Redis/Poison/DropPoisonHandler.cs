@@ -23,6 +23,7 @@ internal sealed partial class DropPoisonHandler(ILogger<DropPoisonHandler>? logg
             _logger,
             message.PayloadType,
             message.PayloadId,
+            message.TraceId,
             message.ConsumerGroup,
             message.TenantId,
             message.Part,
@@ -37,11 +38,12 @@ internal sealed partial class DropPoisonHandler(ILogger<DropPoisonHandler>? logg
     [LoggerMessage(
         EventId = 8201,
         Level = LogLevel.Warning,
-        Message = "Redis Outbox dropped poison message {PayloadType}/{PayloadId} (group '{ConsumerGroup}', tenant {TenantId}, part '{Part}', attempt {Attempt}, status {StatusCode}): {StatusMessage}")]
+        Message = "Redis Outbox dropped poison message {PayloadType}/{PayloadId} (trace {TraceId}, group '{ConsumerGroup}', tenant {TenantId}, part '{Part}', attempt {Attempt}, status {StatusCode}): {StatusMessage}")]
     static partial void LogDropped(
         ILogger logger,
         string payloadType,
         string payloadId,
+        Guid traceId,
         string consumerGroup,
         int tenantId,
         string part,

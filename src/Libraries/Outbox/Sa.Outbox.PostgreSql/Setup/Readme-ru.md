@@ -303,9 +303,9 @@ object storage или поднять алерт — зарегистрируйт
 )
 ```
 
-Обработчик получает `PgOutboxPoisonMessage`: `OutboxId`, `TaskId`, `PayloadId`, `PayloadType`,
-`ConsumerGroup`, `TenantId`, `Part`, `Attempt`, `StatusCode`, `StatusMessage`, `Exception` и payload,
-сериализованный сериализатором ядра `IOutboxMessageSerializer`.
+Обработчик получает `PgOutboxPoisonMessage`: `OutboxId`, `TaskId`, `PayloadId`, `TraceId`,
+`PayloadType`, `ConsumerGroup`, `TenantId`, `Part`, `Attempt`, `StatusCode`, `StatusMessage`,
+`Exception` и payload, сериализованный сериализатором ядра `IOutboxMessageSerializer`.
 
 Он вызывается для каждого `Error`/`Error5xx` и для `MaximumAttemptsError`, **до** финализации задачи,
 а возвращаемое значение выбирает стратегию:

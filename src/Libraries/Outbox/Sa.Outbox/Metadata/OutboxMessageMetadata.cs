@@ -1,41 +1,75 @@
 namespace Sa.Outbox.Metadata;
 
 
-internal sealed class OutboxMessageMetadata
+/// <summary>
+/// Part routing shared by every message type, so a caller that only needs the part name (delivery
+/// filters, snapshots) does not have to bind a payload type. The resolvers themselves live on the
+/// generic <see cref="OutboxMessageMetadata{TMessage}"/>: a publish path binds one exact delegate
+/// once, at registration, instead of testing a <see cref="Delegate"/> field on every message.
+/// </summary>
+internal abstract class OutboxMessageMetadata
 {
-    /// <summary>
-    /// The caller-supplied <c>Func&lt;TMessage, string&gt;</c>, kept as a delegate rather than
-    /// wrapped in <c>Func&lt;object, string&gt;</c>: the object-shaped wrapper boxed every value
-    /// payload on each publish, which is especially expensive for large structs.
-    /// </summary>
-    private readonly Delegate? _getPayloadId;
-
-    public OutboxMessageMetadata(string partName, Delegate? getPayloadId)
-    {
-        PartName = partName;
-        _getPayloadId = getPayloadId;
-    }
+    protected OutboxMessageMetadata(string partName) => PartName = partName;
 
     public string PartName { get; }
 
-    public string GetPayloadId<TMessage>(TMessage message)
-        => (_getPayloadId as Func<TMessage, string>)?.Invoke(message)
-           ?? PublishableId<TMessage>.Get(message);
+    /// <summary>
+    /// Fallback for a message type that was never registered: part <c>"root"</c>. Publishing an
+    /// unregistered type is supported, so the untyped fallback keeps <see cref="PartName"/> usable.
+    /// </summary>
+    public static OutboxMessageMetadata Empty { get; } = new Unregistered();
 
-    public static readonly OutboxMessageMetadata Empty = new("root", getPayloadId: null);
+    private sealed class Unregistered() : OutboxMessageMetadata("root");
+}
+
+
+/// <summary>
+/// Metadata for one closed message type. The explicit resolvers, or the
+/// <see cref="IOutboxPublishable"/> defaults, are resolved once — in the constructor, at
+/// registration — so the publish loop pays a single typed delegate call per message: no
+/// <c>as</c> on a <see cref="Delegate"/> field, no type test and no null-coalescing branch there.
+/// </summary>
+internal sealed class OutboxMessageMetadata<TMessage> : OutboxMessageMetadata
+{
+    private readonly Func<TMessage, string> _getPayloadId;
+
+    private readonly Func<TMessage, Guid> _getTraceId;
+
+    public OutboxMessageMetadata(
+        string partName,
+        Func<TMessage, string>? getPayloadId = null,
+        Func<TMessage, Guid>? getTraceId = null) : base(partName)
+    {
+        // The interface test is reflection, but it runs once per registration, not per message;
+        // it is also the only correct way to call an interface member on an unconstrained type
+        // parameter (`default(TMessage) is IOutboxPublishable` is false for every reference type).
+        // A value type that implements the interface boxes on that call; registering an explicit
+        // resolver avoids the box entirely.
+        bool isPublishable = typeof(IOutboxPublishable).IsAssignableFrom(typeof(TMessage));
+
+        _getPayloadId = getPayloadId
+            ?? (isPublishable
+                ? static message => ((IOutboxPublishable)message!).GetPayloadId()
+                : static _ => string.Empty);
+
+        _getTraceId = getTraceId
+            ?? (isPublishable
+                ? static message => ((IOutboxPublishable)message!).GetTraceId()
+                : static _ => Guid.Empty);
+    }
+
+    public string GetPayloadId(TMessage message) => _getPayloadId(message);
 
     /// <summary>
-    /// Fallback for a type without explicit metadata. The interface test is resolved once per
-    /// closed <typeparamref name="TMessage"/>; a value type that does not implement
-    /// <see cref="IOutboxPublishable"/> never reaches the boxed interface cast.
+    /// Resolves the message's trace id: the explicit resolver first, then the
+    /// <see cref="IOutboxPublishable"/> default. <see cref="Guid.Empty"/> means "not supplied" and is
+    /// replaced by the publisher with a generated v7 id.
     /// </summary>
-    private static class PublishableId<TMessage>
-    {
-        private static readonly Func<TMessage, string>? _getter =
-            typeof(IOutboxPublishable).IsAssignableFrom(typeof(TMessage))
-                ? static message => ((IOutboxPublishable)message!).GetPayloadId()
-                : null;
+    public Guid GetTraceId(TMessage message) => _getTraceId(message);
 
-        public static string Get(TMessage message) => _getter?.Invoke(message) ?? string.Empty;
-    }
+    /// <summary>
+    /// Typed counterpart of <see cref="OutboxMessageMetadata.Empty"/>, for a type that was never
+    /// registered. Named differently on purpose: it would otherwise hide the base member.
+    /// </summary>
+    public static OutboxMessageMetadata<TMessage> Unregistered { get; } = new("root");
 }

@@ -179,6 +179,46 @@ internal sealed class PgOutboxMessageTracker(
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async ValueTask<IReadOnlyList<PgOutboxMessageTrace>> GetByTraceIdAsync(
+        Guid traceId,
+        int tenantId,
+        DateTimeOffset? fromDate = null,
+        DateTimeOffset? toDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        // Guid.Empty is the "no trace id" value a pre-upgrade row carries; matching it would return
+        // every such message instead of the one the caller meant.
+        if (traceId == Guid.Empty)
+        {
+            throw new ArgumentException("The trace id must not be empty.", nameof(traceId));
+        }
+
+        (DateTimeOffset windowFrom, DateTimeOffset windowTo) = TrackingWindow.Resolve(_timeProvider, fromDate, toDate);
+
+        return await storage.ReadAsync<IReadOnlyList<PgOutboxMessageTrace>>(async token =>
+        {
+            if (!await storage.ExistsAsync(PgOutboxStorageTable.Message, token).ConfigureAwait(false))
+            {
+                return [];
+            }
+
+            bool hasTask = await storage.ExistsAsync(PgOutboxStorageTable.Task, token).ConfigureAwait(false);
+
+            List<TraceRow> rows = await ReadTracesAsync(
+                hasTask ? sql.SqlTrackMessagesByTraceId : sql.SqlTrackMessagesByTraceIdNoTask,
+                command =>
+                {
+                    command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
+                    command.Parameters.Add(new NpgsqlParameter<Guid>(SqlParam.TraceId, traceId));
+                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
+                },
+                token).ConfigureAwait(false);
+
+            return await ToTracesAsync(rows, windowFrom, windowTo, token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async ValueTask<IReadOnlyList<PgOutboxConsumerGroup>> GetConsumerGroupsAsync(
         int tenantId,
         CancellationToken cancellationToken = default)
@@ -571,7 +611,8 @@ internal sealed class PgOutboxMessageTracker(
                 // that is still Processing it is also an already-expired lease, so IsStuck needs
                 // the number rather than a null.
                 LockExpiresOn: reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
-                ErrorId: reader.IsDBNull(14) ? 0 : reader.GetInt64(14)));
+                ErrorId: reader.IsDBNull(14) ? 0 : reader.GetInt64(14),
+                TraceId: reader.GetGuid(15)));
         }
 
         if (rows.Count > TrackingLimits.MaxRows)
@@ -669,6 +710,7 @@ internal sealed class PgOutboxMessageTracker(
                 MessageId = bucket.First.MessageId,
                 MsgSeq = bucket.First.MsgSeq,
                 PayloadId = bucket.First.PayloadId,
+                TraceId = bucket.First.TraceId,
                 TenantId = bucket.First.TenantId,
                 Part = bucket.First.Part,
                 CreatedAt = bucket.First.CreatedAt,
@@ -756,7 +798,8 @@ internal sealed class PgOutboxMessageTracker(
         DateTimeOffset? TaskCreatedAt,
         DateTimeOffset? DeliveredAt,
         long LockExpiresOn,
-        long ErrorId);
+        long ErrorId,
+        Guid TraceId);
 
     private readonly record struct AttemptRow(
         long DeliveryId,

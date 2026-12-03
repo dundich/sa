@@ -253,7 +253,17 @@ foreach (PgOutboxMessageTrace trace in traces)
 // The attempt timeline (finished deliveries only) from __log$:
 IReadOnlyList<PgOutboxDeliveryAttempt> history = await tracker.GetHistoryAsync(
     payloadId: orderId, tenantId: 1, consumerGroup: "orders_group");
+
+// A message published with a caller-supplied trace id (see AddMetadataWithTraceId):
+IReadOnlyList<PgOutboxMessageTrace> traced = await tracker.GetByTraceIdAsync(
+    traceId: orderTraceId, tenantId: 1, cancellationToken: ct);
 ```
+
+`GetByTraceIdAsync` is the direct answer to "what happened to the message I just published" when
+the publish side supplied a trace id: one message with one state per consumer group. The column is
+not UNIQUE, so publishing the same id for two messages returns both, in publish order; an empty
+`Guid` is rejected because it is the value of a row written before the trace-id schema upgrade.
+`PgOutboxMessageTrace.TraceId` carries the id in every other tracking result as well.
 
 What the result means:
 
@@ -400,6 +410,32 @@ either — the extra row is what makes the cap fail loudly instead of truncating
 
 Rules for high-volume publishing and what to measure in production — in a separate document:
 [Bulk/Readme.md](Bulk/Readme.md).
+
+## Migrating to 0.22
+
+### Schema addition: `msg_trace_id`
+
+0.22 adds the `msg_trace_id` column to the message table. An existing database receives it from the
+Partitional post-hook (`SqlAddTraceIdColumnToMsgTable`, `SqlCreateMsgTraceIndex`), which runs on a
+migration pass. The new binaries reference the column on publish, on delivery and in every tracking
+projection, so run that pass — for example by starting the host with the partitional job enabled —
+before they serve traffic; otherwise publishing and all tracking reads fail with "column does not
+exist". Rows written before the upgrade keep the `'{Guid.Empty}'` default, which is why
+`GetByTraceIdAsync` rejects an empty `Guid`.
+
+### Code changes
+
+| Before | After |
+|---|---|
+| `Sa.Outbox.PostgreSql.IdGen.IOutboxIdGenerator` | moved to `Sa.Outbox.IdGen.IOutboxIdGenerator`; update the `using` and the DI registration (the interface signature is unchanged) |
+| a provider failure from `Publish` surfaced as its own exception (`PostgresException`, the database guard's `InvalidOperationException`) | wrapped in `Sa.Outbox.Exceptions.OutboxPublishException`; the original is `InnerException`, and `Sent`/`Items` describe the failing chunk |
+
+- **A custom id generator**: implement `Sa.Outbox.IdGen.IOutboxIdGenerator` and register it anywhere
+  in the container. The core adds the default only when no registration exists; a registration made
+  after `AddSaOutbox` still wins.
+- **Publishing error handling**: unwrap `InnerException` where a provider-specific type used to be
+  caught. On the transaction path `Sent` counts accepted messages, not committed ones — the whole
+  transaction rolls back.
 
 ## Migrating 0.17 → 0.18 (existing deployments)
 

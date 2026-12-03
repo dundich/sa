@@ -1,3 +1,4 @@
+using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
@@ -31,6 +32,7 @@ public class ValueTypePublishableTests
 
         IOutboxMessagePublisher publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             metadata);
@@ -46,6 +48,49 @@ public class ValueTypePublishableTests
         Assert.Equal(1UL, await publisher.PublishSingle(messages[0], tenantId: 5, TestToken));
 
         Assert.Equal(5, writer.Count);
+    }
+
+    [Fact]
+    public async Task StructPayload_WithoutExplicitResolver_UsesTheInterfaceDefaults()
+    {
+        // Registration binds the IOutboxPublishable fallback once, in the metadata constructor:
+        // the struct boxes on that interface call, but only there — not on a type test per message.
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadataWithTraceId<StructMessage>("root");
+
+        var writer = new PayloadIdWriter();
+        IOutboxMessagePublisher publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            metadata);
+
+        await publisher.Publish(
+            [new StructMessage(3, TenantId: 5)],
+            tenantId: 5,
+            context: null,
+            TestToken);
+
+        Assert.Equal("3", Assert.Single(writer.Seen));
+    }
+
+    private sealed class PayloadIdWriter : IOutboxBulkWriter
+    {
+        public List<string> Seen { get; } = [];
+
+        public ValueTask<ulong> InsertBulk<TMessage>(
+            OutboxMessageBatch<TMessage> batch,
+            object? context,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (OutboxMessageBatchItem<TMessage> item in batch.Messages.Span)
+            {
+                Seen.Add(item.PayloadId);
+            }
+
+            return new ValueTask<ulong>((ulong)batch.Count);
+        }
     }
 
     private sealed class CountingBulkWriter : IOutboxBulkWriter

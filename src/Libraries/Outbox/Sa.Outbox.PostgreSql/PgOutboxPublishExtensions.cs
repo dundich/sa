@@ -14,9 +14,17 @@ public static class PgOutboxPublishExtensions
     /// <summary>
     /// Publishes messages so that the writes are executed inside <paramref name="transaction"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// The transaction belongs to a different database than the Outbox data source.
+    /// <exception cref="Sa.Outbox.Exceptions.OutboxPublishException">
+    /// The write failed. A transaction that belongs to a different database than the Outbox data
+    /// source is rejected by the database guard, and the guard's
+    /// <see cref="InvalidOperationException"/> is the <c>InnerException</c>.
     /// </exception>
+    /// <remarks>
+    /// On failure the caller's transaction is left for the caller to roll back.
+    /// <see cref="Sa.Outbox.Exceptions.OutboxPublishException.Sent"/> counts the messages accepted
+    /// before the failing chunk; on this path they are not committed and roll back with the
+    /// transaction.
+    /// </remarks>
     public static ValueTask<ulong> Publish<TMessage>(
         this IOutboxMessagePublisher publisher,
         IReadOnlyCollection<TMessage> messages,

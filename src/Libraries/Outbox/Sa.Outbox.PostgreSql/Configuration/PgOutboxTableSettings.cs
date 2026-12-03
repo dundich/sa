@@ -207,6 +207,9 @@ public sealed class PgOutboxTableSettings
             /// <summary>Optional payload id supplied by the publisher.</summary>
             public string MsgPayloadId { get; set; } = OutboxFieldDefaults.MsgPayloadId;
 
+            /// <summary>Per-message trace id: the caller-supplied value or the generated v7 UUID.</summary>
+            public string MsgTraceId { get; set; } = OutboxFieldDefaults.MsgTraceId;
+
             /// <summary>Hash of the payload type (murmurHash3), matching the __type$ registry.</summary>
             public string MsgPayloadType { get; set; } = OutboxFieldDefaults.MsgPayloadType;
 
@@ -227,6 +230,7 @@ public sealed class PgOutboxTableSettings
                 $"{TenantId} INT NOT NULL DEFAULT 0",
                 $"{MsgPart} TEXT NOT NULL",
                 $"{MsgPayloadId} TEXT NOT NULL DEFAULT ''",
+                $"{MsgTraceId} UUID NOT NULL DEFAULT '{Guid.Empty}', -- caller-supplied or generated trace id",
                 $"{MsgPayloadType} BIGINT NOT NULL DEFAULT 0",
                 $"{MsgPayload} BYTEA NOT NULL",
                 $"{MsgPayloadSize} INT NOT NULL DEFAULT 0",

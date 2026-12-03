@@ -69,7 +69,10 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
             Services
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, sp) => sp.WithTenantIds(1, 2))
-                    .WithMetadata((_, b) => b.AddMetadata<TestMessage>("permanent", m => m.PayloadId))
+                    .WithMetadata((_, b) => b.AddMetadataWithTraceId<TestMessage>(
+                        "permanent",
+                        m => m.PayloadId,
+                        m => m.TraceId))
                     .WithDeliveries(builder => builder
                         .AddDeliveryScoped<TestMessageConsumer, TestMessage>("test2", (_, s) =>
                         {
@@ -98,10 +101,13 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
 
         fixture.Handler.Reset();
 
+        Guid trace11 = Guid.CreateVersion7();
+        Guid trace12 = Guid.CreateVersion7();
+
         List<TestMessage> messages =
         [
-            new TestMessage { PayloadId = "11", Content = "Message 1", TenantId = 1},
-            new TestMessage { PayloadId = "12", Content = "Message 2", TenantId = 2}
+            new TestMessage { PayloadId = "11", Content = "Message 1", TenantId = 1, TraceId = trace11 },
+            new TestMessage { PayloadId = "12", Content = "Message 2", TenantId = 2, TraceId = trace12 }
         ];
 
         var cnt = await fixture.Publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
@@ -140,6 +146,10 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
             "Message 1",
             Encoding.UTF8.GetString(poisoned.Single(m => m.PayloadId == "11").Payload.Span));
         Assert.All(poisoned, message => Assert.Equal("test permanent error", message.Exception.Message));
+
+        // The publish-side trace id travels with the delivery context into the handler.
+        Assert.Equal(trace11, poisoned.Single(m => m.PayloadId == "11").TraceId);
+        Assert.Equal(trace12, poisoned.Single(m => m.PayloadId == "12").TraceId);
     }
 
     [Fact]

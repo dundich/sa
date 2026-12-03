@@ -280,7 +280,7 @@ PgOutboxSettings
 
 Каждая таблица содержит get-only объект `Fields` с одним string-свойством на колонку; каждое свойство по умолчанию равно соответствующей константе `OutboxFieldDefaults`. Метод `Fields.All()` возвращает точные определения колонок PostgreSQL, используемые при создании таблицы.
 
-#### Таблица сообщений (`__msg$`) — 9 колонок
+#### Таблица сообщений (`__msg$`) — 10 колонок
 
 | Свойство | Имя по умолчанию | Определение колонки | Описание |
 |---|---|---|---|
@@ -292,7 +292,14 @@ PgOutboxSettings
 | `MsgPayloadType` | `msg_payload_type` | `BIGINT NOT NULL DEFAULT 0` | Хэш типа payload (murmurHash3), совпадает с реестром `__type$` |
 | `MsgPayload` | `msg_payload` | `BYTEA NOT NULL` | Сериализованный payload сообщения |
 | `MsgPayloadSize` | `msg_payload_size` | `INT NOT NULL DEFAULT 0` | Размер payload в байтах |
+| `MsgTraceId` | `msg_trace_id` | `UUID NOT NULL DEFAULT '{Guid.Empty}'` | Trace id, переданный вызывающим кодом или сгенерированный; непустой в каждой строке, которую пишет эта версия, индексирован для `GetByTraceIdAsync` |
 | `MsgCreatedAt` | `msg_created_at` | `BIGINT NOT NULL DEFAULT 0` | Время создания (unix-секунды); timestamp-колонка партиционирования |
+
+И `msg_id`, и сгенерированный `msg_trace_id` берутся из `Sa.Outbox.IdGen.IOutboxIdGenerator`
+(по умолчанию UUID v7; замените его DI-регистрацией в любом месте контейнера — дефолтный
+добавляется только если регистрации нет). Публикатор вызывает его один раз на сообщение для
+trace id, затем провайдер вызывает его ещё раз при записи строки, поэтому два `UUID` — **разные**
+значения с одинаковым префиксом времени.
 
 #### Таблица очереди задач (`outbox`) — 18 колонок
 
@@ -700,6 +707,7 @@ Static-класс с именами колонок по умолчанию, ко
 | Общие (сообщение) | `MsgPayload` | `msg_payload` |
 | Общие (сообщение) | `MsgPayloadSize` | `msg_payload_size` |
 | Общие (сообщение) | `MsgSeq` | `msg_seq` |
+| Общие (сообщение) | `MsgTraceId` | `msg_trace_id` |
 | Общие (сообщение) | `MsgCreatedAt` | `msg_created_at` |
 | TaskQueue (`outbox`) | `TaskId` | `task_id` |
 | TaskQueue (`outbox`) | `ConsumerGroup` | `consumer_group` |

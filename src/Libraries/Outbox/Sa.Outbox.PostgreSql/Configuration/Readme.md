@@ -281,7 +281,7 @@ Every `FillFactor` setter validates the value: `ArgumentOutOfRangeException` out
 
 Each table exposes a get-only `Fields` object holding one string property per column; every property defaults to the matching `OutboxFieldDefaults` constant. The `Fields.All()` method returns the exact PostgreSQL column definitions used at table creation.
 
-#### Message table (`__msg$`) — 9 columns
+#### Message table (`__msg$`) — 10 columns
 
 | Property | Default name | Column definition | Description |
 |---|---|---|---|
@@ -293,7 +293,14 @@ Each table exposes a get-only `Fields` object holding one string property per co
 | `MsgPayloadType` | `msg_payload_type` | `BIGINT NOT NULL DEFAULT 0` | Hash of the payload type (murmurHash3), matching the `__type$` registry |
 | `MsgPayload` | `msg_payload` | `BYTEA NOT NULL` | Serialized message payload |
 | `MsgPayloadSize` | `msg_payload_size` | `INT NOT NULL DEFAULT 0` | Payload size in bytes |
+| `MsgTraceId` | `msg_trace_id` | `UUID NOT NULL DEFAULT '{Guid.Empty}'` | Caller-supplied or generated trace id; non-empty for every row this version writes, indexed for `GetByTraceIdAsync` |
 | `MsgCreatedAt` | `msg_created_at` | `BIGINT NOT NULL DEFAULT 0` | Creation time (unix seconds); partition timestamp column |
+
+Both `msg_id` and the generated `msg_trace_id` come from `Sa.Outbox.IdGen.IOutboxIdGenerator`
+(UUID v7 by default; replace it with a DI registration anywhere in the container — the default is
+added only when none is registered). The publisher calls it once per message for the trace id, then
+the provider calls it again when writing the row, so the two `UUID`s are **different** values with
+the same timestamp prefix.
 
 #### Task queue table (`outbox`) — 18 columns
 
@@ -701,6 +708,7 @@ Static class with the default column names used by every `Fields` property. Grou
 | Common (message) | `MsgPayload` | `msg_payload` |
 | Common (message) | `MsgPayloadSize` | `msg_payload_size` |
 | Common (message) | `MsgSeq` | `msg_seq` |
+| Common (message) | `MsgTraceId` | `msg_trace_id` |
 | Common (message) | `MsgCreatedAt` | `msg_created_at` |
 | TaskQueue (`outbox`) | `TaskId` | `task_id` |
 | TaskQueue (`outbox`) | `ConsumerGroup` | `consumer_group` |

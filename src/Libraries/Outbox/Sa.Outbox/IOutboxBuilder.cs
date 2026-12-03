@@ -137,6 +137,24 @@ public interface IOutboxBuilder
             => WithMetadata((_, m) => m.AddMetadata<TMessage>(partName, getPayloadId));
 
     /// <summary>
+    /// Registers metadata for a message type with explicit payload ID and trace ID resolvers.
+    /// </summary>
+    /// <remarks>
+    /// Return <see cref="Guid.Empty"/> from <paramref name="getTraceId"/> (or pass <see langword="null"/>)
+    /// to let the outbox generate a v7 trace id at publish time.
+    /// </remarks>
+    /// <typeparam name="TMessage">The message type to register metadata for.</typeparam>
+    /// <param name="partName">The logical partition name associated with the message type (e.g., <c>"orders"</c>).</param>
+    /// <param name="getPayloadId">An optional delegate to extract the unique payload identifier from a message.</param>
+    /// <param name="getTraceId">An optional delegate to extract the caller-supplied trace id from a message.</param>
+    /// <returns>The same <see cref="IOutboxBuilder"/> instance for chaining.</returns>
+    IOutboxBuilder AddMetadataWithTraceId<TMessage>(
+        string partName,
+        Func<TMessage, string>? getPayloadId = null,
+        Func<TMessage, Guid>? getTraceId = null)
+            => WithMetadata((_, m) => m.AddMetadataWithTraceId<TMessage>(partName, getPayloadId, getTraceId));
+
+    /// <summary>
     /// Registers metadata for a message type that implements <see cref="IOutboxPublishable"/>,
     /// automatically deriving the part name and payload ID resolver from the type itself.
     /// </summary>

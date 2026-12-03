@@ -1,4 +1,6 @@
 using Sa.Outbox;
+using Sa.Outbox.Exceptions;
+using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
@@ -20,6 +22,7 @@ public class OutboxMessagePublisherTests
         var writer = new CapturingBulkWriter();
         var publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
@@ -42,6 +45,7 @@ public class OutboxMessagePublisherTests
         var writer = new CapturingBulkWriter();
         var publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 2 },
             new MetadataConfiguration());
@@ -58,6 +62,7 @@ public class OutboxMessagePublisherTests
         var writer = new BatchCapturingWriter();
         var publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
@@ -76,6 +81,7 @@ public class OutboxMessagePublisherTests
         var writer = new CapturingBulkWriter();
         var publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
@@ -92,6 +98,7 @@ public class OutboxMessagePublisherTests
         var writer = new CapturingBulkWriter();
         IOutboxMessagePublisher publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
@@ -112,6 +119,7 @@ public class OutboxMessagePublisherTests
         var writer = new CapturingBulkWriter();
         var publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration(),
@@ -130,6 +138,7 @@ public class OutboxMessagePublisherTests
         var writer = new CapturingBulkWriter();
         var publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration(),
@@ -147,12 +156,251 @@ public class OutboxMessagePublisherTests
         var writer = new CapturingBulkWriter();
         var publisher = new OutboxMessagePublisher(
             TimeProvider.System,
+            new OutboxIdGenerator(),
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration(),
             new FakeRegistry("Redis", OutboxProviderCapabilities.None));
 
         Assert.Equal(1UL, await publisher.Publish(["a"], tenantId: 1, context: null, TestToken));
+    }
+
+    [Fact]
+    public async Task Publish_WithoutTraceId_StampsADistinctVersion7IdPerMessage()
+    {
+        var writer = new CapturingBulkWriter();
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            new MetadataConfiguration());
+
+        await publisher.Publish(["a", "b", "c"], tenantId: 1, context: null, TestToken);
+
+        Guid[] traceIds = [.. writer.Seen.Select(m => m.TraceId)];
+
+        Assert.Equal(3, traceIds.Distinct().Count());
+        Assert.All(traceIds, id => Assert.NotEqual(Guid.Empty, id));
+    }
+
+    [Fact]
+    public async Task Publish_WithMetadataTraceId_UsesTheCallerSuppliedId()
+    {
+        Guid supplied = Guid.CreateVersion7();
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadataWithTraceId<int>("part", m => m.ToString(), _ => supplied);
+
+        var writer = new CapturingBulkWriter();
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            metadata);
+
+        await publisher.Publish([1, 2], tenantId: 1, context: null, TestToken);
+
+        Assert.All(writer.Seen, m => Assert.Equal(supplied, m.TraceId));
+    }
+
+    [Fact]
+    public async Task Publish_WithPublishableTraceId_UsesTheMessageId()
+    {
+        Guid supplied = Guid.CreateVersion7();
+        var writer = new CapturingBulkWriter();
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            new MetadataConfiguration());
+
+        await publisher.Publish(
+            [new TraceableMessage(supplied)],
+            tenantId: 1,
+            context: null,
+            TestToken);
+
+        Assert.Equal(supplied, Assert.Single(writer.Seen).TraceId);
+    }
+
+    [Fact]
+    public async Task Publish_ProviderWithoutTypedMetadata_StillUsesThePublishableDefaults()
+    {
+        // A provider written against the untyped member only (third party, test double) predates
+        // typed metadata: the publisher must fall back to the message's own IOutboxPublishable
+        // values instead of failing the cast from the default interface method.
+        Guid supplied = Guid.CreateVersion7();
+        var writer = new CapturingBulkWriter();
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            new UntypedMetadataProvider());
+
+        await publisher.Publish(
+            [new TraceableMessage(supplied)],
+            tenantId: 1,
+            context: null,
+            TestToken);
+
+        Assert.Equal(supplied, Assert.Single(writer.Seen).TraceId);
+    }
+
+    [Fact]
+    public async Task Publish_FailingChunk_ThrowsWithTheFailedItems()
+    {
+        var writer = new ThrowingBulkWriter();
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadata<string>("part", m => m);
+
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 2 },
+            metadata);
+
+        var ex = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
+            await publisher.Publish(["a", "b", "c"], tenantId: 1, context: null, TestToken));
+
+        Assert.Equal(0UL, ex.Sent);
+        Assert.Equal(["a", "b"], ex.Items.Select(i => i.PayloadId));
+        Assert.All(ex.Items, i => Assert.NotEqual(Guid.Empty, i.TraceId));
+        Assert.IsType<InvalidOperationException>(ex.InnerException);
+    }
+
+    [Fact]
+    public async Task Publish_SecondChunkFails_ReportsTheAlreadyCommittedCount()
+    {
+        var writer = new FailingSecondChunkWriter();
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadata<string>("part", m => m);
+
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 2 },
+            metadata);
+
+        var ex = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
+            await publisher.Publish(["a", "b", "c", "d"], tenantId: 1, context: null, TestToken));
+
+        // The first chunk committed; only the second is reported.
+        Assert.Equal(2UL, ex.Sent);
+        Assert.Equal(["c", "d"], ex.Items.Select(i => i.PayloadId));
+    }
+
+    [Fact]
+    public async Task Publish_MultiTenant_LaterTenantFails_ReportsEveryAcceptedMessage()
+    {
+        // The tenant-grouping overload publishes one tenant at a time; the failing group's own
+        // Sent count starts at zero, so the override must add what the earlier tenants accepted.
+        var writer = new FailingTenantWriter(failingTenantId: 2);
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadata<string>("part", m => m);
+
+        IOutboxMessagePublisher publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            metadata);
+
+        string[] messages = ["a", "b", "c"];
+
+        var ex = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
+            await publisher.Publish(messages, m => m == "c" ? 2 : 1, TestToken));
+
+        // "a" and "b" belong to tenant 1 and were accepted; "c" is the failing group's chunk.
+        Assert.Equal(2UL, ex.Sent);
+        Assert.Equal(["c"], ex.Items.Select(i => i.PayloadId));
+        Assert.IsType<InvalidOperationException>(ex.InnerException);
+    }
+
+    [Fact]
+    public async Task Publish_MultiTenant_FirstTenantFails_ReportsZeroAccepted()
+    {
+        var writer = new FailingTenantWriter(failingTenantId: 1);
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadata<string>("part", m => m);
+
+        IOutboxMessagePublisher publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            metadata);
+
+        string[] messages = ["a", "b"];
+
+        var ex = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
+            await publisher.Publish(messages, m => m == "a" ? 1 : 2, TestToken));
+
+        Assert.Equal(0UL, ex.Sent);
+        Assert.Equal(["a"], ex.Items.Select(i => i.PayloadId));
+    }
+
+    [Fact]
+    public async Task Publish_PayloadIdResolverReturnsNull_WritesAnEmptyPayloadId()
+    {
+        // The resolvers are typed non-nullable, but a hand-written one can still return null and
+        // the payload id column is NOT NULL: normalise instead of failing the write.
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadata<string>("part", _ => null!);
+
+        var writer = new PayloadIdCapturingWriter();
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            metadata);
+
+        await publisher.Publish(["a"], tenantId: 1, context: null, TestToken);
+
+        Assert.Equal(string.Empty, Assert.Single(writer.PayloadIds));
+    }
+
+    [Fact]
+    public async Task Publish_ProviderArgumentError_IsNotWrapped()
+    {
+        // A wrong publish context is a programming error, not a storage outage: wrapping it would
+        // hide the argument name behind "failed to publish N messages".
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            new ArgumentThrowingWriter(),
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            new MetadataConfiguration());
+
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await publisher.Publish(["a"], tenantId: 1, context: new object(), TestToken));
+    }
+
+    [Fact]
+    public void AddMetadataWithTraceId_UnimplementedByTheBuilder_ThrowsAtRegistration()
+    {
+        IOutboxMessageMetadataBuilder builder = new PayloadOnlyMetadataBuilder();
+
+        // Ignoring the resolver would silently drop the caller's trace id and make a later
+        // GetByTraceIdAsync miss the message; the default must fail loudly.
+        Assert.Throws<NotSupportedException>(() =>
+            builder.AddMetadataWithTraceId<string>("part", m => m, _ => Guid.CreateVersion7()));
+    }
+
+    private sealed class TraceableMessage(Guid traceId) : IOutboxPublishable
+    {
+        public static string PartName => "traceable";
+
+        public string GetPayloadId() => "traceable";
+
+        public int GetTenantId() => 1;
+
+        public Guid GetTraceId() => traceId;
     }
 
     private sealed class FakeRegistry(string name, OutboxProviderCapabilities capabilities)
@@ -167,7 +415,7 @@ public class OutboxMessagePublisherTests
         /// A copy, not the rented memory: the publisher clears the pooled array on return, so
         /// holding the <see cref="ReadOnlyMemory{T}"/> would read zeroed slots afterwards.
         /// </summary>
-        public List<(string? Payload, int TenantId)> Seen { get; } = [];
+        public List<(object? Payload, int TenantId, Guid TraceId)> Seen { get; } = [];
 
         public List<OutboxPartInfo> Parts { get; } = [];
 
@@ -179,13 +427,101 @@ public class OutboxMessagePublisherTests
             foreach (OutboxMessageBatchItem<TMessage> message in batch.Messages.Span)
             {
                 Seen.Add((
-                    (string?)(object?)message.Payload,
-                    batch.PartInfo.TenantId));
+                    (object?)message.Payload,
+                    batch.PartInfo.TenantId,
+                    message.TraceId));
                 Parts.Add(batch.PartInfo);
             }
 
             return new ValueTask<ulong>((ulong)batch.Count);
         }
+    }
+
+    /// <summary>Fails every batch of one tenant, so the multi-tenant grouping sees a mid-call failure.</summary>
+    private sealed class FailingTenantWriter(int failingTenantId) : IOutboxBulkWriter
+    {
+        public ValueTask<ulong> InsertBulk<TMessage>(
+            OutboxMessageBatch<TMessage> batch,
+            object? context,
+            CancellationToken cancellationToken = default)
+        {
+            if (batch.PartInfo.TenantId == failingTenantId)
+            {
+                throw new InvalidOperationException("storage is down");
+            }
+
+            return new ValueTask<ulong>((ulong)batch.Count);
+        }
+    }
+
+    /// <summary>Records the resolved payload id, which the capturing writer does not keep.</summary>
+    private sealed class PayloadIdCapturingWriter : IOutboxBulkWriter
+    {
+        public List<string?> PayloadIds { get; } = [];
+
+        public ValueTask<ulong> InsertBulk<TMessage>(
+            OutboxMessageBatch<TMessage> batch,
+            object? context,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (OutboxMessageBatchItem<TMessage> item in batch.Messages.Span)
+            {
+                PayloadIds.Add(item.PayloadId);
+            }
+
+            return new ValueTask<ulong>((ulong)batch.Count);
+        }
+    }
+
+    /// <summary>Fails the write; the publisher must report the batch it was trying to store.</summary>
+    private sealed class ThrowingBulkWriter : IOutboxBulkWriter
+    {
+        public ValueTask<ulong> InsertBulk<TMessage>(
+            OutboxMessageBatch<TMessage> batch,
+            object? context,
+            CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("storage is down");
+    }
+
+    /// <summary>Commits the first chunk, then fails the second.</summary>
+    private sealed class FailingSecondChunkWriter : IOutboxBulkWriter
+    {
+        private int _calls;
+
+        public ValueTask<ulong> InsertBulk<TMessage>(
+            OutboxMessageBatch<TMessage> batch,
+            object? context,
+            CancellationToken cancellationToken = default)
+        {
+            if (++_calls == 2) throw new InvalidOperationException("storage is down");
+
+            return new ValueTask<ulong>((ulong)batch.Count);
+        }
+    }
+
+    /// <summary>Throws the same error an out-of-contract publish context produces.</summary>
+    private sealed class ArgumentThrowingWriter : IOutboxBulkWriter
+    {
+        public ValueTask<ulong> InsertBulk<TMessage>(
+            OutboxMessageBatch<TMessage> batch,
+            object? context,
+            CancellationToken cancellationToken = default)
+            => throw new ArgumentException("Unsupported publish context.", nameof(context));
+    }
+
+    /// <summary>A builder written before the trace resolver existed: only the payload overload.</summary>
+    private sealed class PayloadOnlyMetadataBuilder : IOutboxMessageMetadataBuilder
+    {
+        public IOutboxMessageMetadataBuilder AddMetadata<TMessage>(
+            string partName,
+            Func<TMessage, string>? getPayloadId = null)
+            => this;
+    }
+
+    /// <summary>A provider written before typed metadata existed: only the untyped lookup.</summary>
+    private sealed class UntypedMetadataProvider : IOutboxMessageMetadataProvider
+    {
+        public OutboxMessageMetadata GetMetadata(Type messageType) => OutboxMessageMetadata.Empty;
     }
 
     /// <summary>Implements the batch overload so the test can see whether the publisher used it.</summary>

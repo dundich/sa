@@ -14,6 +14,8 @@ public static class OutboxFieldDefaults
     public const string MsgPart = "msg_part";
     /// <summary>Caller-supplied payload id column.</summary>
     public const string MsgPayloadId = "msg_payload_id";
+    /// <summary>Per-message trace id column (a caller-supplied or generated UUID).</summary>
+    public const string MsgTraceId = "msg_trace_id";
     /// <summary>Payload type name column.</summary>
     public const string MsgPayloadType = "msg_payload_type";
     /// <summary>Serialized payload column.</summary>

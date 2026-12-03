@@ -1,3 +1,5 @@
+using Sa.Outbox.Exceptions;
+using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using System.Buffers;
@@ -6,6 +8,7 @@ namespace Sa.Outbox.Publication;
 
 internal sealed class OutboxMessagePublisher(
     TimeProvider timeProvider,
+    IOutboxIdGenerator idGenerator,
     IOutboxBulkWriter bulkWriter,
     OutboxPublishSettings publishSettings,
     IOutboxMessageMetadataProvider metadataProvider,
@@ -40,7 +43,7 @@ internal sealed class OutboxMessagePublisher(
 
         EnsureContextSupported(context);
 
-        OutboxMessageMetadata typeInfo = metadataProvider.GetMetadata<TMessage>();
+        OutboxMessageMetadata<TMessage> typeInfo = metadataProvider.GetMetadata<TMessage>();
         var partInfo = new OutboxPartInfo(tenantId, typeInfo.PartName, timeProvider.GetUtcNow());
 
         // One pooled slot instead of the [message] collection the default interface method
@@ -51,12 +54,19 @@ internal sealed class OutboxMessagePublisher(
 
         try
         {
-            buffer[0] = CreateItem(message, typeInfo);
+            buffer[0] = CreateItem(message, typeInfo, partInfo.CreatedAt);
 
-            return await bulkWriter.InsertBulk<TMessage>(
-                new OutboxMessageBatch<TMessage>(buffer.AsMemory(0, 1), partInfo),
-                context,
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await bulkWriter.InsertBulk<TMessage>(
+                    new OutboxMessageBatch<TMessage>(buffer.AsMemory(0, 1), partInfo),
+                    context,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsStorageFailure(ex))
+            {
+                throw PublishFailed(ex, sent: 0, buffer, count: 1);
+            }
         }
         finally
         {
@@ -87,7 +97,7 @@ internal sealed class OutboxMessagePublisher(
         object? context,
         CancellationToken cancellationToken)
     {
-        OutboxMessageMetadata typeInfo = metadataProvider.GetMetadata<TMessage>();
+        OutboxMessageMetadata<TMessage> typeInfo = metadataProvider.GetMetadata<TMessage>();
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         int maxBatchSize = publishSettings.MaxBatchSize;
@@ -120,7 +130,7 @@ internal sealed class OutboxMessagePublisher(
                 {
                     TMessage message = enumerator.Current;
 
-                    payloadsSpan[count] = CreateItem(message, typeInfo);
+                    payloadsSpan[count] = CreateItem(message, typeInfo, now);
 
                     count++;
                 }
@@ -131,10 +141,17 @@ internal sealed class OutboxMessagePublisher(
                 if (count == 0)
                     break;
 
-                sent += await bulkWriter.InsertBulk<TMessage>(
-                    new OutboxMessageBatch<TMessage>(payloads.AsMemory(0, count), partInfo),
-                    context,
-                    cancellationToken);
+                try
+                {
+                    sent += await bulkWriter.InsertBulk<TMessage>(
+                        new OutboxMessageBatch<TMessage>(payloads.AsMemory(0, count), partInfo),
+                        context,
+                        cancellationToken);
+                }
+                catch (Exception ex) when (IsStorageFailure(ex))
+                {
+                    throw PublishFailed(ex, sent, payloads, count);
+                }
 
                 start += count;
                 if (count < len)
@@ -152,10 +169,70 @@ internal sealed class OutboxMessagePublisher(
         return sent;
     }
 
-    private static OutboxMessageBatchItem<TMessage> CreateItem<TMessage>(
+    private OutboxMessageBatchItem<TMessage> CreateItem<TMessage>(
         TMessage message,
-        OutboxMessageMetadata typeInfo)
-        => new(
+        OutboxMessageMetadata<TMessage> typeInfo,
+        DateTimeOffset now)
+    {
+        Guid traceId = typeInfo.GetTraceId(message);
+
+        // An unspecified trace id is generated once, here, so every provider receives a non-empty
+        // value and a caller that supplied its own id keeps it across retries.
+        if (traceId == Guid.Empty)
+        {
+            traceId = idGenerator.GenId(now);
+        }
+
+        return new(
+            // A custom resolver (or a hand-written IOutboxPublishable) is typed non-nullable but can
+            // still return null at runtime; the payload id column is NOT NULL, so normalise here.
             PayloadId: typeInfo.GetPayloadId(message) ?? string.Empty,
-            Payload: message);
+            Payload: message)
+        {
+            TraceId = traceId,
+        };
+    }
+
+    /// <summary>
+    /// Distinguishes a storage failure, which is wrapped in <see cref="OutboxPublishException"/>,
+    /// from a caller cancellation and from an argument / unsupported-context error, which must reach
+    /// the caller unchanged: wrapping an <see cref="ArgumentException"/> from a provider would
+    /// disguise a wrong publish context as a storage outage.
+    /// </summary>
+    /// <remarks>
+    /// The test is an opt-out list, so <b>every other</b> exception — including an unexpected
+    /// provider failure such as a <see cref="NullReferenceException"/> — is reported as a storage
+    /// failure with the failing chunk attached. Dropping that chunk identity on an unknown exception
+    /// would leave the caller unable to decide what to retry, which is worse than mislabelling an
+    /// unlikely provider bug.
+    /// </remarks>
+    private static bool IsStorageFailure(Exception exception)
+        => exception is not OperationCanceledException
+            and not ArgumentException
+            and not NotSupportedException;
+
+    /// <summary>
+    /// Builds the exception for the failing chunk. The items are copied into a fresh array here,
+    /// before the caller's <c>finally</c> returns the pooled buffer, and only on the failure path;
+    /// the exception then takes ownership of that array instead of copying it again.
+    /// </summary>
+    private static OutboxPublishException PublishFailed<TMessage>(
+        Exception inner,
+        ulong sent,
+        OutboxMessageBatchItem<TMessage>[] items,
+        int count)
+    {
+        OutboxPublishItem[] failed = new OutboxPublishItem[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            failed[i] = new OutboxPublishItem(items[i].PayloadId, items[i].TraceId);
+        }
+
+        return new OutboxPublishException(
+            OutboxPublishException.Describe(failed.Length, sent),
+            sent,
+            failed,
+            inner);
+    }
 }
