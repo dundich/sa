@@ -68,10 +68,12 @@ public static class OutboxTraceIds
     /// </summary>
     /// <param name="value">The value to parse, for example an <c>X-Trace-Id</c> header.</param>
     /// <param name="traceId">The parsed id, or <see cref="Guid.Empty"/> when parsing fails.</param>
-    /// <returns><see langword="true"/> when the value is a 128-bit trace id.</returns>
+    /// <returns><see langword="true"/> when the value is a non-zero 128-bit trace id.</returns>
     /// <remarks>
     /// A 64-bit id is deliberately rejected instead of being padded or hashed: the result would be
-    /// unusable for a lookup in the system that emitted it.
+    /// unusable for a lookup in the system that emitted it. The all-zero id is rejected as well,
+    /// because W3C requires a non-zero trace id and the rest of this class treats
+    /// <see cref="Guid.Empty"/> as "no trace".
     /// </remarks>
     public static bool TryFromHex(string? value, out Guid traceId)
     {
@@ -83,10 +85,10 @@ public static class OutboxTraceIds
         ReadOnlySpan<char> span = value.AsSpan().Trim();
 
         if (span.Length == 32)
-            return Guid.TryParseExact(span, "N", out traceId);
+            return Guid.TryParseExact(span, "N", out traceId) && traceId != Guid.Empty;
 
         if (span.Length == 36)
-            return Guid.TryParseExact(span, "D", out traceId);
+            return Guid.TryParseExact(span, "D", out traceId) && traceId != Guid.Empty;
 
         return false;
     }
@@ -96,13 +98,14 @@ public static class OutboxTraceIds
     /// </summary>
     /// <param name="value">The value to parse.</param>
     /// <returns>The parsed trace id.</returns>
-    /// <exception cref="FormatException">The value is not 32 or 36 hexadecimal characters.</exception>
+    /// <exception cref="FormatException">The value is not a non-zero 128-bit id (32 hexadecimal
+    /// characters in W3C form or a GUID with hyphens).</exception>
     public static Guid FromHex(string value)
         => TryFromHex(value, out Guid traceId)
             ? traceId
             : throw new FormatException(
-                $"'{value}' is not a 128-bit trace id. Expected 32 hexadecimal characters (the " +
-                "W3C trace-id form) or a GUID with hyphens.");
+                $"'{value}' is not a valid trace id. Expected 32 hexadecimal characters (the " +
+                "W3C trace-id form) or a non-zero GUID with hyphens.");
 
     /// <summary>
     /// Builds an <see cref="ActivityContext"/> that continues an existing trace, for starting a

@@ -76,10 +76,11 @@ internal static class Setup
                     sp.GetRequiredKeyedService<IExtendDeliveryCommand>(providerKey),
                     sp.GetRequiredKeyedService<IOutboxPartRepository>(providerKey),
                     sp.GetRequiredKeyedService<IOutboxTaskLoader>(providerKey),
-                    sp.GetRequiredKeyedService<Sa.Outbox.Serialization.IOutboxMessageSerializer>(providerKey),
-                    sp.GetKeyedService<IPgOutboxPoisonHandler>(providerKey)
-                        ?? sp.GetRequiredService<IPgOutboxPoisonHandler>(),
-                    sp.GetService<Microsoft.Extensions.Logging.ILogger<OutboxDeliveryManager>>()))
+                    new OutboxDeliveryEnvironment(
+                        sp.GetRequiredKeyedService<Sa.Outbox.Serialization.IOutboxMessageSerializer>(providerKey),
+                        sp.GetKeyedService<IPgOutboxPoisonHandler>(providerKey)
+                            ?? sp.GetRequiredService<IPgOutboxPoisonHandler>(),
+                        sp.GetService<Microsoft.Extensions.Logging.ILogger<OutboxDeliveryManager>>())))
                 .WithTenantDetector(sp => new OutboxTenantDetector(
                     sp.GetRequiredKeyedService<ISelectTenantCommand>(providerKey))));
 

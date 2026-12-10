@@ -63,31 +63,35 @@ public sealed class PgOutboxOptions
         if (Schema is { } schema) tables.DatabaseSchemaName = schema;
         if (UseDefaultPartition is { } useDefault) tables.UseDefaultPartition = useDefault;
 
-        if (Tables is { } configured)
-        {
-            Apply(configured.TaskQueue, n => tables.TaskQueue.TableName = n, f => tables.TaskQueue.FillFactor = f);
-            Apply(configured.Message, n => tables.Message.TableName = n, f => tables.Message.FillFactor = f);
-            Apply(configured.Delivery, n => tables.Delivery.TableName = n, f => tables.Delivery.FillFactor = f);
-            Apply(configured.Error, n => tables.Error.TableName = n, f => tables.Error.FillFactor = f);
-            Apply(configured.Type, n => tables.Type.TableName = n, f => { });
-            Apply(configured.Offset, n => tables.Offset.TableName = n, f => { });
-        }
+        if (Tables is { } configured) ApplyTables(tables, configured);
+        if (Migration is { } migration) ApplyMigration(settings.MigrationSettings, migration);
+        if (Cleanup is { } cleanup) ApplyCleanup(settings.CleanupSettings, cleanup);
+    }
 
-        if (Migration is { } migration)
-        {
-            if (migration.AsBackgroundJob is { } background) settings.MigrationSettings.AsBackgroundJob = background;
-            if (migration.ForwardDays is { } forwardDays) settings.MigrationSettings.ForwardDays = forwardDays;
-            if (migration.ExecutionInterval is { } interval) settings.MigrationSettings.ExecutionInterval = interval;
-        }
+    private static void ApplyTables(PgOutboxTableSettings tables, PgOutboxTablesOptions configured)
+    {
+        Apply(configured.TaskQueue, n => tables.TaskQueue.TableName = n, f => tables.TaskQueue.FillFactor = f);
+        Apply(configured.Message, n => tables.Message.TableName = n, f => tables.Message.FillFactor = f);
+        Apply(configured.Delivery, n => tables.Delivery.TableName = n, f => tables.Delivery.FillFactor = f);
+        Apply(configured.Error, n => tables.Error.TableName = n, f => tables.Error.FillFactor = f);
+        Apply(configured.Type, n => tables.Type.TableName = n, f => { });
+        Apply(configured.Offset, n => tables.Offset.TableName = n, f => { });
+    }
 
-        if (Cleanup is { } cleanup)
-        {
-            if (cleanup.AsBackgroundJob is { } background) settings.CleanupSettings.AsBackgroundJob = background;
-            if (cleanup.DropPartsAfterRetention is { } retention) settings.CleanupSettings.DropPartsAfterRetention = retention;
-            if (cleanup.CleanupMode is { } mode) settings.CleanupSettings.CleanupMode = mode;
-            if (cleanup.ArchiveSchemaName is { } archiveSchema) settings.CleanupSettings.ArchiveSchemaName = archiveSchema;
-            if (cleanup.ExecutionInterval is { } interval) settings.CleanupSettings.ExecutionInterval = interval;
-        }
+    private static void ApplyMigration(PgOutboxMigrationSettings settings, PgOutboxMigrationOptions migration)
+    {
+        if (migration.AsBackgroundJob is { } background) settings.AsBackgroundJob = background;
+        if (migration.ForwardDays is { } forwardDays) settings.ForwardDays = forwardDays;
+        if (migration.ExecutionInterval is { } interval) settings.ExecutionInterval = interval;
+    }
+
+    private static void ApplyCleanup(PgOutboxCleanupSettings settings, PgOutboxCleanupOptions cleanup)
+    {
+        if (cleanup.AsBackgroundJob is { } background) settings.AsBackgroundJob = background;
+        if (cleanup.DropPartsAfterRetention is { } retention) settings.DropPartsAfterRetention = retention;
+        if (cleanup.CleanupMode is { } mode) settings.CleanupMode = mode;
+        if (cleanup.ArchiveSchemaName is { } archiveSchema) settings.ArchiveSchemaName = archiveSchema;
+        if (cleanup.ExecutionInterval is { } interval) settings.ExecutionInterval = interval;
     }
 
     /// <summary>

@@ -22,11 +22,11 @@ public static class OutboxTelemetryExtensions
     /// <param name="configure">
     /// Configures the names and the switch. A name left <see langword="null"/> is derived from the
     /// runtime application name; <see cref="OutboxTelemetryNames.SourceName"/> must also be
-    /// registered with the tracer provider, or the outbox emits nothing. A repeated call replaces
-    /// the previous options.
+    /// registered with the tracer provider, or the outbox emits nothing. A repeated call with a
+    /// configure delegate replaces the previous options; a call without one leaves them untouched.
     /// </param>
     /// <returns>The updated <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentException">A configured name is null, empty or whitespace.</exception>
+    /// <exception cref="ArgumentException">A configured name is empty or whitespace.</exception>
     public static IServiceCollection AddOutboxTelemetry(
         this IServiceCollection services,
         Action<OutboxTelemetryOptions>? configure = null)

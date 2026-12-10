@@ -14,12 +14,16 @@ internal sealed class OutboxMessagePublisher(
     IOutboxBulkWriter bulkWriter,
     OutboxPublishSettings publishSettings,
     IOutboxMessageMetadataProvider metadataProvider,
-    IOutboxProviderRegistry? providerRegistry = null,
-    OutboxTelemetry? telemetry = null,
-    string scopeKey = OutboxScope.DefaultKey) : IOutboxMessagePublisher
+    OutboxPublisherEnvironment? environment = null) : IOutboxMessagePublisherWithTrace
 {
     /// <summary>The provider name reported on the storage span; the scope key when no registry exists.</summary>
-    private string ProviderName => providerRegistry?.Descriptor.Name ?? scopeKey;
+    private string ProviderName => environment?.ProviderRegistry?.Descriptor.Name ?? ScopeKey;
+
+    /// <summary>Scope key reported when the instance has no provider registry.</summary>
+    private string ScopeKey => environment?.ScopeKey ?? OutboxScope.DefaultKey;
+
+    /// <summary>Telemetry sink of this instance; <see langword="null"/> keeps spans off.</summary>
+    private OutboxTelemetry? Telemetry => environment?.Telemetry;
 
     public async ValueTask<ulong> Publish<TMessage>(
         IReadOnlyCollection<TMessage> messages,
@@ -73,8 +77,8 @@ internal sealed class OutboxMessagePublisher(
         // Started before the items are created so the message trace id can continue this span's
         // trace: the publish span inherits the ambient (HTTP / worker) trace, and a message published
         // inside it is stored with that same trace id.
-        using Activity? publish = telemetry?.StartPublish(typeInfo.PartName, tenantId, batchSize: 1);
-        Guid ambientTraceId = OutboxTelemetry.ResolveAmbientTraceId(publish);
+        using Activity? publish = Telemetry?.StartPublish(typeInfo.PartName, tenantId, batchSize: 1);
+        Guid ambientTraceId = OutboxTraceIdResolver.ResolveAmbient(publish);
 
         // One pooled slot instead of the [message] collection the default interface method
         // allocated and re-enumerated through Send: a single publish is a common call, and the
@@ -114,6 +118,7 @@ internal sealed class OutboxMessagePublisher(
     /// </summary>
     private void EnsureContextSupported(object? context)
     {
+        IOutboxProviderRegistry? providerRegistry = environment?.ProviderRegistry;
         if (context is null || providerRegistry is null) return;
         if (providerRegistry.Descriptor.Supports(OutboxProviderCapabilities.PublishContext)) return;
 
@@ -140,8 +145,8 @@ internal sealed class OutboxMessagePublisher(
 
         // One span for the whole call, including every chunk below. It also provides the trace id
         // for messages the caller did not tag itself.
-        using Activity? publish = telemetry?.StartPublish(typeInfo.PartName, tenantId, messages.Count);
-        Guid ambientTraceId = OutboxTelemetry.ResolveAmbientTraceId(publish);
+        using Activity? publish = Telemetry?.StartPublish(typeInfo.PartName, tenantId, messages.Count);
+        Guid ambientTraceId = OutboxTraceIdResolver.ResolveAmbient(publish);
 
         using IEnumerator<TMessage> enumerator = messages.GetEnumerator();
 
@@ -214,7 +219,7 @@ internal sealed class OutboxMessagePublisher(
         object? context,
         CancellationToken cancellationToken)
     {
-        using Activity? store = telemetry?.StartStore(ProviderName, batch.Count);
+        using Activity? store = Telemetry?.StartStore(ProviderName, batch.Count);
 
         try
         {
@@ -228,8 +233,8 @@ internal sealed class OutboxMessagePublisher(
     }
 
     /// <summary>
-    /// Creates one batch item, resolving the trace id from the call-level value, then from the
-    /// message metadata, then from the ambient activity, then generating it.
+    /// Creates one batch item, resolving the trace id through
+    /// <see cref="OutboxTraceIdResolver"/>.
     /// </summary>
     /// <param name="message">The message being published.</param>
     /// <param name="typeInfo">The registered metadata for <typeparamref name="TMessage"/>.</param>
@@ -250,26 +255,12 @@ internal sealed class OutboxMessagePublisher(
         Guid? explicitTraceId = null,
         Guid ambientTraceId = default)
     {
-        Guid traceId = explicitTraceId.GetValueOrDefault();
-
-        if (traceId == Guid.Empty)
-        {
-            traceId = typeInfo.GetTraceId(message);
-        }
-
-        // The ambient activity is a fallback, not an override: an id the caller set explicitly (or
-        // resolved from the message) must survive even when the publish happens inside a request.
-        if (traceId == Guid.Empty)
-        {
-            traceId = ambientTraceId;
-        }
-
-        // An unspecified trace id is generated once, here, so every provider receives a non-empty
-        // value and a caller that supplied its own id keeps it across retries.
-        if (traceId == Guid.Empty)
-        {
-            traceId = idGenerator.GenId(now);
-        }
+        Guid traceId = OutboxTraceIdResolver.Resolve(
+            explicitTraceId,
+            typeInfo.GetTraceId(message),
+            ambientTraceId,
+            idGenerator,
+            now);
 
         return new(
             // A custom resolver (or a hand-written IOutboxPublishable) is typed non-nullable but can

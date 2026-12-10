@@ -63,7 +63,8 @@ public sealed class OutboxTelemetryNames
     /// entry assembly name, then the application domain name.
     /// </param>
     /// <returns>The names the outbox will emit with.</returns>
-    /// <exception cref="ArgumentException">A name is empty or whitespace.</exception>
+    /// <exception cref="ArgumentException">A name is empty or whitespace, including a blank
+    /// <paramref name="applicationName"/> override.</exception>
     public static OutboxTelemetryNames Resolve(
         OutboxTelemetryOptions? options = null,
         string? applicationName = null)
@@ -74,6 +75,14 @@ public sealed class OutboxTelemetryNames
         string resolvedApplication = applicationName
             ?? options.ApplicationName
             ?? ResolveApplicationName();
+
+        if (string.IsNullOrWhiteSpace(resolvedApplication))
+        {
+            throw new ArgumentException(
+                "The application name must not be empty or whitespace. Leave it null to derive the " +
+                "name from the runtime assembly.",
+                nameof(applicationName));
+        }
 
         return new OutboxTelemetryNames(options, resolvedApplication.Trim());
     }

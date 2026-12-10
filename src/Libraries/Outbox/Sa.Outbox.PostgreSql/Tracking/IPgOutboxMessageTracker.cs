@@ -126,8 +126,8 @@ public interface IPgOutboxMessageTracker
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns every message stored under the given per-message trace id
-    /// (<c>msg_trace_id</c>), each with a state per consumer group.
+    /// Returns every message stored under the given trace id (<c>msg_trace_id</c>), each with a state
+    /// per consumer group.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -137,9 +137,16 @@ public interface IPgOutboxMessageTracker
     /// publish to collect the delivery states.
     /// </para>
     /// <para>
-    /// The column is not UNIQUE: publishing the same trace id for two messages returns both, in
-    /// publish order. A message written before the trace-id schema upgrade has the zero GUID and is
-    /// not matched by a generated id.
+    /// A trace id is not necessarily unique per message: a bulk publish or a request activity stamps
+    /// the same id on every message it produces, so the result can contain several messages, in
+    /// publish order. Use <see cref="SearchAsync"/> with
+    /// <see cref="PgOutboxTaskQuery.TraceId"/> when the trace can span more rows than this read allows
+    /// and the task-level page is what you need.
+    /// </para>
+    /// <para>
+    /// A message written before the trace-id schema upgrade has the zero GUID and is not matched by a
+    /// generated id. The read is capped at <see cref="TrackingLimits.MaxRows"/> rows (one row per
+    /// message and consumer group) and fails rather than truncating when the trace is larger.
     /// </para>
     /// </remarks>
     /// <param name="traceId">The trace id to look up. <see cref="Guid.Empty"/> is rejected.</param>
@@ -242,7 +249,7 @@ public interface IPgOutboxMessageTracker
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Pages over the tenant's delivery tasks with optional status, group and part filters.
+    /// Pages over the tenant's delivery tasks with optional status, group, part and trace filters.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -259,6 +266,12 @@ public interface IPgOutboxMessageTracker
     /// <see cref="PgOutboxTaskQuery.MaxLimit"/>.
     /// </para>
     /// <para>
+    /// A <see cref="PgOutboxTaskQuery.TraceId"/> filter reads the trace id from the message table and
+    /// therefore joins it; the other filters stay on the task table. A trace can cover many messages
+    /// (a bulk publish or a request activity shares one id), so combine the filter with a group, part
+    /// or narrow window when needed.
+    /// </para>
+    /// <para>
     /// Ordering by <c>msg_seq</c> is a sort over the window: the task table has no index on that column.
     /// Combine the filters and a narrow window on large queues.
     /// </para>
@@ -267,7 +280,9 @@ public interface IPgOutboxMessageTracker
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>At most <see cref="PgOutboxTaskQuery.Limit"/> tasks, ordered by message sequence then task id.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><see cref="PgOutboxTaskQuery.ConsumerGroup"/> or <see cref="PgOutboxTaskQuery.Part"/> is empty or whitespace.</exception>
+    /// <exception cref="ArgumentException"><see cref="PgOutboxTaskQuery.ConsumerGroup"/> or
+    /// <see cref="PgOutboxTaskQuery.Part"/> is empty or whitespace, or
+    /// <see cref="PgOutboxTaskQuery.TraceId"/> is <see cref="Guid.Empty"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="PgOutboxTaskQuery.Limit"/> is not between 1 and <see cref="PgOutboxTaskQuery.MaxLimit"/>,
     /// or the resolved window is empty (its start is not earlier than its end).

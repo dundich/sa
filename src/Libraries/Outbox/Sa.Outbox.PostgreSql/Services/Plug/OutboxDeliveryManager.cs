@@ -18,12 +18,12 @@ internal sealed partial class OutboxDeliveryManager(
     , IExtendDeliveryCommand extendCmd
     , IOutboxPartRepository partRepository
     , IOutboxTaskLoader loader
-    , IOutboxMessageSerializer serializer
-    , IPgOutboxPoisonHandler poisonHandler
-    , ILogger<OutboxDeliveryManager>? logger = null
+    , OutboxDeliveryEnvironment environment
 ) : IOutboxDeliveryManager
 {
-    private readonly ILogger _logger = logger ?? NullLogger<OutboxDeliveryManager>.Instance;
+    private readonly IOutboxMessageSerializer _serializer = environment.Serializer;
+    private readonly IPgOutboxPoisonHandler _poisonHandler = environment.PoisonHandler;
+    private readonly ILogger _logger = environment.Logger ?? NullLogger<OutboxDeliveryManager>.Instance;
     public async Task<int> RentDelivery<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
         TimeSpan lockDuration,
@@ -122,7 +122,7 @@ internal sealed partial class OutboxDeliveryManager(
 
             using (var stream = new MemoryStream())
             {
-                serializer.Serialize(stream, context.Payload);
+                _serializer.Serialize(stream, context.Payload);
                 payload = stream.ToArray();
             }
 
@@ -147,7 +147,7 @@ internal sealed partial class OutboxDeliveryManager(
 
             try
             {
-                action = await poisonHandler.HandleAsync(message, cancellationToken).ConfigureAwait(false);
+                action = await _poisonHandler.HandleAsync(message, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -201,3 +201,16 @@ internal sealed partial class OutboxDeliveryManager(
         Message = "PostgreSQL Outbox poison handler failed for {PayloadType}/{PayloadId}; the task is left Processing and will be re-rented.")]
     static partial void LogPoisonHandlerFailed(ILogger logger, string payloadType, string payloadId, Exception exception);
 }
+
+/// <summary>
+/// The provider collaborators of one delivery manager: the payload serializer, the permanent-failure
+/// sink, and the optional logger. Bundled so the manager constructor stays inside the analyser's
+/// parameter budget; the logger is the only optional member.
+/// </summary>
+/// <param name="Serializer">Serializer used to hand the raw payload bytes to the poison handler.</param>
+/// <param name="PoisonHandler">Sink consulted before a permanent failure is finalized.</param>
+/// <param name="Logger">Logger of the manager; <see langword="null"/> keeps logging off for this instance.</param>
+internal sealed record OutboxDeliveryEnvironment(
+    IOutboxMessageSerializer Serializer,
+    IPgOutboxPoisonHandler PoisonHandler,
+    ILogger<OutboxDeliveryManager>? Logger = null);

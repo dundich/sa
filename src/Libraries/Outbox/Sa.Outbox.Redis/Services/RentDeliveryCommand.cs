@@ -106,6 +106,35 @@ internal sealed partial class RentDeliveryCommand(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
+        List<StreamEntry> claimed = await CollectClaimedAsync(
+            streamKey, consumer, batchSize, filter, cancellationToken).ConfigureAwait(false);
+
+        if (claimed.Count == 0)
+            return;
+
+        // XAUTOCLAIM hands back the entry body but not its delivery counter, so ask XPENDING once
+        // for this call's pending entries. The consumer name is unique to this call.
+        Dictionary<string, int> deliveryCounts = await LoadDeliveryCountsAsync(
+            streamKey, consumer, claimed, filter, cancellationToken).ConfigureAwait(false);
+
+        int maxAttempts = settings.ConsumeSettings.MaxDeliveryAttempts;
+        List<StreamEntry> poison = SplitByDeliveryLimit(claimed, deliveryCounts, maxAttempts, entries, attempts);
+
+        if (poison.Count == 0)
+            return;
+
+        await HandlePoisonAsync(streamKey, poison, deliveryCounts, maxAttempts, filter, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Pages through <c>XAUTOCLAIM</c> until the batch is full or the PEL is exhausted.</summary>
+    private async Task<List<StreamEntry>> CollectClaimedAsync(
+        RedisKey streamKey,
+        string consumer,
+        int batchSize,
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
+    {
         List<StreamEntry> claimed = new(batchSize);
 
         RedisValue cursor = "0-0";
@@ -147,11 +176,17 @@ internal sealed partial class RentDeliveryCommand(
                 break;
         }
 
-        if (claimed.Count == 0)
-            return;
+        return claimed;
+    }
 
-        // XAUTOCLAIM hands back the entry body but not its delivery counter, so ask XPENDING once
-        // for this call's pending entries. The consumer name is unique to this call.
+    /// <summary>Reads the delivery counter of every claimed entry in one <c>XPENDING</c> call.</summary>
+    private async Task<Dictionary<string, int>> LoadDeliveryCountsAsync(
+        RedisKey streamKey,
+        string consumer,
+        List<StreamEntry> claimed,
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
+    {
         StreamPendingMessageInfo[] pending = await database
             .StreamPendingMessagesAsync(
                 streamKey,
@@ -166,7 +201,19 @@ internal sealed partial class RentDeliveryCommand(
         foreach (StreamPendingMessageInfo info in pending)
             deliveryCounts[info.MessageId.ToString()] = info.DeliveryCount;
 
-        int maxAttempts = settings.ConsumeSettings.MaxDeliveryAttempts;
+        return deliveryCounts;
+    }
+
+    /// <summary>
+    /// Keeps the entries still under the delivery limit and returns the ones that exceeded it.
+    /// </summary>
+    private static List<StreamEntry> SplitByDeliveryLimit(
+        List<StreamEntry> claimed,
+        Dictionary<string, int> deliveryCounts,
+        int maxAttempts,
+        List<StreamEntry> entries,
+        List<int> attempts)
+    {
         List<StreamEntry> poison = [];
 
         foreach (StreamEntry entry in claimed)
@@ -185,9 +232,21 @@ internal sealed partial class RentDeliveryCommand(
             attempts.Add(deliveryCount - 1);
         }
 
-        if (poison.Count == 0)
-            return;
+        return poison;
+    }
 
+    /// <summary>
+    /// Hands every over-limit entry to the poison handler and acknowledges the ones it accepted.
+    /// A refused entry is left pending so it is claimed and handled again.
+    /// </summary>
+    private async Task HandlePoisonAsync(
+        RedisKey streamKey,
+        List<StreamEntry> poison,
+        Dictionary<string, int> deliveryCounts,
+        int maxAttempts,
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
+    {
         List<RedisValue> acknowledged = new(poison.Count);
 
         foreach (StreamEntry entry in poison)

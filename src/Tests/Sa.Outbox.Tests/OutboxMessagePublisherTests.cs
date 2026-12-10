@@ -156,17 +156,6 @@ public class OutboxMessagePublisherTests
     }
 
     [Fact]
-    public async Task PublishSingle_WithExplicitTraceId_UnimplementedByThePublisher_Throws()
-    {
-        IOutboxMessagePublisher publisher = new PayloadOnlyPublisher();
-
-        // A publisher written before the overload existed cannot store the id; ignoring it would
-        // make a later lookup miss the message, so the default interface member must fail loudly.
-        await Assert.ThrowsAsync<NotSupportedException>(async () =>
-            await publisher.PublishSingleWithTrace("a", tenantId: 1, Guid.CreateVersion7(), TestToken));
-    }
-
-    [Fact]
     public async Task Publish_ContextWithoutProviderCapability_ThrowsBeforeTheWrite()
     {
         var writer = new CapturingBulkWriter();
@@ -176,7 +165,8 @@ public class OutboxMessagePublisherTests
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration(),
-            new FakeRegistry("Redis", OutboxProviderCapabilities.TenantDetection));
+            new OutboxPublisherEnvironment(
+                ProviderRegistry: new FakeRegistry("Redis", OutboxProviderCapabilities.TenantDetection)));
 
         await Assert.ThrowsAsync<NotSupportedException>(async () =>
             await publisher.Publish(["a"], tenantId: 1, context: new object(), TestToken));
@@ -195,7 +185,8 @@ public class OutboxMessagePublisherTests
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration(),
-            new FakeRegistry("PostgreSql", OutboxProviderCapabilities.PublishContext));
+            new OutboxPublisherEnvironment(
+                ProviderRegistry: new FakeRegistry("PostgreSql", OutboxProviderCapabilities.PublishContext)));
 
         ulong sent = await publisher.Publish(["a"], tenantId: 1, context: new object(), TestToken);
 
@@ -213,7 +204,8 @@ public class OutboxMessagePublisherTests
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration(),
-            new FakeRegistry("Redis", OutboxProviderCapabilities.None));
+            new OutboxPublisherEnvironment(
+                ProviderRegistry: new FakeRegistry("Redis", OutboxProviderCapabilities.None)));
 
         Assert.Equal(1UL, await publisher.Publish(["a"], tenantId: 1, context: null, TestToken));
     }
@@ -569,24 +561,6 @@ public class OutboxMessagePublisherTests
             string partName,
             Func<TMessage, string>? getPayloadId = null)
             => this;
-    }
-
-    /// <summary>A publisher written before the explicit-trace overload existed: only the base members.</summary>
-    private sealed class PayloadOnlyPublisher : IOutboxMessagePublisher
-    {
-        public ValueTask<ulong> Publish<TMessage>(
-            IReadOnlyCollection<TMessage> messages,
-            int tenantId,
-            object? context,
-            CancellationToken cancellationToken = default)
-            => new((ulong)messages.Count);
-
-        public ValueTask<ulong> PublishSingle<TMessage>(
-            TMessage message,
-            int tenantId,
-            object? context,
-            CancellationToken cancellationToken = default)
-            => new(1);
     }
 
     /// <summary>A provider written before typed metadata existed: only the untyped lookup.</summary>

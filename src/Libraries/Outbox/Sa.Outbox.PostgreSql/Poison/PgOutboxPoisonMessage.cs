@@ -29,8 +29,9 @@ public sealed record PgOutboxPoisonMessage
     /// <summary>PayloadId.</summary>
     public required string PayloadId { get; init; }
     /// <summary>
-    /// The per-message trace id, the same value the publish side supplied (or the outbox generated)
-    /// and the consumer saw as <see cref="IOutboxContext.TraceId"/>.
+    /// The message's trace id, the same value the publish side supplied (or the outbox generated)
+    /// and the consumer saw as <see cref="IOutboxContext.TraceId"/>. Messages published together
+    /// inside one activity share it.
     /// </summary>
     public Guid TraceId { get; init; }
     /// <summary>PayloadType.</summary>

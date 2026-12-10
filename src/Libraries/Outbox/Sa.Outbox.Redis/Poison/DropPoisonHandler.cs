@@ -35,6 +35,12 @@ internal sealed partial class DropPoisonHandler(ILogger<DropPoisonHandler>? logg
         return ValueTask.CompletedTask;
     }
 
+    // The parameter list is dictated by the message template: one argument per structured field
+    // plus the logger and the exception overload. Shortening it would drop fields an operator needs
+    // to locate the message (payload, trace, group, tenant, part, attempt, status) — and a
+    // source-generated logger method cannot take a bundle instead. This is the one documented
+    // S107 exception in the libraries.
+#pragma warning disable S107 // Methods should not have too many parameters
     [LoggerMessage(
         EventId = 8201,
         Level = LogLevel.Warning,
@@ -51,4 +57,5 @@ internal sealed partial class DropPoisonHandler(ILogger<DropPoisonHandler>? logg
         int statusCode,
         string statusMessage,
         Exception? exception);
+#pragma warning restore S107 // Methods should not have too many parameters
 }

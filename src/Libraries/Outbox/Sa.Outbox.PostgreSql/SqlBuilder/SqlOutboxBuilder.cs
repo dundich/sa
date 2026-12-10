@@ -595,6 +595,47 @@ LIMIT {SqlParam.Limit}
 """;
 
 
+    // The trace filter lives on the message table, so this variant joins it. The join keys are the
+    // message identity denormalised onto the task (msg_id, tenant, part, created_at), i.e. the message
+    // primary key, so the join does not become a scan by trace. Used only when
+    // PgOutboxTaskQuery.TraceId is set; the no-trace path keeps the task-only query above.
+    public readonly string SqlTrackSearchByTrace = $"""
+SELECT
+  t.{settings.TaskQueue.Fields.TaskId},
+  t.{settings.TaskQueue.Fields.ConsumerGroup},
+  t.{settings.TaskQueue.Fields.MsgId},
+  t.{settings.TaskQueue.Fields.MsgSeq},
+  t.{settings.TaskQueue.Fields.MsgPayloadId},
+  t.{settings.TaskQueue.Fields.MsgPart},
+  t.{settings.TaskQueue.Fields.MsgCreatedAt},
+  t.{settings.TaskQueue.Fields.TaskCreatedAt},
+  t.{settings.TaskQueue.Fields.DeliveryStatusCode},
+  t.{settings.TaskQueue.Fields.DeliveryStatusMessage},
+  t.{settings.TaskQueue.Fields.DeliveryAttempt},
+  t.{settings.TaskQueue.Fields.DeliveryCreatedAt},
+  t.{settings.TaskQueue.Fields.TaskLockExpiresOn},
+  t.{settings.TaskQueue.Fields.ErrorId}
+FROM {settings.GetQualifiedTaskTableName()} t
+INNER JOIN {settings.GetQualifiedMsgTableName()} m
+  ON m.{settings.Message.Fields.MsgId}=t.{settings.TaskQueue.Fields.MsgId}
+ AND m.{settings.Message.Fields.TenantId}=t.{settings.TaskQueue.Fields.TenantId}
+ AND m.{settings.Message.Fields.MsgPart}=t.{settings.TaskQueue.Fields.MsgPart}
+ AND m.{settings.Message.Fields.MsgCreatedAt}=t.{settings.TaskQueue.Fields.MsgCreatedAt}
+WHERE
+  t.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
+  AND t.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.WindowFrom}
+  AND t.{settings.TaskQueue.Fields.TaskCreatedAt}<={SqlParam.WindowTo}
+  AND m.{settings.Message.Fields.MsgTraceId}={SqlParam.TraceId}
+  AND ({SqlParam.ConsumerGroupId} IS NULL OR t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId})
+  AND ({SqlParam.MsgPart} IS NULL OR t.{settings.TaskQueue.Fields.MsgPart}={SqlParam.MsgPart})
+  AND ({SqlParam.Statuses} IS NULL OR t.{settings.TaskQueue.Fields.DeliveryStatusCode}=ANY({SqlParam.Statuses}))
+  AND ({SqlParam.CursorSeq} IS NULL OR (t.{settings.TaskQueue.Fields.MsgSeq}, t.{settings.TaskQueue.Fields.TaskId}) > ({SqlParam.CursorSeq}, {SqlParam.CursorTask}))
+ORDER BY t.{settings.TaskQueue.Fields.MsgSeq}, t.{settings.TaskQueue.Fields.TaskId}
+LIMIT {SqlParam.Limit}
+;
+""";
+
+
     // Payload inspection for support: the bytes exactly as stored plus the type name from __type$.
     // The type table is small and unpartitioned, so the join is cheap; the no-type variant exists only
     // because the table is created lazily with the rest of the schema.

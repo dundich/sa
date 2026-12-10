@@ -1,5 +1,6 @@
 #nullable enable
-Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingleWithTrace<TMessage>(TMessage message, int tenantId, System.Guid traceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+Sa.Outbox.Publication.IOutboxMessagePublisherWithTrace
+Sa.Outbox.Publication.IOutboxMessagePublisherWithTrace.PublishSingleWithTrace<TMessage>(TMessage message, int tenantId, System.Guid traceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
 Sa.Outbox.Telemetry.OutboxTelemetry
 Sa.Outbox.Telemetry.OutboxTelemetry.Dispose() -> void
 Sa.Outbox.Telemetry.OutboxTelemetry.Names.get -> Sa.Outbox.Telemetry.OutboxTelemetryNames!

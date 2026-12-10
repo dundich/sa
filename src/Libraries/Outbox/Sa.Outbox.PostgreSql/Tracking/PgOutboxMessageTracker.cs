@@ -83,7 +83,7 @@ internal sealed class PgOutboxMessageTracker(
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<IReadOnlyList<PgOutboxMessageTrace>> GetManyAsync(
+    public ValueTask<IReadOnlyList<PgOutboxMessageTrace>> GetManyAsync(
         IReadOnlyCollection<string> payloadIds,
         int tenantId,
         string? part = null,
@@ -91,6 +91,8 @@ internal sealed class PgOutboxMessageTracker(
         DateTimeOffset? toDate = null,
         CancellationToken cancellationToken = default)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(payloadIds);
         if (part is not null) ArgumentException.ThrowIfNullOrWhiteSpace(part);
 
@@ -103,8 +105,19 @@ internal sealed class PgOutboxMessageTracker(
                 .Distinct(StringComparer.Ordinal),
         ];
 
-        if (ids.Length == 0) return [];
+        if (ids.Length == 0) return ValueTask.FromResult<IReadOnlyList<PgOutboxMessageTrace>>([]);
 
+        return GetManyCoreAsync(ids, tenantId, part, fromDate, toDate, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyList<PgOutboxMessageTrace>> GetManyCoreAsync(
+        string[] ids,
+        int tenantId,
+        string? part,
+        DateTimeOffset? fromDate,
+        DateTimeOffset? toDate,
+        CancellationToken cancellationToken)
+    {
         (DateTimeOffset windowFrom, DateTimeOffset windowTo) =
             TrackingWindow.Resolve(_timeProvider, fromDate, toDate);
 
@@ -179,7 +192,7 @@ internal sealed class PgOutboxMessageTracker(
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<IReadOnlyList<PgOutboxMessageTrace>> GetByTraceIdAsync(
+    public ValueTask<IReadOnlyList<PgOutboxMessageTrace>> GetByTraceIdAsync(
         Guid traceId,
         int tenantId,
         DateTimeOffset? fromDate = null,
@@ -193,6 +206,16 @@ internal sealed class PgOutboxMessageTracker(
             throw new ArgumentException("The trace id must not be empty.", nameof(traceId));
         }
 
+        return GetByTraceIdCoreAsync(traceId, tenantId, fromDate, toDate, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyList<PgOutboxMessageTrace>> GetByTraceIdCoreAsync(
+        Guid traceId,
+        int tenantId,
+        DateTimeOffset? fromDate,
+        DateTimeOffset? toDate,
+        CancellationToken cancellationToken)
+    {
         (DateTimeOffset windowFrom, DateTimeOffset windowTo) = TrackingWindow.Resolve(_timeProvider, fromDate, toDate);
 
         return await storage.ReadAsync<IReadOnlyList<PgOutboxMessageTrace>>(async token =>
@@ -366,13 +389,22 @@ internal sealed class PgOutboxMessageTracker(
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<IReadOnlyList<PgOutboxTaskEntry>> SearchAsync(
+    public ValueTask<IReadOnlyList<PgOutboxTaskEntry>> SearchAsync(
         PgOutboxTaskQuery query,
         CancellationToken cancellationToken = default)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(query);
         if (query.Part is not null) ArgumentException.ThrowIfNullOrWhiteSpace(query.Part);
         if (query.ConsumerGroup is not null) ArgumentException.ThrowIfNullOrWhiteSpace(query.ConsumerGroup);
+
+        // Guid.Empty is the "no trace id" value a pre-upgrade row carries; matching it would return
+        // every legacy task instead of the trace the caller meant.
+        if (query.TraceId == Guid.Empty)
+        {
+            throw new ArgumentException("query.TraceId must not be empty.", nameof(query));
+        }
 
         if (query.Limit is < 1 or > PgOutboxTaskQuery.MaxLimit)
         {
@@ -382,14 +414,27 @@ internal sealed class PgOutboxMessageTracker(
                 $"query.Limit must be between 1 and {PgOutboxTaskQuery.MaxLimit}.");
         }
 
-        (DateTimeOffset windowFrom, DateTimeOffset windowTo) =
-            TrackingWindow.Resolve(_timeProvider, query.FromDate, query.ToDate);
-
         // An empty status set must match nothing, not everything: it can only be a caller mistake, and
         // silently dropping the filter would return the whole queue instead.
         int[]? statuses = query.Statuses is null
             ? null
             : [.. query.Statuses.Select(s => (int)s).Distinct()];
+
+        // The trace filter is the only one that lives on the message table; keep the task-only query
+        // for every other search instead of paying for a join on the dashboard path.
+        string searchSql = query.TraceId is null ? sql.SqlTrackSearch : sql.SqlTrackSearchByTrace;
+
+        return SearchCoreAsync(query, statuses, searchSql, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyList<PgOutboxTaskEntry>> SearchCoreAsync(
+        PgOutboxTaskQuery query,
+        int[]? statuses,
+        string searchSql,
+        CancellationToken cancellationToken)
+    {
+        (DateTimeOffset windowFrom, DateTimeOffset windowTo) =
+            TrackingWindow.Resolve(_timeProvider, query.FromDate, query.ToDate);
 
         long nowUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
 
@@ -404,24 +449,8 @@ internal sealed class PgOutboxMessageTracker(
                 .OpenDbConnectionAsync(token)
                 .ConfigureAwait(false);
 
-            await using var command = new NpgsqlCommand(sql.SqlTrackSearch, connection);
-            command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, query.TenantId));
-            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
-            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
-            command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.Limit, query.Limit));
-
-            TrackingParameters.AddOptionalText(command, SqlParam.ConsumerGroupId, query.ConsumerGroup);
-            TrackingParameters.AddOptionalText(command, SqlParam.MsgPart, query.Part);
-
-            command.Parameters.Add(new NpgsqlParameter(SqlParam.Statuses, NpgsqlDbType.Array | NpgsqlDbType.Integer)
-            {
-                Value = statuses ?? (object)DBNull.Value,
-            });
-
-            // Typed nullable longs: the statement guards the cursor comparison with `@cur_seq IS NULL`,
-            // and an untyped null cannot be bound to a bigint comparison.
-            command.Parameters.Add(new NpgsqlParameter<long?>(SqlParam.CursorSeq, query.After?.MsgSeq));
-            command.Parameters.Add(new NpgsqlParameter<long?>(SqlParam.CursorTask, query.After?.TaskId));
+            await using var command = new NpgsqlCommand(searchSql, connection);
+            BindSearchParameters(command, query, statuses, windowFrom, windowTo);
 
             List<PgOutboxTaskEntry> entries = [];
 
@@ -431,38 +460,74 @@ internal sealed class PgOutboxMessageTracker(
 
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
-                var status = (DeliveryStatusCode)reader.GetInt32(8);
-                long lockExpiresOn = reader.IsDBNull(12) ? 0 : reader.GetInt64(12);
-                long errorId = reader.IsDBNull(13) ? 0 : reader.GetInt64(13);
-
-                entries.Add(new PgOutboxTaskEntry
-                {
-                    TaskId = reader.GetInt64(0),
-                    ConsumerGroup = reader.GetString(1),
-                    MessageId = reader.GetGuid(2),
-                    MsgSeq = reader.GetInt64(3),
-                    PayloadId = reader.GetString(4),
-                    TenantId = query.TenantId,
-                    Part = reader.GetString(5),
-                    MessageCreatedAt = reader.GetInt64(6).ToDateTimeOffsetFromUnixTimestamp(),
-                    TaskCreatedAt = reader.GetInt64(7).ToDateTimeOffsetFromUnixTimestamp(),
-                    StatusCode = status,
-                    StatusMessage = reader.GetString(9),
-                    Attempt = reader.GetInt32(10),
-                    DeliveredAt = ReadOptionalTimestamp(reader, 11),
-                    LockExpiresOn = lockExpiresOn > 0
-                        ? lockExpiresOn.ToDateTimeOffsetFromUnixTimestamp()
-                        : null,
-                    ErrorId = errorId > 0 ? errorId : null,
-                    IsStuck = status == DeliveryStatusCode.Processing && lockExpiresOn < nowUnix,
-                });
+                entries.Add(ReadTaskEntry(reader, query.TenantId, nowUnix));
             }
 
             return entries;
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<IReadOnlyList<PgOutboxDeliveryAttempt>> GetHistoryAsync(
+    private static void BindSearchParameters(
+        NpgsqlCommand command,
+        PgOutboxTaskQuery query,
+        int[]? statuses,
+        DateTimeOffset windowFrom,
+        DateTimeOffset windowTo)
+    {
+        command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, query.TenantId));
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
+        command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.Limit, query.Limit));
+
+        TrackingParameters.AddOptionalText(command, SqlParam.ConsumerGroupId, query.ConsumerGroup);
+        TrackingParameters.AddOptionalText(command, SqlParam.MsgPart, query.Part);
+
+        if (query.TraceId is Guid traceId)
+        {
+            command.Parameters.Add(new NpgsqlParameter<Guid>(SqlParam.TraceId, traceId));
+        }
+
+        command.Parameters.Add(new NpgsqlParameter(SqlParam.Statuses, NpgsqlDbType.Array | NpgsqlDbType.Integer)
+        {
+            Value = statuses ?? (object)DBNull.Value,
+        });
+
+        // Typed nullable longs: the statement guards the cursor comparison with `@cur_seq IS NULL`,
+        // and an untyped null cannot be bound to a bigint comparison.
+        command.Parameters.Add(new NpgsqlParameter<long?>(SqlParam.CursorSeq, query.After?.MsgSeq));
+        command.Parameters.Add(new NpgsqlParameter<long?>(SqlParam.CursorTask, query.After?.TaskId));
+    }
+
+    private static PgOutboxTaskEntry ReadTaskEntry(NpgsqlDataReader reader, int tenantId, long nowUnix)
+    {
+        var status = (DeliveryStatusCode)reader.GetInt32(8);
+        long lockExpiresOn = reader.IsDBNull(12) ? 0 : reader.GetInt64(12);
+        long errorId = reader.IsDBNull(13) ? 0 : reader.GetInt64(13);
+
+        return new PgOutboxTaskEntry
+        {
+            TaskId = reader.GetInt64(0),
+            ConsumerGroup = reader.GetString(1),
+            MessageId = reader.GetGuid(2),
+            MsgSeq = reader.GetInt64(3),
+            PayloadId = reader.GetString(4),
+            TenantId = tenantId,
+            Part = reader.GetString(5),
+            MessageCreatedAt = reader.GetInt64(6).ToDateTimeOffsetFromUnixTimestamp(),
+            TaskCreatedAt = reader.GetInt64(7).ToDateTimeOffsetFromUnixTimestamp(),
+            StatusCode = status,
+            StatusMessage = reader.GetString(9),
+            Attempt = reader.GetInt32(10),
+            DeliveredAt = ReadOptionalTimestamp(reader, 11),
+            LockExpiresOn = lockExpiresOn > 0
+                ? lockExpiresOn.ToDateTimeOffsetFromUnixTimestamp()
+                : null,
+            ErrorId = errorId > 0 ? errorId : null,
+            IsStuck = status == DeliveryStatusCode.Processing && lockExpiresOn < nowUnix,
+        };
+    }
+
+    public ValueTask<IReadOnlyList<PgOutboxDeliveryAttempt>> GetHistoryAsync(
         string payloadId,
         int tenantId,
         string? consumerGroup = null,
@@ -471,6 +536,8 @@ internal sealed class PgOutboxMessageTracker(
         int limit = 500,
         CancellationToken cancellationToken = default)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentException.ThrowIfNullOrWhiteSpace(payloadId);
         if (consumerGroup is not null) ArgumentException.ThrowIfNullOrWhiteSpace(consumerGroup);
 
@@ -484,6 +551,18 @@ internal sealed class PgOutboxMessageTracker(
                 $"limit must be between 1 and {TrackingLimits.MaxRows}.");
         }
 
+        return GetHistoryCoreAsync(payloadId, tenantId, consumerGroup, fromDate, toDate, limit, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyList<PgOutboxDeliveryAttempt>> GetHistoryCoreAsync(
+        string payloadId,
+        int tenantId,
+        string? consumerGroup,
+        DateTimeOffset? fromDate,
+        DateTimeOffset? toDate,
+        int limit,
+        CancellationToken cancellationToken)
+    {
         (DateTimeOffset windowFrom, DateTimeOffset windowTo) = TrackingWindow.Resolve(_timeProvider, fromDate, toDate);
 
         return await storage.ReadAsync<IReadOnlyList<PgOutboxDeliveryAttempt>>(async token =>
@@ -590,29 +669,7 @@ internal sealed class PgOutboxMessageTracker(
 
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            rows.Add(new TraceRow(
-                MessageId: reader.GetGuid(0),
-                MsgSeq: reader.GetInt64(1),
-                PayloadId: reader.GetString(2),
-                TenantId: reader.GetInt32(3),
-                Part: reader.GetString(4),
-                CreatedAt: reader.GetInt64(5).ToDateTimeOffsetFromUnixTimestamp(),
-                ConsumerGroup: reader.IsDBNull(6) ? null : reader.GetString(6),
-                TaskId: reader.IsDBNull(7) ? null : reader.GetInt64(7),
-                StatusCode: reader.IsDBNull(8) ? null : reader.GetInt32(8),
-                StatusMessage: reader.IsDBNull(9) ? null : reader.GetString(9),
-                Attempt: reader.IsDBNull(10) ? 0 : reader.GetInt32(10),
-                TaskCreatedAt: reader.IsDBNull(11)
-                    ? null
-                    : reader.GetInt64(11).ToDateTimeOffsetFromUnixTimestamp(),
-                DeliveredAt: ReadOptionalTimestamp(reader, 12),
-
-                // Raw, unlike the delivery timestamp: 0 means "no lease recorded", but for a task
-                // that is still Processing it is also an already-expired lease, so IsStuck needs
-                // the number rather than a null.
-                LockExpiresOn: reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
-                ErrorId: reader.IsDBNull(14) ? 0 : reader.GetInt64(14),
-                TraceId: reader.GetGuid(15)));
+            rows.Add(ReadTraceRow(reader));
         }
 
         if (rows.Count > TrackingLimits.MaxRows)
@@ -627,6 +684,35 @@ internal sealed class PgOutboxMessageTracker(
 
         return rows;
     }
+
+    /// <summary>
+    /// Binds one row of the tracking projection by ordinal, so the select list and the reader stay
+    /// one contract.
+    /// </summary>
+    private static TraceRow ReadTraceRow(NpgsqlDataReader reader)
+        => new(
+            MessageId: reader.GetGuid(0),
+            MsgSeq: reader.GetInt64(1),
+            PayloadId: reader.GetString(2),
+            TenantId: reader.GetInt32(3),
+            Part: reader.GetString(4),
+            CreatedAt: reader.GetInt64(5).ToDateTimeOffsetFromUnixTimestamp(),
+            ConsumerGroup: reader.IsDBNull(6) ? null : reader.GetString(6),
+            TaskId: reader.IsDBNull(7) ? null : reader.GetInt64(7),
+            StatusCode: reader.IsDBNull(8) ? null : reader.GetInt32(8),
+            StatusMessage: reader.IsDBNull(9) ? null : reader.GetString(9),
+            Attempt: reader.IsDBNull(10) ? 0 : reader.GetInt32(10),
+            TaskCreatedAt: reader.IsDBNull(11)
+                ? null
+                : reader.GetInt64(11).ToDateTimeOffsetFromUnixTimestamp(),
+            DeliveredAt: ReadOptionalTimestamp(reader, 12),
+
+            // Raw, unlike the delivery timestamp: 0 means "no lease recorded", but for a task
+            // that is still Processing it is also an already-expired lease, so IsStuck needs
+            // the number rather than a null.
+            LockExpiresOn: reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
+            ErrorId: reader.IsDBNull(14) ? 0 : reader.GetInt64(14),
+            TraceId: reader.GetGuid(15));
 
     /// <summary>
     /// The task columns are <c>NOT NULL DEFAULT 0</c>, and 0 means "never" for both the delivery

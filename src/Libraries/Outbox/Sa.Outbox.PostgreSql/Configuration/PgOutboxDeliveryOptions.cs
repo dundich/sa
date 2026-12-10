@@ -97,31 +97,55 @@ public sealed class PgOutboxDeliveryOptions
     {
         bool applied = false;
 
+        ApplySchedule(builder, ref applied);
+        ApplyConcurrency(builder, ref applied);
+        ApplyDelivery(builder, ref applied);
+        ApplyLocking(builder, ref applied);
+        ApplyIdleBackoff(builder, ref applied);
+
+        return applied;
+    }
+
+    private void ApplySchedule(OutboxConsumerSettingsBuilder builder, ref bool applied)
+    {
         if (Interval is not null) { builder.WithInterval(Interval.Value); applied = true; }
         if (InitialDelay is not null) { builder.WithInitialDelay(InitialDelay.Value); applied = true; }
-        if (ConcurrencyLimit is not null) { builder.WithConcurrencyLimit(ConcurrencyLimit.Value); applied = true; }
-        if (MaxConcurrency is not null) { builder.WithMaxConcurrency(MaxConcurrency.Value); applied = true; }
-        if (RetryCountOnError is not null) { builder.WithRetryCountOnError(RetryCountOnError.Value); applied = true; }
-        if (MaxBatchSize is not null) { builder.WithMaxBatchSize(MaxBatchSize.Value); applied = true; }
         if (MaxProcessingIterations is not null) { builder.WithMaxProcessingIterations(MaxProcessingIterations.Value); applied = true; }
         if (IterationDelay is not null) { builder.WithIterationDelay(IterationDelay.Value); applied = true; }
-        if (LockDuration is not null) { builder.WithLockDuration(LockDuration.Value); applied = true; }
-        if (LockRenewal is not null) { builder.WithLockRenewal(LockRenewal.Value); applied = true; }
         if (LookbackInterval is not null) { builder.WithLookbackInterval(LookbackInterval.Value); applied = true; }
-        if (MaxDeliveryAttempts is not null) { builder.WithMaxDeliveryAttempts(MaxDeliveryAttempts.Value); applied = true; }
-        if (BatchingWindow is not null) { builder.WithBatchingWindow(BatchingWindow.Value); applied = true; }
+    }
+
+    private void ApplyConcurrency(OutboxConsumerSettingsBuilder builder, ref bool applied)
+    {
+        if (ConcurrencyLimit is not null) { builder.WithConcurrencyLimit(ConcurrencyLimit.Value); applied = true; }
+        if (MaxConcurrency is not null) { builder.WithMaxConcurrency(MaxConcurrency.Value); applied = true; }
         if (PerTenantTimeout is not null) { builder.WithPerTenantTimeout(PerTenantTimeout.Value); applied = true; }
         if (PerTenantMaxDegreeOfParallelism is not null) { builder.WithPerTenantMaxDegreeOfParallelism(PerTenantMaxDegreeOfParallelism.Value); applied = true; }
+    }
 
-        // Zero means "adaptive back-off disabled" and maps to WithFixedInterval(); a positive
-        // value enables it. WithIdleBackoff(Zero) throws, so the two must not be conflated.
+    private void ApplyDelivery(OutboxConsumerSettingsBuilder builder, ref bool applied)
+    {
+        if (RetryCountOnError is not null) { builder.WithRetryCountOnError(RetryCountOnError.Value); applied = true; }
+        if (MaxBatchSize is not null) { builder.WithMaxBatchSize(MaxBatchSize.Value); applied = true; }
+        if (MaxDeliveryAttempts is not null) { builder.WithMaxDeliveryAttempts(MaxDeliveryAttempts.Value); applied = true; }
+        if (BatchingWindow is not null) { builder.WithBatchingWindow(BatchingWindow.Value); applied = true; }
+    }
+
+    private void ApplyLocking(OutboxConsumerSettingsBuilder builder, ref bool applied)
+    {
+        if (LockDuration is not null) { builder.WithLockDuration(LockDuration.Value); applied = true; }
+        if (LockRenewal is not null) { builder.WithLockRenewal(LockRenewal.Value); applied = true; }
+    }
+
+    // Zero means "adaptive back-off disabled" and maps to WithFixedInterval(); a positive
+    // value enables it. WithIdleBackoff(Zero) throws, so the two must not be conflated.
+    private void ApplyIdleBackoff(OutboxConsumerSettingsBuilder builder, ref bool applied)
+    {
         if (IdleMaxInterval is { } idle)
         {
             if (idle == TimeSpan.Zero) { builder.WithFixedInterval(); applied = true; }
             else { builder.WithIdleBackoff(idle); applied = true; }
         }
-
-        return applied;
     }
 
     /// <summary>

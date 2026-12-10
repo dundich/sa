@@ -29,13 +29,23 @@ internal sealed class BulkInsertMsgCommand(
         return await BulkWithRetry(batch, typeCode, cancellationToken);
     }
 
-    public async ValueTask<ulong> ExecuteAsync<TMessage>(
+    public ValueTask<ulong> ExecuteAsync<TMessage>(
         OutboxMessageBatch<TMessage> batch,
         NpgsqlTransaction transaction,
         CancellationToken cancellationToken)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(transaction);
 
+        return ExecuteInTransactionCoreAsync(batch, transaction, cancellationToken);
+    }
+
+    private async ValueTask<ulong> ExecuteInTransactionCoreAsync<TMessage>(
+        OutboxMessageBatch<TMessage> batch,
+        NpgsqlTransaction transaction,
+        CancellationToken cancellationToken)
+    {
         NpgsqlConnection connection = GetOpenConnection(transaction);
 
         long typeCode = await hashResolver.GetHashCodeAsync(typeof(TMessage).Name, cancellationToken);

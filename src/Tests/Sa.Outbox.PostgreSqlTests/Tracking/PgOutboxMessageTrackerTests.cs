@@ -793,6 +793,50 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
     }
 
     [Fact]
+    public async Task Search_ByTraceId_ReturnsOnlyTheTasksOfThatTrace()
+    {
+        string first = PayloadId($"{nameof(Search_ByTraceId_ReturnsOnlyTheTasksOfThatTrace)}_a");
+        string second = PayloadId($"{nameof(Search_ByTraceId_ReturnsOnlyTheTasksOfThatTrace)}_b");
+        string other = PayloadId($"{nameof(Search_ByTraceId_ReturnsOnlyTheTasksOfThatTrace)}_other");
+        Guid traceId = Guid.CreateVersion7();
+
+        await DrainAsync();
+        Plans.Set(first, new Plan(PlanKind.Ok, TimeSpan.Zero));
+        Plans.Set(second, new Plan(PlanKind.Ok, TimeSpan.Zero));
+        Plans.Set(other, new Plan(PlanKind.Ok, TimeSpan.Zero));
+
+        await PublishAsync(first, traceId);
+        await PublishAsync(second, traceId);
+        await PublishAsync(other);
+
+        await ProcessAsync(Groups.Ok);
+
+        IReadOnlyList<PgOutboxTaskEntry> page = await Tracker.SearchAsync(
+            new PgOutboxTaskQuery
+            {
+                TenantId = TenantId,
+                ConsumerGroup = Groups.Ok,
+                TraceId = traceId,
+                Limit = PgOutboxTaskQuery.MaxLimit,
+            },
+            Ct);
+
+        Assert.Equal(2, page.Count);
+        Assert.Contains(page, entry => entry.PayloadId == first);
+        Assert.Contains(page, entry => entry.PayloadId == second);
+        Assert.DoesNotContain(page, entry => entry.PayloadId == other);
+    }
+
+    [Fact]
+    public async Task Search_EmptyTraceId_Throws()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await Tracker.SearchAsync(
+                new PgOutboxTaskQuery { TenantId = TenantId, TraceId = Guid.Empty },
+                Ct));
+    }
+
+    [Fact]
     public async Task Search_EmptyStatuses_MatchesNothing()
     {
         await DrainAsync();

@@ -154,20 +154,7 @@ internal sealed partial class RedisOutboxTrimmer(
 
         foreach (StreamGroupInfo group in groups)
         {
-            RedisValue floor = group.LastDeliveredId;
-
-            if (group.PendingMessageCount > 0)
-            {
-                StreamPendingInfo pending = await database
-                    .StreamPendingAsync(streamKey, group.Name)
-                    .ConfigureAwait(false);
-
-                // The count can drop between XINFO and XPENDING (another worker acknowledged the
-                // last pending entry); then the delivered cursor is the right floor again.
-                floor = pending.PendingMessageCount > 0
-                    ? pending.LowestPendingMessageId
-                    : group.LastDeliveredId;
-            }
+            RedisValue floor = await ResolveGroupFloorAsync(streamKey, group).ConfigureAwait(false);
 
             if (!RedisStreamId.TryParse(floor, out ulong milliseconds, out ulong sequence))
                 return null;
@@ -176,9 +163,7 @@ internal sealed partial class RedisOutboxTrimmer(
             if (milliseconds == 0 && sequence == 0)
                 return null;
 
-            if (!hasFloor
-                || milliseconds < floorMilliseconds
-                || (milliseconds == floorMilliseconds && sequence < floorSequence))
+            if (!hasFloor || IsEarlierThan(milliseconds, sequence, floorMilliseconds, floorSequence))
             {
                 floorMilliseconds = milliseconds;
                 floorSequence = sequence;
@@ -190,6 +175,29 @@ internal sealed partial class RedisOutboxTrimmer(
 
         return hasFloor ? (floorMilliseconds, floorSequence) : null;
     }
+
+    /// <summary>The id a group must not fall behind: its lowest pending entry, or its delivered cursor.</summary>
+    private async ValueTask<RedisValue> ResolveGroupFloorAsync(RedisKey streamKey, StreamGroupInfo group)
+    {
+        if (group.PendingMessageCount <= 0)
+            return group.LastDeliveredId;
+
+        StreamPendingInfo pending = await database
+            .StreamPendingAsync(streamKey, group.Name)
+            .ConfigureAwait(false);
+
+        // The count can drop between XINFO and XPENDING (another worker acknowledged the
+        // last pending entry); then the delivered cursor is the right floor again.
+        return pending.PendingMessageCount > 0
+            ? pending.LowestPendingMessageId
+            : group.LastDeliveredId;
+    }
+
+    /// <summary>Whether the candidate id sorts before the floor collected so far.</summary>
+    private static bool IsEarlierThan(
+        ulong milliseconds, ulong sequence, ulong floorMilliseconds, ulong floorSequence)
+        => milliseconds < floorMilliseconds
+            || (milliseconds == floorMilliseconds && sequence < floorSequence);
 
     /// <summary>
     /// Returns <see langword="true"/> once per <see cref="RedisOutboxRetentionSettings.TrimInterval"/>

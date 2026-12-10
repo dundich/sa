@@ -49,15 +49,12 @@ internal static class Setup
         // publish settings and registry. The unkeyed fallbacks cover the migration window (a
         // provider that still registers unkeyed) and simple test containers.
         services.TryAddKeyedSingleton<IOutboxMessagePublisher>(scopeKey, (sp, _) =>
-            new OutboxMessagePublisher(
-                sp.GetRequiredService<TimeProvider>(),
-                sp.GetRequiredService<IOutboxIdGenerator>(),
-                OutboxProviderResolution.Required<IOutboxBulkWriter>(sp, scopeKey),
-                sp.GetRequiredKeyedService<OutboxPublishSettings>(scopeKey),
-                sp.GetRequiredService<IOutboxMessageMetadataProvider>(),
-                OutboxProviderResolution.Optional<IOutboxProviderRegistry>(sp, scopeKey),
-                sp.GetRequiredService<OutboxTelemetry>(),
-                scopeKey));
+            CreatePublisher(sp, scopeKey));
+
+        // The explicit-trace capability is a separate interface so the base publisher contract stays
+        // implementable by a provider that cannot store the id. Both keys resolve the same instance.
+        services.TryAddKeyedSingleton<IOutboxMessagePublisherWithTrace>(scopeKey, (sp, _) =>
+            (IOutboxMessagePublisherWithTrace)sp.GetRequiredKeyedService<IOutboxMessagePublisher>(scopeKey));
 
         if (string.Equals(scopeKey, OutboxScope.DefaultKey, StringComparison.Ordinal))
         {
@@ -65,10 +62,24 @@ internal static class Setup
             // without a key. Both point at the default provider's keyed instance.
             services.TryAddSingleton<IOutboxMessagePublisher>(
                 sp => sp.GetRequiredKeyedService<IOutboxMessagePublisher>(OutboxScope.DefaultKey));
+            services.TryAddSingleton<IOutboxMessagePublisherWithTrace>(
+                sp => sp.GetRequiredKeyedService<IOutboxMessagePublisherWithTrace>(OutboxScope.DefaultKey));
             services.TryAddSingleton<OutboxPublishSettings>(
                 sp => sp.GetRequiredKeyedService<OutboxPublishSettings>(OutboxScope.DefaultKey));
         }
 
         return services;
     }
+
+    private static OutboxMessagePublisher CreatePublisher(IServiceProvider sp, string scopeKey)
+        => new(
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IOutboxIdGenerator>(),
+            OutboxProviderResolution.Required<IOutboxBulkWriter>(sp, scopeKey),
+            sp.GetRequiredKeyedService<OutboxPublishSettings>(scopeKey),
+            sp.GetRequiredService<IOutboxMessageMetadataProvider>(),
+            new OutboxPublisherEnvironment(
+                OutboxProviderResolution.Optional<IOutboxProviderRegistry>(sp, scopeKey),
+                sp.GetRequiredService<OutboxTelemetry>(),
+                scopeKey));
 }

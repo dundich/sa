@@ -8,7 +8,9 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// <remarks>
 /// Keyset pagination on <c>(msg_seq, task_id)</c> rather than <c>OFFSET</c>: the next page starts after
 /// the last returned row instead of re-walking everything before it, so a deep page costs the same as
-/// the first. Read the next cursor from <see cref="PgOutboxTaskEntry.Cursor"/>.
+/// the first. Read the next cursor from <see cref="PgOutboxTaskEntry.Cursor"/>. <see cref="TraceId"/>
+/// is the only filter read from the message table; it joins that table, while every other filter stays
+/// on the task table.
 /// </remarks>
 public sealed record PgOutboxTaskQuery
 {
@@ -32,6 +34,24 @@ public sealed record PgOutboxTaskQuery
     /// nothing — it cannot mean "everything".
     /// </summary>
     public IReadOnlyCollection<DeliveryStatusCode>? Statuses { get; init; }
+
+    /// <summary>
+    /// The message trace id to restrict to, or <see langword="null"/> for every message.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A trace id is not necessarily unique per message: a bulk publish or a request activity stamps
+    /// the same id on every message it produces. Combine this filter with
+    /// <see cref="ConsumerGroup"/>, <see cref="Part"/> or a narrow window when a trace can span many
+    /// messages.
+    /// </para>
+    /// <para>
+    /// Setting this filter makes the search join the message table; without it the task table alone
+    /// answers the page. <see cref="Guid.Empty"/> is rejected because it is the "no trace id" value
+    /// stored by rows written before the trace-id schema upgrade.
+    /// </para>
+    /// </remarks>
+    public Guid? TraceId { get; init; }
 
     /// <summary>Start of the data window (inclusive). Defaults to seven days before <see cref="ToDate"/>.</summary>
     public DateTimeOffset? FromDate { get; init; }

@@ -102,41 +102,60 @@ internal sealed class InMemoryOutboxStore(TimeProvider timeProvider, InMemoryOut
 
                 InMemoryOutboxRecord record = _byId[id];
 
-                if (!IsRentable(record, now))
-                    continue;
-
-                if (record.CreatedAt < filter.FromDate || record.CreatedAt > filter.ToDate)
+                if (!IsRentable(record, now) || !IsInDateRange(record, filter))
                     continue;
 
                 // The previous owner, if any, lost the lease: drop the id from its renewal set so a
                 // stale ExtendDelivery cannot walk a message that is no longer its own.
-                if (record.TransactId is { } previous
-                    && !string.Equals(previous, filter.TransactId, StringComparison.Ordinal)
-                    && _leases.TryGetValue(previous, out HashSet<long>? stale))
-                {
-                    stale.Remove(record.Id);
+                ReleaseStaleOwner(record, filter.TransactId);
+                ApplyLease(record, filter.TransactId, now, lockDuration);
 
-                    if (stale.Count == 0)
-                        _leases.Remove(previous);
-                }
-
-                record.Status = DeliveryStatusCode.Processing;
-                record.LeaseExpiresAt = now + lockDuration;
-                record.TransactId = filter.TransactId;
-                record.RentGeneration++;
-
-                if (!_leases.TryGetValue(filter.TransactId, out HashSet<long>? owned))
-                {
-                    owned = [];
-                    _leases.Add(filter.TransactId, owned);
-                }
-
-                owned.Add(record.Id);
                 rented.Add(record);
             }
 
             return rented;
         }
+    }
+
+    /// <summary>Whether the record was published inside the filter's date window.</summary>
+    private static bool IsInDateRange(InMemoryOutboxRecord record, OutboxMessageFilter filter)
+        => record.CreatedAt >= filter.FromDate && record.CreatedAt <= filter.ToDate;
+
+    /// <summary>
+    /// Drops the record from the previous owner's renewal set when the lease changed hands, so a
+    /// stale <c>ExtendDelivery</c> cannot walk a message that is no longer its own.
+    /// </summary>
+    private void ReleaseStaleOwner(InMemoryOutboxRecord record, string transactId)
+    {
+        if (record.TransactId is not { } previous
+            || string.Equals(previous, transactId, StringComparison.Ordinal)
+            || !_leases.TryGetValue(previous, out HashSet<long>? stale))
+        {
+            return;
+        }
+
+        stale.Remove(record.Id);
+
+        if (stale.Count == 0)
+            _leases.Remove(previous);
+    }
+
+    /// <summary>Marks the record as processing and registers its id under the renting transaction.</summary>
+    private void ApplyLease(
+        InMemoryOutboxRecord record, string transactId, DateTimeOffset now, TimeSpan lockDuration)
+    {
+        record.Status = DeliveryStatusCode.Processing;
+        record.LeaseExpiresAt = now + lockDuration;
+        record.TransactId = transactId;
+        record.RentGeneration++;
+
+        if (!_leases.TryGetValue(transactId, out HashSet<long>? owned))
+        {
+            owned = [];
+            _leases.Add(transactId, owned);
+        }
+
+        owned.Add(record.Id);
     }
 
     /// <summary>
@@ -160,36 +179,48 @@ internal sealed class InMemoryOutboxStore(TimeProvider timeProvider, InMemoryOut
 
             foreach (InMemoryOutboxOutcome outcome in outcomes)
             {
-                if (!_byId.TryGetValue(outcome.Id, out InMemoryOutboxRecord? record))
-                    continue;
-
-                if (record.RentGeneration != outcome.Generation
-                    || !string.Equals(record.TransactId, filter.TransactId, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                applied++;
-
-                record.Status = outcome.Status.Code;
-                record.StatusMessage = outcome.Status.Message;
-                record.LeaseExpiresAt = null;
-                record.TransactId = null;
-
-                if (record.Status is DeliveryStatusCode.Retry or DeliveryStatusCode.Warn)
-                    record.Attempt++;
-
-                record.AvailableAt = record.Status is DeliveryStatusCode.Postpone
-                    or DeliveryStatusCode.Retry
-                    or DeliveryStatusCode.Warn
-                        ? now + (outcome.Delay > TimeSpan.Zero ? outcome.Delay : TimeSpan.Zero)
-                        : null;
+                if (TryApplyOutcome(outcome, filter, now))
+                    applied++;
             }
 
             Release(filter.TransactId);
 
             return applied;
         }
+    }
+
+    /// <summary>
+    /// Applies one outcome to its record and reports whether it still owned the message.
+    /// A stale outcome is dropped: its rent generation no longer matches, so another call re-rented
+    /// the message after the lease expired.
+    /// </summary>
+    private bool TryApplyOutcome(
+        InMemoryOutboxOutcome outcome, OutboxMessageFilter filter, DateTimeOffset now)
+    {
+        if (!_byId.TryGetValue(outcome.Id, out InMemoryOutboxRecord? record))
+            return false;
+
+        if (record.RentGeneration != outcome.Generation
+            || !string.Equals(record.TransactId, filter.TransactId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        record.Status = outcome.Status.Code;
+        record.StatusMessage = outcome.Status.Message;
+        record.LeaseExpiresAt = null;
+        record.TransactId = null;
+
+        if (record.Status is DeliveryStatusCode.Retry or DeliveryStatusCode.Warn)
+            record.Attempt++;
+
+        record.AvailableAt = record.Status is DeliveryStatusCode.Postpone
+            or DeliveryStatusCode.Retry
+            or DeliveryStatusCode.Warn
+                ? now + (outcome.Delay > TimeSpan.Zero ? outcome.Delay : TimeSpan.Zero)
+                : null;
+
+        return true;
     }
 
     /// <summary>

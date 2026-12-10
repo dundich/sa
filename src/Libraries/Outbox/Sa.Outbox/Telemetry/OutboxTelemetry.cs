@@ -45,6 +45,11 @@ public sealed class OutboxTelemetry : IDisposable
     /// <summary>
     /// The settings this instance was created with.
     /// </summary>
+    /// <remarks>
+    /// The names are captured in <see cref="Names"/> when the instance is created; changing a name
+    /// here afterwards has no effect. <see cref="OutboxTelemetryOptions.Enabled"/> is read on every
+    /// start and can be changed.
+    /// </remarks>
     public OutboxTelemetryOptions Options { get; }
 
     /// <summary>
@@ -123,17 +128,6 @@ public sealed class OutboxTelemetry : IDisposable
         ArgumentNullException.ThrowIfNull(context);
         return StartConsumeCore(context, payloadType: null);
     }
-
-    /// <summary>
-    /// Resolves the trace id the current activity carries, falling back to
-    /// <see cref="Activity.Current"/> when the outbox emitted no span of its own.
-    /// </summary>
-    /// <param name="activity">The span started by the outbox, if any.</param>
-    /// <returns>The W3C trace id, or <see cref="Guid.Empty"/> when there is no ambient W3C activity.</returns>
-    internal static Guid ResolveAmbientTraceId(Activity? activity)
-        => activity is not null
-            ? OutboxTraceIds.ToGuid(activity.TraceId)
-            : OutboxTraceIds.FromActivity(Activity.Current);
 
     private Activity? StartConsumeCore(IOutboxContext context, string? payloadType)
     {

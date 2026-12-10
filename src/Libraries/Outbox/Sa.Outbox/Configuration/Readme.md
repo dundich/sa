@@ -301,17 +301,23 @@ options.AddMetadataWithTraceId<MyMessage>(
     getTraceId: m => m.TraceId);
 ```
 
-`trace_id` identifies one message end to end. It is resolved per message from `getTraceId`, then
-from `IOutboxPublishable.GetTraceId()`, then from the trace id of the ambient activity (see
-*OpenTelemetry* below); a message that supplies none of them gets a v7 `Guid` generated at
-publish time. A caller that needs the id later must supply its own — `Publish` returns the message
-count, not the generated ids. The id is persisted with the message, exposed as
+`trace_id` identifies the trace a message was published in, end to end. It is resolved per message
+from `getTraceId`, then from `IOutboxPublishable.GetTraceId()`, then from the trace id of the ambient
+activity (see *OpenTelemetry* below); a message that supplies none of them gets a v7 `Guid` generated
+at publish time. Messages published together inside one ambient activity therefore share that
+activity's trace id, and `GetByTraceIdAsync` returns all of them; supply an id per message if you need
+a value unique to a single message. A caller that needs the id later must supply its own — `Publish`
+returns the message count, not the generated ids. The id is persisted with the message, exposed as
 `IOutboxContext.TraceId` during delivery, and can be looked up with
 `IPgOutboxMessageTracker.GetByTraceIdAsync` in the PostgreSQL provider.
 
-A single message can also be tagged explicitly on the call, without registering its metadata:
+A single message can also be tagged explicitly on the call, without registering its metadata. The
+capability lives on `IOutboxMessagePublisherWithTrace` (the built-in publisher implements it), so a
+publisher that cannot store the id is still a valid `IOutboxMessagePublisher`:
 
 ```csharp
+IOutboxMessagePublisherWithTrace publisher =
+    provider.GetRequiredService<IOutboxMessagePublisherWithTrace>();
 await publisher.PublishSingleWithTrace(order, tenantId: 1, traceId: myTrace, cancellationToken: ct);
 ```
 

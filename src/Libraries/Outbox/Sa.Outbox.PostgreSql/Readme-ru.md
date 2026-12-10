@@ -270,7 +270,21 @@ foreach (PgOutboxMessageTrace trace in traces)
 // История попыток (только завершённые доставки) из __log$:
 IReadOnlyList<PgOutboxDeliveryAttempt> history = await tracker.GetHistoryAsync(
     payloadId: orderId, tenantId: 1, consumerGroup: "orders_group");
+
+// Сообщение, опубликованное с переданным trace id (см. AddMetadataWithTraceId):
+IReadOnlyList<PgOutboxMessageTrace> traced = await tracker.GetByTraceIdAsync(
+    traceId: orderTraceId, tenantId: 1, cancellationToken: ct);
 ```
+
+`GetByTraceIdAsync` — прямой ответ на «что случилось с сообщением, которое я только что опубликовал»,
+когда publish-сторона передала trace id: все сообщения с этим id, каждое со своим состоянием по
+каждой consumer group. Trace id не обязательно уникален для сообщения — bulk-публикация или request
+activity ставит один id на все произведённые сообщения, — поэтому результат может содержать несколько
+сообщений в порядке публикации. Чтение ограничено `TrackingLimits.MaxRows` строками (по строке на
+сообщение и группу) и падает вместо усечения, если трейс больше; для большого трейса используйте
+`SearchAsync` с `PgOutboxTaskQuery.TraceId`. Пустой `Guid` отвергается: это значение строки,
+записанной до миграции с `msg_trace_id`. `PgOutboxMessageTrace.TraceId` возвращает id и во всех
+остальных результатах трекинга.
 
 Что означает результат:
 
@@ -326,6 +340,23 @@ if (failing.Count > 0)
 
 Пустой набор `Statuses` не совпадает ни с чем. Сортировка идёт по `msg_seq`, индекса на который в
 task-таблице нет — на больших очередях сочетайте фильтр по группе/статусу с узким окном.
+
+Задайте `TraceId`, чтобы листать задачи одного трейса вместо сбора его через `GetByTraceIdAsync`:
+
+```csharp
+IReadOnlyList<PgOutboxTaskEntry> traced = await tracker.SearchAsync(new PgOutboxTaskQuery
+{
+    TenantId = 1,
+    TraceId = orderTraceId,        // null = все сообщения; Guid.Empty отвергается
+    ConsumerGroup = "orders_group",
+    Limit = 100,
+}, ct);
+```
+
+Фильтр по trace читается из таблицы сообщений, поэтому этот запрос присоединяет её; остальные
+фильтры остаются на task-таблице. Один трейс может покрывать много сообщений (bulk-публикация или
+request activity делят один id) — именно поэтому для большого трейса нужна постраничная выборка
+задач.
 
 `trace.Stage` — задокументированный worst-of по группам, которые загрузили сообщение: `Failed`,
 если хоть одна группа закончила неустранимой ошибкой; иначе `InFlight`, если у какой-то группы ещё

@@ -20,7 +20,7 @@ public class OutboxTelemetryTests
     [Fact]
     public async Task Publish_EmitsPublishAndStoreSpans_AndStampsTheirTraceIdOnEveryMessage()
     {
-        using var telemetry = new OutboxTelemetry();
+        using var telemetry = CreateTelemetry();
         using var collector = new ActivityCollector(telemetry);
         var writer = new CapturingWriter();
         var publisher = CreatePublisher(writer, telemetry);
@@ -46,7 +46,7 @@ public class OutboxTelemetryTests
     [Fact]
     public async Task PublishSingle_WithExplicitTraceId_KeepsItEvenThoughTheSpanHasAnotherTrace()
     {
-        using var telemetry = new OutboxTelemetry();
+        using var telemetry = CreateTelemetry();
         using var collector = new ActivityCollector(telemetry);
         var writer = new CapturingWriter();
         var publisher = CreatePublisher(writer, telemetry);
@@ -79,9 +79,28 @@ public class OutboxTelemetryTests
     }
 
     [Fact]
+    public async Task Publish_InsideAnAmbientActivity_SharesItsTraceIdAcrossTheBatch()
+    {
+        using var request = new Activity("GET /orders").SetIdFormat(ActivityIdFormat.W3C).Start();
+        Assert.NotNull(request);
+
+        var writer = new CapturingWriter();
+        var publisher = CreatePublisher(writer, telemetry: null);
+
+        await publisher.Publish(["a", "b"], tenantId: 1, context: null, TestToken);
+
+        string traceHex = request.TraceId.ToHexString();
+        Assert.Equal(2, writer.Seen.Count);
+        Assert.All(writer.Seen, item => Assert.Equal(traceHex, item.TraceId.ToString("N")));
+    }
+
+    [Fact]
     public async Task Publish_WithTelemetryDisabled_EmitsNothingAndKeepsTheAmbientTraceId()
     {
-        using var telemetry = new OutboxTelemetry(new OutboxTelemetryOptions { Enabled = false });
+        using var request = new Activity("GET /orders").SetIdFormat(ActivityIdFormat.W3C).Start();
+        Assert.NotNull(request);
+
+        using var telemetry = CreateTelemetry(enabled: false);
         using var collector = new ActivityCollector(telemetry);
         var writer = new CapturingWriter();
         var publisher = CreatePublisher(writer, telemetry);
@@ -89,13 +108,15 @@ public class OutboxTelemetryTests
         await publisher.Publish(["a"], tenantId: 1, context: null, TestToken);
 
         Assert.Empty(collector.Started);
-        Assert.NotEqual(Guid.Empty, Assert.Single(writer.Seen).TraceId);
+        Assert.Equal(
+            request.TraceId.ToHexString(),
+            Assert.Single(writer.Seen).TraceId.ToString("N"));
     }
 
     [Fact]
     public void StartConsume_ContinuesThePublishTrace()
     {
-        using var telemetry = new OutboxTelemetry();
+        using var telemetry = CreateTelemetry();
         using var collector = new ActivityCollector(telemetry);
 
         Guid traceId = Guid.CreateVersion7();
@@ -117,7 +138,7 @@ public class OutboxTelemetryTests
     [Fact]
     public void StartConsume_WithEmptyTraceId_StartsARootSpan()
     {
-        using var telemetry = new OutboxTelemetry();
+        using var telemetry = CreateTelemetry();
         using var collector = new ActivityCollector(telemetry);
         var context = new FakeOutboxContext<string>("payload-1") { TraceId = Guid.Empty };
 
@@ -172,6 +193,13 @@ public class OutboxTelemetryTests
 
         Assert.Equal("Worker", names.ApplicationName);
         Assert.Equal("Worker.outbox.publish", names.PublishSpanName);
+    }
+
+    [Fact]
+    public void Names_RejectABlankApplicationNameOverride()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            OutboxTelemetryNames.Resolve(new OutboxTelemetryOptions(), applicationName: " "));
     }
 
     [Fact]
@@ -238,6 +266,11 @@ public class OutboxTelemetryTests
         Assert.False(OutboxTraceIds.TryFromHex("req-2024-abc123", out _));
         Assert.False(OutboxTraceIds.TryFromHex(null, out _));
         Assert.False(OutboxTraceIds.TryFromHex("  ", out _));
+
+        // W3C requires a non-zero trace id; the rest of this class maps Guid.Empty to "no trace".
+        Assert.False(OutboxTraceIds.TryFromHex(new string('0', 32), out Guid zero));
+        Assert.Equal(Guid.Empty, zero);
+        Assert.False(OutboxTraceIds.TryFromHex(Guid.Empty.ToString("D"), out _));
     }
 
     [Fact]
@@ -276,6 +309,31 @@ public class OutboxTelemetryTests
             services.AddOutboxTelemetry(o => o.ApplicationName = " "));
     }
 
+    [Fact]
+    public void AddSaOutbox_ResolvesTheTraceCapabilityFromTheSamePublisher()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IOutboxBulkWriter>(new CapturingWriter());
+
+        services.AddSaOutbox();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        IOutboxMessagePublisher publisher = provider.GetRequiredService<IOutboxMessagePublisher>();
+        IOutboxMessagePublisherWithTrace traceable =
+            provider.GetRequiredService<IOutboxMessagePublisherWithTrace>();
+
+        Assert.Same(publisher, traceable);
+    }
+
+    private static OutboxTelemetry CreateTelemetry(bool enabled = true)
+        => new(new OutboxTelemetryOptions
+        {
+            ApplicationName = $"Test.{Guid.CreateVersion7():N}",
+            Enabled = enabled,
+        });
+
     private static OutboxMessagePublisher CreatePublisher(CapturingWriter writer, OutboxTelemetry? telemetry)
     {
         var metadata = new MetadataConfiguration();
@@ -287,9 +345,10 @@ public class OutboxTelemetryTests
             writer,
             new OutboxPublishSettings { MaxBatchSize = 16 },
             metadata,
-            providerRegistry: null,
-            telemetry: telemetry,
-            scopeKey: "billing");
+            new OutboxPublisherEnvironment(
+                ProviderRegistry: null,
+                Telemetry: telemetry,
+                ScopeKey: "billing"));
     }
 
     private sealed class CapturingWriter : IOutboxBulkWriter
@@ -314,9 +373,9 @@ public class OutboxTelemetryTests
     }
 
     /// <summary>
-    /// Listens to one outbox source only. Listening to every source would change the sampling
-    /// behavior of tests running in parallel, which is exactly the kind of coupling a telemetry
-    /// test must not introduce.
+    /// Listens to the source of one telemetry instance. Tests that use a collector give the
+    /// instance a unique application name: the default source name is shared by every outbox in the
+    /// process, so a bare instance would also see activities from tests running in parallel.
     /// </summary>
     private sealed class ActivityCollector : IDisposable
     {

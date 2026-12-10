@@ -260,9 +260,13 @@ IReadOnlyList<PgOutboxMessageTrace> traced = await tracker.GetByTraceIdAsync(
 ```
 
 `GetByTraceIdAsync` is the direct answer to "what happened to the message I just published" when
-the publish side supplied a trace id: one message with one state per consumer group. The column is
-not UNIQUE, so publishing the same id for two messages returns both, in publish order; an empty
-`Guid` is rejected because it is the value of a row written before the trace-id schema upgrade.
+the publish side supplied a trace id: every message carrying that id, each with one state per
+consumer group. A trace id is not necessarily unique per message — a bulk publish or a request
+activity stamps one id on every message it produces — so the result can contain several messages in
+publish order. The read is capped at `TrackingLimits.MaxRows` rows (one row per message and group)
+and fails rather than truncating when a trace is larger; use `SearchAsync` with
+`PgOutboxTaskQuery.TraceId` and page through the tasks when the trace can be big. An empty `Guid` is
+rejected because it is the value of a row written before the trace-id schema upgrade.
 `PgOutboxMessageTrace.TraceId` carries the id in every other tracking result as well.
 
 What the result means:
@@ -319,6 +323,22 @@ if (failing.Count > 0)
 
 An empty `Statuses` collection matches nothing. Ordering is by `msg_seq`, which the task table does not
 index — combine a group/status filter with a narrow window on large queues.
+
+Set `TraceId` to page the tasks of one trace instead of collecting it through `GetByTraceIdAsync`:
+
+```csharp
+IReadOnlyList<PgOutboxTaskEntry> traced = await tracker.SearchAsync(new PgOutboxTaskQuery
+{
+    TenantId = 1,
+    TraceId = orderTraceId,        // null = every message; Guid.Empty is rejected
+    ConsumerGroup = "orders_group",
+    Limit = 100,
+}, ct);
+```
+
+The trace filter is read from the message table, so this query joins it; the other filters stay on
+the task table. A trace can cover many messages (a bulk publish or a request activity shares one id),
+which is exactly why the paged task view is the right shape for a large trace.
 
 `trace.Stage` is the documented worst-of over the groups that loaded the message: `Failed` if any group
 ended in a permanent error, otherwise `InFlight` if any group still has work scheduled, otherwise

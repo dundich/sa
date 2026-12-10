@@ -300,17 +300,23 @@ options.AddMetadataWithTraceId<MyMessage>(
     getTraceId: m => m.TraceId);
 ```
 
-`trace_id` идентифицирует одно сообщение от начала до конца. Он резолвится для каждого сообщения
-сначала из `getTraceId`, затем из `IOutboxPublishable.GetTraceId()`, затем из trace id текущей
-activity (см. *OpenTelemetry* ниже); сообщение, не задавшее ничего из этого, получает `Guid` v7,
-сгенерированный при публикации. Вызывающему, которому id нужен позже, следует задать свой:
-`Publish` возвращает число сообщений, а не сгенерированные id. Id сохраняется вместе с сообщением,
-доступен как `IOutboxContext.TraceId` при доставке и может быть найден через
-`IPgOutboxMessageTracker.GetByTraceIdAsync` в провайдере PostgreSQL.
+`trace_id` идентифицирует трейс, в котором опубликовано сообщение, от начала до конца. Он
+резолвится для каждого сообщения сначала из `getTraceId`, затем из `IOutboxPublishable.GetTraceId()`,
+затем из trace id текущей activity (см. *OpenTelemetry* ниже); сообщение, не задавшее ничего из
+этого, получает `Guid` v7, сгенерированный при публикации. Поэтому сообщения, опубликованные вместе
+внутри одной activity, делят её trace id, и `GetByTraceIdAsync` вернёт их все; задавайте id на
+каждое сообщение, если нужно значение, уникальное для одного сообщения. Вызывающему, которому id
+нужен позже, следует задать свой: `Publish` возвращает число сообщений, а не сгенерированные id. Id
+сохраняется вместе с сообщением, доступен как `IOutboxContext.TraceId` при доставке и может быть
+найден через `IPgOutboxMessageTracker.GetByTraceIdAsync` в провайдере PostgreSQL.
 
-Одно сообщение можно пометить trace id прямо в вызове, не регистрируя метаданные типа:
+Одно сообщение можно пометить trace id прямо в вызове, не регистрируя метаданные типа. Возможность
+объявлена на `IOutboxMessagePublisherWithTrace` (встроенный publisher её реализует), поэтому publisher,
+который не умеет хранить id, остаётся валидным `IOutboxMessagePublisher`:
 
 ```csharp
+IOutboxMessagePublisherWithTrace publisher =
+    provider.GetRequiredService<IOutboxMessagePublisherWithTrace>();
 await publisher.PublishSingleWithTrace(order, tenantId: 1, traceId: myTrace, cancellationToken: ct);
 ```
 

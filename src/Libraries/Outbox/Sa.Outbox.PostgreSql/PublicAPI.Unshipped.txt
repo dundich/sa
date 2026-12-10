@@ -1,1 +1,3 @@
 #nullable enable
+Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery.TraceId.get -> System.Guid?
+Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery.TraceId.init -> void
