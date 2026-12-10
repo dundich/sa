@@ -61,6 +61,58 @@ dotnet_diagnostic.S1854.severity = warning
 # S4487: Unread private fields should be removed
 dotnet_diagnostic.S4487.severity = warning
 
+# --- correctness and resource safety --------------------------------------
+# Every rule below reports nothing on the current code; they are enabled so that the
+# next occurrence fails the build instead of being discovered in review.
+# S1206: "Equals" and "GetHashCode" should be overridden together, and vice versa
+dotnet_diagnostic.S1206.severity = warning
+# S1244: Floating point numbers should not be tested for equality
+dotnet_diagnostic.S1244.severity = warning
+# S2222: Locks should be released on all paths
+dotnet_diagnostic.S2222.severity = warning
+# S2259: Null pointers should not be dereferenced
+dotnet_diagnostic.S2259.severity = warning
+# S2583: Conditionally executed code should be reachable (condition is always false)
+dotnet_diagnostic.S2583.severity = warning
+# S2589: Boolean expressions should not be gratuitous (condition is always true)
+dotnet_diagnostic.S2589.severity = warning
+# S3168: "async" methods should not return "void"
+dotnet_diagnostic.S3168.severity = warning
+# S3260: Non-derived "private" classes and records should be "sealed"
+dotnet_diagnostic.S3260.severity = warning
+# S3878: Arrays should not be created for "params" parameters
+dotnet_diagnostic.S3878.severity = warning
+# S3897: Classes that provide "Equals(<T>)" should implement "IEquatable<T>"
+dotnet_diagnostic.S3897.severity = warning
+# S4275: Getters and setters should access the expected fields
+dotnet_diagnostic.S4275.severity = warning
+# S6354: Use a testable date/time provider
+dotnet_diagnostic.S6354.severity = warning
+# S6580: Use a format provider when parsing date and time
+dotnet_diagnostic.S6580.severity = warning
+
+# --- cleanliness -----------------------------------------------------------
+# S1066: Collapsible "if" statements should be merged
+dotnet_diagnostic.S1066.severity = warning
+# S1104: Fields should not have public accessibility
+dotnet_diagnostic.S1104.severity = warning
+# S1118: Utility classes should not have public constructors
+dotnet_diagnostic.S1118.severity = warning
+# S1123: "Obsolete" attributes should include explanations
+dotnet_diagnostic.S1123.severity = warning
+# S1125: Boolean literals should not be redundant
+dotnet_diagnostic.S1125.severity = warning
+# S1126: Return of boolean expressions should not be wrapped into an "if-then-else" statement
+dotnet_diagnostic.S1126.severity = warning
+# S2292: Trivial properties should be auto-implemented
+dotnet_diagnostic.S2292.severity = warning
+# S2386: Mutable fields should not be "public static"
+dotnet_diagnostic.S2386.severity = warning
+# S2933: Fields that are only assigned in the constructor should be "readonly"
+dotnet_diagnostic.S2933.severity = warning
+# S3626: Jump statements should not be redundant
+dotnet_diagnostic.S3626.severity = warning
+
 # --- disabled by default --------------------------------------------------
 dotnet_diagnostic.S100.severity = none
 dotnet_diagnostic.S101.severity = none
@@ -86,16 +138,11 @@ dotnet_diagnostic.S907.severity = none
 dotnet_diagnostic.S927.severity = none
 dotnet_diagnostic.S1006.severity = none
 dotnet_diagnostic.S1048.severity = none
-dotnet_diagnostic.S1066.severity = none
 dotnet_diagnostic.S1067.severity = none
-dotnet_diagnostic.S1104.severity = none
 dotnet_diagnostic.S1109.severity = none
 dotnet_diagnostic.S1110.severity = none
 dotnet_diagnostic.S1116.severity = none
 dotnet_diagnostic.S1117.severity = none
-dotnet_diagnostic.S1118.severity = none
-dotnet_diagnostic.S1123.severity = none
-dotnet_diagnostic.S1125.severity = none
 dotnet_diagnostic.S1128.severity = none
 dotnet_diagnostic.S1133.severity = none
 dotnet_diagnostic.S1134.severity = none
@@ -110,11 +157,9 @@ dotnet_diagnostic.S1186.severity = none
 dotnet_diagnostic.S1192.severity = none
 dotnet_diagnostic.S1199.severity = none
 dotnet_diagnostic.S1200.severity = none
-dotnet_diagnostic.S1206.severity = none
 dotnet_diagnostic.S1210.severity = none
 dotnet_diagnostic.S1226.severity = none
 dotnet_diagnostic.S1227.severity = none
-dotnet_diagnostic.S1244.severity = none
 dotnet_diagnostic.S1264.severity = none
 dotnet_diagnostic.S1301.severity = none
 dotnet_diagnostic.S1309.severity = none
@@ -171,7 +216,6 @@ dotnet_diagnostic.S2257.severity = none
 dotnet_diagnostic.S2275.severity = none
 dotnet_diagnostic.S2290.severity = none
 dotnet_diagnostic.S2291.severity = none
-dotnet_diagnostic.S2292.severity = none
 dotnet_diagnostic.S2302.severity = none
 dotnet_diagnostic.S2306.severity = none
 dotnet_diagnostic.S2325.severity = none
@@ -191,7 +235,6 @@ dotnet_diagnostic.S2365.severity = none
 dotnet_diagnostic.S2368.severity = none
 dotnet_diagnostic.S2372.severity = none
 dotnet_diagnostic.S2376.severity = none
-dotnet_diagnostic.S2386.severity = none
 dotnet_diagnostic.S2387.severity = none
 dotnet_diagnostic.S2436.severity = none
 dotnet_diagnostic.S2437.severity = none
@@ -218,7 +261,6 @@ dotnet_diagnostic.S2857.severity = none
 dotnet_diagnostic.S2925.severity = none
 dotnet_diagnostic.S2930.severity = none
 dotnet_diagnostic.S2931.severity = none
-dotnet_diagnostic.S2933.severity = none
 dotnet_diagnostic.S2934.severity = none
 dotnet_diagnostic.S2952.severity = none
 dotnet_diagnostic.S2953.severity = none
@@ -235,7 +277,6 @@ dotnet_diagnostic.S3052.severity = none
 dotnet_diagnostic.S3059.severity = none
 dotnet_diagnostic.S3060.severity = none
 dotnet_diagnostic.S3063.severity = none
-dotnet_diagnostic.S3168.severity = none
 dotnet_diagnostic.S3169.severity = none
 dotnet_diagnostic.S3172.severity = none
 dotnet_diagnostic.S3215.severity = none
@@ -259,7 +300,6 @@ dotnet_diagnostic.S3253.severity = none
 dotnet_diagnostic.S3254.severity = none
 dotnet_diagnostic.S3256.severity = none
 dotnet_diagnostic.S3257.severity = none
-dotnet_diagnostic.S3260.severity = none
 dotnet_diagnostic.S3261.severity = none
 dotnet_diagnostic.S3262.severity = none
 dotnet_diagnostic.S3263.severity = none
@@ -306,7 +346,6 @@ dotnet_diagnostic.S3600.severity = none
 dotnet_diagnostic.S3603.severity = none
 dotnet_diagnostic.S3604.severity = none
 dotnet_diagnostic.S3610.severity = none
-dotnet_diagnostic.S3626.severity = none
 dotnet_diagnostic.S3717.severity = none
 dotnet_diagnostic.S3869.severity = none
 dotnet_diagnostic.S3871.severity = none
@@ -315,14 +354,12 @@ dotnet_diagnostic.S3874.severity = none
 dotnet_diagnostic.S3875.severity = none
 dotnet_diagnostic.S3876.severity = none
 dotnet_diagnostic.S3877.severity = none
-dotnet_diagnostic.S3878.severity = none
 dotnet_diagnostic.S3880.severity = none
 dotnet_diagnostic.S3881.severity = none
 dotnet_diagnostic.S3884.severity = none
 dotnet_diagnostic.S3885.severity = none
 dotnet_diagnostic.S3887.severity = none
 dotnet_diagnostic.S3889.severity = none
-dotnet_diagnostic.S3897.severity = none
 dotnet_diagnostic.S3898.severity = none
 dotnet_diagnostic.S3902.severity = none
 dotnet_diagnostic.S3903.severity = none
@@ -398,7 +435,6 @@ dotnet_diagnostic.S4225.severity = none
 dotnet_diagnostic.S4226.severity = none
 dotnet_diagnostic.S4260.severity = none
 dotnet_diagnostic.S4261.severity = none
-dotnet_diagnostic.S4275.severity = none
 dotnet_diagnostic.S4277.severity = none
 dotnet_diagnostic.S4423.severity = none
 dotnet_diagnostic.S4426.severity = none
@@ -431,7 +467,6 @@ dotnet_diagnostic.S5693.severity = none
 dotnet_diagnostic.S5753.severity = none
 dotnet_diagnostic.S5766.severity = none
 dotnet_diagnostic.S5856.severity = none
-dotnet_diagnostic.S6354.severity = none
 dotnet_diagnostic.S6377.severity = none
 dotnet_diagnostic.S6418.severity = none
 dotnet_diagnostic.S6419.severity = none
@@ -448,7 +483,6 @@ dotnet_diagnostic.S6562.severity = none
 dotnet_diagnostic.S6563.severity = none
 dotnet_diagnostic.S6566.severity = none
 dotnet_diagnostic.S6575.severity = none
-dotnet_diagnostic.S6580.severity = none
 dotnet_diagnostic.S6585.severity = none
 dotnet_diagnostic.S6588.severity = none
 dotnet_diagnostic.S6602.severity = none
