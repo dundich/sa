@@ -14,6 +14,17 @@ internal static class NpgsqlCommandExtension
         return command;
     }
 
+    /// <summary>
+    /// Binds a set of tenants, for the read-only statements that aggregate a provider's whole tenant
+    /// list in one round trip (the backlog gauges). The array keeps list-partition pruning: PostgreSQL
+    /// turns <c>tenant_id=ANY(...)</c> into one leaf per element.
+    /// </summary>
+    public static NpgsqlCommand AddParamTenantIds(this NpgsqlCommand command, int[] values)
+    {
+        command.Parameters.Add(new NpgsqlParameter<int[]>(SqlParam.TenantIds, values));
+        return command;
+    }
+
     public static NpgsqlCommand AddParamMsgPart(this NpgsqlCommand command, string value)
     {
         command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.MsgPart, value));

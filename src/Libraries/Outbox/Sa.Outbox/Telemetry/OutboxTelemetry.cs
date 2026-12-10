@@ -24,8 +24,6 @@ namespace Sa.Outbox.Telemetry;
 /// </remarks>
 public sealed class OutboxTelemetry : IDisposable
 {
-    private readonly ActivitySource _source;
-
     internal OutboxTelemetry(OutboxTelemetryOptions? options = null)
     {
         options ??= new OutboxTelemetryOptions();
@@ -37,7 +35,7 @@ public sealed class OutboxTelemetry : IDisposable
         // every span would put reflection in the publish hot path.
         Names = OutboxTelemetryNames.Resolve(options);
 
-        _source = new ActivitySource(
+        Source = new ActivitySource(
             Names.SourceName,
             typeof(OutboxTelemetry).Assembly.GetName().Version?.ToString() ?? "0.0.0");
     }
@@ -55,12 +53,12 @@ public sealed class OutboxTelemetry : IDisposable
     /// <summary>
     /// The names this instance emits under, with every unset name derived from the runtime
     /// application name. <see cref="OutboxTelemetryNames.SourceName"/> is the one to register with
-    /// the tracer provider.
+    /// the tracer provider, <see cref="OutboxTelemetryNames.MeterName"/> with the meter provider.
     /// </summary>
     public OutboxTelemetryNames Names { get; }
 
     /// <summary>The activity source the tracer provider listens on.</summary>
-    public ActivitySource Source => _source;
+    public ActivitySource Source { get; }
 
     /// <summary>
     /// Starts the span covering one publish call.
@@ -156,11 +154,11 @@ public sealed class OutboxTelemetry : IDisposable
     }
 
     private Activity? Start(string name, ActivityKind kind)
-        => Options.Enabled ? _source.StartActivity(name, kind) : null;
+        => Options.Enabled ? Source.StartActivity(name, kind) : null;
 
     private Activity? Start(string name, ActivityKind kind, ActivityContext parent)
-        => Options.Enabled ? _source.StartActivity(name, kind, parent) : null;
+        => Options.Enabled ? Source.StartActivity(name, kind, parent) : null;
 
     /// <summary>Disposes the activity source.</summary>
-    public void Dispose() => _source.Dispose();
+    public void Dispose() => Source.Dispose();
 }

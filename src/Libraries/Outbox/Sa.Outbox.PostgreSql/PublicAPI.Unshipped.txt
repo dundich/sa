@@ -1,3 +1,8 @@
 #nullable enable
+Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings
+Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings.MaxTaskAge.get -> System.TimeSpan?
+Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings.MaxTaskAge.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings.PgOutboxBacklogSettings() -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxSettings.BacklogSettings.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings!
 Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery.TraceId.get -> System.Guid?
 Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery.TraceId.init -> void

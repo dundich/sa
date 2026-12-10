@@ -40,3 +40,40 @@ static Sa.Outbox.Telemetry.OutboxTraceIds.ToGuid(System.Diagnostics.ActivityTrac
 static Sa.Outbox.Telemetry.OutboxTraceIds.ToHex(System.Guid traceId) -> string!
 static Sa.Outbox.Telemetry.OutboxTraceIds.ToParentContext(System.Guid traceId, System.Diagnostics.ActivityTraceFlags flags = System.Diagnostics.ActivityTraceFlags.Recorded) -> System.Diagnostics.ActivityContext
 static Sa.Outbox.Telemetry.OutboxTraceIds.TryFromHex(string? value, out System.Guid traceId) -> bool
+Sa.Outbox.PlugServices.IOutboxBacklogProbe
+Sa.Outbox.PlugServices.IOutboxBacklogProbe.GetBacklogAsync(System.Collections.Generic.IReadOnlyCollection<Sa.Outbox.PlugServices.OutboxBacklogTarget!>! targets, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Sa.Outbox.PlugServices.OutboxBacklogEntry!>!>
+Sa.Outbox.PlugServices.OutboxBacklogEntry
+Sa.Outbox.PlugServices.OutboxBacklogEntry.ConsumerGroup.get -> string!
+Sa.Outbox.PlugServices.OutboxBacklogEntry.ConsumerGroup.init -> void
+Sa.Outbox.PlugServices.OutboxBacklogEntry.Deconstruct(out string! ConsumerGroup, out long ReadyCount, out System.TimeSpan OldestAge) -> void
+Sa.Outbox.PlugServices.OutboxBacklogEntry.Equals(Sa.Outbox.PlugServices.OutboxBacklogEntry? other) -> bool
+Sa.Outbox.PlugServices.OutboxBacklogEntry.OutboxBacklogEntry(string! ConsumerGroup, long ReadyCount, System.TimeSpan OldestAge) -> void
+Sa.Outbox.PlugServices.OutboxBacklogEntry.OldestAge.get -> System.TimeSpan
+Sa.Outbox.PlugServices.OutboxBacklogEntry.OldestAge.init -> void
+Sa.Outbox.PlugServices.OutboxBacklogEntry.ReadyCount.get -> long
+Sa.Outbox.PlugServices.OutboxBacklogEntry.ReadyCount.init -> void
+Sa.Outbox.PlugServices.OutboxBacklogTarget
+Sa.Outbox.PlugServices.OutboxBacklogTarget.BatchingWindow.get -> System.TimeSpan
+Sa.Outbox.PlugServices.OutboxBacklogTarget.BatchingWindow.init -> void
+Sa.Outbox.PlugServices.OutboxBacklogTarget.ConsumerGroup.get -> string!
+Sa.Outbox.PlugServices.OutboxBacklogTarget.ConsumerGroup.init -> void
+Sa.Outbox.PlugServices.OutboxBacklogTarget.Deconstruct(out string! ConsumerGroup, out System.TimeSpan LookbackInterval, out System.TimeSpan BatchingWindow) -> void
+Sa.Outbox.PlugServices.OutboxBacklogTarget.Equals(Sa.Outbox.PlugServices.OutboxBacklogTarget? other) -> bool
+Sa.Outbox.PlugServices.OutboxBacklogTarget.LookbackInterval.get -> System.TimeSpan
+Sa.Outbox.PlugServices.OutboxBacklogTarget.LookbackInterval.init -> void
+Sa.Outbox.PlugServices.OutboxBacklogTarget.OutboxBacklogTarget(string! ConsumerGroup, System.TimeSpan LookbackInterval, System.TimeSpan BatchingWindow) -> void
+Sa.Outbox.Telemetry.OutboxTelemetryNames.MeterName.get -> string!
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.MeterName.get -> string?
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.MeterName.set -> void
+static Sa.Outbox.PlugServices.OutboxBacklogEntry.operator !=(Sa.Outbox.PlugServices.OutboxBacklogEntry? left, Sa.Outbox.PlugServices.OutboxBacklogEntry? right) -> bool
+static Sa.Outbox.PlugServices.OutboxBacklogEntry.operator ==(Sa.Outbox.PlugServices.OutboxBacklogEntry? left, Sa.Outbox.PlugServices.OutboxBacklogEntry? right) -> bool
+static Sa.Outbox.PlugServices.OutboxBacklogTarget.operator !=(Sa.Outbox.PlugServices.OutboxBacklogTarget? left, Sa.Outbox.PlugServices.OutboxBacklogTarget? right) -> bool
+static Sa.Outbox.PlugServices.OutboxBacklogTarget.operator ==(Sa.Outbox.PlugServices.OutboxBacklogTarget? left, Sa.Outbox.PlugServices.OutboxBacklogTarget? right) -> bool
+override Sa.Outbox.PlugServices.OutboxBacklogEntry.Equals(object? obj) -> bool
+override Sa.Outbox.PlugServices.OutboxBacklogEntry.GetHashCode() -> int
+override Sa.Outbox.PlugServices.OutboxBacklogEntry.ToString() -> string!
+override Sa.Outbox.PlugServices.OutboxBacklogTarget.Equals(object? obj) -> bool
+override Sa.Outbox.PlugServices.OutboxBacklogTarget.GetHashCode() -> int
+override Sa.Outbox.PlugServices.OutboxBacklogTarget.ToString() -> string!
+Sa.Outbox.PlugServices.OutboxBacklogEntry.<Clone>$() -> Sa.Outbox.PlugServices.OutboxBacklogEntry!
+Sa.Outbox.PlugServices.OutboxBacklogTarget.<Clone>$() -> Sa.Outbox.PlugServices.OutboxBacklogTarget!

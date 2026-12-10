@@ -81,5 +81,6 @@ internal static class Setup
             new OutboxPublisherEnvironment(
                 OutboxProviderResolution.Optional<IOutboxProviderRegistry>(sp, scopeKey),
                 sp.GetRequiredService<OutboxTelemetry>(),
-                scopeKey));
+                scopeKey,
+                sp.GetRequiredService<OutboxMetrics>()));
 }

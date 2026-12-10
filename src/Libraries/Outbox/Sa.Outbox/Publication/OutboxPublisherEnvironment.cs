@@ -12,7 +12,9 @@ namespace Sa.Outbox.Publication;
 /// <param name="ProviderRegistry">Registry of the scope's provider; <see langword="null"/> when the scope has none.</param>
 /// <param name="Telemetry">Telemetry sink; <see langword="null"/> keeps spans off for this instance.</param>
 /// <param name="ScopeKey">Scope key reported on the storage span when no registry exists.</param>
+/// <param name="Metrics">Metric sink; <see langword="null"/> keeps the delivery/publish counters silent.</param>
 internal sealed record OutboxPublisherEnvironment(
     IOutboxProviderRegistry? ProviderRegistry = null,
     OutboxTelemetry? Telemetry = null,
-    string ScopeKey = OutboxScope.DefaultKey);
+    string ScopeKey = OutboxScope.DefaultKey,
+    OutboxMetrics? Metrics = null);

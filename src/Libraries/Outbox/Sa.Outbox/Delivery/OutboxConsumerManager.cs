@@ -11,7 +11,7 @@ namespace Sa.Outbox.Delivery;
 /// the same group id. The legacy string overloads address the default provider and keep working
 /// while the id is unambiguous.
 /// </remarks>
-internal sealed class OutboxConsumerManager : IOutboxConsumerManager
+internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxConsumerGroupCatalog
 {
     private readonly Dictionary<OutboxGroupKey, OutboxConsumerSettings> _settings = [];
     private readonly Lock _lock = new();
@@ -302,6 +302,17 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager
                 .Distinct(StringComparer.Ordinal)
                 .ToList()
                 .AsReadOnly();
+        }
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyCollection<OutboxGroupKey> GetGroupKeys()
+    {
+        lock (_lock)
+        {
+            // A copy for the same reason as GetAllConsumerGroupIds: the caller must not observe a
+            // concurrent Register/Unregister while it walks the set.
+            return [.. _settings.Keys];
         }
     }
 

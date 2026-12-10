@@ -559,6 +559,46 @@ ORDER BY {settings.TaskQueue.Fields.ConsumerGroup}, {settings.TaskQueue.Fields.D
 """;
 
 
+    // Backlog measurement for the OpenTelemetry gauges: how many tasks one consumer group would rent
+    // on its next poll, and the age of the oldest of them.
+    //
+    // The predicates mirror SqlLockAndSelect on purpose — same status set, same two-sided window,
+    // same `task_lock_expires_on < now - BatchingWindow` — because anything else counts work the
+    // delivery loop will not actually rent. Two mistakes are especially easy here and both produce a
+    // backlog that never drains:
+    //
+    //   * dropping `msg_created_at >= @win_from` — tasks older than the group's lookback stay in the
+    //     table until retention drops their partition, so they would be "ready" forever;
+    //   * comparing the lease against `now` instead of `now - BatchingWindow` — a Warn task that is
+    //     still waiting out its window is not rentable yet.
+    //
+    // The part and payload-type predicates of the rent query are deliberately absent: a group is
+    // registered for one message type, and msg_part is denormalised here, so the group predicate
+    // already bounds the row set. Terminal statuses (2xx, 301, 5xx, 508) are excluded — a dead letter
+    // is not backlog.
+    //
+    // Tenants arrive as an array so one statement aggregates every tenant of the provider: the task
+    // table is list-partitioned by (tenant_id, consumer_group), so ANY(...) still prunes leaves. The
+    // result is one row per group; a group with nothing ready returns no row, which the caller reports
+    // as a zero.
+    public readonly string SqlTrackBacklog = $"""
+SELECT
+  t.{settings.TaskQueue.Fields.ConsumerGroup},
+  COUNT(*),
+  MIN(t.{settings.TaskQueue.Fields.MsgCreatedAt})
+FROM {settings.GetQualifiedTaskTableName()} t
+WHERE
+  t.{settings.TaskQueue.Fields.TenantId}=ANY({SqlParam.TenantIds})
+  AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
+  AND t.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.WindowFrom}
+  AND t.{settings.TaskQueue.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
+  AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
+  AND t.{settings.TaskQueue.Fields.TaskLockExpiresOn}<{SqlParam.RetryAfter}
+GROUP BY t.{settings.TaskQueue.Fields.ConsumerGroup}
+;
+""";
+
+
     // Search over the task table alone: every column a dashboard needs (part, payload id, message
     // time) is denormalised there, so there is no join to the message table. The cursor is the
     // (msg_seq, task_id) pair — msg_seq is not unique in this table because a message has one task per

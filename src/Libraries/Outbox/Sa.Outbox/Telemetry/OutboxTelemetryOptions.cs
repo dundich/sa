@@ -37,6 +37,17 @@ public sealed class OutboxTelemetryOptions
     public string? SourceName { get; set; }
 
     /// <summary>
+    /// The name of the <see cref="System.Diagnostics.Metrics.Meter"/> the outbox records metrics on.
+    /// Defaults to <c>{ApplicationName}.Sa.Outbox</c>.
+    /// </summary>
+    /// <remarks>
+    /// The value must also be passed to the meter provider (<c>AddMeter("Billing.Api.Sa.Outbox")</c>
+    /// or <c>AddMeter(telemetry.Names.MeterName)</c>); without a listener the instruments record
+    /// nothing and the backlog gauges never query the storage.
+    /// </remarks>
+    public string? MeterName { get; set; }
+
+    /// <summary>
     /// The name of the span covering one publish call. Defaults to
     /// <c>{ApplicationName}.outbox.publish</c>.
     /// </summary>
@@ -95,6 +106,7 @@ public sealed class OutboxTelemetryOptions
     {
         EnsureName(ApplicationName, nameof(ApplicationName));
         EnsureName(SourceName, nameof(SourceName));
+        EnsureName(MeterName, nameof(MeterName));
         EnsureName(PublishSpanName, nameof(PublishSpanName));
         EnsureName(StoreSpanName, nameof(StoreSpanName));
         EnsureName(MessageSpanName, nameof(MessageSpanName));

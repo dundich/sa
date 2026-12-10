@@ -79,10 +79,18 @@ internal static class Setup
             services.TryAddSingleton<IOutboxPartitionalSupport>(
                 sp => sp.GetRequiredKeyedService<IOutboxPartitionalSupport>(scopeKey));
         }
-        services.TryAddSingleton<IOutboxConsumerManager>(sp => new OutboxConsumerManager(
+        services.TryAddSingleton<OutboxConsumerManager>(sp => new OutboxConsumerManager(
             sp.GetServices<DeliveryGroupSettingsRegistration>(),
             sp,
             sp.GetService<ILogger<OutboxConsumerManager>>()));
+
+        services.TryAddSingleton<IOutboxConsumerManager>(
+            sp => sp.GetRequiredService<OutboxConsumerManager>());
+
+        // The metrics refresh loop enumerates every (provider, group) pair; the public manager
+        // interface addresses groups by bare id and cannot tell two providers apart.
+        services.TryAddSingleton<IOutboxConsumerGroupCatalog>(
+            sp => sp.GetRequiredService<OutboxConsumerManager>());
 
         configure?.Invoke(new DeliveryBuilder(services, scopeKey));
 

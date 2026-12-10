@@ -1,0 +1,196 @@
+using Npgsql;
+using Sa.Data.PostgreSql;
+using Sa.Extensions;
+using Sa.Outbox.Partitional;
+using Sa.Outbox.PlugServices;
+using Sa.Outbox.PostgreSql.Commands;
+using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.SqlBuilder;
+
+namespace Sa.Outbox.PostgreSql.Tracking;
+
+/// <summary>
+/// The PostgreSQL implementation of <see cref="IOutboxBacklogProbe"/>: one task-table query per
+/// consumer group, aggregated over every tenant of the provider.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The query is <see cref="SqlOutboxBuilder.SqlTrackBacklog"/> and its predicates mirror the rent
+/// query — the status set, the group's lookback and the batching window all come from the caller's
+/// <see cref="OutboxBacklogTarget"/>. Without that, a task older than the group's lookback (still in
+/// the table until retention drops its partition) would be reported as backlog forever.
+/// </para>
+/// <para>
+/// The window can be capped from configuration through
+/// <see cref="Configuration.PgOutboxBacklogSettings.MaxTaskAge"/>, but only downwards: the effective
+/// lower bound is the later of the group's own lookback and <c>now - MaxTaskAge</c>. That is a cost
+/// trade-off for deployments where the full lookback across every tenant is too expensive to read
+/// every 30 seconds — a task older than the limit stops being counted, so the gauges under-report by
+/// design when it is set.
+/// </para>
+/// <para>
+/// The task table is created lazily on the first consumer-group load, so a fresh deployment is
+/// reported as "no backlog" through <see cref="PgOutboxStorageTablesProbe"/> instead of failing with
+/// <c>42P01</c>. "No backlog" is one <em>zero entry per requested group</em>, never an empty result:
+/// an absent entry is how the gauges say "this provider cannot tell", and a deployment that simply
+/// has nothing to deliver must not look like that.
+/// </para>
+/// <para>
+/// The probe never writes. Its read goes through <see cref="PgOutboxStorageTablesProbe.ReadAsync"/>,
+/// so a remembered "the task table exists" that went stale (the schema was recreated under a live
+/// process) is discarded and the read re-runs once instead of failing every refresh until restart; a
+/// table that is really gone then reads as "no backlog", like one that was never created. Any other
+/// failure keeps the last sample published through the metrics loop, which repeats on the next tick.
+/// </para>
+/// </remarks>
+internal sealed class PgOutboxBacklogProbe(
+    IPgDataSource dataSource,
+    SqlOutboxBuilder sql,
+    PgOutboxStorageTablesProbe storage,
+    IOutboxPartitionalSupport? partitionalSupport,
+    PgOutboxBacklogSettings? backlogSettings = null,
+    TimeProvider? timeProvider = null) : IOutboxBacklogProbe
+{
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeSpan? _maxTaskAge = backlogSettings?.MaxTaskAge;
+
+    public ValueTask<IReadOnlyList<OutboxBacklogEntry>> GetBacklogAsync(
+        IReadOnlyCollection<OutboxBacklogTarget> targets,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+
+        return GetBacklogCoreAsync(targets, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyList<OutboxBacklogEntry>> GetBacklogCoreAsync(
+        IReadOnlyCollection<OutboxBacklogTarget> targets,
+        CancellationToken cancellationToken)
+    {
+        if (targets.Count == 0) return [];
+
+        int[] tenantIds = await GetTenantIdsAsync(cancellationToken).ConfigureAwait(false);
+        if (tenantIds.Length == 0) return Zeroes(targets);
+
+        if (!await storage.ExistsAsync(PgOutboxStorageTable.Task, cancellationToken).ConfigureAwait(false))
+        {
+            return Zeroes(targets);
+        }
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+
+        try
+        {
+            // Through the tables probe: its remembered "the task table exists" goes stale when the
+            // schema is recreated under a live process, and it is what discards the stale answer and
+            // re-runs the read once against the truth.
+            return await storage
+                .ReadAsync(token => MeasureAllAsync(targets, tenantIds, now, token), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (PgOutboxStorageTablesProbe.IsMissingRelation(ex))
+        {
+            // The retry proved the table is really gone (a recreated schema): read that as "nothing
+            // to rent", exactly like a table that was never created, instead of failing this refresh
+            // and leaving the gauges on a stale sample for the rest of the process.
+            return Zeroes(targets);
+        }
+    }
+
+    private async Task<IReadOnlyList<OutboxBacklogEntry>> MeasureAllAsync(
+        IReadOnlyCollection<OutboxBacklogTarget> targets,
+        int[] tenantIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        List<OutboxBacklogEntry> entries = new(targets.Count);
+
+        // One connection for every group of the refresh: the groups differ only in their two window
+        // parameters, and re-opening per group would add a round trip each for no benefit.
+        await using NpgsqlConnection connection = await dataSource
+            .OpenDbConnectionAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (OutboxBacklogTarget target in targets)
+        {
+            entries.Add(await MeasureAsync(connection, target, tenantIds, now, cancellationToken).ConfigureAwait(false));
+        }
+
+        return entries;
+    }
+
+    private async Task<OutboxBacklogEntry> MeasureAsync(
+        NpgsqlConnection connection,
+        OutboxBacklogTarget target,
+        int[] tenantIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        // Same window arithmetic as FilterFactory.CreateFilter: the rent query looks back from
+        // the start of the day, and a task becomes rentable only after `now - BatchingWindow`.
+        // The configured age limit can only narrow that window, never widen it.
+        DateTimeOffset windowFrom = now.StartOfDay() - target.LookbackInterval;
+
+        if (_maxTaskAge is { } maxTaskAge && now - maxTaskAge > windowFrom)
+        {
+            windowFrom = now - maxTaskAge;
+        }
+
+        await using var command = new NpgsqlCommand(sql.SqlTrackBacklog, connection);
+        command
+            .AddParamTenantIds(tenantIds)
+            .AddParamConsumerGroupId(target.ConsumerGroup)
+            .AddParamWindowFrom(windowFrom)
+            .AddParamRetryAfter(now - target.BatchingWindow);
+
+        await using NpgsqlDataReader reader = await command
+            .ExecuteReaderAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // A group with nothing rentable returns no row at all; reporting it as zero keeps the
+        // series present, so "queue is empty" and "provider cannot tell" stay distinguishable.
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return Empty(target);
+
+        long nowSeconds = now.ToUnixTimeSeconds();
+        long ready = reader.GetInt64(1);
+        long oldest = reader.IsDBNull(2) ? nowSeconds : reader.GetInt64(2);
+
+        return new OutboxBacklogEntry(
+            target.ConsumerGroup,
+            ready,
+            TimeSpan.FromSeconds(Math.Max(0, nowSeconds - oldest)));
+    }
+
+    /// <summary>One zero entry per requested group: "this group has nothing to rent right now".</summary>
+    /// <remarks>
+    /// Used when there is nothing to measure at all — no tenant of the provider is known, or the task
+    /// table has not been created yet. Returning the groups instead of an empty list keeps the gauge
+    /// series present, which is what separates "empty queue" from "this provider cannot tell".
+    /// </remarks>
+    private static OutboxBacklogEntry[] Zeroes(IReadOnlyCollection<OutboxBacklogTarget> targets)
+    {
+        OutboxBacklogEntry[] entries = new OutboxBacklogEntry[targets.Count];
+        int index = 0;
+
+        foreach (OutboxBacklogTarget target in targets)
+        {
+            entries[index++] = Empty(target);
+        }
+
+        return entries;
+    }
+
+    /// <summary>The "nothing to rent" answer for one group.</summary>
+    private static OutboxBacklogEntry Empty(OutboxBacklogTarget target)
+        => new(target.ConsumerGroup, 0, TimeSpan.Zero);
+
+    private async ValueTask<int[]> GetTenantIdsAsync(CancellationToken cancellationToken)
+    {
+        if (partitionalSupport is null) return [];
+
+        return await partitionalSupport
+            .GetTenantIdsAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+}

@@ -1,6 +1,7 @@
 using Sa.Outbox.PlugServices;
+using Sa.Outbox.Telemetry;
 using System.Buffers;
-
+using System.Diagnostics;
 
 namespace Sa.Outbox.Delivery;
 
@@ -13,7 +14,8 @@ internal sealed class DeliveryTenant(
     IDeliveryBatcher batcher,
     FilterFactory filterFactory,
     IOutboxContextFactory contextFactory,
-    TimeProvider? timeProvider = null) : IDeliveryTenant
+    TimeProvider? timeProvider = null,
+    OutboxMetrics? metrics = null) : IDeliveryTenant
 {
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -34,6 +36,11 @@ internal sealed class DeliveryTenant(
         // per pass and thread it through, instead of resolving it three times.
         IOutboxDeliveryManager deliveryMan = storage.DeliveryManager(settings.ProviderKey);
 
+        // Start of the measured pass, on purpose before the rent call: the histogram then covers the
+        // whole storage cycle of the pass (rent, consume, write statuses), not just the consumer's
+        // part of it, so a slow rent query shows up as slow delivery.
+        long startedAt = Stopwatch.GetTimestamp();
+
         var messages = await AcquireMessagesAsync(
             deliveryMan,
             settings,
@@ -49,6 +56,14 @@ internal sealed class DeliveryTenant(
 
         var delivered = await deliveryCourier.Deliver(settings, filter, messages, cancellationToken);
 
+        // The statuses are final once the courier's post-handle policy has run (a message the
+        // consumer never touched is already an implicit Ok there), so the outcome tallies can be
+        // taken before the write. They are only reported after the write succeeded: a failed
+        // ReturnDelivery is not a delivery. Nothing is tallied without a metrics sink.
+        DeliveryOutcomeCounts counts = metrics is null
+            ? default
+            : DeliveryOutcomeCounts.For(messages.Span);
+
         // Statuses are written next, and they are what the lock was guarding. From here on a
         // renewal may legitimately renew nothing — the rows leave Processing as soon as the first
         // status lands — so a zero must not be read as a lost lock. Without this the renewer's last
@@ -56,6 +71,12 @@ internal sealed class DeliveryTenant(
         renewal.MarkCompleting();
 
         await ReleaseMessagesAsync(deliveryMan, messages, filter, cancellationToken);
+
+        metrics?.RecordDelivery(settings.ProviderKey, settings.ConsumerGroupId, counts);
+        metrics?.RecordDeliveryDuration(
+            settings.ProviderKey,
+            settings.ConsumerGroupId,
+            Stopwatch.GetElapsedTime(startedAt));
 
         // Only after the statuses are persisted: a context may then be recycled by the factory.
         // If ReleaseMessagesAsync throws, the contexts are left to the GC instead of being pooled.

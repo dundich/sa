@@ -16,13 +16,15 @@ namespace Sa.Outbox.Telemetry;
 /// </para>
 /// <para>
 /// <see cref="SourceName"/> must be passed to the tracer provider
-/// (<c>AddSource(telemetry.Names.SourceName)</c>). The remaining names only exist in this container
-/// and need not be repeated anywhere.
+/// (<c>AddSource(telemetry.Names.SourceName)</c>) and <see cref="MeterName"/> to the meter provider
+/// (<c>AddMeter(telemetry.Names.MeterName)</c>); without a listener on either, that signal is not
+/// recorded at all. The span names only exist in this container and need not be repeated anywhere.
 /// </para>
 /// </remarks>
 public sealed class OutboxTelemetryNames
 {
     internal const string SourceSuffix = "Sa.Outbox";
+    internal const string MeterSuffix = "Sa.Outbox";
     internal const string PublishSuffix = "outbox.publish";
     internal const string StoreSuffix = "outbox.store";
     internal const string MessageSuffix = "outbox.message";
@@ -31,6 +33,7 @@ public sealed class OutboxTelemetryNames
     {
         ApplicationName = applicationName;
         SourceName = options.SourceName ?? Compose(applicationName, SourceSuffix);
+        MeterName = options.MeterName ?? Compose(applicationName, MeterSuffix);
         PublishSpanName = options.PublishSpanName ?? Compose(applicationName, PublishSuffix);
         StoreSpanName = options.StoreSpanName ?? Compose(applicationName, StoreSuffix);
         MessageSpanName = options.MessageSpanName ?? Compose(applicationName, MessageSuffix);
@@ -41,6 +44,12 @@ public sealed class OutboxTelemetryNames
 
     /// <summary>The name of the <see cref="System.Diagnostics.ActivitySource"/> the outbox emits on.</summary>
     public string SourceName { get; }
+
+    /// <summary>
+    /// The name of the <see cref="System.Diagnostics.Metrics.Meter"/> the outbox records metrics on.
+    /// Pass it to the meter provider (<c>AddMeter(telemetry.Names.MeterName)</c>).
+    /// </summary>
+    public string MeterName { get; }
 
     /// <summary>The name of the span covering one publish call.</summary>
     public string PublishSpanName { get; }

@@ -219,6 +219,6 @@ internal sealed class PgOutboxStorageTablesProbe(
     /// Whether the failure means "this relation (or schema) is not there", rather than anything else
     /// the statement could have failed on.
     /// </summary>
-    private static bool IsMissingRelation(PostgresException ex)
+    internal static bool IsMissingRelation(PostgresException ex)
         => ex.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.InvalidSchemaName;
 }

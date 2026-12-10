@@ -1,7 +1,11 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
+using Sa.Outbox.Telemetry;
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.Tests;
 
@@ -48,13 +52,17 @@ public sealed class DeliveryTenantTests
             Version = 0
         };
 
-    private static DeliveryTenant CreateTenant(FakeManager manager, IDeliveryCourier courier)
+    private static DeliveryTenant CreateTenant(
+        FakeManager manager,
+        IDeliveryCourier courier,
+        OutboxMetrics? metrics = null)
         => new(
             new FakeStorage(manager),
             courier,
             new FakeBatcher(),
             new FilterFactory(new FakeMetadataProvider()),
-            new FakeContextFactory());
+            new FakeContextFactory(),
+            metrics: metrics);
 
     /// <summary>
     /// A renewal that reached no row is the provider's way of saying the lease is gone. It must be
@@ -115,11 +123,120 @@ public sealed class DeliveryTenantTests
         Assert.True(manager.Renewals > 0, "the renewer must have ticked during the release");
     }
 
+    /// <summary>
+    /// The delivery counters describe the pass, so they are reported once the statuses are actually
+    /// persisted: the provider key (not the provider name) identifies the storage, the group identifies
+    /// the consumer, and the outcome is the message's final status.
+    /// </summary>
+    [Fact]
+    public async Task ACompletedPass_RecordsTheOutcomeAndTheDuration()
+    {
+        const string meterName = "Delivery.Tenant.Pass";
+        using ServiceProvider services = new ServiceCollection().BuildServiceProvider();
+        using var metrics = CreateMetrics(services, meterName);
+        using var collector = new MetricCollector(meterName);
+
+        var manager = new FakeManager(_ => Task.FromResult(1));
+        var tenant = CreateTenant(manager, new FakeOkCourier(), metrics);
+
+        await tenant.ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken);
+
+        Recorded delivered = Assert.Single(collector.Of(OutboxMetrics.DeliveredInstrumentName));
+
+        Assert.Equal(1, delivered.Value);
+        Assert.Equal("ok", delivered.Tags["outbox.outcome"]);
+        Assert.Equal(OutboxScope.DefaultKey, delivered.Tags["outbox.provider"]);
+        Assert.Equal("test-group", delivered.Tags["outbox.consumer_group"]);
+        Assert.Single(collector.Of(OutboxMetrics.DeliveryDurationInstrumentName));
+    }
+
+    /// <summary>
+    /// A failed <c>ReturnDelivery</c> is not a delivery: the statuses never landed, so the batch will be
+    /// rented again. Counting it here is what makes <c>outbox.deliver.messages</c> lie about the work the
+    /// consumers actually completed.
+    /// </summary>
+    [Fact]
+    public async Task AFailedRelease_RecordsNoDeliveryMetrics()
+    {
+        const string meterName = "Delivery.Tenant.FailedRelease";
+        using ServiceProvider services = new ServiceCollection().BuildServiceProvider();
+        using var metrics = CreateMetrics(services, meterName);
+        using var collector = new MetricCollector(meterName);
+
+        var manager = new FakeManager(_ => Task.FromResult(1))
+        {
+            ReturnFailure = new InvalidOperationException("statuses were not written"),
+        };
+        var tenant = CreateTenant(manager, new FakeOkCourier(), metrics);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => tenant.ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken));
+
+        Assert.Empty(collector.Of(OutboxMetrics.DeliveredInstrumentName));
+        Assert.Empty(collector.Of(OutboxMetrics.DeliveryDurationInstrumentName));
+    }
+
+    private static OutboxMetrics CreateMetrics(IServiceProvider services, string meterName)
+        => new(
+            services,
+            [
+                new OutboxProviderRegistration(
+                    OutboxScope.DefaultKey,
+                    new OutboxProviderDescriptor { Name = "Test" },
+                    HasDeliveryManager: true,
+                    HasTenantDetector: false),
+            ],
+            new OutboxTelemetry(new OutboxTelemetryOptions
+            {
+                ApplicationName = "Test.App",
+                MeterName = meterName,
+            }));
+
+    private sealed record Recorded(string Instrument, double Value, IReadOnlyDictionary<string, object?> Tags);
+
+    /// <summary>Collects the instruments of one meter name, so both signals of a pass are assertable.</summary>
+    private sealed class MetricCollector : IDisposable
+    {
+        private readonly MeterListener _listener = new();
+        private readonly ConcurrentQueue<Recorded> _values = new();
+
+        public MetricCollector(string meterName)
+        {
+            _listener.InstrumentPublished = (instrument, listener) =>
+            {
+                if (string.Equals(instrument.Meter.Name, meterName, StringComparison.Ordinal))
+                    listener.EnableMeasurementEvents(instrument);
+            };
+
+            _listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+                _values.Enqueue(Encode(instrument, value, tags)));
+
+            _listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
+                _values.Enqueue(Encode(instrument, value, tags)));
+
+            _listener.Start();
+        }
+
+        public Recorded[] Of(string instrument)
+            => [.. _values.Where(item => string.Equals(item.Instrument, instrument, StringComparison.Ordinal))];
+
+        public void Dispose() => _listener.Dispose();
+
+        private static Recorded Encode(
+            Instrument instrument,
+            double value,
+            ReadOnlySpan<KeyValuePair<string, object?>> tags)
+            => new(instrument.Name, value, tags.ToArray().ToDictionary(pair => pair.Key, pair => pair.Value));
+    }
+
     private sealed class FakeManager(Func<CancellationToken, Task<int>> extendDelivery)
         : IOutboxDeliveryManager
     {
         /// <summary>How long <see cref="ReturnDelivery"/> takes, so the renewer keeps ticking during it.</summary>
         public TimeSpan ReturnDelay { get; init; }
+
+        /// <summary>When set, the statuses are never persisted and the pass fails after consuming.</summary>
+        public Exception? ReturnFailure { get; init; }
 
         public int Renewals { get; private set; }
 
@@ -142,6 +259,9 @@ public sealed class DeliveryTenantTests
         {
             if (ReturnDelay > TimeSpan.Zero)
                 await Task.Delay(ReturnDelay, cancellationToken);
+
+            if (ReturnFailure is not null)
+                throw ReturnFailure;
 
             Returns += messages.Length;
             return messages.Length;
@@ -167,6 +287,24 @@ public sealed class DeliveryTenantTests
         {
             await deliver(cancellationToken);
             return messages.Length;
+        }
+    }
+
+    /// <summary>Marks every message as handled, the way the post-handle policy finalises an untouched one.</summary>
+    private sealed class FakeOkCourier : IDeliveryCourier
+    {
+        public ValueTask<int> Deliver<TMessage>(
+            OutboxConsumerSettings settings,
+            OutboxMessageFilter filter,
+            ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
+            CancellationToken cancellationToken)
+        {
+            foreach (IOutboxContextOperations<TMessage> message in messages.Span)
+            {
+                message.Ok();
+            }
+
+            return ValueTask.FromResult(messages.Length);
         }
     }
 

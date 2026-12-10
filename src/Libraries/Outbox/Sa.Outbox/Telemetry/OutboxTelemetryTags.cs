@@ -20,6 +20,8 @@ internal static class OutboxTelemetryTags
     internal const string OutboxTraceId = "outbox.trace_id";
     internal const string OutboxAttempt = "outbox.attempt";
     internal const string OutboxOperation = "outbox.operation";
+    internal const string OutboxConsumerGroup = "outbox.consumer_group";
+    internal const string OutboxOutcome = "outbox.outcome";
 
     internal const string PublishOperation = "publish";
     internal const string InsertOperation = "insert";

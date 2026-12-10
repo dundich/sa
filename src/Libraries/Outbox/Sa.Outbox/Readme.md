@@ -16,6 +16,7 @@ Defines abstractions and core logic — concrete database work is implemented by
 - [Architecture](#architecture)
   - [Two lifecycle stages](#two-lifecycle-stages)
 - [Delivery Status Codes](#delivery-status-codes)
+- [Metrics](#metrics)
 - [Configuration](Configuration/Readme.md)
   - [Consumer Registration](Configuration/Readme.md#consumer-registration)
   - [Runtime Settings Management](Configuration/Readme.md#runtime-settings-management)
@@ -124,6 +125,47 @@ the provider writes them on publish and rent, and neither has an operation on
 `IOutboxContextOperations<T>`.
 
 ---
+
+## Metrics
+
+The outbox records OpenTelemetry-compatible metrics on a `System.Diagnostics.Metrics.Meter` named
+`{ApplicationName}.Sa.Outbox` (`OutboxTelemetryNames.MeterName`). Register that name with your meter
+provider or nothing is recorded:
+
+```csharp
+builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
+    .AddMeter("Billing.Api.Sa.Outbox")   // or AddMeter(telemetry.Names.MeterName)
+    .AddOtlpExporter());
+```
+
+| Instrument | Type | Unit | Attributes | Meaning |
+|---|---|---|---|---|
+| `outbox.publish.messages` | Counter | `{message}` | `outbox.provider`, `outbox.part` | Messages the provider reported as inserted, per chunk |
+| `outbox.deliver.messages` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group`, `outbox.outcome` | Messages finished by the delivery pipeline, by final status |
+| `outbox.deliver.duration` | Histogram | `s` | `outbox.provider`, `outbox.consumer_group` | Time one non-empty pass spends from the rent call to its persisted statuses |
+| `outbox.backlog.messages` | ObservableGauge | `{message}` | `outbox.provider`, `outbox.consumer_group` | Tasks the delivery loop would rent on its next poll |
+| `outbox.delivery.age` | ObservableGauge | `s` | `outbox.provider`, `outbox.consumer_group` | Age of the oldest rentable task, from the message's creation |
+
+`outbox.outcome` is a bounded set — `ok` (`Ok`..`Aborted`, i.e. 200–299, which includes a consumer
+that deliberately aborted the message), `postponed` (103), `retry` (`Retry` and 4xx), `dead` (5xx,
+including `MaximumAttemptsError`), `skipped` (`MovedPermanently`/301 and anything outside those
+ranges) — so a consumer's error text never becomes a tag. Tenant, message and trace ids stay in traces
+and logs; they are not metric attributes.
+
+`outbox.provider` on a metric is the outbox **provider key** — the scope key the provider was
+registered under, `outbox` by default — because that is what tells two providers of the same kind
+apart. The `outbox.store` span uses the same attribute name for the provider **name** from its
+descriptor (`PostgreSql`); the two differ on purpose, since the name cannot distinguish two PostgreSQL
+providers.
+
+The two gauges exist only for providers that register `IOutboxBacklogProbe` (PostgreSQL does). A
+provider without one publishes no series at all, so "cannot tell" never looks like an empty queue. The
+sample is refreshed at most once every 30 seconds, and the first scrape after startup can still be
+empty — the callback must be synchronous, so the refresh runs in the background.
+
+Baseline alerts: `outbox.delivery.age` above your SLA for five minutes, any `dead` increment, a
+sustained retry ratio (for example retry over 20% for ten minutes), a backlog that grows monotonically
+for fifteen minutes, and `outbox.publish.messages` at zero while the application is handling traffic.
 
 ## Configuration
 

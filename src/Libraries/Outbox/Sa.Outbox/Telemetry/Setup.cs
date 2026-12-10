@@ -38,9 +38,14 @@ public static class OutboxTelemetryExtensions
         services.TryAddSingleton(sp => new OutboxTelemetry(
             sp.GetService<OutboxTelemetryOptions>() ?? new OutboxTelemetryOptions()));
 
+        // The metrics sink shares the activity source's names (the prefix and the application name)
+        // and is created on first resolve like the source, so a configure call that lands after
+        // AddSaOutbox still wins.
+        services.TryAddSingleton<OutboxMetrics>();
+
         if (configure is null) return services;
 
-        var options = new OutboxTelemetryOptions();
+        OutboxTelemetryOptions options = new();
         configure(options);
 
         // Validated at registration: a blank span name would otherwise surface as a missing

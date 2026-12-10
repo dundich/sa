@@ -450,6 +450,9 @@ sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").Publis
   пересекаются. Добавлен односрочный overload `AddSaOutboxUsingRedis(cfg, outbox, key)`.
 - **Срез 3, часть 1 (health) реализована**: keyed `IOutboxProviderHealth` (PG `SELECT 1`, Redis
   `PING`), агрегат `IOutboxHealth` (штампует ключ, меряет задержку, не падает на исключении).
+- **Проба backlog реализована**: keyed `IOutboxBacklogProbe` (PostgreSQL: один запрос
+  `SqlTrackBacklog` на группу по всем тенантам провайдера) питает gauge'и
+  `outbox.backlog.messages` и `outbox.delivery.age`; провайдер без неё не публикует серии вообще.
 - **Срез 3, часть 2 (составные ключи) реализована**: `OutboxGroupKey(providerKey, groupId)` для
   реестра настроек, idle-состояний, delivery-job и кеша консьюмеров; композитные overload'ы
   `IOutboxConsumerManager`; `IConsumer<T>` keyed по композитному ключу со строковым алиасом для
@@ -514,6 +517,38 @@ app.MapGet("/health/outbox", async (IOutboxHealth health, CancellationToken ct) 
         : Results.Problem(string.Join("; ", reports.Where(r => !r.Healthy).Select(r => $"{r.ProviderKey}: {r.Reason}")));
 });
 ```
+
+## Проба backlog
+
+`IOutboxBacklogProbe` — опциональный keyed-хук, который питает gauge'и `outbox.backlog.messages` и
+`outbox.delivery.age` (см. [раздел метрик](../Readme-ru.md#метрики)):
+
+```csharp
+public sealed record OutboxBacklogTarget(
+    string ConsumerGroup, TimeSpan LookbackInterval, TimeSpan BatchingWindow);
+
+public sealed record OutboxBacklogEntry(string ConsumerGroup, long ReadyCount, TimeSpan OldestAge);
+
+public interface IOutboxBacklogProbe
+{
+    ValueTask<IReadOnlyList<OutboxBacklogEntry>> GetBacklogAsync(
+        IReadOnlyCollection<OutboxBacklogTarget> targets,
+        CancellationToken cancellationToken = default);
+}
+```
+
+- Регистрируется **keyed** по ключу провайдера, рядом с `IOutboxProviderHealth`. Провайдер без неё не
+  публикует серии вообще, поэтому «этот провайдер не умеет» никогда не выглядит как пустая очередь.
+- Ядро вызывает её из цикла обновления метрик — не чаще раза в 30 секунд и никогда из пути
+  доставки — переиспользует ответ для всех скрейпов между обновлениями и сохраняет последний удачный
+  сэмпл, если проба бросает исключение (одно предупреждение на инцидент, дальше debug).
+- **Одна запись на каждую запрошенную группу, включая группы с нулём.** Пустой результат зарезервирован
+  за «нечего сообщать» и не должен означать «пустая очередь»: разница — в отсутствующей серии.
+- Предикаты обязаны повторять запрос аренды — поэтому `LookbackInterval` и `BatchingWindow` группы
+  едут в target, — иначе gauge показывает работу, которую цикл доставки никогда не арендует.
+- PostgreSQL реализует её одним запросом `SqlTrackBacklog` на группу, агрегируя всех тенантов
+  провайдера: пять арендуемых статусов и двустороннее окно из `SqlLockAndSelect`, без предикатов по
+  part/payload type (группа привязана к одному типу сообщения).
 
 ## Warm-up провайдера (init/lifecycle)
 

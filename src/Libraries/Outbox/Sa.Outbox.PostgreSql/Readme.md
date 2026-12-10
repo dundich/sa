@@ -24,6 +24,7 @@ dotnet add package Sa.Outbox.PostgreSql
 - [Message Lifecycle](Lifecycle/Readme.md)
 - [Result Statuses](#result-statuses)
 - [Tracking (read-only)](#tracking-read-only)
+  - [Backlog metrics](#backlog-metrics)
 - [Database Architecture](#database-architecture)
 - [Bulk publishing](Bulk/Readme.md)
 - [Requirements](#requirements)
@@ -394,6 +395,38 @@ caps `limit` at the same number; `SearchAsync` keeps its own `PgOutboxTaskQuery.
 bound is part of the statement, not just of the reader: the `SqlTrackMessagesBy*`/`SqlTrackMessageById*`
 templates in `SqlOutboxBuilder` end with `LIMIT 5001`, so a copy executed by hand cannot return more
 either — the extra row is what makes the cap fail loudly instead of truncating silently.
+
+### Backlog metrics
+
+The provider registers `IOutboxBacklogProbe` under its key, so the core's `outbox.backlog.messages`
+and `outbox.delivery.age` gauges have data. The probe runs one `SqlTrackBacklog` statement per
+consumer group, aggregating every tenant through `tenant_id = ANY(...)`; the predicates mirror
+`SqlLockAndSelect` — the five rentable statuses, the group's lookback (from the start of the day) and
+the batching window. Terminal tasks, and tasks older than the group's lookback (or than `MaxTaskAge`,
+when it is set), are not backlog.
+
+The measurement only reads, takes no locks, and runs at most once per 30 seconds, so it is safe on a
+live queue. Its cost is not that of one rent poll, though: the rent query reads one tenant and stops
+at `max_batch_size`, while the probe counts every row of the group's lookback for **every** tenant of
+the provider, and a `COUNT(*)` cannot stop early — the cost grows with your tenant count, your
+backlog depth and the group's lookback, and `MaxTaskAge` below is the knob for it. A missing (lazily
+created) task table, or a provider with no tenants, reads as "no backlog": every requested group is
+reported with a zero, not an error and not a missing series.
+
+The measured window can be capped when reading the full lookback for every tenant is too expensive:
+
+```csharp
+services.AddSaOutboxUsingPostgreSql(pg => pg
+    .WithOutboxSettings((_, settings) =>
+        settings.BacklogSettings.MaxTaskAge = TimeSpan.FromHours(6)));
+```
+
+`MaxTaskAge` (unset by default) only shortens the measurement: the effective lower bound becomes the
+later of the group's lookback and `now - MaxTaskAge`, so a task older than that is not counted and
+`outbox.delivery.age` never exceeds it — a queue holding only stale work reads as empty. It changes
+nothing else: what the delivery loop rents still comes from each group's `LookbackInterval`, and
+retention from `DropPartsAfterRetention`. The value is read once, when the provider's services are
+resolved, and a non-positive one fails startup validation.
 
 ---
 

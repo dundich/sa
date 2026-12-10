@@ -81,3 +81,36 @@ public class TableSettingsDefaultsTests
         Assert.True(settings.UseDefaultPartition);
     }
 }
+
+/// <summary>
+/// Freezes the real default of <see cref="PgOutboxBacklogSettings"/>: the gauges read the whole
+/// lookback of each group unless a cap is configured, because a cap hides stale backlog.
+/// </summary>
+public class BacklogSettingsDefaultsTests
+{
+    [Fact]
+    public void NewInstance_HasNoAgeLimit()
+        => Assert.Null(new PgOutboxBacklogSettings().MaxTaskAge);
+
+    [Fact]
+    public void PositiveMaxTaskAge_PassesValidation()
+    {
+        var settings = new PgOutboxSettings();
+        settings.BacklogSettings.MaxTaskAge = TimeSpan.FromHours(1);
+
+        settings.Validate();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void NonPositiveMaxTaskAge_FailsValidationWithThePropertyName(int seconds)
+    {
+        var settings = new PgOutboxSettings();
+        settings.BacklogSettings.MaxTaskAge = TimeSpan.FromSeconds(seconds);
+
+        ArgumentException error = Assert.Throws<ArgumentException>(() => settings.Validate());
+
+        Assert.Equal("MaxTaskAge", error.ParamName);
+    }
+}

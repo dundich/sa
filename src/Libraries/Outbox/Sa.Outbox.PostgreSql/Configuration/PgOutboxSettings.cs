@@ -27,6 +27,12 @@ public sealed class PgOutboxSettings
     public PgOutboxConsumeSettings ConsumeSettings { get; } = new();
 
     /// <summary>
+    /// Gets the settings of the two storage-backed gauges, <c>outbox.backlog.messages</c> and
+    /// <c>outbox.delivery.age</c>.
+    /// </summary>
+    public PgOutboxBacklogSettings BacklogSettings { get; } = new();
+
+    /// <summary>
     /// Rejects table and schema names that cannot be spliced into the generated DDL safely, and
     /// consumer group ids whose partition names could never fit PostgreSQL's 63-byte limit.
     /// </summary>
@@ -45,7 +51,10 @@ public sealed class PgOutboxSettings
     /// </para>
     /// </remarks>
     /// <param name="consumerGroupIds">The registered consumer groups, when the delivery side is in use.</param>
-    /// <exception cref="ArgumentException">A table, schema or consumer group name is unusable.</exception>
+    /// <exception cref="ArgumentException">A table, schema, consumer group name or gauge window is unusable.</exception>
     internal void Validate(IReadOnlyCollection<string>? consumerGroupIds = null)
-        => TableSettings.Validate(consumerGroupIds);
+    {
+        TableSettings.Validate(consumerGroupIds);
+        BacklogSettings.Validate();
+    }
 }

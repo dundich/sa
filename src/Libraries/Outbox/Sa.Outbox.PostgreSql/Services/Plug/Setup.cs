@@ -1,9 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sa.Data.PostgreSql;
+using Sa.Outbox.Partitional;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Commands;
+using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Poison;
+using Sa.Outbox.PostgreSql.SqlBuilder;
+using Sa.Outbox.PostgreSql.Tracking;
 
 namespace Sa.Outbox.PostgreSql.Services.Plug;
 
@@ -22,6 +26,18 @@ internal static class Setup
 
         services.TryAddKeyedSingleton<IOutboxProviderHealth>(providerKey, (sp, _) =>
             new PgOutboxHealth(PgDataSourceResolver.Resolve(sp, providerKey)));
+
+        // The backlog gauges' storage source. Optional by design: a provider (or a deployment) that
+        // does not want the extra periodic query simply does not resolve it, and the two gauges stay
+        // absent rather than reporting a permanent zero.
+        services.TryAddKeyedSingleton<IOutboxBacklogProbe>(providerKey, (sp, _) =>
+            new PgOutboxBacklogProbe(
+                PgDataSourceResolver.Resolve(sp, providerKey),
+                sp.GetRequiredKeyedService<SqlOutboxBuilder>(providerKey),
+                sp.GetRequiredKeyedService<PgOutboxStorageTablesProbe>(providerKey),
+                sp.GetKeyedService<IOutboxPartitionalSupport>(providerKey),
+                sp.GetRequiredKeyedService<PgOutboxBacklogSettings>(providerKey),
+                sp.GetService<TimeProvider>()));
 
         // One-time warm-up before the first delivery cycle (SELECT 1 on the provider's data source).
         services.TryAddKeyedSingleton<IOutboxProviderInitializer>(providerKey, (sp, _) =>

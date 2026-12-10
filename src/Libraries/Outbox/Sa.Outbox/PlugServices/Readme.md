@@ -449,6 +449,9 @@ through an internal `IOutboxStorage` router. Public pipeline signatures do not c
 - **Slice 3, part 1 (health) is implemented**: keyed `IOutboxProviderHealth` (PG `SELECT 1`, Redis
   `PING`) and the `IOutboxHealth` aggregate (stamps the key, measures latency, never fails on a
   throwing check).
+- **Backlog probe is implemented**: keyed `IOutboxBacklogProbe` (PostgreSQL: one `SqlTrackBacklog`
+  statement per group over every tenant of the provider) feeds the `outbox.backlog.messages` and
+  `outbox.delivery.age` gauges; a provider without one publishes no series.
 - **Slice 3, part 2 (composite keys) is implemented**: `OutboxGroupKey(providerKey, groupId)` for the
   settings registry, idle states, the delivery job and the consumer cache; composite
   `IOutboxConsumerManager` overloads; `IConsumer<T>` keyed by the composite key with a string alias
@@ -513,6 +516,38 @@ app.MapGet("/health/outbox", async (IOutboxHealth health, CancellationToken ct) 
         : Results.Problem(string.Join("; ", reports.Where(r => !r.Healthy).Select(r => $"{r.ProviderKey}: {r.Reason}")));
 });
 ```
+
+## Backlog probe
+
+`IOutboxBacklogProbe` is the optional keyed hook behind the `outbox.backlog.messages` and
+`outbox.delivery.age` gauges (see the [metrics section](../Readme.md#metrics)):
+
+```csharp
+public sealed record OutboxBacklogTarget(
+    string ConsumerGroup, TimeSpan LookbackInterval, TimeSpan BatchingWindow);
+
+public sealed record OutboxBacklogEntry(string ConsumerGroup, long ReadyCount, TimeSpan OldestAge);
+
+public interface IOutboxBacklogProbe
+{
+    ValueTask<IReadOnlyList<OutboxBacklogEntry>> GetBacklogAsync(
+        IReadOnlyCollection<OutboxBacklogTarget> targets,
+        CancellationToken cancellationToken = default);
+}
+```
+
+- Registered **keyed** by provider key, next to `IOutboxProviderHealth`. A provider without one
+  publishes no gauge series at all, so "this provider cannot tell" never looks like an empty queue.
+- The core calls it from the metrics refresh loop — at most once per 30 seconds, never from the
+  delivery path — reuses the answer for every scrape in between, and keeps the last good sample when
+  the probe throws (one warning per outage, then debug).
+- **One entry per requested group, including zero-count groups.** An empty result is reserved for
+  "nothing to report" and must not be used for "empty queue": the difference is an absent series.
+- The predicates must mirror the rent query — that is why the group's `LookbackInterval` and
+  `BatchingWindow` travel in the target — or the gauge reports work the delivery loop will never rent.
+- PostgreSQL implements it with one `SqlTrackBacklog` statement per group, aggregated over the
+  provider's tenants: `SqlLockAndSelect`'s five rentable statuses and its two-sided window, without the
+  part/payload-type predicates (a group is bound to one message type).
 
 ## Provider warm-up (init/lifecycle)
 

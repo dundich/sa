@@ -382,6 +382,8 @@ internal sealed class PgOutboxConfiguration(
             (sp, _) => sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey).CleanupSettings);
         services.TryAddKeyedSingleton<PgOutboxConsumeSettings>(providerKey,
             (sp, _) => sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey).ConsumeSettings);
+        services.TryAddKeyedSingleton<PgOutboxBacklogSettings>(providerKey,
+            (sp, _) => sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey).BacklogSettings);
 
         if (string.Equals(providerKey, OutboxScope.DefaultKey, StringComparison.Ordinal))
         {
@@ -393,6 +395,8 @@ internal sealed class PgOutboxConfiguration(
                 sp => sp.GetRequiredKeyedService<PgOutboxCleanupSettings>(providerKey));
             services.TryAddSingleton<PgOutboxConsumeSettings>(
                 sp => sp.GetRequiredKeyedService<PgOutboxConsumeSettings>(providerKey));
+            services.TryAddSingleton<PgOutboxBacklogSettings>(
+                sp => sp.GetRequiredKeyedService<PgOutboxBacklogSettings>(providerKey));
         }
     }
 

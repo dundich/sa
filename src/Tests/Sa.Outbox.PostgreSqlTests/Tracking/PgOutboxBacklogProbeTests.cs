@@ -1,0 +1,351 @@
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Sa.Data.PostgreSql.Fixture;
+using Sa.Outbox.Delivery;
+using Sa.Outbox.Partitional;
+using Sa.Outbox.PlugServices;
+using Sa.Outbox.PostgreSql;
+using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.SqlBuilder;
+using Sa.Outbox.PostgreSql.Tracking;
+using Sa.Outbox.Publication;
+
+namespace Sa.Outbox.PostgreSqlTests.Tracking;
+
+/// <summary>
+/// The PostgreSQL backlog probe behind the OpenTelemetry gauges: the same rentability rules as the
+/// delivery loop (status set, lookback, batching window), terminal outcomes excluded, and a lazily
+/// created task table treated as "no backlog" rather than an error.
+/// </summary>
+public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture)
+    : IClassFixture<PgOutboxBacklogProbeTests.Fixture>
+{
+    private const string Schema = "backlog";
+    private const int TenantId = 1;
+    private const string Group = "g_backlog";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>Defers every message: the task row is created and stays non-terminal.</summary>
+    private sealed class PostponingConsumer : IConsumer<TestMessage>
+    {
+        public ValueTask ConsumeAsync(
+            OutboxConsumerSettings settings,
+            OutboxMessageFilter filter,
+            ReadOnlyMemory<IOutboxContextOperations<TestMessage>> messages,
+            CancellationToken cancellationToken)
+        {
+            foreach (IOutboxContextOperations<TestMessage> message in messages.Span)
+            {
+                message.Postpone(TimeSpan.Zero, "later");
+            }
+
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    public class Fixture : PgDataSourceFixture<IDeliveryProcessor>
+    {
+        public Fixture() : base()
+        {
+            Services
+                .AddSaOutbox(builder => builder
+                    .WithTenants((_, tenants) => tenants.WithTenantIds(TenantId))
+                    .WithMetadata((_, metadata) => metadata.AddMetadataWithTraceId<TestMessage>(
+                        "backlog",
+                        message => message.PayloadId,
+                        message => message.TraceId))
+                    .WithDeliveries(deliveries =>
+                        deliveries.AddDeliveryScoped<PostponingConsumer, TestMessage>(Group, (_, settings) =>
+                        {
+                            ConsumerSettings = settings
+                                .WithNoBatchingWindow()
+                                .WithSingleIteration()
+                                .WithMaxBatchSize(32)
+                                .Build();
+                        })))
+                .AddSaOutboxUsingPostgreSql(configuration => configuration
+                    .WithDataSource(b => b.Options(o => o.Configure(connection => connection.ConnectionString = ConnectionString)))
+                    .WithMessageSerializer(_ => OutboxMessageSerializer.Instance)
+                    .WithOutboxSettings((_, pg) => pg.TableSettings.WithSchema(Schema)));
+        }
+
+        public OutboxConsumerSettings ConsumerSettings { get; private set; } = null!;
+    }
+
+    private IOutboxBacklogProbe Probe =>
+        fixture.ServiceProvider.GetRequiredKeyedService<IOutboxBacklogProbe>(OutboxScope.DefaultKey);
+
+    /// <summary>The same probe the provider registers, with the partitional support under test.</summary>
+    private PgOutboxBacklogProbe ProbeWith(
+        IOutboxPartitionalSupport? partitionalSupport,
+        PgOutboxBacklogSettings? backlogSettings = null)
+        => new(
+            fixture.DataSource,
+            fixture.ServiceProvider.GetRequiredKeyedService<SqlOutboxBuilder>(OutboxScope.DefaultKey),
+            fixture.ServiceProvider.GetRequiredKeyedService<PgOutboxStorageTablesProbe>(OutboxScope.DefaultKey),
+            partitionalSupport,
+            backlogSettings);
+
+    /// <summary>Stands in for the provider's partitional support: a fixed tenant list.</summary>
+    private sealed class FixedTenants(params int[] tenantIds) : IOutboxPartitionalSupport
+    {
+        public ValueTask<int[]> GetTenantIdsAsync(CancellationToken cancellationToken) => new(tenantIds);
+
+        public Task<IReadOnlyCollection<OutboxTenantPartPair>> GetMsgParts(CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyCollection<OutboxTenantPartPair>>([]);
+
+        public Task<IReadOnlyCollection<OutboxTenantPartPair>> GetTaskParts(CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyCollection<OutboxTenantPartPair>>([]);
+    }
+
+    private PgOutboxTableSettings TableSettings =>
+        fixture.ServiceProvider.GetRequiredService<PgOutboxTableSettings>();
+
+    private string TaskTable => TableSettings.GetQualifiedTaskTableName();
+
+    [Fact]
+    public async Task ReportsReadyTasksAndTheOldestAge()
+    {
+        await ClearTasksAsync();
+
+        await PublishAsync("ready-1", "ready-2");
+        await ProcessAsync();
+        await SetTasksAsync(lockExpiresOn: 0, ageSeconds: 120, payloadPrefix: "ready-");
+
+        IReadOnlyList<OutboxBacklogEntry> entries = await Probe.GetBacklogAsync([Target()], Ct);
+
+        OutboxBacklogEntry entry = Assert.Single(entries);
+
+        Assert.Equal(Group, entry.ConsumerGroup);
+        Assert.Equal(2, entry.ReadyCount);
+        Assert.InRange(entry.OldestAge, TimeSpan.FromSeconds(110), TimeSpan.FromSeconds(180));
+    }
+
+    [Fact]
+    public async Task IgnoresTerminalTasks()
+    {
+        await ClearTasksAsync();
+
+        await PublishAsync("terminal");
+        await ProcessAsync();
+        await SetTasksAsync(lockExpiresOn: 0, ageSeconds: 0, payloadPrefix: "terminal");
+        await fixture.DataSource.ExecuteNonQueryAsync(
+            $"""
+            UPDATE {TaskTable}
+            SET {TableSettings.TaskQueue.Fields.DeliveryStatusCode} = {(int)DeliveryStatusCode.Ok}
+            WHERE {TableSettings.TaskQueue.Fields.MsgPayloadId} = @payload
+            """,
+            [new NpgsqlParameter("payload", "terminal")],
+            Ct);
+
+        IReadOnlyList<OutboxBacklogEntry> entries = await Probe.GetBacklogAsync([Target()], Ct);
+
+        OutboxBacklogEntry entry = Assert.Single(entries);
+        Assert.Equal(0, entry.ReadyCount);
+        Assert.Equal(TimeSpan.Zero, entry.OldestAge);
+    }
+
+    [Fact]
+    public async Task AppliesTheGroupsLookbackInsteadOfAFixedWindow()
+    {
+        await ClearTasksAsync();
+
+        await PublishAsync("stale");
+        await ProcessAsync();
+
+        // Two days old: outside a lookback measured from the start of today, inside a three-day one.
+        await SetTasksAsync(lockExpiresOn: 0, ageSeconds: 2 * 24 * 3600 + 3600, payloadPrefix: "stale");
+
+        // Outside a one-minute lookback: the group would never rent it, so it is not backlog.
+        OutboxBacklogEntry outside = Assert.Single(
+            await Probe.GetBacklogAsync([Target(lookback: TimeSpan.FromMinutes(1))], Ct));
+
+        Assert.Equal(0, outside.ReadyCount);
+
+        // The same row is back in scope once the target widens the window.
+        OutboxBacklogEntry inside = Assert.Single(
+            await Probe.GetBacklogAsync([Target(lookback: TimeSpan.FromDays(3))], Ct));
+
+        Assert.Equal(1, inside.ReadyCount);
+    }
+
+    [Fact]
+    public async Task ReportsAZeroEntryPerGroupWhenTheTaskTableDoesNotExistYet()
+    {
+        // A schema nothing has ever created: the task table is lazily created on the first
+        // consumer-group load, so a fresh deployment must read as "empty", not as "no series".
+        PgOutboxTableSettings settings = new() { DatabaseSchemaName = "backlog_missing" };
+        var sql = new SqlOutboxBuilder(settings);
+
+        var probe = new PgOutboxBacklogProbe(
+            fixture.DataSource,
+            sql,
+            new PgOutboxStorageTablesProbe(fixture.DataSource, sql, settings),
+            new FixedTenants(TenantId));
+
+        IReadOnlyList<OutboxBacklogEntry> entries = await probe.GetBacklogAsync([Target()], Ct);
+
+        OutboxBacklogEntry entry = Assert.Single(entries);
+        Assert.Equal(Group, entry.ConsumerGroup);
+        Assert.Equal(0, entry.ReadyCount);
+        Assert.Equal(TimeSpan.Zero, entry.OldestAge);
+    }
+
+    [Fact]
+    public async Task ReportsAZeroEntryPerGroupWhenTheProviderHasNoTenants()
+    {
+        // No tenant detector: the delivery loop rents nothing, so the probe reports the group as
+        // empty instead of dropping its series.
+        PgOutboxBacklogProbe probe = ProbeWith(partitionalSupport: null);
+
+        IReadOnlyList<OutboxBacklogEntry> entries = await probe.GetBacklogAsync([Target()], Ct);
+
+        OutboxBacklogEntry entry = Assert.Single(entries);
+        Assert.Equal(Group, entry.ConsumerGroup);
+        Assert.Equal(0, entry.ReadyCount);
+    }
+
+    [Fact]
+    public async Task HonoursTheConfiguredMaxTaskAge()
+    {
+        await ClearTasksAsync();
+
+        await PublishAsync("capped");
+        await ProcessAsync();
+        await SetTasksAsync(lockExpiresOn: 0, ageSeconds: 2 * 3600, payloadPrefix: "capped");
+
+        // Two hours old against a one-hour limit: too old to count, so the gauge must not report it.
+        // This is the documented trade-off of the option.
+        OutboxBacklogEntry capped = Assert.Single(await ProbeWith(
+                new FixedTenants(TenantId),
+                new PgOutboxBacklogSettings { MaxTaskAge = TimeSpan.FromHours(1) })
+            .GetBacklogAsync([Target(lookback: TimeSpan.FromDays(3))], Ct));
+
+        Assert.Equal(0, capped.ReadyCount);
+
+        // The same row is counted again once the limit is gone.
+        OutboxBacklogEntry uncapped = Assert.Single(await ProbeWith(new FixedTenants(TenantId))
+            .GetBacklogAsync([Target(lookback: TimeSpan.FromDays(3))], Ct));
+
+        Assert.Equal(1, uncapped.ReadyCount);
+    }
+
+    [Fact]
+    public async Task ReportsZerosWhenTheTaskTableIsDroppedAfterTheFirstMeasurement()
+    {
+        // A schema of its own: the shared `backlog` schema is what the other tests measure, and this
+        // one drops its table on purpose.
+        const string schema = "backlog_drop";
+        PgOutboxTableSettings settings = new() { DatabaseSchemaName = schema };
+        var sql = new SqlOutboxBuilder(settings);
+
+        await fixture.DataSource.ExecuteNonQueryAsync($"DROP SCHEMA IF EXISTS {schema} CASCADE", Ct);
+        await fixture.DataSource.ExecuteNonQueryAsync(
+            $"""
+            CREATE SCHEMA {schema};
+            CREATE TABLE {settings.GetQualifiedTaskTableName()} (
+              {settings.TaskQueue.Fields.TenantId} integer NOT NULL,
+              {settings.TaskQueue.Fields.ConsumerGroup} text NOT NULL,
+              {settings.TaskQueue.Fields.MsgCreatedAt} bigint NOT NULL DEFAULT 0,
+              {settings.TaskQueue.Fields.TaskCreatedAt} bigint NOT NULL DEFAULT 0,
+              {settings.TaskQueue.Fields.DeliveryStatusCode} integer NOT NULL DEFAULT 0,
+              {settings.TaskQueue.Fields.TaskLockExpiresOn} bigint NOT NULL DEFAULT 0
+            )
+            """,
+            Ct);
+
+        var probe = new PgOutboxBacklogProbe(
+            fixture.DataSource,
+            sql,
+            new PgOutboxStorageTablesProbe(fixture.DataSource, sql, settings),
+            new FixedTenants(TenantId));
+
+        // The first read confirms the table, so the probe now remembers "the task table exists".
+        Assert.Equal(0, Assert.Single(await probe.GetBacklogAsync([Target()], Ct)).ReadyCount);
+
+        await fixture.DataSource.ExecuteNonQueryAsync($"DROP SCHEMA {schema} CASCADE", Ct);
+
+        // That confirmation is stale now. Without the storage probe's retry every refresh from here on
+        // fails with 42P01 and the gauges freeze on their last sample; a table that is really gone must
+        // read as "nothing to rent", exactly like one that was never created.
+        OutboxBacklogEntry entry = Assert.Single(await probe.GetBacklogAsync([Target()], Ct));
+
+        Assert.Equal(0, entry.ReadyCount);
+        Assert.Equal(TimeSpan.Zero, entry.OldestAge);
+    }
+
+    private OutboxBacklogTarget Target(TimeSpan? lookback = null)
+        => new(
+            Group,
+            lookback ?? fixture.ConsumerSettings.LookbackInterval,
+            fixture.ConsumerSettings.BatchingWindow);
+
+    private async Task PublishAsync(params string[] payloadIds)
+    {
+        ulong published = await fixture.ServiceProvider
+            .GetRequiredService<IOutboxMessagePublisher>()
+            .Publish(
+                [.. payloadIds.Select(id => new TestMessage
+                {
+                    PayloadId = id,
+                    Content = id,
+                    TenantId = TenantId,
+                })],
+                message => message.TenantId,
+                Ct);
+
+        Assert.Equal((ulong)payloadIds.Length, published);
+    }
+
+    private Task ProcessAsync()
+        => fixture.Sub.ProcessMessages<TestMessage>(fixture.ConsumerSettings, Ct);
+
+    private async Task ClearTasksAsync()
+    {
+        // The task table is created lazily on the first delivery, so the very first test of the
+        // class runs before it exists. to_regclass answers that without a failed statement.
+        bool exists = await fixture.DataSource.ExecuteScalarTypedAsync<bool>(
+            "SELECT to_regclass(@name) IS NOT NULL",
+            command => command.Parameters.Add(new NpgsqlParameter("name", $"{Schema}.outbox")),
+            Ct);
+
+        if (!exists) return;
+
+        await fixture.DataSource.ExecuteNonQueryAsync(
+            $"""
+            DELETE FROM {TaskTable}
+            WHERE {TableSettings.TaskQueue.Fields.TenantId} = @tenant
+              AND {TableSettings.TaskQueue.Fields.ConsumerGroup} = @group
+            """,
+            [
+                new NpgsqlParameter("tenant", TenantId),
+                new NpgsqlParameter("group", Group),
+            ],
+            Ct);
+    }
+
+    /// <summary>
+    /// Makes the group's tasks rentable immediately and backdates their message time, so one
+    /// assertion can see both the ready count and a known age.
+    /// </summary>
+    private Task SetTasksAsync(long lockExpiresOn, long ageSeconds, string payloadPrefix)
+        => fixture.DataSource.ExecuteNonQueryAsync(
+            $"""
+            UPDATE {TaskTable}
+            SET {TableSettings.TaskQueue.Fields.TaskLockExpiresOn} = @lock,
+                {TableSettings.TaskQueue.Fields.MsgCreatedAt} =
+                    EXTRACT(EPOCH FROM NOW())::bigint - @age
+            WHERE {TableSettings.TaskQueue.Fields.TenantId} = @tenant
+              AND {TableSettings.TaskQueue.Fields.ConsumerGroup} = @group
+              AND {TableSettings.TaskQueue.Fields.MsgPayloadId} LIKE @prefix
+            """,
+            [
+                new NpgsqlParameter("lock", lockExpiresOn),
+                new NpgsqlParameter("age", ageSeconds),
+                new NpgsqlParameter("tenant", TenantId),
+                new NpgsqlParameter("group", Group),
+                new NpgsqlParameter("prefix", $"{payloadPrefix}%"),
+            ],
+            Ct);
+}

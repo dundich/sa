@@ -25,6 +25,9 @@ internal sealed class OutboxMessagePublisher(
     /// <summary>Telemetry sink of this instance; <see langword="null"/> keeps spans off.</summary>
     private OutboxTelemetry? Telemetry => environment?.Telemetry;
 
+    /// <summary>Metric sink of this instance; <see langword="null"/> keeps the publish counter off.</summary>
+    private OutboxMetrics? Metrics => environment?.Metrics;
+
     public async ValueTask<ulong> Publish<TMessage>(
         IReadOnlyCollection<TMessage> messages,
         int tenantId,
@@ -223,7 +226,16 @@ internal sealed class OutboxMessagePublisher(
 
         try
         {
-            return await bulkWriter.InsertBulk(batch, context, cancellationToken).ConfigureAwait(false);
+            ulong inserted = await bulkWriter
+                .InsertBulk(batch, context, cancellationToken)
+                .ConfigureAwait(false);
+
+            // One observation per chunk, after the provider reported what it actually wrote: a
+            // multi-chunk publish that fails halfway has still stored the chunks before the failure,
+            // and a single total would either lose them or overstate them.
+            Metrics?.RecordPublish(ScopeKey, batch.PartInfo.Part, (long)inserted);
+
+            return inserted;
         }
         catch (Exception ex)
         {

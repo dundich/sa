@@ -50,6 +50,8 @@ internal static class SqlParam
     // Tracking (IPgOutboxMessageTracker). Read-only projections do not share a parameter collection
     // with the write path, so reusing @p_id/@tnt/@win_from there is safe and keeps the names familiar.
     public const string ErrorIds = "@err_ids";
+    /// <summary>The set of tenants one backlog measurement aggregates over.</summary>
+    public const string TenantIds = "@tnts";
     public const string TrackSchema = "@sch";
     public const string TrackTables = "@tbls";
     /// <summary>The set of caller-supplied payload ids a bulk tracking lookup matches.</summary>
