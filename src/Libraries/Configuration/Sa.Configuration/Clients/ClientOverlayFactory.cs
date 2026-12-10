@@ -72,49 +72,72 @@ internal sealed class ClientOverlayFactory(IConfiguration core)
             // Snapshot: writing to the view is how the next transform sees this one's output.
             foreach (TransformChange change in TransformChanges.Apply(transform, view).ToArray())
             {
-                string key = ConfigurationKey.Normalize(change.Key);
-                bool own = rows.ContainsKey(key);
-
-                if (change.IsCoreFallback)
-                {
-                    // A core-derived value belongs to the core pass: do not freeze it into the
-                    // overlay and do not let it override the client's own value. It stays visible
-                    // to later transforms (with IsCoreFallback set), so a context rule can opt in;
-                    // the simple per-key overload skips it.
-                    derived.Remove(key);
-
-                    if (!own)
-                    {
-                        data.Remove(key);
-                        view.Set(key, change.Value);
-                        view.SetOrigin(key, true);
-                    }
-
-                    continue;
-                }
-
-                view.Set(key, change.Value);
-                view.SetOrigin(key, false);
-
-                if (own)
-                {
-                    // An unresolved placeholder must not leak as a literal, and it must not fall
-                    // through to the core value either: the client's blank stays the client's.
-                    data[key] = change.Value ?? string.Empty;
-                    continue;
-                }
-
-                if (change.Value is null)
-                {
-                    derived.Remove(key);
-                    data.Remove(key);
-                    continue;
-                }
-
-                derived[key] = change.Value;
+                ApplyChange(change, view, rows, data, derived);
             }
         }
 
+        FlushDerived(derived, data);
+
+        return data;
+    }
+
+    /// <summary>
+    /// Applies one transform change to the overlay data, the view and the derived values.
+    /// </summary>
+    private static void ApplyChange(
+        TransformChange change,
+        ClientTransformView view,
+        IReadOnlyDictionary<string, string?> rows,
+        Dictionary<string, string?> data,
+        Dictionary<string, string?> derived)
+    {
+        string key = ConfigurationKey.Normalize(change.Key);
+        bool own = rows.ContainsKey(key);
+
+        if (change.IsCoreFallback)
+        {
+            // A core-derived value belongs to the core pass: do not freeze it into the
+            // overlay and do not let it override the client's own value. It stays visible
+            // to later transforms (with IsCoreFallback set), so a context rule can opt in;
+            // the simple per-key overload skips it.
+            derived.Remove(key);
+
+            if (!own)
+            {
+                data.Remove(key);
+                view.Set(key, change.Value);
+                view.SetOrigin(key, true);
+            }
+
+            return;
+        }
+
+        view.Set(key, change.Value);
+        view.SetOrigin(key, false);
+
+        if (own)
+        {
+            // An unresolved placeholder must not leak as a literal, and it must not fall
+            // through to the core value either: the client's blank stays the client's.
+            data[key] = change.Value ?? string.Empty;
+            return;
+        }
+
+        if (change.Value is null)
+        {
+            derived.Remove(key);
+            data.Remove(key);
+            return;
+        }
+
+        derived[key] = change.Value;
+    }
+
+    /// <summary>
+    /// Writes the values derived for keys the client does not own once the chain has run.
+    /// </summary>
+    private void FlushDerived(Dictionary<string, string?> derived, Dictionary<string, string?> data)
+    {
         foreach (KeyValuePair<string, string?> pair in derived)
         {
             // Only a real deviation from the core is worth storing; an equal value keeps the client
@@ -124,8 +147,6 @@ internal sealed class ClientOverlayFactory(IConfiguration core)
             else
                 data[pair.Key] = pair.Value;
         }
-
-        return data;
     }
 
     /// <summary>

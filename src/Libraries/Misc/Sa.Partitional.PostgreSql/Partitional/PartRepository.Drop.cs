@@ -110,40 +110,9 @@ internal sealed partial class PartRepository
 
         foreach (ListPartition part in parts)
         {
-            if (!part.BareName.StartsWith(namePrefix, StringComparison.Ordinal)) continue;
+            if (!IsPruneCandidate(settings, part, namePrefix, declared, declaredValues)) continue;
 
-            string[] path = part.BareName[namePrefix.Length..].Split(settings.SqlPartSeparator);
-
-            // A depth that does not match the number of name segments means the name is not the
-            // library's regular form (e.g. a WithLongPartitionName replacement): leave it alone.
-            if (path.Length != part.Depth) continue;
-
-            if (IsDeclared(path, declared)) continue;
-
-            // The depth check does not catch a WithLongPartitionName replacement of a *one-level*
-            // list: that renamed parent also has a single name segment, so it looks exactly like a
-            // regular parent for an unknown value. Compare the name against the ones the migration
-            // declares (overflow callback applied), so a renamed declared branch is not dropped just
-            // for the next tick to recreate it.
-            if (settings.LongPartitionName is not null
-                && IsRenamedDeclared(settings, part.BareName, declaredValues))
-            {
-                continue;
-            }
-
-            string qualified = SqlTemplate.QualifiedName(part.SchemaName, part.BareName);
-
-            try
-            {
-                if (await TableHasRowsAsync(qualified, cancellationToken).ConfigureAwait(false)) continue;
-
-                await ExecuteDDLAsync(SqlTemplate.DropTableSql(qualified), cancellationToken).ConfigureAwait(false);
-                pruned++;
-            }
-            catch (PostgresException pgErr) when (UndefinedTable(pgErr))
-            {
-                // Dropped between the listing and the emptiness check (by hand or by another run).
-            }
+            if (await TryDropEmptyPartAsync(part, cancellationToken).ConfigureAwait(false)) pruned++;
         }
 
         if (pruned > 0)
@@ -152,6 +121,64 @@ internal sealed partial class PartRepository
         }
 
         return pruned;
+    }
+
+    /// <summary>
+    /// Reports whether a listed list-level partition is an unknown branch that the cleanup may drop:
+    /// its name has the library's regular shape and neither the migration's declared values nor the
+    /// overflow callback recognize it.
+    /// </summary>
+    private static bool IsPruneCandidate(
+        ITableSettings settings,
+        ListPartition part,
+        string namePrefix,
+        List<string[]> declared,
+        StrOrNum[][] declaredValues)
+    {
+        if (!part.BareName.StartsWith(namePrefix, StringComparison.Ordinal)) return false;
+
+        string[] path = part.BareName[namePrefix.Length..].Split(settings.SqlPartSeparator);
+
+        // A depth that does not match the number of name segments means the name is not the
+        // library's regular form (e.g. a WithLongPartitionName replacement): leave it alone.
+        if (path.Length != part.Depth) return false;
+
+        if (IsDeclared(path, declared)) return false;
+
+        // The depth check does not catch a WithLongPartitionName replacement of a *one-level*
+        // list: that renamed parent also has a single name segment, so it looks exactly like a
+        // regular parent for an unknown value. Compare the name against the ones the migration
+        // declares (overflow callback applied), so a renamed declared branch is not dropped just
+        // for the next tick to recreate it.
+        if (settings.LongPartitionName is not null
+            && IsRenamedDeclared(settings, part.BareName, declaredValues))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Drops <paramref name="part"/> when its subtree holds no rows.
+    /// </summary>
+    /// <returns><see langword="true"/> when the partition was dropped by this call.</returns>
+    private async Task<bool> TryDropEmptyPartAsync(ListPartition part, CancellationToken cancellationToken)
+    {
+        string qualified = SqlTemplate.QualifiedName(part.SchemaName, part.BareName);
+
+        try
+        {
+            if (await TableHasRowsAsync(qualified, cancellationToken).ConfigureAwait(false)) return false;
+
+            await ExecuteDDLAsync(SqlTemplate.DropTableSql(qualified), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (PostgresException pgErr) when (UndefinedTable(pgErr))
+        {
+            // Dropped between the listing and the emptiness check (by hand or by another run).
+            return false;
+        }
     }
 
     /// <summary>

@@ -102,46 +102,7 @@ public static class SecretsCipher
 
             foreach (string originalLine in SecretsCipherFormat.SplitLines(plaintextContent))
             {
-                string line = originalLine.Trim();
-
-                if (line.Length == 0 || line.StartsWith('#'))
-                {
-                    if (line.StartsWith(SecretsCipherFormat.HeaderPrefix, StringComparison.Ordinal))
-                    {
-                        throw new InvalidOperationException("The source document is already encrypted.");
-                    }
-
-                    result.Append(originalLine).Append('\n');
-                    continue;
-                }
-
-                int separator = line.IndexOf('=');
-                if (separator <= 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Invalid secrets file line: '{originalLine}'. Expected 'key=value'.");
-                }
-
-                string name = line[..separator].Trim();
-                string value = line[(separator + 1)..].Trim();
-
-                if (name.Length == 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Invalid secrets file line: '{originalLine}'. The key is empty.");
-                }
-
-                if (value.StartsWith(ValuePrefix, StringComparison.Ordinal))
-                {
-                    throw new InvalidOperationException($"The secret '{name}' is already encrypted.");
-                }
-
-                result
-                    .Append(name)
-                    .Append('=')
-                    .Append(ValuePrefix)
-                    .Append(SecretsCipherCrypto.EncryptValue(name, value, masterKey))
-                    .Append('\n');
+                AppendEncryptedLine(result, originalLine, masterKey);
             }
 
             return result.ToString();
@@ -150,6 +111,53 @@ public static class SecretsCipher
         {
             CryptographicOperations.ZeroMemory(masterKey);
         }
+    }
+
+    /// <summary>
+    /// Appends one source line to <paramref name="result"/>, encrypting it when it is a secret.
+    /// </summary>
+    private static void AppendEncryptedLine(StringBuilder result, string originalLine, byte[] masterKey)
+    {
+        string line = originalLine.Trim();
+
+        if (line.Length == 0 || line.StartsWith('#'))
+        {
+            if (line.StartsWith(SecretsCipherFormat.HeaderPrefix, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The source document is already encrypted.");
+            }
+
+            result.Append(originalLine).Append('\n');
+            return;
+        }
+
+        int separator = line.IndexOf('=');
+        if (separator <= 0)
+        {
+            throw new InvalidOperationException(
+                $"Invalid secrets file line: '{originalLine}'. Expected 'key=value'.");
+        }
+
+        string name = line[..separator].Trim();
+        string value = line[(separator + 1)..].Trim();
+
+        if (name.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"Invalid secrets file line: '{originalLine}'. The key is empty.");
+        }
+
+        if (value.StartsWith(ValuePrefix, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"The secret '{name}' is already encrypted.");
+        }
+
+        result
+            .Append(name)
+            .Append('=')
+            .Append(ValuePrefix)
+            .Append(SecretsCipherCrypto.EncryptValue(name, value, masterKey))
+            .Append('\n');
     }
 
     /// <summary>

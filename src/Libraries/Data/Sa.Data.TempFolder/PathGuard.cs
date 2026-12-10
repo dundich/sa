@@ -70,6 +70,25 @@ public static class PathGuard
     /// <summary>Returns a printable description of the first hostile construct, or <see langword="null"/> when clean.</summary>
     private static string? FindUnsafe(string value)
     {
+        if (FindUnsafeCharacter(value) is { } character)
+        {
+            return character;
+        }
+
+        if (FindUnsafeSegment(value) is { } segment)
+        {
+            return segment;
+        }
+
+        return FindUnsafeColon(value);
+    }
+
+    /// <summary>
+    /// Rejects hostile characters: ASCII control characters, the shell/glob metacharacters and
+    /// the invisible Unicode classes (format, control, line/paragraph separators).
+    /// </summary>
+    private static string? FindUnsafeCharacter(string value)
+    {
         foreach (var c in value)
         {
             if (c < ' ' || c == '\u007F')
@@ -92,6 +111,12 @@ public static class PathGuard
             }
         }
 
+        return null;
+    }
+
+    /// <summary>Rejects a <c>..</c> segment on either separator.</summary>
+    private static string? FindUnsafeSegment(string value)
+    {
         // Both separators on both platforms: "..\" must not slip through on Unix just because
         // the platform does not treat backslash as a separator.
         foreach (var segment in value.Split('/', '\\'))
@@ -102,18 +127,28 @@ public static class PathGuard
             }
         }
 
-        if (OperatingSystem.IsWindows())
+        return null;
+    }
+
+    /// <summary>Rejects a colon outside the Windows drive spec — an NTFS alternate-data-stream vector.</summary>
+    private static string? FindUnsafeColon(string value)
+    {
+        if (!OperatingSystem.IsWindows())
         {
-            var colon = value.IndexOf(':');
-            if (colon >= 0)
-            {
-                // Only the drive spec "X:" is allowed; any other colon is an NTFS ADS vector.
-                var driveSpec = colon == 1 && value.Length >= 2 && char.IsAsciiLetter(value[0]);
-                if (!driveSpec || value.IndexOf(':', 2) >= 0)
-                {
-                    return "':'";
-                }
-            }
+            return null;
+        }
+
+        var colon = value.IndexOf(':');
+        if (colon < 0)
+        {
+            return null;
+        }
+
+        // Only the drive spec "X:" is allowed; any other colon is an NTFS ADS vector.
+        var driveSpec = colon == 1 && value.Length >= 2 && char.IsAsciiLetter(value[0]);
+        if (!driveSpec || value.IndexOf(':', 2) >= 0)
+        {
+            return "':'";
         }
 
         return null;

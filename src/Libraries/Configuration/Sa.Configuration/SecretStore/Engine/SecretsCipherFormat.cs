@@ -69,16 +69,7 @@ internal static class SecretsCipherFormat
 
         index++;
 
-        bool hasKdf = false;
-        bool hasIterations = false;
-        bool hasSalt = false;
-        bool hasClient = false;
-        bool hasEnvironment = false;
-        bool isRawKey = false;
-        int iterations = 0;
-        byte[] salt = [];
-        string? client = null;
-        string? environment = null;
+        HeaderState state = new();
 
         while (index < lines.Length)
         {
@@ -88,120 +79,163 @@ internal static class SecretsCipherFormat
                 break;
             }
 
-            string metadata = line[HeaderPrefix.Length..].Trim();
-            int separator = metadata.IndexOf('=');
-            if (separator <= 0)
-            {
-                throw new InvalidOperationException($"Invalid encrypted file header line: '{line}'.");
-            }
-
-            string name = metadata[..separator].Trim();
-            string value = metadata[(separator + 1)..].Trim();
-
-            switch (name)
-            {
-                case "kdf":
-                    if (hasKdf)
-                    {
-                        throw new InvalidOperationException("Duplicate 'kdf' header entry.");
-                    }
-
-                    hasKdf = true;
-                    isRawKey = value switch
-                    {
-                        KdfPbkdf2 => false,
-                        KdfNone => true,
-                        _ => throw new InvalidOperationException($"Unsupported key derivation function '{value}'.")
-                    };
-                    break;
-
-                case "iterations":
-                    if (hasIterations)
-                    {
-                        throw new InvalidOperationException("Duplicate 'iterations' header entry.");
-                    }
-
-                    hasIterations = true;
-                    if (!int.TryParse(value, out iterations) || iterations < SecretsCipher.MinimumIterations)
-                    {
-                        throw new InvalidOperationException(
-                            $"'iterations' must be an integer greater than or equal to {SecretsCipher.MinimumIterations}.");
-                    }
-
-                    break;
-
-                case "salt":
-                    if (hasSalt)
-                    {
-                        throw new InvalidOperationException("Duplicate 'salt' header entry.");
-                    }
-
-                    hasSalt = true;
-                    try
-                    {
-                        salt = Convert.FromBase64String(value);
-                    }
-                    catch (FormatException exception)
-                    {
-                        throw new InvalidOperationException("The 'salt' header entry is not valid base64.", exception);
-                    }
-
-                    break;
-
-                case "client":
-                    if (hasClient)
-                    {
-                        throw new InvalidOperationException("Duplicate 'client' header entry.");
-                    }
-
-                    hasClient = true;
-                    // The value is validated against the expected file name in Decrypt.
-                    client = EmptyToNull(value);
-                    break;
-
-                case "env":
-                    if (hasEnvironment)
-                    {
-                        throw new InvalidOperationException("Duplicate 'env' header entry.");
-                    }
-
-                    hasEnvironment = true;
-                    environment = EmptyToNull(value);
-                    break;
-
-                default:
-                    throw new InvalidOperationException($"Unknown encrypted file header entry '{name}'.");
-            }
+            ApplyEntry(state, line);
 
             index++;
         }
 
-        if (!hasKdf)
+        ValidateRequired(state);
+
+        firstDataLine = index;
+
+        return new ParsedHeader(state.IsRawKey, state.Iterations, state.Salt, state.Client, state.Environment);
+    }
+
+    /// <summary>
+    /// Applies one <c># saenc:</c> metadata line to the accumulating header state.
+    /// </summary>
+    private static void ApplyEntry(HeaderState state, string line)
+    {
+        string metadata = line[HeaderPrefix.Length..].Trim();
+        int separator = metadata.IndexOf('=');
+        if (separator <= 0)
+        {
+            throw new InvalidOperationException($"Invalid encrypted file header line: '{line}'.");
+        }
+
+        string name = metadata[..separator].Trim();
+        string value = metadata[(separator + 1)..].Trim();
+
+        switch (name)
+        {
+            case "kdf":
+                ApplyKdf(state, value);
+                break;
+
+            case "iterations":
+                ApplyIterations(state, value);
+                break;
+
+            case "salt":
+                ApplySalt(state, value);
+                break;
+
+            case "client":
+                ApplyClient(state, value);
+                break;
+
+            case "env":
+                ApplyEnvironment(state, value);
+                break;
+
+            default:
+                throw new InvalidOperationException($"Unknown encrypted file header entry '{name}'.");
+        }
+    }
+
+    private static void ApplyKdf(HeaderState state, string value)
+    {
+        if (state.HasKdf)
+        {
+            throw new InvalidOperationException("Duplicate 'kdf' header entry.");
+        }
+
+        state.HasKdf = true;
+        state.IsRawKey = value switch
+        {
+            KdfPbkdf2 => false,
+            KdfNone => true,
+            _ => throw new InvalidOperationException($"Unsupported key derivation function '{value}'.")
+        };
+    }
+
+    private static void ApplyIterations(HeaderState state, string value)
+    {
+        if (state.HasIterations)
+        {
+            throw new InvalidOperationException("Duplicate 'iterations' header entry.");
+        }
+
+        state.HasIterations = true;
+        if (!int.TryParse(value, out int iterations) || iterations < SecretsCipher.MinimumIterations)
+        {
+            throw new InvalidOperationException(
+                $"'iterations' must be an integer greater than or equal to {SecretsCipher.MinimumIterations}.");
+        }
+
+        state.Iterations = iterations;
+    }
+
+    private static void ApplySalt(HeaderState state, string value)
+    {
+        if (state.HasSalt)
+        {
+            throw new InvalidOperationException("Duplicate 'salt' header entry.");
+        }
+
+        state.HasSalt = true;
+        try
+        {
+            state.Salt = Convert.FromBase64String(value);
+        }
+        catch (FormatException exception)
+        {
+            throw new InvalidOperationException("The 'salt' header entry is not valid base64.", exception);
+        }
+    }
+
+    private static void ApplyClient(HeaderState state, string value)
+    {
+        if (state.HasClient)
+        {
+            throw new InvalidOperationException("Duplicate 'client' header entry.");
+        }
+
+        state.HasClient = true;
+        // The value is validated against the expected file name in Decrypt.
+        state.Client = EmptyToNull(value);
+    }
+
+    private static void ApplyEnvironment(HeaderState state, string value)
+    {
+        if (state.HasEnvironment)
+        {
+            throw new InvalidOperationException("Duplicate 'env' header entry.");
+        }
+
+        state.HasEnvironment = true;
+        state.Environment = EmptyToNull(value);
+    }
+
+    /// <summary>
+    /// Rejects a header which does not carry the entries its key derivation function requires.
+    /// </summary>
+    private static void ValidateRequired(HeaderState state)
+    {
+        if (!state.HasKdf)
         {
             throw new InvalidOperationException("The encrypted file header does not declare a 'kdf'.");
         }
 
-        if (!isRawKey)
+        if (state.IsRawKey)
         {
-            if (!hasIterations)
-            {
-                throw new InvalidOperationException("The encrypted file header does not declare 'iterations'.");
-            }
-
-            if (!hasSalt)
-            {
-                throw new InvalidOperationException("The encrypted file header does not declare a 'salt'.");
-            }
-
-            if (salt.Length != SaltSize)
-            {
-                throw new InvalidOperationException($"The salt must be {SaltSize} bytes long.");
-            }
+            return;
         }
 
-        firstDataLine = index;
+        if (!state.HasIterations)
+        {
+            throw new InvalidOperationException("The encrypted file header does not declare 'iterations'.");
+        }
 
-        return new ParsedHeader(isRawKey, iterations, salt, client, environment);
+        if (!state.HasSalt)
+        {
+            throw new InvalidOperationException("The encrypted file header does not declare a 'salt'.");
+        }
+
+        if (state.Salt.Length != SaltSize)
+        {
+            throw new InvalidOperationException($"The salt must be {SaltSize} bytes long.");
+        }
     }
 
     public static string[] SplitLines(string content)
@@ -237,4 +271,30 @@ internal static class SecretsCipherFormat
         byte[] Salt,
         string? Client,
         string? Environment);
+
+    /// <summary>
+    /// Mutable accumulator for the header entries <see cref="ParseHeader"/> reads.
+    /// </summary>
+    private sealed class HeaderState
+    {
+        public bool HasKdf { get; set; }
+
+        public bool HasIterations { get; set; }
+
+        public bool HasSalt { get; set; }
+
+        public bool HasClient { get; set; }
+
+        public bool HasEnvironment { get; set; }
+
+        public bool IsRawKey { get; set; }
+
+        public int Iterations { get; set; }
+
+        public byte[] Salt { get; set; } = [];
+
+        public string? Client { get; set; }
+
+        public string? Environment { get; set; }
+    }
 }

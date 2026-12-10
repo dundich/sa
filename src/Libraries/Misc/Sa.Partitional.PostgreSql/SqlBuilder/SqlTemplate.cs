@@ -147,6 +147,19 @@ internal static class SqlTemplate
 
         if (string.IsNullOrEmpty(qualifiedName)) return false;
 
+        string[]? split = SplitQualifiedName(qualifiedName);
+
+        if (split is null) return false;
+
+        parts = split;
+        return true;
+    }
+
+    /// <summary>
+    /// The split itself: <see langword="null"/> when the name is malformed.
+    /// </summary>
+    private static string[]? SplitQualifiedName(string qualifiedName)
+    {
         List<string> result = new(2);
         var current = new StringBuilder(qualifiedName.Length);
 
@@ -158,50 +171,77 @@ internal static class SqlTemplate
 
             if (inQuotes)
             {
-                if (c == '"')
-                {
-                    // A doubled quote inside a quoted identifier is the escaped quote itself.
-                    if (i + 1 < qualifiedName.Length && qualifiedName[i + 1] == '"')
-                    {
-                        current.Append('"');
-                        i++;
-                        continue;
-                    }
-
-                    inQuotes = false;
-                    continue;
-                }
-
-                current.Append(c);
+                ConsumeQuotedChar(qualifiedName, c, ref i, ref inQuotes, current);
                 continue;
             }
 
-            if (c == '"')
-            {
-                inQuotes = true;
-                continue;
-            }
-
-            if (c == '.')
-            {
-                if (current.Length == 0) return false;
-
-                result.Add(current.ToString());
-                current.Clear();
-                continue;
-            }
-
-            current.Append(c);
+            if (!ConsumeUnquotedChar(c, ref inQuotes, current, result)) return null;
         }
 
         // An unterminated quote or an empty last part ("public.") is not a name we can quote back.
-        if (inQuotes || current.Length == 0) return false;
+        if (inQuotes || current.Length == 0) return null;
 
         result.Add(current.ToString());
 
-        if (result.Count > 2) return false;
+        if (result.Count > 2) return null;
 
-        parts = [.. result];
+        return [.. result];
+    }
+
+    /// <summary>
+    /// Consumes one character that is inside a quoted identifier, advancing
+    /// <paramref name="index"/> past the second half of a doubled quote.
+    /// </summary>
+    private static void ConsumeQuotedChar(
+        string qualifiedName,
+        char c,
+        ref int index,
+        ref bool inQuotes,
+        StringBuilder current)
+    {
+        if (c != '"')
+        {
+            current.Append(c);
+            return;
+        }
+
+        // A doubled quote inside a quoted identifier is the escaped quote itself.
+        if (index + 1 < qualifiedName.Length && qualifiedName[index + 1] == '"')
+        {
+            current.Append('"');
+            index++;
+            return;
+        }
+
+        inQuotes = false;
+    }
+
+    /// <summary>
+    /// Consumes one character that is outside quotes.
+    /// </summary>
+    /// <returns><see langword="false"/> when the name is malformed (an empty part before a dot).</returns>
+    private static bool ConsumeUnquotedChar(
+        char c,
+        ref bool inQuotes,
+        StringBuilder current,
+        List<string> result)
+    {
+        if (c == '"')
+        {
+            inQuotes = true;
+            return true;
+        }
+
+        if (c == '.')
+        {
+            if (current.Length == 0) return false;
+
+            result.Add(current.ToString());
+            current.Clear();
+            return true;
+        }
+
+        current.Append(c);
         return true;
     }
 
@@ -879,65 +919,94 @@ UPDATE {settings.GetCacheByRangeTableName()} SET archived = TRUE WHERE id={Quote
         if (bytes > MaxIdentifierBytes && settings.LongPartitionName is { } overflowName
             && (values.Length > 0 || suffix is not null))
         {
-            PartitionNameContext context = new(
-                RootTableName: settings.DatabaseTableName,
-                Separator: settings.SqlPartSeparator,
-                Values: values.ToArray(),
-                RangeSuffix: suffix,
-                IsDefaultPartition: string.Equals(suffix, DefaultPartitionName, StringComparison.Ordinal),
-                IdealName: tableName,
-                IdealBytes: bytes);
-
-            string replacement = overflowName(context);
-
-            if (string.IsNullOrWhiteSpace(replacement))
-            {
-                throw new InvalidOperationException(
-                    $"The WithLongPartitionName callback returned an empty name for "
-                    + $"'{settings.FullName}' (ideal '{tableName}', {bytes} bytes). It must return a "
-                    + $"bare table name of at most {MaxIdentifierBytes} UTF-8 bytes.");
-            }
-
-            int replacementBytes = Encoding.UTF8.GetByteCount(replacement);
-
-            if (replacementBytes > MaxIdentifierBytes)
-            {
-                throw new InvalidOperationException(
-                    $"The WithLongPartitionName callback returned '{replacement}' ({replacementBytes} bytes) "
-                    + $"for table '{settings.FullName}'; PostgreSQL's identifier limit is "
-                    + $"{MaxIdentifierBytes}. The callback has to shorten the name itself.");
-            }
-
-            tableName = replacement;
-            bytes = replacementBytes;
+            tableName = ApplyLongPartitionName(settings, tableName, values, suffix, bytes, overflowName);
+            bytes = Encoding.UTF8.GetByteCount(tableName);
         }
 
         if (bytes > MaxIdentifierBytes)
         {
-            int rootBytes = Encoding.UTF8.GetByteCount(settings.DatabaseTableName);
-            int separatorBytes = Encoding.UTF8.GetByteCount(settings.SqlPartSeparator);
-            int suffixBytes = suffix is null ? 0 : Encoding.UTF8.GetByteCount(suffix);
-
-            // The name is root + separator + values joined by the separator (+ separator + suffix),
-            // so the value bytes are everything left after the fixed parts and the separators.
-            int separators = (values.Length > 0 ? 1 : 0) + (suffixBytes > 0 ? 1 : 0)
-                + Math.Max(0, values.Length - 1);
-            int valueBytes = Math.Max(0, bytes - rootBytes - suffixBytes - (separatorBytes * separators));
-
-            throw new InvalidOperationException(
-                $"Table name '{tableName}' is {bytes} bytes; PostgreSQL's identifier limit is "
-                + $"{MaxIdentifierBytes}. It is over by {bytes - MaxIdentifierBytes} byte(s). "
-                + $"Breakdown: root '{settings.DatabaseTableName}' {rootBytes} byte(s), "
-                + $"separator '{settings.SqlPartSeparator}' {separatorBytes} byte(s) × {separators}, "
-                + $"partition values {valueBytes} byte(s)"
-                + (suffixBytes > 0 ? $", range suffix '{suffix}' {suffixBytes} byte(s)" : string.Empty)
-                + ". Shorten the partition key values (tenant, message part, consumer group) by at least "
-                + $"{bytes - MaxIdentifierBytes} byte(s), use a shorter separator with WithPartSeparator('_'), "
-                + "or choose a shorter table name. WithPartTablePostfix shortens only the cache table, not "
-                + "the partition name.");
+            throw IdentifierTooLong(settings, tableName, values, suffix, bytes);
         }
 
         return tableName;
+    }
+
+    /// <summary>
+    /// Asks <see cref="ITableSettings.LongPartitionName"/> for the replacement of a name that is over
+    /// the byte limit, and validates the answer.
+    /// </summary>
+    private static string ApplyLongPartitionName(
+        ITableSettings settings,
+        string tableName,
+        ReadOnlySpan<StrOrNum> values,
+        string? suffix,
+        int bytes,
+        Func<PartitionNameContext, string> overflowName)
+    {
+        PartitionNameContext context = new(
+            RootTableName: settings.DatabaseTableName,
+            Separator: settings.SqlPartSeparator,
+            Values: values.ToArray(),
+            RangeSuffix: suffix,
+            IsDefaultPartition: string.Equals(suffix, DefaultPartitionName, StringComparison.Ordinal),
+            IdealName: tableName,
+            IdealBytes: bytes);
+
+        string replacement = overflowName(context);
+
+        if (string.IsNullOrWhiteSpace(replacement))
+        {
+            throw new InvalidOperationException(
+                $"The WithLongPartitionName callback returned an empty name for "
+                + $"'{settings.FullName}' (ideal '{tableName}', {bytes} bytes). It must return a "
+                + $"bare table name of at most {MaxIdentifierBytes} UTF-8 bytes.");
+        }
+
+        int replacementBytes = Encoding.UTF8.GetByteCount(replacement);
+
+        if (replacementBytes > MaxIdentifierBytes)
+        {
+            throw new InvalidOperationException(
+                $"The WithLongPartitionName callback returned '{replacement}' ({replacementBytes} bytes) "
+                + $"for table '{settings.FullName}'; PostgreSQL's identifier limit is "
+                + $"{MaxIdentifierBytes}. The callback has to shorten the name itself.");
+        }
+
+        return replacement;
+    }
+
+    /// <summary>
+    /// Builds the exception for a generated name that no callback shortened enough, with the byte
+    /// breakdown of the name.
+    /// </summary>
+    private static InvalidOperationException IdentifierTooLong(
+        ITableSettings settings,
+        string tableName,
+        ReadOnlySpan<StrOrNum> values,
+        string? suffix,
+        int bytes)
+    {
+        int rootBytes = Encoding.UTF8.GetByteCount(settings.DatabaseTableName);
+        int separatorBytes = Encoding.UTF8.GetByteCount(settings.SqlPartSeparator);
+        int suffixBytes = suffix is null ? 0 : Encoding.UTF8.GetByteCount(suffix);
+
+        // The name is root + separator + values joined by the separator (+ separator + suffix),
+        // so the value bytes are everything left after the fixed parts and the separators.
+        int separators = (values.Length > 0 ? 1 : 0) + (suffixBytes > 0 ? 1 : 0)
+            + Math.Max(0, values.Length - 1);
+        int valueBytes = Math.Max(0, bytes - rootBytes - suffixBytes - (separatorBytes * separators));
+
+        return new InvalidOperationException(
+            $"Table name '{tableName}' is {bytes} bytes; PostgreSQL's identifier limit is "
+            + $"{MaxIdentifierBytes}. It is over by {bytes - MaxIdentifierBytes} byte(s). "
+            + $"Breakdown: root '{settings.DatabaseTableName}' {rootBytes} byte(s), "
+            + $"separator '{settings.SqlPartSeparator}' {separatorBytes} byte(s) × {separators}, "
+            + $"partition values {valueBytes} byte(s)"
+            + (suffixBytes > 0 ? $", range suffix '{suffix}' {suffixBytes} byte(s)" : string.Empty)
+            + ". Shorten the partition key values (tenant, message part, consumer group) by at least "
+            + $"{bytes - MaxIdentifierBytes} byte(s), use a shorter separator with WithPartSeparator('_'), "
+            + "or choose a shorter table name. WithPartTablePostfix shortens only the cache table, not "
+            + "the partition name.");
     }
 
     static string GetPartitionalSql(this ITableSettings settings, int partIndex)

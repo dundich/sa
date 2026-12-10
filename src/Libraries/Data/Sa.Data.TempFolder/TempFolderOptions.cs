@@ -214,6 +214,23 @@ public sealed class TempFolderOptions
     /// </remarks>
     public void Validate()
     {
+        // Each step keeps the original check order: the first failing property is the one
+        // reported, and the cross-field scope check stays last.
+        ValidateRootPath();
+        ValidateMaxAge();
+        ValidateFolderPrefix();
+        ValidateFolderNameFormat();
+        ValidateMaxFoldersPerPass();
+        ValidateCleanupInterval();
+        ValidateScanAndTouchIntervals();
+        ValidateSizeLimits();
+        ValidateFreeSpaceCheckInterval();
+        ValidateEnums();
+        ValidateCleanupScope();
+    }
+
+    private void ValidateRootPath()
+    {
         if (string.IsNullOrWhiteSpace(RootPath))
         {
             throw new ValidationException("RootPath cannot be empty.");
@@ -232,7 +249,10 @@ public sealed class TempFolderOptions
         {
             throw new ValidationException($"Invalid RootPath format: {RootPath}. {ex.Message}");
         }
+    }
 
+    private void ValidateMaxAge()
+    {
         // The cleanup-only knobs are inert while the cleanup is off, so their "must be positive"
         // rule applies only then; a zero is an explicit "not used" and a negative value is a
         // mistake either way.
@@ -248,7 +268,10 @@ public sealed class TempFolderOptions
                 "expire every subfolder on the first pass — set CleanupEnabled to false to turn the " +
                 "age-based cleanup off instead.");
         }
+    }
 
+    private void ValidateFolderPrefix()
+    {
         if (FolderPrefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             FolderPrefix is "." or ".." ||
             FolderPrefix.Contains(Path.DirectorySeparatorChar) ||
@@ -260,7 +283,10 @@ public sealed class TempFolderOptions
                 $"and no injection-style characters ('~', '>', shell metacharacters, control characters): " +
                 $"'{FolderPrefix}'.");
         }
+    }
 
+    private void ValidateFolderNameFormat()
+    {
         // FolderNameFormat is validated whatever Naming says: a broken format must fail loudly at
         // resolve/start, not silently inside a strategy at first CreateSubfolder.
         if (string.IsNullOrWhiteSpace(FolderNameFormat))
@@ -268,17 +294,7 @@ public sealed class TempFolderOptions
             throw new ValidationException("FolderNameFormat cannot be empty.");
         }
 
-        string formatSample;
-        try
-        {
-            formatSample = new DateTimeOffset(2001, 2, 3, 4, 5, 6, TimeSpan.Zero)
-                .ToString(FolderNameFormat, CultureInfo.InvariantCulture);
-        }
-        catch (Exception ex) when (ex is FormatException or ArgumentException)
-        {
-            throw new ValidationException(
-                $"FolderNameFormat is not a valid date/time format: '{FolderNameFormat}'. {ex.Message}");
-        }
+        var formatSample = FormatSample();
 
         if (formatSample.Length == 0)
         {
@@ -296,19 +312,42 @@ public sealed class TempFolderOptions
                 $"FolderNameFormat '{FolderNameFormat}' with prefix '{FolderPrefix}' produces an " +
                 $"unusable folder path '{generatedSample}'.");
         }
+    }
 
+    private string FormatSample()
+    {
+        try
+        {
+            return new DateTimeOffset(2001, 2, 3, 4, 5, 6, TimeSpan.Zero)
+                .ToString(FolderNameFormat, CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            throw new ValidationException(
+                $"FolderNameFormat is not a valid date/time format: '{FolderNameFormat}'. {ex.Message}");
+        }
+    }
+
+    private void ValidateMaxFoldersPerPass()
+    {
         if (MaxFoldersPerPass < 0 || (MaxFoldersPerPass == 0 && CleanupEnabled))
         {
             throw new ValidationException(
                 $"MaxFoldersPerPass must be positive while the cleanup is enabled, but was {MaxFoldersPerPass}.");
         }
+    }
 
+    private void ValidateCleanupInterval()
+    {
         if (CleanupInterval < TimeSpan.Zero || (CleanupInterval == TimeSpan.Zero && CleanupEnabled))
         {
             throw new ValidationException(
                 $"CleanupInterval must be positive while the cleanup is enabled, but was {CleanupInterval}.");
         }
+    }
 
+    private void ValidateScanAndTouchIntervals()
+    {
         if (VolumeScanInterval < TimeSpan.Zero)
         {
             throw new ValidationException($"VolumeScanInterval cannot be negative, but was {VolumeScanInterval}.");
@@ -318,7 +357,10 @@ public sealed class TempFolderOptions
         {
             throw new ValidationException($"TouchDebounce cannot be negative, but was {TouchDebounce}.");
         }
+    }
 
+    private void ValidateSizeLimits()
+    {
         if (MaxTotalSize < 0)
         {
             throw new ValidationException($"MaxTotalSize cannot be negative, but was {MaxTotalSize}.");
@@ -328,14 +370,20 @@ public sealed class TempFolderOptions
         {
             throw new ValidationException($"MinFreeSpace cannot be negative, but was {MinFreeSpace}.");
         }
+    }
 
+    private void ValidateFreeSpaceCheckInterval()
+    {
         if (FreeSpaceCheckInterval < TimeSpan.Zero || (FreeSpaceCheckInterval == TimeSpan.Zero && MinFreeSpace > 0))
         {
             throw new ValidationException(
                 $"FreeSpaceCheckInterval must be positive while the free-space check is enabled " +
                 $"(MinFreeSpace > 0), but was {FreeSpaceCheckInterval}.");
         }
+    }
 
+    private void ValidateEnums()
+    {
         if (!Enum.IsDefined(AgeSource))
         {
             throw new ValidationException($"Unknown AgeSource value: {AgeSource}.");
@@ -350,7 +398,10 @@ public sealed class TempFolderOptions
         {
             throw new ValidationException($"Unknown Naming strategy value: {Naming}.");
         }
+    }
 
+    private void ValidateCleanupScope()
+    {
         // Cross-field scope check — deliberately last, so the single-field messages above are
         // reported first. The system temp directory is shared with every other process: with an
         // empty FolderPrefix the age-based cleanup would treat *every* top-level folder under it

@@ -206,51 +206,59 @@ public sealed class DatabaseConfigurationProvider : ConfigurationProvider, ISaAs
         return await dataSource
             .ExecuteReaderAsync(
                 _options.SelectSql,
-                (reader, index) =>
-                {
-                    // The shape is part of the contract: a third column (the removed client column)
-                    // would silently shift the key and the value, so it fails loudly instead.
-                    if (index == 0 && reader.FieldCount != 2)
-                    {
-                        throw new InvalidOperationException(
-                            $"The configuration query must return exactly two columns (key, value), but it returned {reader.FieldCount}.");
-                    }
-
-                    if (reader.IsDBNull(0))
-                        return;
-
-                    // Trim() returns the same instance when there is nothing to trim.
-                    string key = reader.GetString(0).Trim();
-                    if (key.Length == 0)
-                        return;
-
-                    // `sa__pg__host` in the database addresses the same setting as
-                    // `sa:pg:host`, matching how AddEnvironmentVariables() treats `__`.
-                    if (_options.DoubleUnderscoreAsSeparator)
-                        key = ConfigurationKey.Normalize(key);
-
-                    string? value = reader.IsDBNull(1) ? null : reader.GetString(1);
-
-                    if (_options.SkipEmptyValues && string.IsNullOrWhiteSpace(value))
-                        return;
-
-                    if (_options.LastWins)
-                        newData[key] = value?.Trim();
-                    else
-                        newData.TryAdd(key, value?.Trim());
-                },
-                cmd =>
-                {
-                    // The command is created per call, so there is nothing to clear; the
-                    // parameters are cloned because the same options instance is reused
-                    // across loads and a parameter cannot be attached twice.
-                    if (_parameters.Length == 0)
-                        return;
-
-                    foreach (NpgsqlParameter parameter in _parameters)
-                        cmd.Parameters.Add(parameter.Clone());
-                },
+                (reader, index) => MapRow(reader, index, newData),
+                AddParameters,
                 cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Maps one result row into <paramref name="newData"/>: column 0 is the key, column 1 the
+    /// value.
+    /// </summary>
+    private void MapRow(NpgsqlDataReader reader, int index, Dictionary<string, string?> newData)
+    {
+        // The shape is part of the contract: a third column (the removed client column)
+        // would silently shift the key and the value, so it fails loudly instead.
+        if (index == 0 && reader.FieldCount != 2)
+        {
+            throw new InvalidOperationException(
+                $"The configuration query must return exactly two columns (key, value), but it returned {reader.FieldCount}.");
+        }
+
+        if (reader.IsDBNull(0))
+            return;
+
+        // Trim() returns the same instance when there is nothing to trim.
+        string key = reader.GetString(0).Trim();
+        if (key.Length == 0)
+            return;
+
+        // `sa__pg__host` in the database addresses the same setting as
+        // `sa:pg:host`, matching how AddEnvironmentVariables() treats `__`.
+        if (_options.DoubleUnderscoreAsSeparator)
+            key = ConfigurationKey.Normalize(key);
+
+        string? value = reader.IsDBNull(1) ? null : reader.GetString(1);
+
+        if (_options.SkipEmptyValues && string.IsNullOrWhiteSpace(value))
+            return;
+
+        if (_options.LastWins)
+            newData[key] = value?.Trim();
+        else
+            newData.TryAdd(key, value?.Trim());
+    }
+
+    private void AddParameters(NpgsqlCommand cmd)
+    {
+        // The command is created per call, so there is nothing to clear; the
+        // parameters are cloned because the same options instance is reused
+        // across loads and a parameter cannot be attached twice.
+        if (_parameters.Length == 0)
+            return;
+
+        foreach (NpgsqlParameter parameter in _parameters)
+            cmd.Parameters.Add(parameter.Clone());
     }
 }

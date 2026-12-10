@@ -173,13 +173,17 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
 
         try
         {
-            long position = 0;
-            int samplesInChunk = 0;
-            // Нулевой data-чанк: читать нечего, и первый ReadAtLeastAsync не должен даже
-            // запускаться — иначе он подхватит байты следующего чанка.
-            bool eof = remaining == 0;
+            var state = new ChannelChunkState
+            {
+                Remaining = remaining,
+                // Нулевой data-чанк: читать нечего, и первый ReadAtLeastAsync не должен даже
+                // запускаться — иначе он подхватит байты следующего чанка.
+                Eof = remaining == 0
+            };
 
-            while (!eof)
+            var encoder = new ChannelFrameEncoder(channel, sampleSize, bytesPerSample, direct, normalize, convert);
+
+            while (!state.Eof)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -187,55 +191,27 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
                     .ReadAtLeastAsync(frameSize, cancellationToken)
                     .ConfigureAwait(false);
                 ReadOnlySequence<byte> buffer = result.Buffer;
-                SequencePosition consumed = buffer.Start;
+                state.Consumed = buffer.Start;
 
                 try
                 {
-                    while (buffer.Length >= frameSize
-                           && samplesInChunk < samplesPerBatch
-                           && remaining > 0)
-                    {
-                        ReadOnlySequence<byte> frame = buffer.Slice(0, frameSize);
-                        int written = samplesInChunk * bytesPerSample;
+                    buffer = FillChannelChunk(buffer, in encoder, output, sample, frameSize, samplesPerBatch, ref state);
 
-                        if (direct)
-                        {
-                            frame.Slice(channel * sampleSize, sizeof(short))
-                                .CopyTo(output.AsSpan(written, sizeof(short)));
-                        }
-                        else
-                        {
-                            frame.Slice(channel * sampleSize, sampleSize).CopyTo(sample);
-                            double value = normalize!(sample.AsSpan(0, sampleSize));
-                            convert!(value, output.AsMemory(written, bytesPerSample));
-                        }
+                    state.Eof = state.Remaining <= 0 || (result.IsCompleted && buffer.Length < frameSize);
 
-                        buffer = buffer.Slice(frameSize);
-                        consumed = buffer.Start;
-                        position += frameSize;
-                        if (remaining != long.MaxValue)
-                        {
-                            remaining -= frameSize;
-                        }
-
-                        samplesInChunk++;
-                    }
-
-                    eof = remaining <= 0 || (result.IsCompleted && buffer.Length < frameSize);
-
-                    if (samplesInChunk > 0 && (samplesInChunk == samplesPerBatch || eof))
+                    if (state.SamplesInChunk > 0 && (state.SamplesInChunk == samplesPerBatch || state.Eof))
                     {
                         yield return new AudioChunk(
-                            output.AsMemory(0, samplesInChunk * bytesPerSample),
-                            position - (long)samplesInChunk * frameSize,
-                            eof);
+                            output.AsMemory(0, state.SamplesInChunk * bytesPerSample),
+                            state.Position - (long)state.SamplesInChunk * frameSize,
+                            state.Eof);
 
-                        samplesInChunk = 0;
+                        state.SamplesInChunk = 0;
                     }
                 }
                 finally
                 {
-                    _reader.AdvanceTo(consumed, buffer.End);
+                    _reader.AdvanceTo(state.Consumed, buffer.End);
                 }
             }
         }
@@ -275,11 +251,16 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
 
         try
         {
-            int framesInChunk = 0;
-            // Пустой data-чанк: ни одного кадра, без обращения к пайпу (см. ReadChannelChunksAsync).
-            bool eof = remaining == 0;
+            var state = new InterleavedChunkState
+            {
+                Remaining = remaining,
+                // Пустой data-чанк: ни одного кадра, без обращения к пайпу (см. ReadChannelChunksAsync).
+                Eof = remaining == 0
+            };
 
-            while (!eof)
+            var decoder = new InterleavedFrameDecoder(sampleSize, frameSize, convert);
+
+            while (!state.Eof)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -287,43 +268,23 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
                     .ReadAtLeastAsync(frameSize, cancellationToken)
                     .ConfigureAwait(false);
                 ReadOnlySequence<byte> buffer = result.Buffer;
-                SequencePosition consumed = buffer.Start;
+                state.Consumed = buffer.Start;
 
                 try
                 {
-                    while (buffer.Length >= frameSize
-                           && framesInChunk < framesPerBatch
-                           && remaining > 0)
+                    buffer = FillInterleavedChunk(buffer, in decoder, output, sample, framesPerBatch, ref state);
+
+                    state.Eof = state.Remaining <= 0 || (result.IsCompleted && buffer.Length < frameSize);
+
+                    if (state.FramesInChunk > 0 && (state.FramesInChunk == framesPerBatch || state.Eof))
                     {
-                        ReadOnlySequence<byte> frame = buffer.Slice(0, frameSize);
-
-                        for (int channel = 0; channel < 2; channel++)
-                        {
-                            frame.Slice(channel * sampleSize, sampleSize).CopyTo(sample);
-                            output[framesInChunk * 2 + channel] = convert(sample.AsSpan(0, sampleSize));
-                        }
-
-                        buffer = buffer.Slice(frameSize);
-                        consumed = buffer.Start;
-                        if (remaining != long.MaxValue)
-                        {
-                            remaining -= frameSize;
-                        }
-
-                        framesInChunk++;
-                    }
-
-                    eof = remaining <= 0 || (result.IsCompleted && buffer.Length < frameSize);
-
-                    if (framesInChunk > 0 && (framesInChunk == framesPerBatch || eof))
-                    {
-                        yield return output.AsMemory(0, framesInChunk * 2);
-                        framesInChunk = 0;
+                        yield return output.AsMemory(0, state.FramesInChunk * 2);
+                        state.FramesInChunk = 0;
                     }
                 }
                 finally
                 {
-                    _reader.AdvanceTo(consumed, buffer.End);
+                    _reader.AdvanceTo(state.Consumed, buffer.End);
                 }
             }
         }
@@ -331,6 +292,158 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
         {
             ArrayPool<float>.Shared.Return(output);
             ArrayPool<byte>.Shared.Return(sample);
+        }
+    }
+
+    /// <summary>
+    /// Копирует во <paramref name="output"/> столько целых кадров из буфера, сколько влезает
+    /// в текущий чанк. Позиция чтения и остаток data-чанка живут в <paramref name="state"/>.
+    /// </summary>
+    private static ReadOnlySequence<byte> FillChannelChunk(
+        ReadOnlySequence<byte> buffer,
+        in ChannelFrameEncoder encoder,
+        byte[] output,
+        byte[] sample,
+        int frameSize,
+        int samplesPerBatch,
+        ref ChannelChunkState state)
+    {
+        while (buffer.Length >= frameSize
+               && state.SamplesInChunk < samplesPerBatch
+               && state.Remaining > 0)
+        {
+            ReadOnlySequence<byte> frame = buffer.Slice(0, frameSize);
+            encoder.WriteFrame(frame, output, sample, state.SamplesInChunk);
+
+            buffer = buffer.Slice(frameSize);
+            state.Consumed = buffer.Start;
+            state.Position += frameSize;
+            if (state.Remaining != long.MaxValue)
+            {
+                state.Remaining -= frameSize;
+            }
+
+            state.SamplesInChunk++;
+        }
+
+        return buffer;
+    }
+
+    /// <summary>
+    /// То же для interleaved-ридера: кадр раскладывается в два float подряд.
+    /// </summary>
+    private static ReadOnlySequence<byte> FillInterleavedChunk(
+        ReadOnlySequence<byte> buffer,
+        in InterleavedFrameDecoder decoder,
+        float[] output,
+        byte[] sample,
+        int framesPerBatch,
+        ref InterleavedChunkState state)
+    {
+        while (buffer.Length >= decoder.FrameSize
+               && state.FramesInChunk < framesPerBatch
+               && state.Remaining > 0)
+        {
+            ReadOnlySequence<byte> frame = buffer.Slice(0, decoder.FrameSize);
+            decoder.DecodeFrame(frame, output, sample, state.FramesInChunk);
+
+            buffer = buffer.Slice(decoder.FrameSize);
+            state.Consumed = buffer.Start;
+            if (state.Remaining != long.MaxValue)
+            {
+                state.Remaining -= decoder.FrameSize;
+            }
+
+            state.FramesInChunk++;
+        }
+
+        return buffer;
+    }
+
+    private struct ChannelChunkState
+    {
+        public long Position;
+        public int SamplesInChunk;
+        public long Remaining;
+        public bool Eof;
+        public SequencePosition Consumed;
+    }
+
+    private struct InterleavedChunkState
+    {
+        public int FramesInChunk;
+        public long Remaining;
+        public bool Eof;
+        public SequencePosition Consumed;
+    }
+
+    /// <summary>
+    /// Извлекает из кадра сэмпл одного канала: PCM16 копируется напрямую,
+    /// остальные форматы нормализуются в double и конвертируются в целевой.
+    /// </summary>
+    private readonly struct ChannelFrameEncoder
+    {
+        private readonly int _channel;
+        private readonly int _sampleSize;
+        private readonly int _bytesPerSample;
+        private readonly bool _direct;
+        private readonly Func<ReadOnlySpan<byte>, double>? _normalize;
+        private readonly Func<double, Memory<byte>, ReadOnlyMemory<byte>>? _convert;
+
+        public ChannelFrameEncoder(
+            int channel,
+            int sampleSize,
+            int bytesPerSample,
+            bool direct,
+            Func<ReadOnlySpan<byte>, double>? normalize,
+            Func<double, Memory<byte>, ReadOnlyMemory<byte>>? convert)
+        {
+            _channel = channel;
+            _sampleSize = sampleSize;
+            _bytesPerSample = bytesPerSample;
+            _direct = direct;
+            _normalize = normalize;
+            _convert = convert;
+        }
+
+        public void WriteFrame(ReadOnlySequence<byte> frame, byte[] output, byte[] sample, int sampleIndex)
+        {
+            int written = sampleIndex * _bytesPerSample;
+
+            if (_direct)
+            {
+                frame.Slice(_channel * _sampleSize, sizeof(short))
+                    .CopyTo(output.AsSpan(written, sizeof(short)));
+                return;
+            }
+
+            frame.Slice(_channel * _sampleSize, _sampleSize).CopyTo(sample);
+            double value = _normalize!(sample.AsSpan(0, _sampleSize));
+            _convert!(value, output.AsMemory(written, _bytesPerSample));
+        }
+    }
+
+    private readonly struct InterleavedFrameDecoder
+    {
+        private readonly int _sampleSize;
+        private readonly Func<ReadOnlySpan<byte>, float> _convert;
+
+        public InterleavedFrameDecoder(int sampleSize, int frameSize, Func<ReadOnlySpan<byte>, float> convert)
+        {
+            _sampleSize = sampleSize;
+            _convert = convert;
+            FrameSize = frameSize;
+        }
+
+        public int FrameSize { get; }
+
+        public void DecodeFrame(ReadOnlySequence<byte> frame, float[] output, byte[] sample, int frameIndex)
+        {
+            for (int channel = 0; channel < 2; channel++)
+            {
+                frame.Slice(channel * _sampleSize, _sampleSize).CopyTo(sample);
+                output[frameIndex * 2 + channel] = _convert(sample.AsSpan(0, _sampleSize));
+            }
         }
     }
 

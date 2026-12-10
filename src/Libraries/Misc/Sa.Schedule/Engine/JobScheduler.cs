@@ -198,16 +198,7 @@ internal sealed partial class JobScheduler : IJobScheduler
         // thread. (Stop() cancels under its lock on purpose — see the note there.)
         if (previousSource is not null)
         {
-            try
-            {
-                previousSource.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // ignore
-            }
-
-            previousSource.Dispose();
+            CancelAndDispose(previousSource);
         }
 
         List<IJobController> controllers = new(capacity: _queue.MaxConcurrency);
@@ -216,27 +207,7 @@ internal sealed partial class JobScheduler : IJobScheduler
 
         try
         {
-            // Re-spawn readers lost by a previous abort/force-cancel, and spawn the
-            // whole pool on the first start (the queue is created paused).
-            // Setting the same value is a no-op when the pool is healthy.
-            _queue.ConcurrencyLimit = _queue.MaxConcurrency;
-
-            // Bounded: a previous run's iteration may ignore cancellation (Stop only
-            // waits out the shutdown timeout), and an unbounded wait here would hang
-            // Restart()/Start() forever. A timeout fails this start instead.
-            using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            idleCts.CancelAfter(_shutdownTimeout);
-
-            await _queue.WaitForIdleAsync(cancellationToken: idleCts.Token);
-
-            for (var i = 0; i < _queue.MaxConcurrency; i++)
-            {
-                IJobController controller = _createController(i);
-                controller.Pause();
-                controllers.Add(controller);
-                await _queue.EnqueueAsync(controller, stoppingToken);
-            }
-
+            await SpawnSlotsAsync(controllers, stoppingToken, cancellationToken);
             success = true;
         }
         catch (OperationCanceledException)
@@ -250,65 +221,127 @@ internal sealed partial class JobScheduler : IJobScheduler
         }
         finally
         {
-            lock (_lock)
-            {
-                // A Stop() that landed while the readers were being spawned wins:
-                // consume the request here and treat the start as failed, so the
-                // job does not run (the request Stop made was not a no-op).
-                if (success && _stopRequested)
-                {
-                    success = false;
-                }
-
-                // The job already ended (or faulted) while the slots were being
-                // spawned. A fault is a failed start; a natural completion (immediate
-                // RunOnce, unsatisfiable schedule) did start the job — it just must
-                // not be reported as running.
-                bool endedDuringStart = _jobEndedDuringStart;
-                if (_faultedDuringStart)
-                {
-                    success = false;
-                }
-
-                _stopRequested = false;
-                _jobEndedDuringStart = false;
-                _faultedDuringStart = false;
-
-                _started = success && !endedDuringStart;
-
-                // Keep the previous list on a failed start: those controllers (and their
-                // DI scopes) still need to be reachable by Dispose. The controllers this
-                // failed attempt created are shut down by the failure branch below.
-                if (success)
-                {
-                    _jobControllers = controllers;
-                }
-            }
-
-            if (!success)
-            {
-                // Cancel the token this start created first, so any loop that
-                // already began unwinds on its next await, then dispose the
-                // already-created (possibly enqueued) controllers.
-                try
-                {
-                    _stoppingTokenSource.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                    // ignore
-                }
-
-                foreach (var controller in controllers)
-                {
-                    controller.Shutdown();
-                }
-            }
+            success = CompleteStart(success, controllers);
         }
 
         RefreshConcurrency();
 
         return success;
+    }
+
+    /// <summary>
+    /// Spawns the slot pool and enqueues one paused controller per slot. A throw (cancellation,
+    /// disposal) unwinds to <see cref="StartAsync"/>'s catch blocks, which leave the start failed.
+    /// </summary>
+    private async Task SpawnSlotsAsync(
+        List<IJobController> controllers,
+        CancellationToken stoppingToken,
+        CancellationToken cancellationToken)
+    {
+        // Re-spawn readers lost by a previous abort/force-cancel, and spawn the
+        // whole pool on the first start (the queue is created paused).
+        // Setting the same value is a no-op when the pool is healthy.
+        _queue.ConcurrencyLimit = _queue.MaxConcurrency;
+
+        // Bounded: a previous run's iteration may ignore cancellation (Stop only
+        // waits out the shutdown timeout), and an unbounded wait here would hang
+        // Restart()/Start() forever. A timeout fails this start instead.
+        using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        idleCts.CancelAfter(_shutdownTimeout);
+
+        await _queue.WaitForIdleAsync(cancellationToken: idleCts.Token);
+
+        for (var i = 0; i < _queue.MaxConcurrency; i++)
+        {
+            IJobController controller = _createController(i);
+            controller.Pause();
+            controllers.Add(controller);
+            await _queue.EnqueueAsync(controller, stoppingToken);
+        }
+    }
+
+    /// <summary>
+    /// Finishes a start attempt: applies the stop/end/fault flags recorded while the slots were
+    /// being spawned, publishes the controller list on success and shuts the created slots down
+    /// on failure. Returns the effective result — the value <see cref="StartAsync"/> reports.
+    /// </summary>
+    private bool CompleteStart(bool success, List<IJobController> controllers)
+    {
+        lock (_lock)
+        {
+            // A Stop() that landed while the readers were being spawned wins:
+            // consume the request here and treat the start as failed, so the
+            // job does not run (the request Stop made was not a no-op).
+            if (success && _stopRequested)
+            {
+                success = false;
+            }
+
+            // The job already ended (or faulted) while the slots were being
+            // spawned. A fault is a failed start; a natural completion (immediate
+            // RunOnce, unsatisfiable schedule) did start the job — it just must
+            // not be reported as running.
+            bool endedDuringStart = _jobEndedDuringStart;
+            if (_faultedDuringStart)
+            {
+                success = false;
+            }
+
+            _stopRequested = false;
+            _jobEndedDuringStart = false;
+            _faultedDuringStart = false;
+
+            _started = success && !endedDuringStart;
+
+            // Keep the previous list on a failed start: those controllers (and their
+            // DI scopes) still need to be reachable by Dispose. The controllers this
+            // failed attempt created are shut down by the failure branch below.
+            if (success)
+            {
+                _jobControllers = controllers;
+            }
+        }
+
+        if (!success)
+        {
+            // Cancel the token this start created first, so any loop that
+            // already began unwinds on its next await, then dispose the
+            // already-created (possibly enqueued) controllers.
+            TryCancel(_stoppingTokenSource);
+
+            foreach (var controller in controllers)
+            {
+                controller.Shutdown();
+            }
+        }
+
+        return success;
+    }
+
+    /// <summary>
+    /// Cancels the source, ignoring one a concurrent Stop/Dispose already disposed: the state that
+    /// cancellation would announce has been announced by that path.
+    /// </summary>
+    private static void TryCancel(CancellationTokenSource source)
+    {
+        try
+        {
+            source.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // ignore
+        }
+    }
+
+    /// <summary>
+    /// Cancels and disposes a superseded start's token source, outside the lock: cancellation
+    /// callbacks (including the stop observation) run on this thread.
+    /// </summary>
+    private static void CancelAndDispose(CancellationTokenSource source)
+    {
+        TryCancel(source);
+        source.Dispose();
     }
 
     /// <summary>

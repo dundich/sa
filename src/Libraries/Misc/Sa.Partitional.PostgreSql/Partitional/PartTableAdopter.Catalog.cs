@@ -71,28 +71,50 @@ SELECT COALESCE((SELECT relkind::text FROM pg_class WHERE oid = to_regclass(@tab
     {
         string column = SqlTemplate.QuoteIdentifier(settings.PartByRangeFieldName);
 
-        if (settings.RangeKeyType == RangeKeyType.UnixSeconds)
-        {
-            List<(long?, long?)> rows = await Query(tx,
-                $"SELECT min({column}), max({column}) FROM {qualifiedBackup};",
-                static reader => (
-                    reader.IsDBNull(0) ? (long?)null : reader.GetInt64(0),
-                    reader.IsDBNull(1) ? (long?)null : reader.GetInt64(1)),
-                [], cancellationToken).ConfigureAwait(false);
+        return settings.RangeKeyType == RangeKeyType.UnixSeconds
+            ? await ReadUnixSecondsBoundsAsync(tx, column, qualifiedBackup, cancellationToken).ConfigureAwait(false)
+            : await ReadTimestampBoundsAsync(tx, column, qualifiedBackup, cancellationToken).ConfigureAwait(false);
+    }
 
-            return rows.Count > 0 && rows[0].Item1 is long min && rows[0].Item2 is long max
-                ? (DateTimeOffset.FromUnixTimeSeconds(min), DateTimeOffset.FromUnixTimeSeconds(max))
-                : (null, null);
-        }
+    /// <summary>
+    /// Reads the min/max of a <see cref="RangeKeyType.UnixSeconds"/> range column.
+    /// </summary>
+    private async Task<(DateTimeOffset? Min, DateTimeOffset? Max)> ReadUnixSecondsBoundsAsync(
+        PgTransaction tx,
+        string column,
+        string qualifiedBackup,
+        CancellationToken cancellationToken)
+    {
+        List<(long?, long?)> rows = await Query(tx,
+            $"SELECT min({column}), max({column}) FROM {qualifiedBackup};",
+            static reader => (
+                reader.IsDBNull(0) ? (long?)null : reader.GetInt64(0),
+                reader.IsDBNull(1) ? (long?)null : reader.GetInt64(1)),
+            [], cancellationToken).ConfigureAwait(false);
 
-        List<(DateTime?, DateTime?)> timestampRows = await Query(tx,
+        return rows.Count > 0 && rows[0].Item1 is long min && rows[0].Item2 is long max
+            ? (DateTimeOffset.FromUnixTimeSeconds(min), DateTimeOffset.FromUnixTimeSeconds(max))
+            : (null, null);
+    }
+
+    /// <summary>
+    /// Reads the min/max of a <see cref="RangeKeyType.Timestamp"/> or
+    /// <see cref="RangeKeyType.TimestampTz"/> range column.
+    /// </summary>
+    private async Task<(DateTimeOffset? Min, DateTimeOffset? Max)> ReadTimestampBoundsAsync(
+        PgTransaction tx,
+        string column,
+        string qualifiedBackup,
+        CancellationToken cancellationToken)
+    {
+        List<(DateTime?, DateTime?)> rows = await Query(tx,
             $"SELECT min({column}), max({column}) FROM {qualifiedBackup};",
             static reader => (
                 reader.IsDBNull(0) ? (DateTime?)null : reader.GetDateTime(0),
                 reader.IsDBNull(1) ? (DateTime?)null : reader.GetDateTime(1)),
             [], cancellationToken).ConfigureAwait(false);
 
-        return timestampRows.Count > 0 && timestampRows[0].Item1 is DateTime minTs && timestampRows[0].Item2 is DateTime maxTs
+        return rows.Count > 0 && rows[0].Item1 is DateTime minTs && rows[0].Item2 is DateTime maxTs
             ? (ToUtc(minTs), ToUtc(maxTs))
             : (null, null);
     }

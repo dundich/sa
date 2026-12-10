@@ -88,14 +88,24 @@ internal sealed partial class PartRepository(
         return await ExecuteDDLAsync(sql, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<int> MigrateAsync(
+    public Task<int> MigrateAsync(
         DateTimeOffset[] dates,
         Func<string, Task<StrOrNum[][]>> resolve,
         CancellationToken cancellationToken = default)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(dates);
         ArgumentNullException.ThrowIfNull(resolve);
 
+        return MigrateCoreAsync(dates, resolve, cancellationToken);
+    }
+
+    private async Task<int> MigrateCoreAsync(
+        DateTimeOffset[] dates,
+        Func<string, Task<StrOrNum[][]>> resolve,
+        CancellationToken cancellationToken)
+    {
         int statements = 0;
         string? failedTable = null;
         Exception? firstError = null;
@@ -153,10 +163,15 @@ internal sealed partial class PartRepository(
     }
 
 
-    public async Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
+    public Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dates);
 
+        return MigrateCoreAsync(dates, cancellationToken);
+    }
+
+    private async Task<int> MigrateCoreAsync(DateTimeOffset[] dates, CancellationToken cancellationToken)
+    {
         int i = await MigrateAsync(dates, async table =>
         {
             // The built-in settings always carry a migration support; it answers an empty series

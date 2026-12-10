@@ -77,26 +77,14 @@ internal static class PathSanitizer
 
         for (var i = 0; i <= span.Length; i++)
         {
-            if (i == span.Length || IsSeparator(span[i]))
+            // One extra iteration past the end: the last segment has no separator after it.
+            if (i < span.Length && !IsSeparator(span[i]))
             {
-                if (i > currentPartStart)
-                {
-                    var part = span[currentPartStart..i];
-                    var sanitized = SanitizePathPart(part);
-
-                    if (sanitized.Length > 0)
-                    {
-                        if (hasContent)
-                        {
-                            builder.Append(Path.DirectorySeparatorChar);
-                        }
-                        builder.Append(sanitized);
-                        hasContent = true;
-                    }
-                }
-
-                currentPartStart = i + 1;
+                continue;
             }
+
+            hasContent |= AppendPathPart(builder, span[currentPartStart..i], hasContent);
+            currentPartStart = i + 1;
         }
 
         if (!hasContent)
@@ -108,6 +96,35 @@ Ensure the filename contains valid characters.
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// Sanitizes one segment of <paramref name="path"/> and appends it to <paramref name="builder"/>,
+    /// prefixed with a separator when a previous segment was already written.
+    /// </summary>
+    /// <returns><see langword="true"/> when the builder now holds content (the segment was kept);
+    /// <see langword="false"/> when the segment sanitized to nothing and must not count as content.</returns>
+    private static bool AppendPathPart(StringBuilder builder, ReadOnlySpan<char> path, bool hasContent)
+    {
+        if (path.Length == 0)
+        {
+            return false;
+        }
+
+        var sanitized = SanitizePathPart(path);
+
+        if (sanitized.Length == 0)
+        {
+            return false;
+        }
+
+        if (hasContent)
+        {
+            builder.Append(Path.DirectorySeparatorChar);
+        }
+
+        builder.Append(sanitized);
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

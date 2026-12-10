@@ -62,17 +62,27 @@ internal sealed class FileSystemStorage(
         return IsFileIdWithinBase(fileId);
     }
 
-    public async Task<StorageResult> UploadAsync(
+    public Task<StorageResult> UploadAsync(
         UploadFileInput metadata,
         Stream fileStream,
         CancellationToken cancellationToken)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(fileStream);
         EnsureWritable();
 
         metadata.Validate();
 
+        return UploadCoreAsync(metadata, fileStream, cancellationToken);
+    }
+
+    private async Task<StorageResult> UploadCoreAsync(
+        UploadFileInput metadata,
+        Stream fileStream,
+        CancellationToken cancellationToken)
+    {
         string filename = PathSanitizer.SanitizeRelativePath(metadata.FileName);
 
         // The layout and the file ID stay exactly as before: {Basket}/{tenant}/{file}, joined
@@ -116,14 +126,19 @@ internal sealed class FileSystemStorage(
         return tempFolder.ReadAsync(FileIdToPath(fileId), loadStream, cancellationToken);
     }
 
-    public async Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
+    public Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileId);
         EnsureWritable();
 
         if (!CanProcess(fileId) || !NamesAFile(fileId))
-            return false;
+            return Task.FromResult(false);
 
+        return DeleteCoreAsync(fileId, cancellationToken);
+    }
+
+    private async Task<bool> DeleteCoreAsync(string fileId, CancellationToken cancellationToken)
+    {
         try
         {
             return await tempFolder

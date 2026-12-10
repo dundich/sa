@@ -48,11 +48,16 @@ internal sealed partial class FFProbeExecutor(
         return Parse(output.StandardOutput, filePath);
     }
 
-    public async Task<MediaMetadata> GetMetaInfoAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
+    public Task<MediaMetadata> GetMetaInfoAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(audioStream);
         FFmpegArgs.ValidateFormatName(inputFormat, nameof(inputFormat));
 
+        return GetMetaInfoCoreAsync(audioStream, inputFormat, cancellationToken);
+    }
+
+    private async Task<MediaMetadata> GetMetaInfoCoreAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken)
+    {
         MediaMetadata metadata = MediaMetadata.Empty;
 
         await executor.ExecuteStdOutAsync(

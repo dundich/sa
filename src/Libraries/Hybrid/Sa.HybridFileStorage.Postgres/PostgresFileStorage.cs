@@ -108,13 +108,15 @@ internal sealed class PostgresFileStorage(
             && fileId.AsSpan().StartsWith(_schemePrefix.AsSpan(), StringComparison.Ordinal);
     }
 
-    public async Task<StorageResult> UploadAsync(
+    public Task<StorageResult> UploadAsync(
         UploadFileInput metadata,
         Stream fileStream,
         CancellationToken cancellationToken)
     {
         // The argument checks run before the read-only guard: a caller that passed no stream should
-        // learn about the bad argument, not about the storage's mode.
+        // learn about the bad argument, not about the storage's mode. They also stay on the
+        // non-async path, so a bad argument reaches the caller as a synchronous throw instead of
+        // being captured in the returned task.
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(fileStream);
         EnsureWritable();
@@ -181,14 +183,34 @@ internal sealed class PostgresFileStorage(
         DateTimeOffset createdAtDay = StartOfUtcDay(_timeProvider.GetUtcNow());
         long createdAt = createdAtDay.ToUnixTimeSeconds();
 
+        return UploadCoreAsync(
+            new UploadPlan(
+                metadata.TenantId,
+                fileName,
+                fileExtension,
+                uploadSize,
+                maxBytes,
+                createdAt,
+                createdAtDay),
+            fileStream,
+            cancellationToken);
+    }
+
+    private async Task<StorageResult> UploadCoreAsync(
+        UploadPlan plan,
+        Stream fileStream,
+        CancellationToken cancellationToken)
+    {
         await partManager.EnsurePartsAsync(
             _qualifiedTableName,
-            createdAtDay,
-            [metadata.TenantId, _partName],
+            plan.CreatedAtDay,
+            [plan.TenantId, _partName],
             cancellationToken).ConfigureAwait(false);
 
         string fileId = FileIdParser.FormatToFileId(
-            StorageType, _partName, metadata.TenantId, createdAtDay, fileName);
+            StorageType, _partName, plan.TenantId, plan.CreatedAtDay, plan.FileName);
+
+        long uploadSize = plan.UploadSize;
 
         // If stream isn't seekable, copy into a pooled PooledMemoryStream first. Npgsql writes a
         // Stream parameter from its *current* position, so the buffer has to be rewound before it
@@ -205,7 +227,7 @@ internal sealed class PostgresFileStorage(
                 ms = new PooledMemoryStream();
                 ownsMs = true;
 
-                await CopyToBufferAsync(fileStream, ms, maxBytes, cancellationToken).ConfigureAwait(false);
+                await CopyToBufferAsync(fileStream, ms, plan.MaxBytes, cancellationToken).ConfigureAwait(false);
                 ms.Position = 0;
                 uploadSize = ms.Length;
             }
@@ -213,16 +235,16 @@ internal sealed class PostgresFileStorage(
             await dataSource.ExecuteNonQueryAsync(_insertSql,
             [
                   new NpgsqlParameter<string>("id", fileId)
-                , new NpgsqlParameter<string>("name", fileName)
-                , new NpgsqlParameter<string>("file_ext", fileExtension)
+                , new NpgsqlParameter<string>("name", plan.FileName)
+                , new NpgsqlParameter<string>("file_ext", plan.FileExtension)
                 , new NpgsqlParameter<Stream>("data", ms)
                 // 64-bit end to end: the column is BIGINT and the parameter is long, so the recorded
                 // size can never be silently truncated. (PostgreSQL caps a single bytea at 1 GB,
                 // well below int.MaxValue, but the type must still match the declared column.)
                 , new NpgsqlParameter<long>("size", uploadSize)
-                , new NpgsqlParameter<int>("tenant_id", metadata.TenantId)
+                , new NpgsqlParameter<int>("tenant_id", plan.TenantId)
                 , new NpgsqlParameter<string>("basket", _partName)
-                , new NpgsqlParameter<long>("created_at", createdAt)
+                , new NpgsqlParameter<long>("created_at", plan.CreatedAt)
             ], cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -243,21 +265,45 @@ internal sealed class PostgresFileStorage(
         };
     }
 
-    public async Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The values <see cref="UploadAsync"/> derives and validates before the first <c>await</c>.
+    /// </summary>
+    /// <remarks>
+    /// Argument checks belong to the non-async method so a bad argument throws synchronously
+    /// instead of faulting the returned task; the async body only needs the validated values, and
+    /// carrying them as one object keeps its parameter list short.
+    /// </remarks>
+    private readonly record struct UploadPlan(
+        int TenantId,
+        string FileName,
+        string FileExtension,
+        long UploadSize,
+        long MaxBytes,
+        long CreatedAt,
+        DateTimeOffset CreatedAtDay);
+
+    public Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileId);
         EnsureWritable();
 
-
         if (!CanProcess(fileId))
-            return false;
-
+            return Task.FromResult(false);
 
         if (!FileIdParser.TryParse(fileId, FileIdFormat.WithTimestamp, out _, out int tenantId, out long timestamp, out _))
         {
-            return false;
+            return Task.FromResult(false);
         }
 
+        return DeleteCoreAsync(fileId, tenantId, timestamp, cancellationToken);
+    }
+
+    private async Task<bool> DeleteCoreAsync(
+        string fileId,
+        int tenantId,
+        long timestamp,
+        CancellationToken cancellationToken)
+    {
         int rowsAffected;
 
         try
@@ -280,7 +326,7 @@ internal sealed class PostgresFileStorage(
         return rowsAffected > 0;
     }
 
-    public async Task<bool> DownloadAsync(
+    public Task<bool> DownloadAsync(
         string fileId,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
@@ -288,15 +334,24 @@ internal sealed class PostgresFileStorage(
         ArgumentNullException.ThrowIfNull(fileId);
         ArgumentNullException.ThrowIfNull(loadStream);
 
-
         if (!CanProcess(fileId))
-            return false;
+            return Task.FromResult(false);
 
         if (!FileIdParser.TryParse(fileId, FileIdFormat.WithTimestamp, out _, out int tenantId, out long timestamp, out _))
         {
-            return false;
+            return Task.FromResult(false);
         }
 
+        return DownloadCoreAsync(fileId, tenantId, timestamp, loadStream, cancellationToken);
+    }
+
+    private async Task<bool> DownloadCoreAsync(
+        string fileId,
+        int tenantId,
+        long timestamp,
+        Func<Stream, CancellationToken, Task> loadStream,
+        CancellationToken cancellationToken)
+    {
         // The connection is opened directly instead of going through
         // IPgDataSource.ExecuteReader: that takes a synchronous Action, so an `async` callback
         // there compiles to `async void` — DownloadAsync would return before the consumer finished
@@ -341,18 +396,27 @@ internal sealed class PostgresFileStorage(
         return true;
     }
 
-    public async Task<FileMetadata?> GetMetadataAsync(
+    public Task<FileMetadata?> GetMetadataAsync(
         string fileId,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(fileId);
 
         if (!CanProcess(fileId))
-            return null;
+            return Task.FromResult<FileMetadata?>(null);
 
         if (!FileIdParser.TryParse(fileId, FileIdFormat.WithTimestamp, out _, out var tenantId, out var timestamp, out _))
-            return null;
+            return Task.FromResult<FileMetadata?>(null);
 
+        return GetMetadataCoreAsync(fileId, tenantId, timestamp, cancellationToken);
+    }
+
+    private async Task<FileMetadata?> GetMetadataCoreAsync(
+        string fileId,
+        int tenantId,
+        long timestamp,
+        CancellationToken cancellationToken)
+    {
         // A well-formed file ID is not a file — the row is. Parsing alone reported metadata for a
         // deleted or never-uploaded file, and the hybrid chain reads `null` as "not here" and keeps
         // probing, so a fabricated answer would make this storage win the chain.

@@ -11,7 +11,7 @@ namespace Sa.HybridFileStorage;
 /// </remarks>
 internal static class HybridFileStorageBatchCopier
 {
-    public static async Task<BatchResult<StorageResult>> CopyToScopeBatchAsync(
+    public static Task<BatchResult<StorageResult>> CopyToScopeBatchAsync(
         IHybridFileStorage storage,
         IEnumerable<string> fileIds,
         string basket,
@@ -19,6 +19,8 @@ internal static class HybridFileStorageBatchCopier
         BatchOptions? options,
         CancellationToken cancellationToken)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(fileIds);
         ArgumentNullException.ThrowIfNull(basket);
@@ -30,13 +32,24 @@ internal static class HybridFileStorageBatchCopier
 
         if (fileList.Count == 0)
         {
-            return new BatchResult<StorageResult>
+            return Task.FromResult(new BatchResult<StorageResult>
             {
                 Succeeded = [],
                 Failed = []
-            };
+            });
         }
 
+        return CopyToScopeBatchCoreAsync(storage, fileList, basket, configure, opts, cancellationToken);
+    }
+
+    private static async Task<BatchResult<StorageResult>> CopyToScopeBatchCoreAsync(
+        IHybridFileStorage storage,
+        IList<string> fileList,
+        string basket,
+        Func<FileMetadata, UploadFileInput>? configure,
+        BatchOptions opts,
+        CancellationToken cancellationToken)
+    {
         var succeeded = new List<StorageResult>(fileList.Count);
         var failed = new List<BatchError>();
         var progress = opts.Progress;

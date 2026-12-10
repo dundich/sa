@@ -375,51 +375,7 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
 
         try
         {
-            if (process.HasExited)
-            {
-                exitCode = process.ExitCode;
-                return exitCode;
-            }
-
-            process.StandardInput?.Close();
-            process.StandardOutput?.Close();
-
-            // graceful shutdown
-            if (process.WaitForExit(Constants.ShutdownGracePeriodMs))
-            {
-                exitCode = process.ExitCode;
-                return exitCode;
-            }
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                if (process.HasExited)
-                {
-                    exitCode = process.ExitCode;
-                    return exitCode;
-                }
-                throw;
-            }
-            catch (NotSupportedException)
-            {
-                process.Kill();
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return exitCode;
-            }
-
-            if (process.WaitForExit(Constants.ShutdownKillTimeoutMs))
-            {
-                exitCode = process.ExitCode;
-            }
-            else
-            {
-                if (logger is not null) Log.ProcessDidNotTerminate(logger);
-            }
+            exitCode = TryTerminateProcess(process);
         }
         catch (InvalidOperationException ex)
         {
@@ -442,6 +398,81 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
         }
 
         return exitCode;
+    }
+
+    /// <summary>
+    /// Завершает процесс: сначала мягко (закрытие stdin/stdout), затем деревом процессов.
+    /// Возвращает код выхода либо -1, если его получить не удалось.
+    /// </summary>
+    private int TryTerminateProcess(Process process)
+    {
+        if (process.HasExited)
+        {
+            return process.ExitCode;
+        }
+
+        process.StandardInput?.Close();
+        process.StandardOutput?.Close();
+
+        // graceful shutdown
+        if (process.WaitForExit(Constants.ShutdownGracePeriodMs))
+        {
+            return process.ExitCode;
+        }
+
+        switch (TerminateProcess(process))
+        {
+            case TerminationResult.AlreadyExited:
+                return process.ExitCode;
+            case TerminationResult.NotPermitted:
+                return -1;
+        }
+
+        if (process.WaitForExit(Constants.ShutdownKillTimeoutMs))
+        {
+            return process.ExitCode;
+        }
+
+        if (logger is not null) Log.ProcessDidNotTerminate(logger);
+        return -1;
+    }
+
+    /// <summary>
+    /// Убивает дерево процессов. <see cref="InvalidOperationException"/> пробрасывается,
+    /// если процесс не завершился и не признан недействительным.
+    /// </summary>
+    private static TerminationResult TerminateProcess(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+            return TerminationResult.Killed;
+        }
+        catch (InvalidOperationException)
+        {
+            if (process.HasExited)
+            {
+                return TerminationResult.AlreadyExited;
+            }
+
+            throw;
+        }
+        catch (NotSupportedException)
+        {
+            process.Kill();
+            return TerminationResult.Killed;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return TerminationResult.NotPermitted;
+        }
+    }
+
+    private enum TerminationResult
+    {
+        Killed,
+        AlreadyExited,
+        NotPermitted
     }
 
 

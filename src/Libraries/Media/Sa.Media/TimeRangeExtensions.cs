@@ -76,17 +76,7 @@ public static class TimeRangeExtensions
         if (chunks.Length == 0)
             return chunks;
 
-        // Слияние близких диапазонов внутри каждого чанка
-        var mergedChunks = new TimeRange[chunks.Length][];
-        for (int c = 0; c < chunks.Length; c++)
-        {
-            mergedChunks[c] = MergeCloseRanges(chunks[c], thresholdMilliseconds);
-        }
-
-        // Подсчёт общего количества после слияния
-        int totalCount = 0;
-        foreach (var arr in mergedChunks)
-            totalCount += arr.Length;
+        var (mergedChunks, totalCount) = MergeChunks(chunks, thresholdMilliseconds);
 
         if (totalCount == 0)
             return mergedChunks;
@@ -97,87 +87,124 @@ public static class TimeRangeExtensions
 
         try
         {
-            // Заполнение плоского массива
-            int idx = 0;
-            for (int s = 0; s < mergedChunks.Length; s++)
-            {
-                ref var arr = ref mergedChunks[s];
-                for (int r = 0; r < arr.Length; r++)
-                {
-                    ref var range = ref arr[r];
-                    span[idx++] = new Item
-                    {
-                        From = (long)range.From.TotalMilliseconds,
-                        To = (long)range.To.TotalMilliseconds,
-                        SourceIdx = s,
-                        RangeIdx = r
-                    };
-                }
-            }
+            FillItems(span, mergedChunks);
 
             // Сортировка по началу диапазона
             span.Sort(static (a, b) => a.From.CompareTo(b.From));
 
-            // Растягивание 
-            ref Item first = ref MemoryMarshal.GetReference(span);
-            for (int i = 1; i < span.Length; i++)
-            {
-                ref var curr = ref Unsafe.Add(ref first, i);
-                ref var prev = ref Unsafe.Add(ref first, i - 1);
+            StretchRanges(span, thresholdMilliseconds, gapMilliseconds);
 
-                long available = curr.From - prev.To - thresholdMilliseconds * 2 - gapMilliseconds;
-                if (available > 0)
-                {
-                    curr.From -= thresholdMilliseconds;
-                    prev.To += thresholdMilliseconds;
-                }
-                else
-                {
-                    available = curr.From - prev.To - gapMilliseconds;
-                    if (available > 0)
-                    {
-                        var delta = (long)((ulong)available >> 1);
-                        curr.From -= delta;
-                        prev.To += delta;
-                    }
-                }
-
-                if (i == span.Length - 1
-                    && TimeSpan.MaxValue.TotalMilliseconds - thresholdMilliseconds > curr.To)
-                {
-                    curr.To += thresholdMilliseconds;
-                }
-            }
-
-            // первый элемент
-            if (span.Length > 0)
-            {
-                long from = Math.Max(first.From - thresholdMilliseconds, 0);
-                first.From = from;
-
-                if (span.Length == 1 && TimeSpan.MaxValue.TotalMilliseconds - thresholdMilliseconds > first.To)
-                {
-                    first.To += thresholdMilliseconds;
-                }
-            }
-
-            // Сборка результата 
-            var result = new TimeRange[mergedChunks.Length][];
-            for (int i = 0; i < mergedChunks.Length; i++)
-                result[i] = new TimeRange[mergedChunks[i].Length];
-
-            foreach (ref var item in span)
-            {
-                result[item.SourceIdx][item.RangeIdx] =
-                    TimeRange.Ms(item.From, item.To);
-            }
-
-            return result;
+            return BuildResult(span, mergedChunks);
         }
         finally
         {
             ArrayPool<Item>.Shared.Return(arrayFromPool);
         }
+    }
+
+    /// <summary>
+    /// Сливает близкие диапазоны внутри каждого чанка и считает общее количество диапазонов.
+    /// </summary>
+    private static (TimeRange[][] Merged, int TotalCount) MergeChunks(TimeRange[][] chunks, int thresholdMilliseconds)
+    {
+        var mergedChunks = new TimeRange[chunks.Length][];
+        int totalCount = 0;
+        for (int c = 0; c < chunks.Length; c++)
+        {
+            mergedChunks[c] = MergeCloseRanges(chunks[c], thresholdMilliseconds);
+            totalCount += mergedChunks[c].Length;
+        }
+
+        return (mergedChunks, totalCount);
+    }
+
+    /// <summary>
+    /// Раскладывает диапазоны в плоский массив, сохраняя их источник (чанк и индекс).
+    /// </summary>
+    private static void FillItems(Span<Item> span, TimeRange[][] mergedChunks)
+    {
+        int idx = 0;
+        for (int s = 0; s < mergedChunks.Length; s++)
+        {
+            ref var arr = ref mergedChunks[s];
+            for (int r = 0; r < arr.Length; r++)
+            {
+                ref var range = ref arr[r];
+                span[idx++] = new Item
+                {
+                    From = (long)range.From.TotalMilliseconds,
+                    To = (long)range.To.TotalMilliseconds,
+                    SourceIdx = s,
+                    RangeIdx = r
+                };
+            }
+        }
+    }
+
+    /// <summary>
+    /// Растягивает соседние диапазоны навстречу друг другу в пределах свободного промежутка.
+    /// </summary>
+    private static void StretchRanges(Span<Item> span, int thresholdMilliseconds, int gapMilliseconds)
+    {
+        ref Item first = ref MemoryMarshal.GetReference(span);
+        for (int i = 1; i < span.Length; i++)
+        {
+            ref var curr = ref Unsafe.Add(ref first, i);
+            ref var prev = ref Unsafe.Add(ref first, i - 1);
+
+            long available = curr.From - prev.To - thresholdMilliseconds * 2 - gapMilliseconds;
+            if (available > 0)
+            {
+                curr.From -= thresholdMilliseconds;
+                prev.To += thresholdMilliseconds;
+            }
+            else
+            {
+                available = curr.From - prev.To - gapMilliseconds;
+                if (available > 0)
+                {
+                    var delta = (long)((ulong)available >> 1);
+                    curr.From -= delta;
+                    prev.To += delta;
+                }
+            }
+
+            if (i == span.Length - 1
+                && TimeSpan.MaxValue.TotalMilliseconds - thresholdMilliseconds > curr.To)
+            {
+                curr.To += thresholdMilliseconds;
+            }
+        }
+
+        // первый элемент
+        if (span.Length > 0)
+        {
+            long from = Math.Max(first.From - thresholdMilliseconds, 0);
+            first.From = from;
+
+            if (span.Length == 1 && TimeSpan.MaxValue.TotalMilliseconds - thresholdMilliseconds > first.To)
+            {
+                first.To += thresholdMilliseconds;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Собирает результат обратно по чанкам, сохраняя исходную раскладку.
+    /// </summary>
+    private static TimeRange[][] BuildResult(Span<Item> span, TimeRange[][] mergedChunks)
+    {
+        var result = new TimeRange[mergedChunks.Length][];
+        for (int i = 0; i < mergedChunks.Length; i++)
+            result[i] = new TimeRange[mergedChunks[i].Length];
+
+        foreach (ref var item in span)
+        {
+            result[item.SourceIdx][item.RangeIdx] =
+                TimeRange.Ms(item.From, item.To);
+        }
+
+        return result;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

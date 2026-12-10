@@ -274,97 +274,16 @@ public sealed partial class SaWorkChannel<TInput>
     /// The reader loop: take an item, run it, repeat until cancelled. Every exit
     /// — clean, cancelled, or faulted — goes through <see cref="RemoveReader"/>.
     /// </summary>
+    /// <remarks>
+    /// This half is the three exits and the teardown; the loop itself is
+    /// <see cref="PumpItemsAsync"/>. The split costs one state machine per reader,
+    /// not one per item, because neither half is entered per message.
+    /// </remarks>
     private async Task ReaderLoopAsync(Reader reader)
     {
         try
         {
-            while (!reader.Loop.IsCancellationRequested)
-            {
-                WorkItem item;
-                try
-                {
-                    item = await _queue.Reader.ReadAsync(reader.Loop.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (ChannelClosedException)
-                {
-                    break;
-                }
-
-                // The producer already gave up on this item before a reader reached
-                // it, so nothing can run it. Reporting it here avoids building the
-                // per-item linked source below for work that is already over.
-                if (item.CancellationToken.IsCancellationRequested)
-                {
-                    if (_statusChanged is not null || _logger is not null)
-                    {
-                        var cancelled = ThrowHelper.CallerCancelledException();
-                        OnStatusChanged(item.Input, SaWorkStatus.Aborted, cancelled);
-
-                        if (_logger is not null)
-                        {
-                            SaWorkQueueLogMessages.LogItemAborted(
-                                _logger, _getItemDisplayName(item.Input), cancelled);
-                        }
-                    }
-
-                    MarkInactive();
-                    continue;
-                }
-
-                // In Soft mode the item runs under the work token rather than the
-                // loop token, so a planned removal or a pause does not interrupt
-                // work in flight. The queue itself is still a hard stop in every
-                // mode, because the work token is linked to the shutdown token too.
-                // Hard mode has no work source at all; the loop token owns the item.
-                var workParent = reader.Work?.Token ?? reader.Loop.Token;
-
-                // A linked source is only needed when the producer's token can
-                // actually fire; a default token cannot be cancelled, so skip the
-                // per-item allocation on that common path.
-                using var ctsExec = item.CancellationToken.CanBeCanceled
-                    ? CancellationTokenSource.CreateLinkedTokenSource(workParent, item.CancellationToken)
-                    : null;
-
-                var ct = ctsExec?.Token ?? workParent;
-                var keepGoing = true;
-
-                // The item runs here rather than in an async helper on purpose: a
-                // helper that suspends leaves a second boxed state machine behind on
-                // every asynchronous item. The loop already owns one; these two
-                // `await`s reuse it, and the reporting below is synchronous.
-                try
-                {
-                    ct.ThrowIfCancellationRequested();
-                    OnStatusChanged(item.Input, SaWorkStatus.Running);
-                    await _processor.ExecuteAsync(item.Input, ct).ConfigureAwait(false);
-                    OnStatusChanged(item.Input, SaWorkStatus.Completed);
-                }
-                catch (OperationCanceledException ex) when (item.CancellationToken.IsCancellationRequested)
-                {
-                    ReportItemAborted(item, ex);
-                }
-                catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
-                {
-                    keepGoing = ReportItemCancelled(item, ex);
-                }
-                catch (Exception ex)
-                {
-                    keepGoing = ReportItemFaulted(item, ex);
-                }
-                finally
-                {
-                    MarkInactive();
-                }
-
-                if (!keepGoing)
-                {
-                    break;
-                }
-            }
+            await PumpItemsAsync(reader).ConfigureAwait(false);
         }
         catch (ObjectDisposedException)
         {
@@ -399,6 +318,143 @@ public sealed partial class SaWorkChannel<TInput>
                 reader.Completion.TrySetResult();
             }
         }
+    }
+
+    /// <summary>
+    /// The item pump: read one item, run it, report one terminal status, repeat —
+    /// until the loop token is cancelled, the channel closes, or an item's failure
+    /// takes the reader out.
+    /// </summary>
+    /// <remarks>
+    /// The read and the processor await stay in this method on purpose: they reuse its
+    /// state machine, and a per-item async helper would leave a second boxed state
+    /// machine behind on every asynchronous item. The per-item work that is synchronous
+    /// — the abandoned check and the token source — is in its own method below.
+    /// </remarks>
+    private async Task PumpItemsAsync(Reader reader)
+    {
+        var keepGoing = true;
+
+        while (keepGoing && !reader.Loop.IsCancellationRequested)
+        {
+            WorkItem item;
+            try
+            {
+                item = await _queue.Reader.ReadAsync(reader.Loop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (ChannelClosedException)
+            {
+                break;
+            }
+
+            // The producer already gave up on this item before a reader reached
+            // it, so nothing can run it. Reporting it here avoids building the
+            // per-item linked source below for work that is already over.
+            if (ReportIfAbandoned(item))
+            {
+                continue;
+            }
+
+            using var ctsExec = CreateItemSource(reader, item, out var ct);
+
+            // The item runs here rather than in an async helper on purpose: a
+            // helper that suspends leaves a second boxed state machine behind on
+            // every asynchronous item. The loop already owns one; these two
+            // `await`s reuse it, and the reporting below is synchronous.
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                OnStatusChanged(item.Input, SaWorkStatus.Running);
+                await _processor.ExecuteAsync(item.Input, ct).ConfigureAwait(false);
+                OnStatusChanged(item.Input, SaWorkStatus.Completed);
+            }
+            catch (OperationCanceledException ex) when (item.CancellationToken.IsCancellationRequested)
+            {
+                ReportItemAborted(item, ex);
+            }
+            catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
+            {
+                keepGoing = ReportItemCancelled(item, ex);
+            }
+            catch (Exception ex)
+            {
+                keepGoing = ReportItemFaulted(item, ex);
+            }
+            finally
+            {
+                MarkInactive();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reports an item its producer abandoned before a reader reached it, and takes
+    /// back the pending count raised when it was accepted.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the item was abandoned and the loop must skip it.
+    /// </returns>
+    /// <remarks>
+    /// The report and the exception are built only when someone can observe them: a
+    /// queue without a status callback and without a logger pays nothing on this path.
+    /// </remarks>
+    private bool ReportIfAbandoned(WorkItem item)
+    {
+        if (!item.CancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        if (_statusChanged is not null || _logger is not null)
+        {
+            var cancelled = ThrowHelper.CallerCancelledException();
+            OnStatusChanged(item.Input, SaWorkStatus.Aborted, cancelled);
+
+            if (_logger is not null)
+            {
+                SaWorkQueueLogMessages.LogItemAborted(
+                    _logger, _getItemDisplayName(item.Input), cancelled);
+            }
+        }
+
+        MarkInactive();
+        return true;
+    }
+
+    /// <summary>
+    /// The token an item runs under, plus the source that has to be released with it.
+    /// </summary>
+    /// <param name="reader">The reader that took the item.</param>
+    /// <param name="item">The item about to run.</param>
+    /// <param name="token">The token to hand to the processor.</param>
+    /// <returns>
+    /// The linked source to dispose, or <see langword="null"/> when none was needed.
+    /// </returns>
+    /// <remarks>
+    /// In Soft mode the item runs under the work token rather than the loop token, so a
+    /// planned removal or a pause does not interrupt work in flight. The queue itself is
+    /// still a hard stop in every mode, because the work token is linked to the shutdown
+    /// token too. Hard mode has no work source at all; the loop token owns the item. A
+    /// linked source is only needed when the producer's token can actually fire; a
+    /// default token cannot be cancelled, so that common path skips the allocation.
+    /// </remarks>
+    private static CancellationTokenSource? CreateItemSource(
+        Reader reader,
+        WorkItem item,
+        out CancellationToken token)
+    {
+        var workParent = reader.Work?.Token ?? reader.Loop.Token;
+
+        var source = item.CancellationToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(workParent, item.CancellationToken)
+            : null;
+
+        token = source?.Token ?? workParent;
+        return source;
     }
 
     /// <summary>
@@ -556,55 +612,13 @@ public sealed partial class SaWorkChannel<TInput>
 
         foreach (var reader in readers)
         {
-            // Deciding and recording in one critical section is what makes a
-            // force-cancel idempotent. A reader already stopped by a limit change,
-            // or by a concurrent call, is skipped rather than released twice.
-            lock (_readersSync)
+            if (!TryStopReader(reader))
             {
-                // Gone from the registry means it died on its own — a StopReader fault,
-                // typically — and RemoveReader already gave its slot back. Releasing it
-                // again here would decrement a limit the caller may have re-armed since
-                // the snapshot was taken, which is exactly what the slot accounting is
-                // built to prevent. The flag is what RemoveReader sets under this same
-                // lock, so the answer is a field read rather than a scan of the registry.
-                if (reader.Removed) continue;
-
-                if (!reader.IsLive) continue;
-                if (reader.Loop.IsCancellationRequested) continue; // shutdown got here first
-
-                reader.Stop = ReaderStop.ForceCancel;
-                cancelled++;
-
-                if (_concurrency > 0)
-                {
-                    _concurrency--;
-                }
+                continue;
             }
 
-            try
-            {
-                reader.Loop.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                continue; // reaped by RemoveReader between the snapshot and here
-            }
-
-            // A force-cancel is always hard, even in Soft mode: cancelling the work
-            // token interrupts the item in flight instead of letting it finish.
-            // Hard mode has no work token — the loop token it just cancelled
-            // already owns the item in flight.
-            if (reader.Work is { } work)
-            {
-                try
-                {
-                    work.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                    // reaped concurrently; nothing left to escalate
-                }
-            }
+            cancelled++;
+            CancelReaderTokens(reader);
         }
 
         // Every live reader the pool had is now on its way out, so nothing can take the
@@ -618,6 +632,88 @@ public sealed partial class SaWorkChannel<TInput>
         }
 
         return tasks;
+    }
+
+    /// <summary>
+    /// Decides a single force-cancel: records the stop reason and releases the slot, both
+    /// under one hold of <c>_readersSync</c>.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when this call is the one that stopped the reader, so the
+    /// caller counts it and cancels its tokens. <see langword="false"/> when the reader must
+    /// be left alone.
+    /// </returns>
+    /// <remarks>
+    /// Deciding and recording in one critical section is what makes a force-cancel
+    /// idempotent. A reader already stopped by a limit change, or by a concurrent call, is
+    /// skipped rather than released twice.
+    /// </remarks>
+    private bool TryStopReader(Reader reader)
+    {
+        lock (_readersSync)
+        {
+            // Gone from the registry means it died on its own — a StopReader fault,
+            // typically — and RemoveReader already gave its slot back. Releasing it
+            // again here would decrement a limit the caller may have re-armed since
+            // the snapshot was taken, which is exactly what the slot accounting is
+            // built to prevent. The flag is what RemoveReader sets under this same
+            // lock, so the answer is a field read rather than a scan of the registry.
+            if (reader.Removed)
+            {
+                return false;
+            }
+
+            if (!reader.IsLive)
+            {
+                return false;
+            }
+
+            if (reader.Loop.IsCancellationRequested)
+            {
+                return false; // shutdown got here first
+            }
+
+            reader.Stop = ReaderStop.ForceCancel;
+
+            if (_concurrency > 0)
+            {
+                _concurrency--;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Cancels the loop token of a reader <see cref="TryStopReader"/> just stopped,
+    /// and escalates to its work token.
+    /// </summary>
+    private static void CancelReaderTokens(Reader reader)
+    {
+        try
+        {
+            reader.Loop.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            return; // reaped by RemoveReader between the snapshot and here
+        }
+
+        // A force-cancel is always hard, even in Soft mode: cancelling the work
+        // token interrupts the item in flight instead of letting it finish.
+        // Hard mode has no work token — the loop token it just cancelled
+        // already owns the item in flight.
+        if (reader.Work is { } work)
+        {
+            try
+            {
+                work.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // reaped concurrently; nothing left to escalate
+            }
+        }
     }
 
     /// <summary>
@@ -680,15 +776,7 @@ public sealed partial class SaWorkChannel<TInput>
 
             if (state is SaWorkPoolState.Paused or SaWorkPoolState.NoReaders)
             {
-                if (failIfNoProgress)
-                {
-                    // The exception has to match the state, not just be thrown: they
-                    // name different causes and tell the caller different things to do.
-                    if (state == SaWorkPoolState.Paused) ThrowHelper.QueuePaused();
-                    ThrowHelper.QueueHasNoReaders();
-                }
-
-                SaWorkQueueLogMessages.LogIdleWaitGaveUp(_logger, pending, state);
+                GiveUpIdleWait(pending, state, failIfNoProgress);
                 return;
             }
 
@@ -699,18 +787,49 @@ public sealed partial class SaWorkChannel<TInput>
             // work cannot start, but the drain does not need a reader, and telling
             // the caller "paused, no progress possible" while a drain is running
             // would be the same wrong answer in a worse place.
-            try
+            await ParkUntilIdleSignalAsync(idle, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Answers a wait that cannot be satisfied, because the pool has no way to make
+    /// progress: silently, or with the exception that matches
+    /// <paramref name="state"/> when the caller asked to fail, and always with the
+    /// warning that keeps this answer consistent with <see cref="IsIdle"/>.
+    /// </summary>
+    private void GiveUpIdleWait(int pending, SaWorkPoolState state, bool failIfNoProgress)
+    {
+        if (failIfNoProgress)
+        {
+            // The exception has to match the state, not just be thrown: they
+            // name different causes and tell the caller different things to do.
+            if (state == SaWorkPoolState.Paused) ThrowHelper.QueuePaused();
+            ThrowHelper.QueueHasNoReaders();
+        }
+
+        SaWorkQueueLogMessages.LogIdleWaitGaveUp(_logger, pending, state);
+    }
+
+    /// <summary>
+    /// Parks until the idle signal fires or the caller cancels.
+    /// </summary>
+    /// <remarks>
+    /// Only the caller's token is a real cancellation here; anything else is the idle
+    /// signal firing, so it returns and lets the caller loop and re-check.
+    /// </remarks>
+    private static async Task ParkUntilIdleSignalAsync(
+        TaskCompletionSource idle,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await idle.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            if (cancellationToken.IsCancellationRequested)
             {
-                await idle.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException ex)
-            {
-                // Only the caller's token is a real cancellation here; anything
-                // else is the idle signal firing, so loop and re-check.
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    throw new OperationCanceledException("Idle wait was cancelled by the user.", ex, cancellationToken);
-                }
+                throw new OperationCanceledException("Idle wait was cancelled by the user.", ex, cancellationToken);
             }
         }
     }

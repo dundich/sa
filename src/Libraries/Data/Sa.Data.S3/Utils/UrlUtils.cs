@@ -32,6 +32,20 @@ internal static class UrlUtils
             return;
         }
 
+        List<(string Name, string Value)> parameters = ParseCanonicalParameters(query);
+
+        // SigV4: parameters sorted by name, equal names by value. Sorting is done on the encoded
+        // form because that is what the signature is computed over.
+        parameters.Sort(static (left, right) => CompareParameters(left, right));
+
+        AppendParameters(ref builder, parameters);
+    }
+
+    /// <summary>
+    /// Splits the raw query into encoded name/value pairs, in the order they appear.
+    /// </summary>
+    private static List<(string Name, string Value)> ParseCanonicalParameters(string query)
+    {
         List<(string Name, string Value)> parameters = [];
 
         int scanIndex = query[0] == '?' ? 1 : 0;
@@ -39,44 +53,60 @@ internal static class UrlUtils
 
         while (scanIndex < textLength)
         {
-            int delimiter = query.IndexOf('&', scanIndex);
-            if (delimiter == -1)
-            {
-                delimiter = textLength;
-            }
-
-            int equalIndex = query.IndexOf('=', scanIndex);
-            if (equalIndex == -1 || equalIndex > delimiter)
-            {
-                equalIndex = delimiter; // No value, treat as empty
-            }
-
-            // Trim whitespace for the name
-            while (scanIndex < equalIndex && char.IsWhiteSpace(query[scanIndex]))
-            {
-                scanIndex++;
-            }
-
-            var name = UrlUtils.EncodeQueryValue(
-                UrlUtils.UnescapeString(query.AsSpan(scanIndex, equalIndex - scanIndex)));
-
-            var value = equalIndex < delimiter
-                ? UrlUtils.EncodeQueryValue(
-                    UrlUtils.UnescapeString(query.AsSpan(equalIndex + 1, delimiter - equalIndex - 1)))
-                : string.Empty;
-
-            parameters.Add((name, value));
-            scanIndex = delimiter + 1;
+            scanIndex = ParseParameter(query, scanIndex, textLength, parameters);
         }
 
-        // SigV4: parameters sorted by name, equal names by value. Sorting is done on the encoded
-        // form because that is what the signature is computed over.
-        parameters.Sort(static (left, right) =>
-        {
-            var byName = string.CompareOrdinal(left.Name, right.Name);
-            return byName != 0 ? byName : string.CompareOrdinal(left.Value, right.Value);
-        });
+        return parameters;
+    }
 
+    /// <summary>
+    /// Parses one <c>name[=value]</c> pair starting at <paramref name="scanIndex"/> and returns the
+    /// index just past its <c>&amp;</c> delimiter.
+    /// </summary>
+    private static int ParseParameter(
+        string query,
+        int scanIndex,
+        int textLength,
+        List<(string Name, string Value)> parameters)
+    {
+        int delimiter = query.IndexOf('&', scanIndex);
+        if (delimiter == -1)
+        {
+            delimiter = textLength;
+        }
+
+        int equalIndex = query.IndexOf('=', scanIndex);
+        if (equalIndex == -1 || equalIndex > delimiter)
+        {
+            equalIndex = delimiter; // No value, treat as empty
+        }
+
+        // Trim whitespace for the name
+        while (scanIndex < equalIndex && char.IsWhiteSpace(query[scanIndex]))
+        {
+            scanIndex++;
+        }
+
+        var name = EncodeQueryValue(UnescapeString(query.AsSpan(scanIndex, equalIndex - scanIndex)));
+
+        var value = equalIndex < delimiter
+            ? EncodeQueryValue(UnescapeString(query.AsSpan(equalIndex + 1, delimiter - equalIndex - 1)))
+            : string.Empty;
+
+        parameters.Add((name, value));
+        return delimiter + 1;
+    }
+
+    private static int CompareParameters((string Name, string Value) left, (string Name, string Value) right)
+    {
+        var byName = string.CompareOrdinal(left.Name, right.Name);
+        return byName != 0 ? byName : string.CompareOrdinal(left.Value, right.Value);
+    }
+
+    private static void AppendParameters(
+        scoped ref ValueStringBuilder builder,
+        List<(string Name, string Value)> parameters)
+    {
         for (var index = 0; index < parameters.Count; index++)
         {
             if (index > 0)

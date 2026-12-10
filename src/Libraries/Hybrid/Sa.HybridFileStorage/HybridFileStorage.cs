@@ -32,13 +32,12 @@ internal sealed class HybridFileStorage(
         throw new HybridFileStorageWritableException();
     }
 
-    public async Task<StorageResult> UploadAsync(
+    public Task<StorageResult> UploadAsync(
         string basket,
         UploadFileInput input,
         Stream fileStream,
         CancellationToken cancellationToken = default)
     {
-
         ArgumentNullException.ThrowIfNull(basket);
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(fileStream);
@@ -47,6 +46,15 @@ internal sealed class HybridFileStorage(
         IReadOnlyList<IFileStorage> chain = container.GetBasket(basket);
         EnsureWritable(chain);
 
+        return UploadCoreAsync(chain, input, fileStream, cancellationToken);
+    }
+
+    private async Task<StorageResult> UploadCoreAsync(
+        IReadOnlyList<IFileStorage> chain,
+        UploadFileInput input,
+        Stream fileStream,
+        CancellationToken cancellationToken)
+    {
         // Failover reuses the caller's stream. A seekable stream is rewound to the position the
         // upload started at before the next storage; a non-seekable one cannot be replayed, so a
         // storage that already started reading ends the chain instead of letting the next storage
@@ -78,13 +86,14 @@ internal sealed class HybridFileStorage(
             async (storage, e, ct) => await interceptors.ExecuteOnUploadErrorAsync(storage, e, ct).ConfigureAwait(false),
             // A non-throwing upload result is definitive: the chain stops at the first storage
             // that accepted the file (upload-first-wins).
-            static _ => false,
-            static () => throw new HybridFileStorageNoAvailableException(),
+            new StorageMissPolicy<StorageResult>(
+                static _ => false,
+                static () => throw new HybridFileStorageNoAvailableException()),
             cancellationToken
         ).ConfigureAwait(false);
     }
 
-    public async Task<bool> DownloadAsync(
+    public Task<bool> DownloadAsync(
         string fileId,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken = default)
@@ -92,6 +101,14 @@ internal sealed class HybridFileStorage(
         ArgumentNullException.ThrowIfNull(fileId);
         ArgumentNullException.ThrowIfNull(loadStream);
 
+        return DownloadCoreAsync(fileId, loadStream, cancellationToken);
+    }
+
+    private async Task<bool> DownloadCoreAsync(
+        string fileId,
+        Func<Stream, CancellationToken, Task> loadStream,
+        CancellationToken cancellationToken)
+    {
         return await ExecuteStorageOperationAsync(
             ReadCandidates(fileId),
             async (storage, ct) => await interceptors.ExecuteBeforeDownloadAsync(storage, fileId, loadStream, ct).ConfigureAwait(false),
@@ -99,13 +116,14 @@ internal sealed class HybridFileStorage(
             async (storage, result, ct) => await interceptors.ExecuteAfterDownloadAsync(storage, fileId, result, ct).ConfigureAwait(false),
             async (storage, e, ct) => await interceptors.ExecuteOnDownloadErrorAsync(storage, fileId, e, ct).ConfigureAwait(false),
             // `false` means "this storage has no such file" — the probing continues.
-            static result => !result,
-            static () => throw new HybridFileStorageNoAvailableException(),
+            new StorageMissPolicy<bool>(
+                static result => !result,
+                static () => throw new HybridFileStorageNoAvailableException()),
             cancellationToken
         ).ConfigureAwait(false);
     }
 
-    public async Task<bool> DeleteAsync(
+    public Task<bool> DeleteAsync(
         string fileId,
         CancellationToken cancellationToken = default)
     {
@@ -123,24 +141,40 @@ internal sealed class HybridFileStorage(
             throw new HybridFileStorageWritableException();
         }
 
+        return DeleteCoreAsync(candidates, fileId, cancellationToken);
+    }
+
+    private async Task<bool> DeleteCoreAsync(
+        IReadOnlyList<IFileStorage> candidates,
+        string fileId,
+        CancellationToken cancellationToken)
+    {
         return await ExecuteStorageOperationAsync(
             candidates.Where(static c => !c.IsReadOnly),
             async (storage, ct) => await interceptors.ExecuteBeforeDeleteAsync(storage, fileId, ct).ConfigureAwait(false),
             async (storage, ct) => await storage.DeleteAsync(fileId, ct).ConfigureAwait(false),
             async (storage, result, ct) => await interceptors.ExecuteAfterDeleteAsync(storage, fileId, result, ct).ConfigureAwait(false),
             async (storage, e, ct) => await interceptors.ExecuteOnDeleteErrorAsync(storage, fileId, e, ct).ConfigureAwait(false),
-            static result => !result,
-            static () => throw new HybridFileStorageNoAvailableException(),
+            new StorageMissPolicy<bool>(
+                static result => !result,
+                static () => throw new HybridFileStorageNoAvailableException()),
             cancellationToken
         ).ConfigureAwait(false);
     }
 
-    public async Task<FileMetadata?> GetMetadataAsync(
+    public Task<FileMetadata?> GetMetadataAsync(
         string fileId,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(fileId);
 
+        return GetMetadataCoreAsync(fileId, cancellationToken);
+    }
+
+    private async Task<FileMetadata?> GetMetadataCoreAsync(
+        string fileId,
+        CancellationToken cancellationToken)
+    {
         // The same probing as download: `null` means "not here" and the chain keeps going
         // inside the storage type. A lookup has no availability requirement, so zero candidates
         // is a plain `null` rather than an exception.
@@ -150,8 +184,9 @@ internal sealed class HybridFileStorage(
             (storage, ct) => storage.GetMetadataAsync(fileId, ct),
             static (_, _, _) => Task.CompletedTask,
             static (_, _, _) => Task.CompletedTask,
-            static metadata => metadata is null,
-            static () => (FileMetadata?)null,
+            new StorageMissPolicy<FileMetadata?>(
+                static metadata => metadata is null,
+                static () => (FileMetadata?)null),
             cancellationToken
         ).ConfigureAwait(false);
     }
@@ -182,16 +217,16 @@ internal sealed class HybridFileStorage(
     /// </summary>
     /// <remarks>
     /// An interceptor veto (<paramref name="beforeOperation"/> returning <c>false</c>) skips the
-    /// storage without voting. A not-found answer (<paramref name="isNotFound"/>) does not end the
-    /// operation: the probing continues with the next storage of the same <see cref="IFileStorage.StorageType"/>,
-    /// and the first storage of a different type ends it — the not-found answer is then returned
-    /// as is, without an exception. An exception is failover fuel: the next storage is tried
-    /// whatever its type, and the error is handed to <paramref name="onError"/>; if no storage
-    /// produced an answer at all, the collected errors are thrown as
-    /// <see cref="HybridFileStorageAggregateException"/>. Caller cancellation is the one exception
-    /// that is not fuel: it is rethrown as-is, because the remaining storages would only repeat it.
-    /// No candidates and no errors reach
-    /// <paramref name="onUnavailable"/>: the operations throw
+    /// storage without voting. A not-found answer (<see cref="StorageMissPolicy{T}.IsNotFound"/>)
+    /// does not end the operation: the probing continues with the next storage of the same
+    /// <see cref="IFileStorage.StorageType"/>, and the first storage of a different type ends it —
+    /// the not-found answer is then returned as is, without an exception. An exception is failover
+    /// fuel: the next storage is tried whatever its type, and the error is handed to
+    /// <paramref name="onError"/>; if no storage produced an answer at all, the collected errors
+    /// are thrown as <see cref="HybridFileStorageAggregateException"/>. Caller cancellation is the
+    /// one exception that is not fuel: it is rethrown as-is, because the remaining storages would
+    /// only repeat it. No candidates and no errors reach
+    /// <see cref="StorageMissPolicy{T}.OnUnavailable"/>: the operations throw
     /// <see cref="HybridFileStorageNoAvailableException"/>, the lookup returns its not-found value.
     /// </remarks>
     private static async Task<T> ExecuteStorageOperationAsync<T>(
@@ -200,8 +235,7 @@ internal sealed class HybridFileStorage(
         Func<IFileStorage, CancellationToken, Task<T>> operation,
         Func<IFileStorage, T, CancellationToken, Task> afterOperation,
         Func<IFileStorage, Exception, CancellationToken, Task> onError,
-        Func<T, bool> isNotFound,
-        Func<T> onUnavailable,
+        StorageMissPolicy<T> missPolicy,
         CancellationToken cancellationToken)
     {
         var exceptions = new List<Exception>();
@@ -225,7 +259,7 @@ internal sealed class HybridFileStorage(
                 var result = await operation(storage, cancellationToken).ConfigureAwait(false);
                 await afterOperation(storage, result, cancellationToken).ConfigureAwait(false);
 
-                if (!isNotFound(result))
+                if (!missPolicy.IsNotFound(result))
                 {
                     return result;
                 }
@@ -259,6 +293,17 @@ internal sealed class HybridFileStorage(
             throw new HybridFileStorageAggregateException(exceptions);
         }
 
-        return onUnavailable();
+        return missPolicy.OnUnavailable();
     }
+
+    /// <summary>
+    /// How an operation reads an answer from a storage: whether that answer means "not here"
+    /// (the chain keeps probing inside the same storage type), and what to return when no storage
+    /// answered at all. Bundled so the failover loop stays within the parameter budget.
+    /// </summary>
+    /// <param name="IsNotFound">Classifies one storage answer as "this storage does not have it".</param>
+    /// <param name="OnUnavailable">Produces the result when the chain is exhausted without an answer.</param>
+    private readonly record struct StorageMissPolicy<T>(
+        Func<T, bool> IsNotFound,
+        Func<T> OnUnavailable);
 }

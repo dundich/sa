@@ -65,17 +65,27 @@ public sealed class InMemoryFileStorage(
     /// <param name="fileStream">The content to store.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The stored file identity.</returns>
-    public async Task<StorageResult> UploadAsync(
+    public Task<StorageResult> UploadAsync(
         UploadFileInput metadata,
         Stream fileStream,
         CancellationToken cancellationToken)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(fileStream);
         EnsureWritable();
 
         metadata.Validate();
 
+        return UploadCoreAsync(metadata, fileStream, cancellationToken);
+    }
+
+    private async Task<StorageResult> UploadCoreAsync(
+        UploadFileInput metadata,
+        Stream fileStream,
+        CancellationToken cancellationToken)
+    {
         using var memoryStream = new MemoryStream();
         await fileStream.CopyToAsync(memoryStream, cancellationToken)
             .ConfigureAwait(false);
@@ -122,17 +132,27 @@ public sealed class InMemoryFileStorage(
     }
 
     /// <inheritdoc />
-    public async Task<bool> DownloadAsync(
+    public Task<bool> DownloadAsync(
         string fileId,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(fileId);
         ArgumentNullException.ThrowIfNull(loadStream);
 
         if (!CanProcess(fileId))
-            return false;
+            return Task.FromResult(false);
 
+        return DownloadCoreAsync(fileId, loadStream, cancellationToken);
+    }
+
+    private async Task<bool> DownloadCoreAsync(
+        string fileId,
+        Func<Stream, CancellationToken, Task> loadStream,
+        CancellationToken cancellationToken)
+    {
         if (_storage.TryGetValue(fileId, out var fileData))
         {
             using var memoryStream = new MemoryStream(fileData);

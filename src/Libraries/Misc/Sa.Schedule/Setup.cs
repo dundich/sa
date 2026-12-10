@@ -165,11 +165,7 @@ public static class Setup
         // registrations (core services and jobs) behind in the collection.
         int serviceCount = services.Count;
 
-        var markerExists = scheduleKey is null
-            ? services.Any(d => d.ServiceType == typeof(ScheduleOptionsConfigurationMarker))
-            : services.Any(d =>
-                d.ServiceType == typeof(ScheduleOptionsConfigurationMarker)
-                && Equals(d.ServiceKey, scheduleKey));
+        bool markerExists = HasConfigurationMarker(services, scheduleKey);
 
         // Registered before `configure` so a caller can Replace any of them from inside the
         // callback — TryAdd would not undo a later Add, and Replace needs a prior registration.
@@ -199,16 +195,47 @@ public static class Setup
             // registrations, jobs and any services the configure callback registered.
             // Leaving them behind would make the container differ from what the caller
             // sees, and a later job-only call would silently inherit them.
-            while (services.Count > serviceCount)
-            {
-                services.RemoveAt(services.Count - 1);
-            }
+            RollbackRegistrations(services, serviceCount);
 
             throw SecondConfiguringCall(scheduleKey);
         }
 
         // The options pipeline, in the house order: raw values (section binding) → the caller's
         // Configure/PostConfigure → validation.
+        AddOptionsPipeline(services, optionsBuilder, builder, sectionPath);
+
+        AddConfigurationMarker(services, scheduleKey, builder, sectionPath);
+
+        return services;
+    }
+
+    /// <summary>
+    /// Reports whether a *configuring* call already ran for this schedule — the unkeyed
+    /// sentinel for the default schedule, one under <paramref name="scheduleKey"/> for a named
+    /// one — so a second one is rejected instead of stacking two Configure callbacks.
+    /// </summary>
+    private static bool HasConfigurationMarker(IServiceCollection services, string? scheduleKey)
+    {
+        if (scheduleKey is null)
+        {
+            return services.Any(d => d.ServiceType == typeof(ScheduleOptionsConfigurationMarker));
+        }
+
+        return services.Any(d =>
+            d.ServiceType == typeof(ScheduleOptionsConfigurationMarker)
+            && Equals(d.ServiceKey, scheduleKey));
+    }
+
+    /// <summary>
+    /// Applies the options pipeline for one schedule: section binding, the validator and the
+    /// caller's replayed <c>Options(...)</c> actions.
+    /// </summary>
+    private static void AddOptionsPipeline(
+        IServiceCollection services,
+        OptionsBuilder<ScheduleOptions> optionsBuilder,
+        ScheduleBuilder? builder,
+        string? sectionPath)
+    {
         if (sectionPath is not null)
         {
             optionsBuilder.BindConfiguration(sectionPath);
@@ -233,20 +260,43 @@ public static class Setup
                 settingsAction(optionsBuilder);
             }
         }
+    }
 
-        if (sectionPath is not null || builder is { SettingsActions.Count: > 0 })
+    /// <summary>
+    /// Records a configuring call for this schedule. Job-only calls — the way downstream
+    /// libraries contribute jobs — neither check nor create the sentinel.
+    /// </summary>
+    private static void AddConfigurationMarker(
+        IServiceCollection services,
+        string? scheduleKey,
+        ScheduleBuilder? builder,
+        string? sectionPath)
+    {
+        if (sectionPath is null && builder is not { SettingsActions.Count: > 0 })
         {
-            if (scheduleKey is null)
-            {
-                services.TryAddSingleton(new ScheduleOptionsConfigurationMarker());
-            }
-            else
-            {
-                services.TryAddKeyedSingleton(scheduleKey, new ScheduleOptionsConfigurationMarker());
-            }
+            return;
         }
 
-        return services;
+        if (scheduleKey is null)
+        {
+            services.TryAddSingleton(new ScheduleOptionsConfigurationMarker());
+        }
+        else
+        {
+            services.TryAddKeyedSingleton(scheduleKey, new ScheduleOptionsConfigurationMarker());
+        }
+    }
+
+    /// <summary>
+    /// Removes everything a rejected call appended, newest first, so the collection is exactly as
+    /// it was before the call.
+    /// </summary>
+    private static void RollbackRegistrations(IServiceCollection services, int serviceCount)
+    {
+        while (services.Count > serviceCount)
+        {
+            services.RemoveAt(services.Count - 1);
+        }
     }
 
     private static InvalidOperationException SecondConfiguringCall(string? scheduleKey) => new(

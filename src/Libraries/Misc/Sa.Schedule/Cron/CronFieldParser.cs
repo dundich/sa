@@ -31,11 +31,7 @@ internal static class CronFieldParser
 
         if (token == "*")
         {
-            int min = FieldMin[(int)kind];
-            int max = FieldMax[(int)kind];
-
-            for (int value = min; value <= max; value++)
-                acc.Values.Add(value);
+            AddFullRange(kind, acc);
         }
         else if (token.Contains(','))
         {
@@ -90,41 +86,56 @@ internal static class CronFieldParser
             if (part.Length == 0)
                 throw new CronParseException($"Empty value in list '{token}' for {name}.", name, element);
 
-            // A list element may be any single field shape, not just a plain
-            // number — standard cron allows steps ("0,*/15", "1-5/10", "5/10"),
-            // ranges ("0-4,8-12") and "*" inside a list too. Each of those is
-            // parsed exactly like it would be as a whole field.
-            if (part.Contains('/'))
-            {
-                ParseStep(part, kind, name, acc);
-                continue;
-            }
-
-            if (part == "*")
-            {
-                for (int v = FieldMin[(int)kind]; v <= FieldMax[(int)kind]; v++)
-                    acc.Values.Add(v);
-                continue;
-            }
-
-            if (TryParseValue(part, kind, name, out int value))
-            {
-                acc.Values.Add(value);
-                continue;
-            }
-
-            // "L-3"-style specials look like ranges, so specials are probed first.
-            if (TryParseSpecial(part, kind, name, acc))
-                continue;
-
-            if (part.Contains('-'))
-            {
-                ParseRange(part, kind, name, acc);
-                continue;
-            }
-
-            throw new CronParseException($"Invalid value '{part}' in list for {name}.", name, part);
+            ParseListElement(part, kind, name, acc);
         }
+    }
+
+    /// <summary>
+    /// Parses one element of a list. A list element may be any single field shape, not just a
+    /// plain number — standard cron allows steps ("1-5/10", "5/10"), ranges ("0-4,8-12") and a
+    /// bare "*" inside a list too. Each of those is parsed exactly like it would be as a whole
+    /// field.
+    /// </summary>
+    private static void ParseListElement(string part, CronFieldKind kind, string name, Accumulator acc)
+    {
+        if (part.Contains('/'))
+        {
+            ParseStep(part, kind, name, acc);
+            return;
+        }
+
+        if (part == "*")
+        {
+            AddFullRange(kind, acc);
+            return;
+        }
+
+        if (TryParseValue(part, kind, name, out int value))
+        {
+            acc.Values.Add(value);
+            return;
+        }
+
+        // "L-3"-style specials look like ranges, so specials are probed first.
+        if (TryParseSpecial(part, kind, name, acc))
+            return;
+
+        if (part.Contains('-'))
+        {
+            ParseRange(part, kind, name, acc);
+            return;
+        }
+
+        throw new CronParseException($"Invalid value '{part}' in list for {name}.", name, part);
+    }
+
+    /// <summary>
+    /// Adds every value of the field's range — the expansion of a "*" element.
+    /// </summary>
+    private static void AddFullRange(CronFieldKind kind, Accumulator acc)
+    {
+        for (int value = FieldMin[(int)kind]; value <= FieldMax[(int)kind]; value++)
+            acc.Values.Add(value);
     }
 
     private static void ParseStep(string token, CronFieldKind kind, string name, Accumulator acc)
@@ -213,75 +224,86 @@ internal static class CronFieldParser
     /// day of week supports "dL" (last such weekday of the month). Returns false when the token
     /// is not a special, and throws when it looks like one but is malformed.
     /// </summary>
-#pragma warning disable S3776
     private static bool TryParseSpecial(string token, CronFieldKind kind, string name, Accumulator acc)
-#pragma warning restore S3776
     {
         if (kind == CronFieldKind.DayOfMonth)
-        {
-            if (token == "L")
-            {
-                acc.LastDay = true;
-                return true;
-            }
-
-            if (token == "LW")
-            {
-                acc.LastWeekday = true;
-                return true;
-            }
-
-            if (token.StartsWith("L-", StringComparison.Ordinal))
-            {
-                string offsetToken = token[2..];
-                if (!TryParseNumber(offsetToken, out int offset))
-                    throw new CronParseException($"Invalid last-day offset '{offsetToken}' for {name}.", name, token);
-
-                if (offset > CronLimits.MaxLastDayOffset)
-                {
-                    throw new CronParseException(
-                        $"Last-day offset must be between 0 and {CronLimits.MaxLastDayOffset} for {name}.", name, token);
-                }
-
-                // "L-0" is the same day as "L".
-                if (offset == 0) acc.LastDay = true;
-                else acc.LastDayOffsets.Add(offset);
-
-                return true;
-            }
-
-            if (token.EndsWith('W'))
-            {
-                string dayToken = token[..^1];
-                if (!TryParseNumber(dayToken, out int day))
-                {
-                    throw new CronParseException(
-                        $"The 'W' special needs a single day of month, for example '15W', but got '{token}'.", name, token);
-                }
-
-                acc.NearestWeekdays.Add(
-                    ValidateRange(day, CronLimits.DayOfMonthMin, CronLimits.DayOfMonthMax, name, token));
-                return true;
-            }
-
-            return false;
-        }
+            return TryParseDayOfMonthSpecial(token, name, acc);
 
         if (kind == CronFieldKind.DayOfWeek && token.Length > 1 && token.EndsWith('L'))
+            return TryParseDayOfWeekSpecial(token, name, acc);
+
+        return false;
+    }
+
+    /// <summary>
+    /// Parses a day-of-month special: "L", "LW", "L-n" or "dW". Returns false when the token is
+    /// none of them.
+    /// </summary>
+    private static bool TryParseDayOfMonthSpecial(string token, string name, Accumulator acc)
+    {
+        if (token == "L")
+        {
+            acc.LastDay = true;
+            return true;
+        }
+
+        if (token == "LW")
+        {
+            acc.LastWeekday = true;
+            return true;
+        }
+
+        if (token.StartsWith("L-", StringComparison.Ordinal))
+        {
+            string offsetToken = token[2..];
+            if (!TryParseNumber(offsetToken, out int offset))
+                throw new CronParseException($"Invalid last-day offset '{offsetToken}' for {name}.", name, token);
+
+            if (offset > CronLimits.MaxLastDayOffset)
+            {
+                throw new CronParseException(
+                    $"Last-day offset must be between 0 and {CronLimits.MaxLastDayOffset} for {name}.", name, token);
+            }
+
+            // "L-0" is the same day as "L".
+            if (offset == 0) acc.LastDay = true;
+            else acc.LastDayOffsets.Add(offset);
+
+            return true;
+        }
+
+        if (token.EndsWith('W'))
         {
             string dayToken = token[..^1];
             if (!TryParseNumber(dayToken, out int day))
             {
                 throw new CronParseException(
-                    $"Invalid last-day-of-week value '{dayToken}' for {name}.", name, token);
+                    $"The 'W' special needs a single day of month, for example '15W', but got '{token}'.", name, token);
             }
 
-            acc.LastWeekdaysOfMonth.Add(
-                ValidateRange(day, CronLimits.DayOfWeekMin, CronLimits.DayOfWeekMax, name, token));
+            acc.NearestWeekdays.Add(
+                ValidateRange(day, CronLimits.DayOfMonthMin, CronLimits.DayOfMonthMax, name, token));
             return true;
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Parses a day-of-week special ("dL"): the last such weekday of the month.
+    /// </summary>
+    private static bool TryParseDayOfWeekSpecial(string token, string name, Accumulator acc)
+    {
+        string dayToken = token[..^1];
+        if (!TryParseNumber(dayToken, out int day))
+        {
+            throw new CronParseException(
+                $"Invalid last-day-of-week value '{dayToken}' for {name}.", name, token);
+        }
+
+        acc.LastWeekdaysOfMonth.Add(
+            ValidateRange(day, CronLimits.DayOfWeekMin, CronLimits.DayOfWeekMax, name, token));
+        return true;
     }
 
     private static bool ContainsSpecial(string token) => token.Contains('L') || token.Contains('W');

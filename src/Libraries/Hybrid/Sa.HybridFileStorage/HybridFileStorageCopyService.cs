@@ -12,7 +12,7 @@ namespace Sa.HybridFileStorage;
 /// </remarks>
 internal static class HybridFileStorageCopyService
 {
-    public static async Task<StorageResult> CopyFromFileAsync(
+    public static Task<StorageResult> CopyFromFileAsync(
         IHybridFileStorage storage,
         string filePath,
         string basket,
@@ -20,11 +20,25 @@ internal static class HybridFileStorageCopyService
         int bufferSize,
         CancellationToken ct)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task. Opening the file
+        // stays in the core: its IOException surfaces through the task exactly as before.
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(filePath);
         ArgumentNullException.ThrowIfNull(basket);
         ArgumentNullException.ThrowIfNull(input);
 
+        return CopyFromFileCoreAsync(storage, filePath, basket, input, bufferSize, ct);
+    }
+
+    private static async Task<StorageResult> CopyFromFileCoreAsync(
+        IHybridFileStorage storage,
+        string filePath,
+        string basket,
+        UploadFileInput input,
+        int bufferSize,
+        CancellationToken ct)
+    {
         await using var fs = new FileStream(filePath, new FileStreamOptions
         {
             Mode = FileMode.Open,
@@ -42,17 +56,29 @@ internal static class HybridFileStorageCopyService
             .ConfigureAwait(false);
     }
 
-    public static async Task<StorageResult> CopyToBasketAsync(
+    public static Task<StorageResult> CopyToBasketAsync(
         IHybridFileStorage storage,
         string fileId,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
         CancellationToken ct)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(fileId);
         ArgumentNullException.ThrowIfNull(basket);
 
+        return CopyToBasketCoreAsync(storage, fileId, basket, configure, ct);
+    }
+
+    private static async Task<StorageResult> CopyToBasketCoreAsync(
+        IHybridFileStorage storage,
+        string fileId,
+        string basket,
+        Func<FileMetadata, UploadFileInput>? configure,
+        CancellationToken ct)
+    {
         var metadata = await storage.GetMetadataAsync(fileId, ct)
             .ConfigureAwait(false);
 

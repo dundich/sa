@@ -92,7 +92,7 @@ internal sealed partial class TempFolder : ITempFolder
     }
 
     /// <inheritdoc />
-    public async ValueTask<(string RelativePath, string AbsolutePath)> WriteAsync(
+    public ValueTask<(string RelativePath, string AbsolutePath)> WriteAsync(
         Stream source, string path, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -104,6 +104,12 @@ internal sealed partial class TempFolder : ITempFolder
             throw new ArgumentException("A file path relative to the root is required.", nameof(path));
         }
 
+        return WriteInActivityAsync(source, path, cancellationToken);
+    }
+
+    private async ValueTask<(string RelativePath, string AbsolutePath)> WriteInActivityAsync(
+        Stream source, string path, CancellationToken cancellationToken)
+    {
         // The whole write is one activity: no cleanup pass can run between the parent creation
         // and the last byte (a running one is cancelled by this very entry).
         using var lease = await _cleanupGate.EnterActivityAsync(cancellationToken).ConfigureAwait(false);
@@ -112,7 +118,7 @@ internal sealed partial class TempFolder : ITempFolder
     }
 
     /// <inheritdoc />
-    public async ValueTask<(string RelativePath, string AbsolutePath)> CopyFileAsync(
+    public ValueTask<(string RelativePath, string AbsolutePath)> CopyFileAsync(
         string sourcePath, string? subfolder = null, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -138,6 +144,12 @@ internal sealed partial class TempFolder : ITempFolder
                 $"Source file name '{fileName}' contains characters not allowed inside the temp folder.");
         }
 
+        return CopyInActivityAsync(sourcePath, fileName, subfolder, cancellationToken);
+    }
+
+    private async ValueTask<(string RelativePath, string AbsolutePath)> CopyInActivityAsync(
+        string sourcePath, string fileName, string? subfolder, CancellationToken cancellationToken)
+    {
         // Source file name validated; from here on everything — directory creation, the
         // overwrite policy check, opening the source and the copy itself — is one activity
         // against the cleanup pass (see WriteAsync).
@@ -177,7 +189,7 @@ internal sealed partial class TempFolder : ITempFolder
     }
 
     /// <inheritdoc />
-    public async Task<bool> ReadAsync(
+    public Task<bool> ReadAsync(
         string path,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken = default)
@@ -205,6 +217,12 @@ internal sealed partial class TempFolder : ITempFolder
         // a file outside it: reading through a link is a containment escape like any other.
         PathGuard.AssertNoSymlinkComponents(RootPath, full);
 
+        return ReadFileAsync(full, loadStream, cancellationToken);
+    }
+
+    private async Task<bool> ReadFileAsync(
+        string full, Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken)
+    {
         // The whole read is one activity: no cleanup pass can run between the existence check
         // and the end of the callback (a running one is cancelled by this very entry), so the
         // file is never deleted under the open stream.
@@ -246,7 +264,7 @@ internal sealed partial class TempFolder : ITempFolder
     }
 
     /// <inheritdoc />
-    public async Task<bool> DeleteFileAsync(string path, CancellationToken cancellationToken = default)
+    public Task<bool> DeleteFileAsync(string path, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         ThrowIfReadOnly(nameof(DeleteFileAsync));
@@ -272,6 +290,11 @@ internal sealed partial class TempFolder : ITempFolder
         // the root — the same vector WriteAsync and CopyFileAsync already refuse.
         PathGuard.AssertNoSymlinkComponents(RootPath, full);
 
+        return DeleteFileInActivityAsync(full, cancellationToken);
+    }
+
+    private async Task<bool> DeleteFileInActivityAsync(string full, CancellationToken cancellationToken)
+    {
         // The whole delete is one activity: no cleanup pass can run between the existence check
         // and the last attempt (a running one is cancelled by this very entry), so the pass can
         // neither take the folder's contents mid-delete nor be taken by surprise.
@@ -324,11 +347,11 @@ internal sealed partial class TempFolder : ITempFolder
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<string> EnumerateFilesAsync(
+    public IAsyncEnumerable<string> EnumerateFilesAsync(
         string pattern,
         string? subfolder = null,
         bool recursive = false,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
 
@@ -349,6 +372,15 @@ internal sealed partial class TempFolder : ITempFolder
         // yielding nothing would hide the escape instead of rejecting it.
         PathGuard.AssertNoSymlinkComponents(RootPath, directory);
 
+        return EnumerateFilesCoreAsync(directory, pattern, recursive, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<string> EnumerateFilesCoreAsync(
+        string directory,
+        string pattern,
+        bool recursive,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         if (!Directory.Exists(directory))
         {
             yield break;
@@ -388,32 +420,7 @@ internal sealed partial class TempFolder : ITempFolder
             return 0;
         }
 
-        if (ShouldTrackVolume())
-        {
-            // Cheap pre-check: when activity is in flight the pass below cannot start anyway, so
-            // a full tree walk would be pure waste. A measurement is reporting only, so it does
-            // not depend on the pass.
-            if (_cleanupGate.IsBusy)
-            {
-                Log.VolumeScanSkippedBusy(_logger, Name);
-            }
-            else
-            {
-                try
-                {
-                    await _volumeScanner.ScanAsync(_options, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    // Age-based cleanup does not depend on the measurement — never lose the pass to it.
-                    Log.VolumeScanBeforeCleanupFailed(_logger, ex, Name);
-                }
-            }
-        }
+        await ScanVolumeBeforeCleanupAsync(cancellationToken).ConfigureAwait(false);
 
         // Deliberately *after* the scan: the measurement only reports and deletes nothing, so a
         // disabled cleanup must not switch volume tracking off (with the default
@@ -436,28 +443,59 @@ internal sealed partial class TempFolder : ITempFolder
             return 0;
         }
 
-        var deleted = 0;
-        var skipped = 0;
-        IReadOnlyList<string> candidates = [];
+        return await DeleteCandidatesAsync(pass, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the pre-cleanup volume measurement when tracking is on. Reporting only: a busy
+    /// instance skips the walk, and a failed measurement never loses the cleanup pass.
+    /// </summary>
+    private async ValueTask ScanVolumeBeforeCleanupAsync(CancellationToken cancellationToken)
+    {
+        if (!ShouldTrackVolume())
+        {
+            return;
+        }
+
+        // Cheap pre-check: when activity is in flight the pass below cannot start anyway, so
+        // a full tree walk would be pure waste. A measurement is reporting only, so it does
+        // not depend on the pass.
+        if (_cleanupGate.IsBusy)
+        {
+            Log.VolumeScanSkippedBusy(_logger, Name);
+            return;
+        }
 
         try
         {
-            try
+            await _volumeScanner.ScanAsync(_options, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Age-based cleanup does not depend on the measurement — never lose the pass to it.
+            Log.VolumeScanBeforeCleanupFailed(_logger, ex, Name);
+        }
+    }
+
+    /// <summary>
+    /// Deletes one pass's candidates under <paramref name="pass"/>, honouring the per-pass budget
+    /// and reporting the outcome. An arriving activity ends the pass by cancellation and returns
+    /// the partial count.
+    /// </summary>
+    private async ValueTask<int> DeleteCandidatesAsync(
+        CleanupGate.CleanupLease pass, CancellationToken cancellationToken)
+    {
+        var deleted = 0;
+        var skipped = 0;
+
+        try
+        {
+            if (!TrySelectCandidates(out var candidates))
             {
-                candidates = _cleanupStrategy.SelectForDeletion(new CleanupContext
-                {
-                    RootPath = RootPath,
-                    Options = _options,
-                    TimeProvider = _timeProvider,
-                });
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                Log.CleanupStrategyFailed(_logger, ex, Name);
                 return 0;
             }
 
@@ -467,34 +505,20 @@ internal sealed partial class TempFolder : ITempFolder
 
             foreach (var path in candidates.Take(budget))
             {
-                // Caller cancellation and an arriving write both land here: the pass stops
-                // before its next deletion rather than racing the operation.
-                pass.Token.ThrowIfCancellationRequested();
+                var outcome = await DeleteCandidateAsync(path, pass.Token).ConfigureAwait(false);
 
-                if (!PathGuard.IsInside(RootPath, path))
-                {
-                    Log.CleanupPathOutsideRoot(_logger, Name, path);
-                    continue;
-                }
-
-                if (_debouncer.HasPendingWithin(path))
-                {
-                    // The subtree was just written to and its debounced activity markers have
-                    // not landed yet — deleting now would take the fresh file with it. The next
-                    // pass sees the refreshed markers (or retries once they land).
-                    skipped++;
-                    continue;
-                }
-
-                if (await TryDeleteAsync(path, pass.Token).ConfigureAwait(false))
+                if (outcome == CandidateOutcome.Deleted)
                 {
                     deleted++;
-
-                    // A nested candidate's deletion leaves the top-level folder's stamp (the cache
-                    // key) untouched — invalidate so the next scan reports the real total.
-                    _volumeScanner.Invalidate(path);
+                }
+                else if (outcome == CandidateOutcome.Skipped)
+                {
+                    skipped++;
                 }
             }
+
+            LogCleanupResult(deleted, skipped, candidates.Count);
+            return deleted;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -502,21 +526,87 @@ internal sealed partial class TempFolder : ITempFolder
             Log.CleanupInterrupted(_logger, Name, deleted, skipped);
             return deleted;
         }
+    }
 
+    /// <summary>
+    /// Asks the strategy for this pass's candidates. A failing strategy is logged and reported as
+    /// <see langword="false"/> (the pass is skipped); cancellation is the caller's and propagates.
+    /// </summary>
+    private bool TrySelectCandidates(out IReadOnlyList<string> candidates)
+    {
+        try
+        {
+            candidates = _cleanupStrategy.SelectForDeletion(new CleanupContext
+            {
+                RootPath = RootPath,
+                Options = _options,
+                TimeProvider = _timeProvider,
+            });
+
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Log.CleanupStrategyFailed(_logger, ex, Name);
+            candidates = [];
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Applies the per-candidate guards — root containment, a not-yet-landed activity marker — and
+    /// deletes the folder, reporting what the pass should count.
+    /// </summary>
+    private async ValueTask<CandidateOutcome> DeleteCandidateAsync(
+        string path, CancellationToken passToken)
+    {
+        // Caller cancellation and an arriving write both land here: the pass stops
+        // before its next deletion rather than racing the operation.
+        passToken.ThrowIfCancellationRequested();
+
+        if (!PathGuard.IsInside(RootPath, path))
+        {
+            Log.CleanupPathOutsideRoot(_logger, Name, path);
+            return CandidateOutcome.Ignored;
+        }
+
+        if (_debouncer.HasPendingWithin(path))
+        {
+            // The subtree was just written to and its debounced activity markers have
+            // not landed yet — deleting now would take the fresh file with it. The next
+            // pass sees the refreshed markers (or retries once they land).
+            return CandidateOutcome.Skipped;
+        }
+
+        if (!await TryDeleteAsync(path, passToken).ConfigureAwait(false))
+        {
+            return CandidateOutcome.Ignored;
+        }
+
+        // A nested candidate's deletion leaves the top-level folder's stamp (the cache
+        // key) untouched — invalidate so the next scan reports the real total.
+        _volumeScanner.Invalidate(path);
+        return CandidateOutcome.Deleted;
+    }
+
+    private void LogCleanupResult(int deleted, int skipped, int candidates)
+    {
         if (skipped > 0)
         {
-            Log.CleanupDeletedSome(_logger, Name, deleted, candidates.Count, RootPath, skipped);
+            Log.CleanupDeletedSome(_logger, Name, deleted, candidates, RootPath, skipped);
         }
         else if (deleted > 0)
         {
-            Log.CleanupDeleted(_logger, Name, deleted, candidates.Count, RootPath);
+            Log.CleanupDeleted(_logger, Name, deleted, candidates, RootPath);
         }
         else
         {
-            Log.CleanupNothing(_logger, Name, candidates.Count, RootPath);
+            Log.CleanupNothing(_logger, Name, candidates, RootPath);
         }
-
-        return deleted;
     }
 
     /// <inheritdoc />
@@ -525,26 +615,53 @@ internal sealed partial class TempFolder : ITempFolder
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!Directory.Exists(RootPath))
-        {
-            if (_options.ReadOnly)
-            {
-                throw new InvalidOperationException(
-                    $"Temp folder '{Name}' root '{RootPath}' does not exist and cannot be created: the instance is read-only.");
-            }
+        EnsureRootExists();
+        VerifyRootIsListable();
 
-            try
-            {
-                Directory.CreateDirectory(RootPath);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                throw new InvalidOperationException(
-                    $"Temp folder '{Name}': cannot create root '{RootPath}'.", ex);
-            }
+        if (_options.ReadOnly)
+        {
+            // Read-only: no write / create / delete probes — the instance must not mutate anything.
+            Log.ReadOnlyRootVerified(_logger, Name, RootPath);
+            return ValueTask.CompletedTask;
         }
 
-        // Read check (both modes): the root must be listable.
+        ProbeWritableRoot();
+
+        Log.RootVerified(_logger, Name, RootPath);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Creates the root when it is missing — read-write instances only: a read-only instance
+    /// refuses instead of mutating the filesystem.
+    /// </summary>
+    private void EnsureRootExists()
+    {
+        if (Directory.Exists(RootPath))
+        {
+            return;
+        }
+
+        if (_options.ReadOnly)
+        {
+            throw new InvalidOperationException(
+                $"Temp folder '{Name}' root '{RootPath}' does not exist and cannot be created: the instance is read-only.");
+        }
+
+        try
+        {
+            Directory.CreateDirectory(RootPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                $"Temp folder '{Name}': cannot create root '{RootPath}'.", ex);
+        }
+    }
+
+    /// <summary>Read check (both modes): the root must be listable.</summary>
+    private void VerifyRootIsListable()
+    {
         try
         {
             foreach (var _ in Directory.EnumerateFileSystemEntries(RootPath))
@@ -557,15 +674,13 @@ internal sealed partial class TempFolder : ITempFolder
             throw new InvalidOperationException(
                 $"Temp folder '{Name}': root '{RootPath}' cannot be listed (read access failed).", ex);
         }
+    }
 
-        if (_options.ReadOnly)
-        {
-            // Read-only: no write / create / delete probes — the instance must not mutate anything.
-            Log.ReadOnlyRootVerified(_logger, Name, RootPath);
-            return ValueTask.CompletedTask;
-        }
-
-        // Write / create / delete probe: a throwaway file and folder, removed on the way out.
+    /// <summary>
+    /// Write / create / delete probe: a throwaway file and folder, removed again on the way out.
+    /// </summary>
+    private void ProbeWritableRoot()
+    {
         var probeFolder = Path.Combine(RootPath, $".sa_probe_{Guid.CreateVersion7():N}");
         var probeFile = Path.Combine(probeFolder, "probe.tmp");
 
@@ -584,23 +699,25 @@ internal sealed partial class TempFolder : ITempFolder
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Best effort: a failed probe must not leave debris behind.
-            try
-            {
-                if (File.Exists(probeFile)) File.Delete(probeFile);
-                if (Directory.Exists(probeFolder)) Directory.Delete(probeFolder);
-            }
-            catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
-            {
-                Log.ProbeCleanupFailed(_logger, cleanupEx, Name);
-            }
+            RemoveProbeBestEffort(probeFile, probeFolder);
 
             throw new InvalidOperationException(
                 $"Temp folder '{Name}': root '{RootPath}' failed the write/create/delete access probe.", ex);
         }
+    }
 
-        Log.RootVerified(_logger, Name, RootPath);
-        return ValueTask.CompletedTask;
+    /// <summary>Best effort: a failed probe must not leave debris behind.</summary>
+    private void RemoveProbeBestEffort(string probeFile, string probeFolder)
+    {
+        try
+        {
+            if (File.Exists(probeFile)) File.Delete(probeFile);
+            if (Directory.Exists(probeFolder)) Directory.Delete(probeFolder);
+        }
+        catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
+        {
+            Log.ProbeCleanupFailed(_logger, cleanupEx, Name);
+        }
     }
 
     /// <summary>
@@ -822,6 +939,19 @@ internal sealed partial class TempFolder : ITempFolder
         _debouncer.Dispose();
         _cleanupGate.Dispose();
         _volumeScanner.Dispose();
+    }
+
+    /// <summary>How one cleanup pass treated a strategy candidate.</summary>
+    private enum CandidateOutcome
+    {
+        /// <summary>Not counted as deleted, nor as a just-written skip (outside the root, or failed/vanished).</summary>
+        Ignored,
+
+        /// <summary>Deferred: the folder's debounced activity markers have not landed yet.</summary>
+        Skipped,
+
+        /// <summary>Deleted by this pass.</summary>
+        Deleted,
     }
 
     private static partial class Log

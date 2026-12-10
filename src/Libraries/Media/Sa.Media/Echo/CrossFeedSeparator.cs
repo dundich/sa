@@ -45,10 +45,11 @@ public static class CrossFeedSeparator
     /// <exception cref="ArgumentException">
     /// <see cref="AudioSeparationOptions.OutputPath"/> points at the input file itself.
     /// </exception>
-    public static async Task ExecuteAsync(AudioSeparationOptions options, CancellationToken cancellationToken = default)
+    public static Task ExecuteAsync(AudioSeparationOptions options, CancellationToken cancellationToken = default)
     {
         // Аргументы проверяем до обращения к файловой системе: неверные опции должны падать
         // с ArgumentException/ArgumentNullException, а не с FileNotFoundException на чужом пути.
+        // Проверки живут в не-async обёртке (S4457): асинхронная часть — ExecuteCoreAsync.
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrEmpty(options.InputPath);
 
@@ -58,6 +59,11 @@ public static class CrossFeedSeparator
         if (options.MaskFloor is < 0 or > 1)
             throw new ArgumentException("--mask-floor must be between zero and one", nameof(options));
 
+        return ExecuteCoreAsync(options, cancellationToken);
+    }
+
+    private static async Task ExecuteCoreAsync(AudioSeparationOptions options, CancellationToken cancellationToken)
+    {
         string inputPath = Path.GetFullPath(options.InputPath);
         if (!File.Exists(inputPath)) throw new FileNotFoundException($"Input file not found: {inputPath}");
 
@@ -243,11 +249,36 @@ public static class CrossFeedSeparator
         int frameCount = interleaved.Length / stride;
         if (frameCount == 0) throw new InvalidOperationException("Recording is too short to analyze");
 
-        var energyL = new double[frameCount];
-        var energyR = new double[frameCount];
-        var loudness = new double[frameCount];
+        var energyBuffers = new FrameEnergyBuffers(
+            new double[frameCount],
+            new double[frameCount],
+            new double[frameCount]);
 
-        for (int f = 0; f < frameCount; f++)
+        AccumulateFrameEnergies(interleaved, stride, frameSize, energyBuffers);
+
+        double activeThreshold = ComputeActiveThreshold(energyBuffers.Loudness);
+
+        var dominance = new byte[frameCount];
+        var (leftCount, rightCount) = ClassifyDominantFrames(
+            energyBuffers, frameSize, dominanceDb, activeThreshold, dominance);
+
+        if (leftCount < 3 || rightCount < 3) throw new InvalidOperationException("Could not find enough single-speaker regions to estimate cross-talk. Try a lower --dominance-db value.");
+
+        var (crossA, selfA, crossB, selfB) = AccumulateDominantProducts(interleaved, stride, dominance);
+
+        if (selfA <= AudioConstants.RmsEpsilon || selfB <= AudioConstants.RmsEpsilon) throw new InvalidOperationException("Not enough energy in dominant frames to estimate cross-talk.");
+        double alpha = crossA / selfA, beta = crossB / selfB;
+        AudioMath.ThrowIfUnsafeCoefficients(alpha, beta);
+        return (alpha, beta);
+    }
+
+    /// <summary>
+    /// Считает суммарную энергию каждого канала и громкость по кадрам.
+    /// </summary>
+    private static void AccumulateFrameEnergies(
+        ReadOnlySpan<float> interleaved, int stride, int frameSize, in FrameEnergyBuffers buffers)
+    {
+        for (int f = 0; f < buffers.EnergyL.Length; f++)
         {
             int start = f * stride;
             double sumL = 0.0, sumR = 0.0;
@@ -257,33 +288,47 @@ public static class CrossFeedSeparator
                 sumL += (double)l * l;
                 sumR += (double)r * r;
             }
-            energyL[f] = sumL;
-            energyR[f] = sumR;
+
+            buffers.EnergyL[f] = sumL;
+            buffers.EnergyR[f] = sumR;
             double rmsL = Math.Sqrt(sumL / frameSize + AudioConstants.RmsEpsilon);
             double rmsR = Math.Sqrt(sumR / frameSize + AudioConstants.RmsEpsilon);
-            loudness[f] = Math.Max(rmsL, rmsR);
+            buffers.Loudness[f] = Math.Max(rmsL, rmsR);
         }
+    }
 
-        var sortedLoudness = (double[])loudness.Clone();
-        Array.Sort(sortedLoudness);
-        double activeThreshold = Math.Max(AudioMath.Percentile(sortedLoudness, 20), AudioMath.Percentile(sortedLoudness, 90) * 0.02);
-
-        var dominance = new byte[frameCount];
+    /// <summary>
+    /// Помечает кадры, где один канал доминирует над другим, и возвращает число таких кадров.
+    /// </summary>
+    private static (int LeftCount, int RightCount) ClassifyDominantFrames(
+        in FrameEnergyBuffers buffers,
+        int frameSize,
+        double dominanceDb,
+        double activeThreshold,
+        byte[] dominance)
+    {
         int leftCount = 0, rightCount = 0;
-        for (int f = 0; f < frameCount; f++)
+        for (int f = 0; f < buffers.Loudness.Length; f++)
         {
-            if (loudness[f] <= activeThreshold) continue;
-            double rmsL = Math.Sqrt(energyL[f] / frameSize + AudioConstants.RmsEpsilon);
-            double rmsR = Math.Sqrt(energyR[f] / frameSize + AudioConstants.RmsEpsilon);
+            if (buffers.Loudness[f] <= activeThreshold) continue;
+            double rmsL = Math.Sqrt(buffers.EnergyL[f] / frameSize + AudioConstants.RmsEpsilon);
+            double rmsR = Math.Sqrt(buffers.EnergyR[f] / frameSize + AudioConstants.RmsEpsilon);
             double ratioDb = 20.0 * Math.Log10((rmsL + 1e-10) / (rmsR + 1e-10));
             if (ratioDb > dominanceDb) { dominance[f] = 1; leftCount++; }
             else if (ratioDb < -dominanceDb) { dominance[f] = 2; rightCount++; }
         }
 
-        if (leftCount < 3 || rightCount < 3) throw new InvalidOperationException("Could not find enough single-speaker regions to estimate cross-talk. Try a lower --dominance-db value.");
+        return (leftCount, rightCount);
+    }
 
+    /// <summary>
+    /// Суммирует Σl·r и Σl·l / Σr·r только по доминантным кадрам.
+    /// </summary>
+    private static (double CrossA, double SelfA, double CrossB, double SelfB) AccumulateDominantProducts(
+        ReadOnlySpan<float> interleaved, int stride, byte[] dominance)
+    {
         double crossA = 0.0, selfA = 0.0, crossB = 0.0, selfB = 0.0;
-        for (int f = 0; f < frameCount; f++)
+        for (int f = 0; f < dominance.Length; f++)
         {
             if (dominance[f] == 0) continue;
             int start = f * stride;
@@ -297,10 +342,17 @@ public static class CrossFeedSeparator
             }
         }
 
-        if (selfA <= AudioConstants.RmsEpsilon || selfB <= AudioConstants.RmsEpsilon) throw new InvalidOperationException("Not enough energy in dominant frames to estimate cross-talk.");
-        double alpha = crossA / selfA, beta = crossB / selfB;
-        AudioMath.ThrowIfUnsafeCoefficients(alpha, beta);
-        return (alpha, beta);
+        return (crossA, selfA, crossB, selfB);
+    }
+
+    /// <summary>
+    /// Порог активности кадра: нижний перцентиль громкости либо 2% от 90-го перцентиля.
+    /// </summary>
+    private static double ComputeActiveThreshold(double[] loudness)
+    {
+        var sortedLoudness = (double[])loudness.Clone();
+        Array.Sort(sortedLoudness);
+        return Math.Max(AudioMath.Percentile(sortedLoudness, 20), AudioMath.Percentile(sortedLoudness, 90) * 0.02);
     }
 
     private static async Task<EstimateResult> EstimateLeakageStreamingAsync(
@@ -308,6 +360,56 @@ public static class CrossFeedSeparator
     {
         if (head.FrameCount == 0) throw new InvalidOperationException("Recording is too short to analyze");
 
+        StreamingFrameStats stats = await AccumulateStreamingStatsAsync(path, head, cancellationToken);
+
+        double activeThreshold = ComputeActiveThreshold(stats.Loudness);
+
+        // Не-доминантные кадры в оценку не входят, поэтому порог применяется здесь,
+        // а не на этапе накопления (он зависит от распределения по всему файлу).
+        double crossLeft = 0.0, selfLeft = 0.0, crossRight = 0.0, selfRight = 0.0;
+        int leftCount = 0, rightCount = 0;
+
+        for (int f = 0; f < head.FrameCount; f++)
+        {
+            if (stats.Loudness[f] <= activeThreshold) continue;
+
+            double rmsL = Math.Sqrt(stats.EnergyL[f] / head.FrameSize + AudioConstants.RmsEpsilon);
+            double rmsR = Math.Sqrt(stats.EnergyR[f] / head.FrameSize + AudioConstants.RmsEpsilon);
+            double ratioDb = 20.0 * Math.Log10((rmsL + 1e-10) / (rmsR + 1e-10));
+
+            if (ratioDb > dominanceDb)
+            {
+                leftCount++;
+                crossLeft += stats.Cross[f];
+                selfLeft += stats.EnergyL[f];
+            }
+            else if (ratioDb < -dominanceDb)
+            {
+                rightCount++;
+                crossRight += stats.Cross[f];
+                selfRight += stats.EnergyR[f];
+            }
+        }
+
+        if (leftCount < 3 || rightCount < 3)
+            throw new InvalidOperationException("Could not find enough single-speaker regions to estimate cross-talk. Try a lower --dominance-db value.");
+
+        if (selfLeft <= AudioConstants.RmsEpsilon || selfRight <= AudioConstants.RmsEpsilon)
+            throw new InvalidOperationException("Not enough energy in dominant frames to estimate cross-talk.");
+
+        double alpha = crossLeft / selfLeft;
+        double beta = crossRight / selfRight;
+        AudioMath.ThrowIfUnsafeCoefficients(alpha, beta);
+
+        return new EstimateResult(alpha, beta, stats.PeakLeft, stats.PeakRight);
+    }
+
+    /// <summary>
+    /// Один проход по файлу: энергия каналов, взаимная корреляция и пики по кадрам.
+    /// </summary>
+    private static async Task<StreamingFrameStats> AccumulateStreamingStatsAsync(
+        string path, HeadInfo head, CancellationToken cancellationToken)
+    {
         var energyL = new double[head.FrameCount];
         var energyR = new double[head.FrameCount];
         var cross = new double[head.FrameCount];
@@ -338,48 +440,30 @@ public static class CrossFeedSeparator
             sumL = 0.0; sumR = 0.0; sumLR = 0.0;
         }
 
-        var sortedLoudness = (double[])loudness.Clone();
-        Array.Sort(sortedLoudness);
-        double activeThreshold = Math.Max(AudioMath.Percentile(sortedLoudness, 20), AudioMath.Percentile(sortedLoudness, 90) * 0.02);
+        return new StreamingFrameStats(energyL, energyR, cross, loudness, peakLeft, peakRight);
+    }
 
-        // Не-доминантные кадры в оценку не входят, поэтому порог применяется здесь,
-        // а не на этапе накопления (он зависит от распределения по всему файлу).
-        double crossLeft = 0.0, selfLeft = 0.0, crossRight = 0.0, selfRight = 0.0;
-        int leftCount = 0, rightCount = 0;
+    private readonly struct FrameEnergyBuffers(double[] energyL, double[] energyR, double[] loudness)
+    {
+        public double[] EnergyL { get; } = energyL;
+        public double[] EnergyR { get; } = energyR;
+        public double[] Loudness { get; } = loudness;
+    }
 
-        for (int f = 0; f < head.FrameCount; f++)
-        {
-            if (loudness[f] <= activeThreshold) continue;
-
-            double rmsL = Math.Sqrt(energyL[f] / head.FrameSize + AudioConstants.RmsEpsilon);
-            double rmsR = Math.Sqrt(energyR[f] / head.FrameSize + AudioConstants.RmsEpsilon);
-            double ratioDb = 20.0 * Math.Log10((rmsL + 1e-10) / (rmsR + 1e-10));
-
-            if (ratioDb > dominanceDb)
-            {
-                leftCount++;
-                crossLeft += cross[f];
-                selfLeft += energyL[f];
-            }
-            else if (ratioDb < -dominanceDb)
-            {
-                rightCount++;
-                crossRight += cross[f];
-                selfRight += energyR[f];
-            }
-        }
-
-        if (leftCount < 3 || rightCount < 3)
-            throw new InvalidOperationException("Could not find enough single-speaker regions to estimate cross-talk. Try a lower --dominance-db value.");
-
-        if (selfLeft <= AudioConstants.RmsEpsilon || selfRight <= AudioConstants.RmsEpsilon)
-            throw new InvalidOperationException("Not enough energy in dominant frames to estimate cross-talk.");
-
-        double alpha = crossLeft / selfLeft;
-        double beta = crossRight / selfRight;
-        AudioMath.ThrowIfUnsafeCoefficients(alpha, beta);
-
-        return new EstimateResult(alpha, beta, peakLeft, peakRight);
+    private readonly struct StreamingFrameStats(
+        double[] energyL,
+        double[] energyR,
+        double[] cross,
+        double[] loudness,
+        float peakLeft,
+        float peakRight)
+    {
+        public double[] EnergyL { get; } = energyL;
+        public double[] EnergyR { get; } = energyR;
+        public double[] Cross { get; } = cross;
+        public double[] Loudness { get; } = loudness;
+        public float PeakLeft { get; } = peakLeft;
+        public float PeakRight { get; } = peakRight;
     }
 
     private static async Task WriteLinearStreamingExactAsync(

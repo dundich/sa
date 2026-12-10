@@ -18,6 +18,50 @@ internal static class WavHeaderReader
         CancellationToken cancellationToken = default)
     {
         BinaryPipeReader reader = new(pipe);
+
+        RiffHeader riff = await ReadRiffHeaderAsync(reader, cancellationToken).ConfigureAwait(false);
+        BaseFormat format = await ReadBaseFormatAsync(reader, cancellationToken).ConfigureAwait(false);
+
+        // Расширения fmt-чанка: WAVE_FORMAT_EXTENSIBLE и произвольные хвосты (cbSize и т.п.).
+        FormatExtension extension = await ReadFormatExtensionAsync(
+            reader, format.AudioFormat, riff.Subchunk1Size, cancellationToken).ConfigureAwait(false);
+
+        // Skip extra fmt data (e.g., for WAVE_FORMAT_EXTENSIBLE)
+        var (dataOffset, dataSize) = await FindDataChunkAsync(reader, cancellationToken).ConfigureAwait(false);
+
+        var header = new WavHeader
+        {
+            ChunkId = riff.ChunkId,
+            ChunkSize = riff.ChunkSize,
+            Format = riff.Format,
+            Subchunk1Id = riff.Subchunk1Id,
+            Subchunk1Size = riff.Subchunk1Size,
+            AudioFormat = format.AudioFormat,
+            NumChannels = format.NumChannels,
+            SampleRate = format.SampleRate,
+            ByteRate = format.ByteRate,
+            BlockAlign = format.BlockAlign,
+            BitsPerSample = format.BitsPerSample,
+            ExtensionSize = extension.ExtensionSize,
+            ValidBitsPerSample = extension.ValidBitsPerSample,
+            ChannelMask = extension.ChannelMask,
+            SubFormatGuid = extension.SubFormatGuid,
+            // calculated
+            DataOffset = (uint)dataOffset,
+            DataSize = dataSize,
+        };
+
+        header.Validate();
+        return header;
+    }
+
+    /// <summary>
+    /// Читает RIFF/WAVE-обёртку, пропускает JUNK-чанки и находит заголовок "fmt ".
+    /// </summary>
+    private static async Task<RiffHeader> ReadRiffHeaderAsync(
+        BinaryPipeReader reader,
+        CancellationToken cancellationToken)
+    {
         uint chunkId = await reader.ReadUInt32Async(cancellationToken).ConfigureAwait(false);
         uint chunkSize = await reader.ReadUInt32Async(cancellationToken).ConfigureAwait(false);
         uint format = await reader.ReadUInt32Async(cancellationToken).ConfigureAwait(false);
@@ -44,6 +88,16 @@ internal static class WavHeaderReader
         if (subchunk1Size < 16)
             throw new InvalidDataException($"Invalid WAV file: fmt chunk is too small ({subchunk1Size} bytes)");
 
+        return new RiffHeader(chunkId, chunkSize, format, subchunk1Id, subchunk1Size);
+    }
+
+    /// <summary>
+    /// Читает обязательные поля fmt-чанка (audioFormat, каналы, частоту, выравнивание).
+    /// </summary>
+    private static async Task<BaseFormat> ReadBaseFormatAsync(
+        BinaryPipeReader reader,
+        CancellationToken cancellationToken)
+    {
         ushort audioFormatValue = await reader.ReadUInt16Async(cancellationToken).ConfigureAwait(false);
         WaveFormatType audioFormat = (WaveFormatType)audioFormatValue;
 
@@ -56,69 +110,74 @@ internal static class WavHeaderReader
         ushort blockAlign = await reader.ReadUInt16Async(cancellationToken).ConfigureAwait(false);
         ushort bitsPerSample = await reader.ReadUInt16Async(cancellationToken).ConfigureAwait(false);
 
-        // Расширения fmt-чанка: WAVE_FORMAT_EXTENSIBLE и произвольные хвосты (cbSize и т.п.).
-        ushort extensionSize = 0;
-        ushort validBitsPerSample = 0;
-        int channelMask = 0;
-        Guid subFormatGuid = default;
+        return new BaseFormat(audioFormat, numChannels, sampleRate, byteRate, blockAlign, bitsPerSample);
+    }
 
-        if (subchunk1Size > 16)
+    private static async Task<FormatExtension> ReadFormatExtensionAsync(
+        BinaryPipeReader reader,
+        WaveFormatType audioFormat,
+        uint subchunk1Size,
+        CancellationToken cancellationToken)
+    {
+        if (subchunk1Size <= 16)
+            return default;
+
+        if (audioFormat == WaveFormatType.Extensible)
+            return await ReadExtensibleFormatAsync(reader, subchunk1Size, cancellationToken).ConfigureAwait(false);
+
+        // Обычный WAVEFORMATEX с лишними байтами в fmt — пропускаем.
+        await reader.SkipBytesAsync(subchunk1Size - 16, cancellationToken).ConfigureAwait(false);
+        return default;
+    }
+
+    /// <summary>
+    /// WAVEFORMATEXTENSIBLE: cbSize(2) + wValidBitsPerSample(2) + dwChannelMask(4) + SubFormat(16).
+    /// </summary>
+    private static async Task<FormatExtension> ReadExtensibleFormatAsync(
+        BinaryPipeReader reader,
+        uint subchunk1Size,
+        CancellationToken cancellationToken)
+    {
+        if (subchunk1Size < 40)
+            throw new InvalidDataException($"Invalid WAV file: WAVE_FORMAT_EXTENSIBLE requires fmt size >= 40, got {subchunk1Size}");
+
+        ushort extensionSize = await reader.ReadUInt16Async(cancellationToken).ConfigureAwait(false);
+        ushort validBitsPerSample = await reader.ReadUInt16Async(cancellationToken).ConfigureAwait(false);
+        int channelMask = await reader.ReadInt32Async(cancellationToken).ConfigureAwait(false);
+        Guid subFormatGuid = await reader.ReadGuidAsync(cancellationToken).ConfigureAwait(false);
+
+        if (subFormatGuid != WavHeader.PcmSubtypeGuid && subFormatGuid != WavHeader.IeeeFloatSubtypeGuid)
+            throw new NotSupportedException($"WAVE_FORMAT_EXTENSIBLE with unsupported subformat: {subFormatGuid}");
+
+        const int extensiblePayload = 2 + 2 + 4 + 16;
+        if (subchunk1Size > 16 + extensiblePayload)
         {
-            if (audioFormat == WaveFormatType.Extensible)
-            {
-                // WAVEFORMATEXTENSIBLE: cbSize(2) + wValidBitsPerSample(2) + dwChannelMask(4) + SubFormat(16)
-                if (subchunk1Size < 40)
-                    throw new InvalidDataException($"Invalid WAV file: WAVE_FORMAT_EXTENSIBLE requires fmt size >= 40, got {subchunk1Size}");
-
-                extensionSize = await reader.ReadUInt16Async(cancellationToken).ConfigureAwait(false);
-                validBitsPerSample = await reader.ReadUInt16Async(cancellationToken).ConfigureAwait(false);
-                channelMask = await reader.ReadInt32Async(cancellationToken).ConfigureAwait(false);
-                subFormatGuid = await reader.ReadGuidAsync(cancellationToken).ConfigureAwait(false);
-
-                if (subFormatGuid != WavHeader.PcmSubtypeGuid && subFormatGuid != WavHeader.IeeeFloatSubtypeGuid)
-                    throw new NotSupportedException($"WAVE_FORMAT_EXTENSIBLE with unsupported subformat: {subFormatGuid}");
-
-                const int extensiblePayload = 2 + 2 + 4 + 16;
-                if (subchunk1Size > 16 + extensiblePayload)
-                {
-                    await reader.SkipBytesAsync(subchunk1Size - 16 - extensiblePayload, cancellationToken).ConfigureAwait(false);
-                }
-            }
-            else
-            {
-                // Обычный WAVEFORMATEX с лишними байтами в fmt — пропускаем.
-                await reader.SkipBytesAsync(subchunk1Size - 16, cancellationToken).ConfigureAwait(false);
-            }
+            await reader.SkipBytesAsync(subchunk1Size - 16 - extensiblePayload, cancellationToken).ConfigureAwait(false);
         }
 
-        // Skip extra fmt data (e.g., for WAVE_FORMAT_EXTENSIBLE)
-        var (dataOffset, dataSize) = await FindDataChunkAsync(reader, cancellationToken).ConfigureAwait(false);
-
-        var header = new WavHeader
-        {
-            ChunkId = chunkId,
-            ChunkSize = chunkSize,
-            Format = format,
-            Subchunk1Id = subchunk1Id,
-            Subchunk1Size = subchunk1Size,
-            AudioFormat = audioFormat,
-            NumChannels = numChannels,
-            SampleRate = sampleRate,
-            ByteRate = byteRate,
-            BlockAlign = blockAlign,
-            BitsPerSample = bitsPerSample,
-            ExtensionSize = extensionSize,
-            ValidBitsPerSample = validBitsPerSample,
-            ChannelMask = channelMask,
-            SubFormatGuid = subFormatGuid,
-            // calculated
-            DataOffset = (uint)dataOffset,
-            DataSize = dataSize,
-        };
-
-        header.Validate();
-        return header;
+        return new FormatExtension(extensionSize, validBitsPerSample, channelMask, subFormatGuid);
     }
+
+    private readonly record struct RiffHeader(
+        uint ChunkId,
+        uint ChunkSize,
+        uint Format,
+        uint Subchunk1Id,
+        uint Subchunk1Size);
+
+    private readonly record struct BaseFormat(
+        WaveFormatType AudioFormat,
+        ushort NumChannels,
+        uint SampleRate,
+        uint ByteRate,
+        ushort BlockAlign,
+        ushort BitsPerSample);
+
+    private readonly record struct FormatExtension(
+        ushort ExtensionSize,
+        ushort ValidBitsPerSample,
+        int ChannelMask,
+        Guid SubFormatGuid);
 
     public static async Task<WavHeader> ReadHeaderAsync(
         string filePath,

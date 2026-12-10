@@ -76,15 +76,26 @@ internal sealed class S3FileStorage(
         return true;
     }
 
-    public async Task<StorageResult> UploadAsync(
+    public Task<StorageResult> UploadAsync(
         UploadFileInput metadata,
         Stream fileStream,
         CancellationToken cancellationToken)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         EnsureWritable();
         ArgumentNullException.ThrowIfNull(fileStream);
 
         metadata.Validate();
+
+        return UploadCoreAsync(metadata, fileStream, cancellationToken);
+    }
+
+    private async Task<StorageResult> UploadCoreAsync(
+        UploadFileInput metadata,
+        Stream fileStream,
+        CancellationToken cancellationToken)
+    {
         await EnsureBucketAsync(cancellationToken).ConfigureAwait(false);
 
         // Оптимизированная сборка пути без лишних аллокаций

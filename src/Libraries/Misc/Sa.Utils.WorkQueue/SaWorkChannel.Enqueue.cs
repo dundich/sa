@@ -39,11 +39,20 @@ public sealed partial class SaWorkChannel<TInput>
     }
 
     /// <inheritdoc />
-    public async ValueTask<int> EnqueueManyAsync(IEnumerable<TInput> inputs, CancellationToken cancellationToken = default)
+    public ValueTask<int> EnqueueManyAsync(IEnumerable<TInput> inputs, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(inputs);
         ThrowIfNotActive();
 
+        return EnqueueManyCoreAsync(inputs, cancellationToken);
+    }
+
+    /// <summary>
+    /// The batch body, split out of <see cref="EnqueueManyAsync"/> so that the two
+    /// entry guards run synchronously, before the first await.
+    /// </summary>
+    private async ValueTask<int> EnqueueManyCoreAsync(IEnumerable<TInput> inputs, CancellationToken cancellationToken)
+    {
         var accepted = 0;
         var attempted = 0;
 

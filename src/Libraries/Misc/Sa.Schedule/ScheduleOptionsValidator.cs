@@ -39,67 +39,10 @@ internal sealed class ScheduleOptionsValidator : IValidateOptions<ScheduleOption
                 continue;
             }
 
-            if (job.Cron is not null && job.Every is not null)
+            string? jobError = ValidateJob(jobName, job);
+            if (jobError is not null)
             {
-                return ValidateOptionsResult.Fail(
-                    $"ScheduleOptions:Jobs:{jobName}: 'Cron' and 'Every' are mutually exclusive — " +
-                    "specify at most one.");
-            }
-
-            if (job.Cron is not null)
-            {
-                try
-                {
-                    // Strict, not the lenient ctor: an expression that can never fire
-                    // (31 April, 30 February) would otherwise pass validation and then
-                    // abort the job loop silently on the first GetNextOccurrence == null.
-                    _ = CronTiming.Strict(job.Cron);
-                }
-                catch (Exception ex)
-                {
-                    return ValidateOptionsResult.Fail(
-                        $"ScheduleOptions:Jobs:{jobName}: 'Cron' value '{job.Cron}' is not a valid " +
-                        $"5- or 6-field cron expression: {ex.Message}");
-                }
-            }
-
-            if (job.Every is not null && job.Every.Value <= TimeSpan.Zero)
-            {
-                return ValidateOptionsResult.Fail(
-                    $"ScheduleOptions:Jobs:{jobName}: 'Every' must be greater than zero, " +
-                    $"but was '{job.Every.Value}'.");
-            }
-
-            if (job.InitialDelay is not null && job.InitialDelay.Value < TimeSpan.Zero)
-            {
-                return ValidateOptionsResult.Fail(
-                    $"ScheduleOptions:Jobs:{jobName}: 'InitialDelay' must not be negative, " +
-                    $"but was '{job.InitialDelay.Value}'.");
-            }
-
-            // The same rules the code mutators enforce (WithConcurrencyLimit throws for
-            // < 0, WithMaxConcurrency throws for < 1), surfaced here as an
-            // OptionsValidationException instead.
-            if (job.ConcurrencyLimit is not null && job.ConcurrencyLimit.Value < 0)
-            {
-                return ValidateOptionsResult.Fail(
-                    $"ScheduleOptions:Jobs:{jobName}: 'ConcurrencyLimit' must not be negative, " +
-                    $"but was '{job.ConcurrencyLimit.Value}'.");
-            }
-
-            if (job.MaxConcurrency is not null && job.MaxConcurrency.Value < 1)
-            {
-                return ValidateOptionsResult.Fail(
-                    $"ScheduleOptions:Jobs:{jobName}: 'MaxConcurrency' must be at least 1, " +
-                    $"but was '{job.MaxConcurrency.Value}'.");
-            }
-
-            if (job.TimeZone is not null && !TryFindTimeZone(job.TimeZone))
-            {
-                return ValidateOptionsResult.Fail(
-                    $"ScheduleOptions:Jobs:{jobName}: 'TimeZone' value '{job.TimeZone}' is not a " +
-                    "known time zone id (IANA like 'Europe/Moscow', or a Windows id like " +
-                    "'Russian Standard Time').");
+                return ValidateOptionsResult.Fail(jobError);
             }
         }
 
@@ -112,6 +55,96 @@ internal sealed class ScheduleOptionsValidator : IValidateOptions<ScheduleOption
         }
 
         return ValidateOptionsResult.Success;
+    }
+
+    /// <summary>
+    /// Validates one job's section, in section order: the timing group (<c>Cron</c>,
+    /// <c>Every</c>, <c>InitialDelay</c>), the limits group (<c>ConcurrencyLimit</c>,
+    /// <c>MaxConcurrency</c>), then <c>TimeZone</c>. Returns the first failure message, or
+    /// <c>null</c> when the job is valid.
+    /// </summary>
+    private static string? ValidateJob(string jobName, JobOptions job)
+    {
+        string? error = ValidateJobSchedule(jobName, job) ?? ValidateJobConcurrency(jobName, job);
+
+        if (error is not null)
+        {
+            return error;
+        }
+
+        if (job.TimeZone is not null && !TryFindTimeZone(job.TimeZone))
+        {
+            return $"ScheduleOptions:Jobs:{jobName}: 'TimeZone' value '{job.TimeZone}' is not a " +
+                "known time zone id (IANA like 'Europe/Moscow', or a Windows id like " +
+                "'Russian Standard Time').";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Checks the timing values of one job: <c>Cron</c>/<c>Every</c> exclusivity, the cron
+    /// expression itself, the <c>Every</c> interval and <c>InitialDelay</c>.
+    /// </summary>
+    private static string? ValidateJobSchedule(string jobName, JobOptions job)
+    {
+        if (job.Cron is not null && job.Every is not null)
+        {
+            return $"ScheduleOptions:Jobs:{jobName}: 'Cron' and 'Every' are mutually exclusive — " +
+                "specify at most one.";
+        }
+
+        if (job.Cron is not null)
+        {
+            try
+            {
+                // Strict, not the lenient ctor: an expression that can never fire
+                // (31 April, 30 February) would otherwise pass validation and then
+                // abort the job loop silently on the first GetNextOccurrence == null.
+                _ = CronTiming.Strict(job.Cron);
+            }
+            catch (Exception ex)
+            {
+                return $"ScheduleOptions:Jobs:{jobName}: 'Cron' value '{job.Cron}' is not a valid " +
+                    $"5- or 6-field cron expression: {ex.Message}";
+            }
+        }
+
+        if (job.Every is not null && job.Every.Value <= TimeSpan.Zero)
+        {
+            return $"ScheduleOptions:Jobs:{jobName}: 'Every' must be greater than zero, " +
+                $"but was '{job.Every.Value}'.";
+        }
+
+        if (job.InitialDelay is not null && job.InitialDelay.Value < TimeSpan.Zero)
+        {
+            return $"ScheduleOptions:Jobs:{jobName}: 'InitialDelay' must not be negative, " +
+                $"but was '{job.InitialDelay.Value}'.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Checks the execution limits of one job. These are the same rules the code mutators
+    /// enforce (<c>WithConcurrencyLimit</c> throws for &lt; 0, <c>WithMaxConcurrency</c> throws
+    /// for &lt; 1), surfaced here as an <see cref="OptionsValidationException"/> instead.
+    /// </summary>
+    private static string? ValidateJobConcurrency(string jobName, JobOptions job)
+    {
+        if (job.ConcurrencyLimit is not null && job.ConcurrencyLimit.Value < 0)
+        {
+            return $"ScheduleOptions:Jobs:{jobName}: 'ConcurrencyLimit' must not be negative, " +
+                $"but was '{job.ConcurrencyLimit.Value}'.";
+        }
+
+        if (job.MaxConcurrency is not null && job.MaxConcurrency.Value < 1)
+        {
+            return $"ScheduleOptions:Jobs:{jobName}: 'MaxConcurrency' must be at least 1, " +
+                $"but was '{job.MaxConcurrency.Value}'.";
+        }
+
+        return null;
     }
 
     private static bool TryFindTimeZone(string id)

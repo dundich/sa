@@ -44,10 +44,17 @@ internal sealed partial class PartMigrationService(
     /// </remarks>
     public void Dispose() => _migrationLock.Dispose();
 
-    public async Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
+    public Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
     {
+        // Validation stays on the non-async path so a bad argument reaches the caller as a
+        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(dates);
 
+        return MigrateCoreAsync(dates, cancellationToken);
+    }
+
+    private async Task<int> MigrateCoreAsync(DateTimeOffset[] dates, CancellationToken cancellationToken)
+    {
         // A manual call is an explicit request, so it waits for the lock without a timeout of its
         // own - and it is serialized against the background job instead of running beside it.
         await _migrationLock.WaitAsync(cancellationToken).ConfigureAwait(false);

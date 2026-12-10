@@ -42,7 +42,7 @@ internal static class LockRenewer
     /// is a single sleep, which rejected a non-positive interval with an
     /// <see cref="ArgumentOutOfRangeException"/> of its own instead of the documented one.
     /// </remarks>
-    public static async Task<bool> WaitForConditionAsync(
+    public static Task<bool> WaitForConditionAsync(
         Func<CancellationToken, Task<bool>> predicate,
         TimeSpan timeout,
         TimeSpan? pollInterval = null,
@@ -56,6 +56,19 @@ internal static class LockRenewer
         if (timeout < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(timeout), timeout, "Timeout must be ≥ 0.");
 
+        return WaitForConditionCoreAsync(predicate, timeout, interval, cancellationToken);
+    }
+
+    /// <summary>
+    /// The polling loop of <see cref="WaitForConditionAsync"/>, entered with the arguments already
+    /// validated and <paramref name="interval"/> resolved.
+    /// </summary>
+    private static async Task<bool> WaitForConditionCoreAsync(
+        Func<CancellationToken, Task<bool>> predicate,
+        TimeSpan timeout,
+        TimeSpan interval,
+        CancellationToken cancellationToken)
+    {
         var sw = Stopwatch.StartNew();
 
         try
@@ -84,11 +97,7 @@ internal static class LockRenewer
 
                 if (remaining < interval)
                 {
-                    while (sw.Elapsed < timeout)
-                    {
-                        await Task.Delay(timeout - sw.Elapsed, cancellationToken).ConfigureAwait(false);
-                    }
-
+                    await WaitOutRemainingAsync(sw, timeout, cancellationToken).ConfigureAwait(false);
                     return false;
                 }
 
@@ -101,6 +110,18 @@ internal static class LockRenewer
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Sleeps out what is left before <paramref name="timeout"/> without polling the predicate
+    /// again, so a remainder shorter than a poll interval cannot turn into a poll loop.
+    /// </summary>
+    private static async Task WaitOutRemainingAsync(Stopwatch sw, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        while (sw.Elapsed < timeout)
+        {
+            await Task.Delay(timeout - sw.Elapsed, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(10);

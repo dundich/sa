@@ -12,15 +12,12 @@
 # This is a global config (is_global) discovered from the directories above each
 # compiled file, which is why it sits next to the library projects: tests, samples and
 # benchmarks do not reference the analyzer at all.
-#
-# Deliberately left off, although they do not overlap anything enabled here:
-#   S3776 cognitive complexity (>15 in five methods today) and S4457 parameter
-#   validation in async methods (two methods today). Enabling either needs a code
-#   change first; until then they would fail the build on existing code.
 
 is_global = true
 
 # --- enabled ---------------------------------------------------------------
+# S107: Methods and constructors should not have too many parameters (max 7)
+dotnet_diagnostic.S107.severity = warning
 # S112: General exceptions should never be thrown
 dotnet_diagnostic.S112.severity = warning
 # S1075: URIs should not be hardcoded
@@ -41,6 +38,10 @@ dotnet_diagnostic.S2245.severity = warning
 dotnet_diagnostic.S3923.severity = warning
 # S4035: Classes implementing "IEquatable<T>" should be sealed
 dotnet_diagnostic.S4035.severity = warning
+# S3776: Cognitive Complexity of methods should not be too high (max 15)
+dotnet_diagnostic.S3776.severity = warning
+# S4457: Parameter validation in "async"/"async void" methods should be performed correctly
+dotnet_diagnostic.S4457.severity = warning
 
 # --- disabled by default --------------------------------------------------
 dotnet_diagnostic.S100.severity = none
@@ -49,7 +50,6 @@ dotnet_diagnostic.S103.severity = none
 dotnet_diagnostic.S104.severity = none
 dotnet_diagnostic.S105.severity = none
 dotnet_diagnostic.S106.severity = none
-dotnet_diagnostic.S107.severity = none
 dotnet_diagnostic.S108.severity = none
 dotnet_diagnostic.S109.severity = none
 dotnet_diagnostic.S110.severity = none
@@ -295,7 +295,6 @@ dotnet_diagnostic.S3604.severity = none
 dotnet_diagnostic.S3610.severity = none
 dotnet_diagnostic.S3626.severity = none
 dotnet_diagnostic.S3717.severity = none
-dotnet_diagnostic.S3776.severity = none
 dotnet_diagnostic.S3869.severity = none
 dotnet_diagnostic.S3871.severity = none
 dotnet_diagnostic.S3872.severity = none
@@ -393,7 +392,6 @@ dotnet_diagnostic.S4426.severity = none
 dotnet_diagnostic.S4428.severity = none
 dotnet_diagnostic.S4433.severity = none
 dotnet_diagnostic.S4456.severity = none
-dotnet_diagnostic.S4457.severity = none
 dotnet_diagnostic.S4462.severity = none
 dotnet_diagnostic.S4487.severity = none
 dotnet_diagnostic.S4502.severity = none
