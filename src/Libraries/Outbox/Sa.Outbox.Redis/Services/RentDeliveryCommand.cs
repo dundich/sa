@@ -106,8 +106,10 @@ internal sealed partial class RentDeliveryCommand(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
+        // StackExchange.Redis has no CancellationToken on these commands: the caller's token is
+        // checked in the pipeline around this call, so it is not threaded into the two helpers.
         List<StreamEntry> claimed = await CollectClaimedAsync(
-            streamKey, consumer, batchSize, filter, cancellationToken).ConfigureAwait(false);
+            streamKey, consumer, batchSize, filter).ConfigureAwait(false);
 
         if (claimed.Count == 0)
             return;
@@ -115,7 +117,7 @@ internal sealed partial class RentDeliveryCommand(
         // XAUTOCLAIM hands back the entry body but not its delivery counter, so ask XPENDING once
         // for this call's pending entries. The consumer name is unique to this call.
         Dictionary<string, int> deliveryCounts = await LoadDeliveryCountsAsync(
-            streamKey, consumer, claimed, filter, cancellationToken).ConfigureAwait(false);
+            streamKey, consumer, claimed, filter).ConfigureAwait(false);
 
         int maxAttempts = settings.ConsumeSettings.MaxDeliveryAttempts;
         List<StreamEntry> poison = SplitByDeliveryLimit(claimed, deliveryCounts, maxAttempts, entries, attempts);
@@ -132,8 +134,7 @@ internal sealed partial class RentDeliveryCommand(
         RedisKey streamKey,
         string consumer,
         int batchSize,
-        OutboxMessageFilter filter,
-        CancellationToken cancellationToken)
+        OutboxMessageFilter filter)
     {
         List<StreamEntry> claimed = new(batchSize);
 
@@ -184,8 +185,7 @@ internal sealed partial class RentDeliveryCommand(
         RedisKey streamKey,
         string consumer,
         List<StreamEntry> claimed,
-        OutboxMessageFilter filter,
-        CancellationToken cancellationToken)
+        OutboxMessageFilter filter)
     {
         StreamPendingMessageInfo[] pending = await database
             .StreamPendingMessagesAsync(
