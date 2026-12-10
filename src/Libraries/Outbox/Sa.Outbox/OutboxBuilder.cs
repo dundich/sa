@@ -5,6 +5,7 @@ using Sa.Outbox.Metadata;
 using Sa.Outbox.Partitional;
 using Sa.Outbox.Publication;
 using Sa.Outbox.Serialization;
+using Sa.Outbox.Telemetry;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Sa.Outbox;
@@ -29,6 +30,10 @@ internal sealed class OutboxBuilder : IOutboxBuilder
         // that). TryAdd keeps a serializer registered earlier — before AddSaOutbox or by a provider
         // configured ahead of it — winning over the default.
         services.TryAddSingleton<IOutboxMessageSerializer>(JsonOutboxMessageSerializer.Instance);
+
+        // The activity source behind every outbox span. Registered keyed by nothing: one source per
+        // container, with per-scope names coming from the options.
+        services.AddOutboxTelemetry();
 
         services
             .AddMessagePublisher(scopeKey: scopeKey)

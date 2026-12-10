@@ -177,6 +177,55 @@ public interface IOutboxMessagePublisher
 
 
     /// <summary>
+    /// Publishes a single message for a specific tenant with an explicit trace id.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The name is distinct from <see cref="PublishSingle{TMessage}(TMessage, int, object?, CancellationToken)"/>
+    /// on purpose: an overload that only swaps the opaque <c>object?</c> context for a
+    /// <see cref="Guid"/> would make a call with <see langword="default"/> in the third position
+    /// ambiguous and would silently rebind a <see cref="Guid"/> previously passed as a context.
+    /// </para>
+    /// <para>
+    /// <paramref name="traceId"/> is the per-message correlation id stored next to the payload and
+    /// surfaced as <see cref="IOutboxContext.TraceId"/> during delivery. A non-empty value wins over
+    /// the message metadata resolver and over <see cref="IOutboxPublishable.GetTraceId"/>;
+    /// <see cref="Guid.Empty"/> means "not supplied" and falls back to them, then to a generated v7
+    /// id. The generated id is not returned by this method, so a caller that needs to look the
+    /// message up later must pass its own.
+    /// </para>
+    /// <para>
+    /// This method takes no publish context. Inside a provider transaction, supply the id from the
+    /// message instead (<see cref="IOutboxPublishable.GetTraceId"/> or <c>AddMetadataWithTraceId</c>),
+    /// because the transaction overloads have no trace parameter.
+    /// </para>
+    /// <para>
+    /// A publisher written before this member existed cannot store the id; the default
+    /// implementation throws <see cref="NotSupportedException"/> instead of silently dropping it.
+    /// </para>
+    /// </remarks>
+    /// <param name="message">The message to publish.</param>
+    /// <param name="tenantId">The tenant the message belongs to.</param>
+    /// <param name="traceId">The caller-supplied trace id, or <see cref="Guid.Empty"/> to derive it from the message.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <c>ValueTask&lt;ulong&gt;</c> with the number of successfully published messages (always 1 on success).</returns>
+    /// <exception cref="NotSupportedException">The publisher implementation does not support an explicit trace id.</exception>
+    ValueTask<ulong> PublishSingleWithTrace<TMessage>(
+        TMessage message,
+        int tenantId,
+        Guid traceId,
+        CancellationToken cancellationToken = default)
+    {
+        // Ignoring the id here would make a later GetByTraceIdAsync miss the message the caller
+        // believed it had tagged, so a publisher that predates this member must fail loudly.
+        throw new NotSupportedException(
+            $"{GetType().FullName} does not support an explicit trace id on PublishSingleWithTrace. "
+            + "Update to a publisher version that implements it, or supply the trace id from the "
+            + "message (IOutboxPublishable.GetTraceId or AddMetadataWithTraceId).");
+    }
+
+
+    /// <summary>
     /// Publishes a single message with a publish context, deriving the tenant ID from
     /// <see cref="IOutboxPublishable.GetTenantId"/>.
     /// </summary>

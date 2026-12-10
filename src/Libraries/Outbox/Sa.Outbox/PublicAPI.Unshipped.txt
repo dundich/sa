@@ -1,1 +1,41 @@
 #nullable enable
+Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingleWithTrace<TMessage>(TMessage message, int tenantId, System.Guid traceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+Sa.Outbox.Telemetry.OutboxTelemetry
+Sa.Outbox.Telemetry.OutboxTelemetry.Dispose() -> void
+Sa.Outbox.Telemetry.OutboxTelemetry.Names.get -> Sa.Outbox.Telemetry.OutboxTelemetryNames!
+Sa.Outbox.Telemetry.OutboxTelemetry.Options.get -> Sa.Outbox.Telemetry.OutboxTelemetryOptions!
+Sa.Outbox.Telemetry.OutboxTelemetry.Source.get -> System.Diagnostics.ActivitySource!
+Sa.Outbox.Telemetry.OutboxTelemetry.StartConsume<TMessage>(Sa.Outbox.IOutboxContext<TMessage>! context) -> System.Diagnostics.Activity?
+Sa.Outbox.Telemetry.OutboxTelemetry.StartConsume(Sa.Outbox.IOutboxContext! context) -> System.Diagnostics.Activity?
+Sa.Outbox.Telemetry.OutboxTelemetryNames
+Sa.Outbox.Telemetry.OutboxTelemetryNames.ApplicationName.get -> string!
+Sa.Outbox.Telemetry.OutboxTelemetryNames.MessageSpanName.get -> string!
+Sa.Outbox.Telemetry.OutboxTelemetryNames.PublishSpanName.get -> string!
+Sa.Outbox.Telemetry.OutboxTelemetryNames.SourceName.get -> string!
+Sa.Outbox.Telemetry.OutboxTelemetryNames.StoreSpanName.get -> string!
+static Sa.Outbox.Telemetry.OutboxTelemetryNames.Resolve(Sa.Outbox.Telemetry.OutboxTelemetryOptions? options = null, string? applicationName = null) -> Sa.Outbox.Telemetry.OutboxTelemetryNames!
+Sa.Outbox.Telemetry.OutboxTelemetryOptions
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.ApplicationName.get -> string?
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.ApplicationName.set -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.Enabled.get -> bool
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.Enabled.set -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.MessageSpanName.get -> string?
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.MessageSpanName.set -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.OutboxTelemetryOptions() -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.PublishSpanName.get -> string?
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.PublishSpanName.set -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.SourceName.get -> string?
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.SourceName.set -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.StoreSpanName.get -> string?
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.StoreSpanName.set -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.WithPrefix(string! prefix) -> Sa.Outbox.Telemetry.OutboxTelemetryOptions!
+static Sa.Outbox.Telemetry.OutboxTelemetryExtensions.AddOutboxTelemetry(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Outbox.Telemetry.OutboxTelemetryOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Sa.Outbox.Telemetry.OutboxTelemetryExtensions
+Sa.Outbox.Telemetry.OutboxTraceIds
+static Sa.Outbox.Telemetry.OutboxTraceIds.FromActivity(System.Diagnostics.Activity? activity) -> System.Guid
+static Sa.Outbox.Telemetry.OutboxTraceIds.FromHex(string! value) -> System.Guid
+static Sa.Outbox.Telemetry.OutboxTraceIds.ToActivityTraceId(System.Guid traceId) -> System.Diagnostics.ActivityTraceId
+static Sa.Outbox.Telemetry.OutboxTraceIds.ToGuid(System.Diagnostics.ActivityTraceId traceId) -> System.Guid
+static Sa.Outbox.Telemetry.OutboxTraceIds.ToHex(System.Guid traceId) -> string!
+static Sa.Outbox.Telemetry.OutboxTraceIds.ToParentContext(System.Guid traceId, System.Diagnostics.ActivityTraceFlags flags = System.Diagnostics.ActivityTraceFlags.Recorded) -> System.Diagnostics.ActivityContext
+static Sa.Outbox.Telemetry.OutboxTraceIds.TryFromHex(string? value, out System.Guid traceId) -> bool

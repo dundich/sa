@@ -1,0 +1,53 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Sa.Outbox.Telemetry;
+
+/// <summary>
+/// Registers the outbox activity source and its names.
+/// </summary>
+/// <remarks>
+/// <c>AddSaOutbox</c> already registers the source, so calling this method is only required to
+/// change the names or turn the spans off. Every name left unset is prefixed with the runtime
+/// application name (<see cref="OutboxTelemetryNames.ApplicationName"/>), so two applications
+/// sharing one backend stay distinguishable. The order of the two calls does not matter: the
+/// options are read when the source is first resolved, not when it is registered.
+/// </remarks>
+public static class OutboxTelemetryExtensions
+{
+    /// <summary>
+    /// Registers the outbox activity source and optionally configures the span names.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">
+    /// Configures the names and the switch. A name left <see langword="null"/> is derived from the
+    /// runtime application name; <see cref="OutboxTelemetryNames.SourceName"/> must also be
+    /// registered with the tracer provider, or the outbox emits nothing. A repeated call replaces
+    /// the previous options.
+    /// </param>
+    /// <returns>The updated <see cref="IServiceCollection"/>.</returns>
+    /// <exception cref="ArgumentException">A configured name is null, empty or whitespace.</exception>
+    public static IServiceCollection AddOutboxTelemetry(
+        this IServiceCollection services,
+        Action<OutboxTelemetryOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        // The options are resolved lazily, so a configure call that lands after AddSaOutbox still
+        // wins without re-registering the source.
+        services.TryAddSingleton(sp => new OutboxTelemetry(
+            sp.GetService<OutboxTelemetryOptions>() ?? new OutboxTelemetryOptions()));
+
+        if (configure is null) return services;
+
+        var options = new OutboxTelemetryOptions();
+        configure(options);
+
+        // Validated at registration: a blank span name would otherwise surface as a missing
+        // activity in a backend, far from the call that caused it.
+        options.Validate();
+
+        services.RemoveAll<OutboxTelemetryOptions>().AddSingleton(options);
+        return services;
+    }
+}

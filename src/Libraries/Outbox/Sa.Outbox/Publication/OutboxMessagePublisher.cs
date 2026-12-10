@@ -2,7 +2,9 @@ using Sa.Outbox.Exceptions;
 using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
+using Sa.Outbox.Telemetry;
 using System.Buffers;
+using System.Diagnostics;
 
 namespace Sa.Outbox.Publication;
 
@@ -12,8 +14,13 @@ internal sealed class OutboxMessagePublisher(
     IOutboxBulkWriter bulkWriter,
     OutboxPublishSettings publishSettings,
     IOutboxMessageMetadataProvider metadataProvider,
-    IOutboxProviderRegistry? providerRegistry = null) : IOutboxMessagePublisher
+    IOutboxProviderRegistry? providerRegistry = null,
+    OutboxTelemetry? telemetry = null,
+    string scopeKey = OutboxScope.DefaultKey) : IOutboxMessagePublisher
 {
+    /// <summary>The provider name reported on the storage span; the scope key when no registry exists.</summary>
+    private string ProviderName => providerRegistry?.Descriptor.Name ?? scopeKey;
+
     public async ValueTask<ulong> Publish<TMessage>(
         IReadOnlyCollection<TMessage> messages,
         int tenantId,
@@ -32,11 +39,28 @@ internal sealed class OutboxMessagePublisher(
         return await SendAsync(messages, tenantId, context, cancellationToken);
     }
 
-    public async ValueTask<ulong> PublishSingle<TMessage>(
+    public ValueTask<ulong> PublishSingle<TMessage>(
         TMessage message,
         int tenantId,
         object? context,
         CancellationToken cancellationToken = default)
+            => PublishSingleCore(message, tenantId, explicitTraceId: null, context, cancellationToken);
+
+
+    public ValueTask<ulong> PublishSingleWithTrace<TMessage>(
+        TMessage message,
+        int tenantId,
+        Guid traceId,
+        CancellationToken cancellationToken = default)
+            => PublishSingleCore(message, tenantId, traceId, context: null, cancellationToken);
+
+
+    private async ValueTask<ulong> PublishSingleCore<TMessage>(
+        TMessage message,
+        int tenantId,
+        Guid? explicitTraceId,
+        object? context,
+        CancellationToken cancellationToken)
     {
         // Same reason as Publish: Send's per-chunk check does not exist on this path.
         cancellationToken.ThrowIfCancellationRequested();
@@ -46,6 +70,12 @@ internal sealed class OutboxMessagePublisher(
         OutboxMessageMetadata<TMessage> typeInfo = metadataProvider.GetMetadata<TMessage>();
         var partInfo = new OutboxPartInfo(tenantId, typeInfo.PartName, timeProvider.GetUtcNow());
 
+        // Started before the items are created so the message trace id can continue this span's
+        // trace: the publish span inherits the ambient (HTTP / worker) trace, and a message published
+        // inside it is stored with that same trace id.
+        using Activity? publish = telemetry?.StartPublish(typeInfo.PartName, tenantId, batchSize: 1);
+        Guid ambientTraceId = OutboxTelemetry.ResolveAmbientTraceId(publish);
+
         // One pooled slot instead of the [message] collection the default interface method
         // allocated and re-enumerated through Send: a single publish is a common call, and the
         // array was pure overhead in front of a bulk writer that takes memory anyway.
@@ -54,17 +84,18 @@ internal sealed class OutboxMessagePublisher(
 
         try
         {
-            buffer[0] = CreateItem(message, typeInfo, partInfo.CreatedAt);
+            buffer[0] = CreateItem(message, typeInfo, partInfo.CreatedAt, explicitTraceId, ambientTraceId);
 
             try
             {
-                return await bulkWriter.InsertBulk<TMessage>(
+                return await InsertAsync(
                     new OutboxMessageBatch<TMessage>(buffer.AsMemory(0, 1), partInfo),
                     context,
                     cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (IsStorageFailure(ex))
             {
+                publish?.SetStatus(ActivityStatusCode.Error, ex.Message);
                 throw PublishFailed(ex, sent: 0, buffer, count: 1);
             }
         }
@@ -107,6 +138,11 @@ internal sealed class OutboxMessagePublisher(
         // fresh record per message. The providers only read its fields.
         var partInfo = new OutboxPartInfo(TenantId: tenantId, typeInfo.PartName, now);
 
+        // One span for the whole call, including every chunk below. It also provides the trace id
+        // for messages the caller did not tag itself.
+        using Activity? publish = telemetry?.StartPublish(typeInfo.PartName, tenantId, messages.Count);
+        Guid ambientTraceId = OutboxTelemetry.ResolveAmbientTraceId(publish);
+
         using IEnumerator<TMessage> enumerator = messages.GetEnumerator();
 
         ulong sent = 0;
@@ -130,7 +166,7 @@ internal sealed class OutboxMessagePublisher(
                 {
                     TMessage message = enumerator.Current;
 
-                    payloadsSpan[count] = CreateItem(message, typeInfo, now);
+                    payloadsSpan[count] = CreateItem(message, typeInfo, now, ambientTraceId: ambientTraceId);
 
                     count++;
                 }
@@ -143,13 +179,14 @@ internal sealed class OutboxMessagePublisher(
 
                 try
                 {
-                    sent += await bulkWriter.InsertBulk<TMessage>(
+                    sent += await InsertAsync(
                         new OutboxMessageBatch<TMessage>(payloads.AsMemory(0, count), partInfo),
                         context,
                         cancellationToken);
                 }
                 catch (Exception ex) when (IsStorageFailure(ex))
                 {
+                    publish?.SetStatus(ActivityStatusCode.Error, ex.Message);
                     throw PublishFailed(ex, sent, payloads, count);
                 }
 
@@ -169,12 +206,63 @@ internal sealed class OutboxMessagePublisher(
         return sent;
     }
 
+    /// <summary>
+    /// Writes one chunk through the provider's bulk writer, wrapped in the storage span.
+    /// </summary>
+    private async ValueTask<ulong> InsertAsync<TMessage>(
+        OutboxMessageBatch<TMessage> batch,
+        object? context,
+        CancellationToken cancellationToken)
+    {
+        using Activity? store = telemetry?.StartStore(ProviderName, batch.Count);
+
+        try
+        {
+            return await bulkWriter.InsertBulk(batch, context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            store?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Creates one batch item, resolving the trace id from the call-level value, then from the
+    /// message metadata, then from the ambient activity, then generating it.
+    /// </summary>
+    /// <param name="message">The message being published.</param>
+    /// <param name="typeInfo">The registered metadata for <typeparamref name="TMessage"/>.</param>
+    /// <param name="now">The publish timestamp; used to generate a v7 id when none is supplied.</param>
+    /// <param name="explicitTraceId">
+    /// A call-level trace id. A non-empty value wins over the message metadata;
+    /// <see langword="null"/> or <see cref="Guid.Empty"/> leaves the resolver in charge.
+    /// </param>
+    /// <param name="ambientTraceId">
+    /// The W3C trace id of the publish span (or of the surrounding request) — what makes an outbox
+    /// trace id equal to the OpenTelemetry one. <see cref="Guid.Empty"/> when there is no ambient
+    /// activity or telemetry is off.
+    /// </param>
     private OutboxMessageBatchItem<TMessage> CreateItem<TMessage>(
         TMessage message,
         OutboxMessageMetadata<TMessage> typeInfo,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Guid? explicitTraceId = null,
+        Guid ambientTraceId = default)
     {
-        Guid traceId = typeInfo.GetTraceId(message);
+        Guid traceId = explicitTraceId.GetValueOrDefault();
+
+        if (traceId == Guid.Empty)
+        {
+            traceId = typeInfo.GetTraceId(message);
+        }
+
+        // The ambient activity is a fallback, not an override: an id the caller set explicitly (or
+        // resolved from the message) must survive even when the publish happens inside a request.
+        if (traceId == Guid.Empty)
+        {
+            traceId = ambientTraceId;
+        }
 
         // An unspecified trace id is generated once, here, so every provider receives a non-empty
         // value and a caller that supplied its own id keeps it across retries.

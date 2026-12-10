@@ -1,0 +1,363 @@
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Outbox.IdGen;
+using Sa.Outbox.Metadata;
+using Sa.Outbox.PlugServices;
+using Sa.Outbox.Publication;
+using Sa.Outbox.Telemetry;
+using System.Diagnostics;
+
+namespace Sa.Outbox.Tests;
+
+/// <summary>
+/// The OpenTelemetry surface: span names and hierarchy on the publish path, the trace id a message
+/// inherits from the ambient activity, the runtime naming of the source and spans, and the
+/// conversion helpers that keep the outbox <see cref="Guid"/> equal to the W3C trace id.
+/// </summary>
+public class OutboxTelemetryTests
+{
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Publish_EmitsPublishAndStoreSpans_AndStampsTheirTraceIdOnEveryMessage()
+    {
+        using var telemetry = new OutboxTelemetry();
+        using var collector = new ActivityCollector(telemetry);
+        var writer = new CapturingWriter();
+        var publisher = CreatePublisher(writer, telemetry);
+
+        await publisher.Publish(["a", "b"], tenantId: 7, context: null, TestToken);
+
+        Activity publish = collector.Single(telemetry.Names.PublishSpanName);
+        Assert.Equal(ActivityKind.Producer, publish.Kind);
+        Assert.Equal("orders", publish.GetTagItem("outbox.part"));
+        Assert.Equal(7, publish.GetTagItem("outbox.tenant_id"));
+        Assert.Equal(2, publish.GetTagItem("messaging.batch.message_count"));
+
+        Activity store = collector.Single(telemetry.Names.StoreSpanName);
+        Assert.Equal("insert", store.GetTagItem("outbox.operation"));
+        Assert.Equal("billing", store.GetTagItem("outbox.provider"));
+        Assert.Equal(2, store.GetTagItem("messaging.batch.message_count"));
+        Assert.Equal(publish.SpanId, store.ParentSpanId);
+
+        string traceHex = publish.TraceId.ToHexString();
+        Assert.All(writer.Seen, item => Assert.Equal(traceHex, item.TraceId.ToString("N")));
+    }
+
+    [Fact]
+    public async Task PublishSingle_WithExplicitTraceId_KeepsItEvenThoughTheSpanHasAnotherTrace()
+    {
+        using var telemetry = new OutboxTelemetry();
+        using var collector = new ActivityCollector(telemetry);
+        var writer = new CapturingWriter();
+        var publisher = CreatePublisher(writer, telemetry);
+
+        Guid explicitId = Guid.CreateVersion7();
+        await publisher.PublishSingleWithTrace("a", tenantId: 1, traceId: explicitId, TestToken);
+
+        Assert.Equal(explicitId, Assert.Single(writer.Seen).TraceId);
+        Assert.NotEqual(
+            explicitId.ToString("N"),
+            collector.Single(telemetry.Names.PublishSpanName).TraceId.ToHexString());
+    }
+
+    [Fact]
+    public async Task Publish_WithoutTelemetry_UsesTheAmbientW3CTraceId()
+    {
+        // An HTTP request (or any instrumented caller) is the ambient activity: the outbox must
+        // stamp its trace id even when no outbox span of its own is sampled.
+        using var request = new Activity("GET /orders").SetIdFormat(ActivityIdFormat.W3C).Start();
+        Assert.NotNull(request);
+
+        var writer = new CapturingWriter();
+        var publisher = CreatePublisher(writer, telemetry: null);
+
+        await publisher.PublishSingle("a", tenantId: 1, context: null, cancellationToken: TestToken);
+
+        Assert.Equal(
+            request.TraceId.ToHexString(),
+            Assert.Single(writer.Seen).TraceId.ToString("N"));
+    }
+
+    [Fact]
+    public async Task Publish_WithTelemetryDisabled_EmitsNothingAndKeepsTheAmbientTraceId()
+    {
+        using var telemetry = new OutboxTelemetry(new OutboxTelemetryOptions { Enabled = false });
+        using var collector = new ActivityCollector(telemetry);
+        var writer = new CapturingWriter();
+        var publisher = CreatePublisher(writer, telemetry);
+
+        await publisher.Publish(["a"], tenantId: 1, context: null, TestToken);
+
+        Assert.Empty(collector.Started);
+        Assert.NotEqual(Guid.Empty, Assert.Single(writer.Seen).TraceId);
+    }
+
+    [Fact]
+    public void StartConsume_ContinuesThePublishTrace()
+    {
+        using var telemetry = new OutboxTelemetry();
+        using var collector = new ActivityCollector(telemetry);
+
+        Guid traceId = Guid.CreateVersion7();
+        var context = new FakeOutboxContext<string>("payload-1", attempt: 3) { TraceId = traceId };
+
+        using Activity? consume = telemetry.StartConsume(context);
+
+        Assert.NotNull(consume);
+        Assert.Equal(ActivityKind.Consumer, consume.Kind);
+        Assert.Equal(telemetry.Names.MessageSpanName, consume.OperationName);
+        Assert.Equal(traceId.ToString("N"), consume.TraceId.ToHexString());
+        Assert.Equal(traceId.ToString("N"), consume.GetTagItem("outbox.trace_id"));
+        Assert.Equal("payload-1", consume.GetTagItem("messaging.message.id"));
+        Assert.Equal(3, consume.GetTagItem("outbox.attempt"));
+        Assert.Equal("part-1", consume.GetTagItem("outbox.part"));
+        Assert.Single(collector.Started);
+    }
+
+    [Fact]
+    public void StartConsume_WithEmptyTraceId_StartsARootSpan()
+    {
+        using var telemetry = new OutboxTelemetry();
+        using var collector = new ActivityCollector(telemetry);
+        var context = new FakeOutboxContext<string>("payload-1") { TraceId = Guid.Empty };
+
+        using Activity? consume = telemetry.StartConsume(context);
+
+        Assert.NotNull(consume);
+        Assert.NotEqual(default, consume.TraceId);
+        Assert.Equal(default, consume.ParentSpanId);
+        Assert.Null(consume.GetTagItem("outbox.trace_id"));
+        Assert.Single(collector.Started);
+    }
+
+    [Fact]
+    public void Names_DeriveFromTheRuntimeApplicationName_WhenNotConfigured()
+    {
+        using var telemetry = new OutboxTelemetry();
+
+        string application = telemetry.Names.ApplicationName;
+        Assert.False(string.IsNullOrWhiteSpace(application));
+        Assert.Equal(
+            OutboxTelemetryNames.ResolveApplicationName(),
+            application);
+
+        Assert.Equal($"{application}.Sa.Outbox", telemetry.Names.SourceName);
+        Assert.Equal($"{application}.outbox.publish", telemetry.Names.PublishSpanName);
+        Assert.Equal($"{application}.outbox.store", telemetry.Names.StoreSpanName);
+        Assert.Equal($"{application}.outbox.message", telemetry.Names.MessageSpanName);
+        Assert.Equal(telemetry.Names.SourceName, telemetry.Source.Name);
+    }
+
+    [Fact]
+    public void Names_UseTheConfiguredApplicationName_AndKeepExplicitNames()
+    {
+        OutboxTelemetryNames names = OutboxTelemetryNames.Resolve(new OutboxTelemetryOptions
+        {
+            ApplicationName = "Billing.Api",
+            StoreSpanName = "billing.store",
+        });
+
+        Assert.Equal("Billing.Api.Sa.Outbox", names.SourceName);
+        Assert.Equal("Billing.Api.outbox.publish", names.PublishSpanName);
+        Assert.Equal("billing.store", names.StoreSpanName);
+        Assert.Equal("Billing.Api.outbox.message", names.MessageSpanName);
+    }
+
+    [Fact]
+    public void Names_ApplicationNameParameterOverridesTheOptions()
+    {
+        OutboxTelemetryNames names = OutboxTelemetryNames.Resolve(
+            new OutboxTelemetryOptions { ApplicationName = "Ignored" },
+            applicationName: "Worker");
+
+        Assert.Equal("Worker", names.ApplicationName);
+        Assert.Equal("Worker.outbox.publish", names.PublishSpanName);
+    }
+
+    [Fact]
+    public void WithPrefix_DerivesEveryNameFromOnePrefix()
+    {
+        var options = new OutboxTelemetryOptions().WithPrefix(" Billing.Api ");
+        OutboxTelemetryNames names = OutboxTelemetryNames.Resolve(options);
+
+        Assert.Equal("Billing.Api", options.ApplicationName);
+        Assert.Equal("Billing.Api.Sa.Outbox", names.SourceName);
+        Assert.Equal("Billing.Api.outbox.publish", names.PublishSpanName);
+        Assert.Equal("Billing.Api.outbox.store", names.StoreSpanName);
+        Assert.Equal("Billing.Api.outbox.message", names.MessageSpanName);
+    }
+
+    [Fact]
+    public void WithPrefix_KeepsNamesThatWereSetExplicitly()
+    {
+        var options = new OutboxTelemetryOptions { StoreSpanName = "custom.store" }
+            .WithPrefix("Billing.Api");
+
+        Assert.Equal("custom.store", options.StoreSpanName);
+        Assert.Equal(
+            "Billing.Api.outbox.publish",
+            OutboxTelemetryNames.Resolve(options).PublishSpanName);
+    }
+
+    [Fact]
+    public void WithPrefix_RejectsABlankPrefix()
+    {
+        var options = new OutboxTelemetryOptions();
+
+        Assert.Throws<ArgumentNullException>(() => options.WithPrefix(null!));
+        Assert.Throws<ArgumentException>(() => options.WithPrefix(" "));
+        Assert.Null(options.ApplicationName);
+    }
+
+    [Fact]
+    public void TraceIds_RoundTripThroughHexAndActivity()
+    {
+        Guid traceId = Guid.CreateVersion7();
+
+        string hex = OutboxTraceIds.ToHex(traceId);
+        Assert.Equal(32, hex.Length);
+        Assert.Equal(traceId, OutboxTraceIds.FromHex(hex));
+        Assert.Equal(traceId, OutboxTraceIds.FromHex(traceId.ToString()));
+
+        ActivityTraceId activityTraceId = OutboxTraceIds.ToActivityTraceId(traceId);
+        Assert.Equal(traceId, OutboxTraceIds.ToGuid(activityTraceId));
+        Assert.Equal(hex, activityTraceId.ToHexString());
+
+        Assert.Equal(string.Empty, OutboxTraceIds.ToHex(Guid.Empty));
+        Assert.Equal(default, OutboxTraceIds.ToActivityTraceId(Guid.Empty));
+    }
+
+    [Fact]
+    public void TryFromHex_RejectsIdsThatAreNot128Bit()
+    {
+        // A 64-bit id cannot be a W3C trace id: padding or hashing it would produce an id the
+        // emitting system cannot look up, which is worse than having none.
+        Assert.False(OutboxTraceIds.TryFromHex("a1b2c3d4e5f60718", out Guid parsed));
+        Assert.Equal(Guid.Empty, parsed);
+
+        Assert.False(OutboxTraceIds.TryFromHex("req-2024-abc123", out _));
+        Assert.False(OutboxTraceIds.TryFromHex(null, out _));
+        Assert.False(OutboxTraceIds.TryFromHex("  ", out _));
+    }
+
+    [Fact]
+    public void ToParentContext_RejectsAnEmptyTraceId()
+        => Assert.Throws<ArgumentException>(() => OutboxTraceIds.ToParentContext(Guid.Empty));
+
+    [Fact]
+    public void AddOutboxTelemetry_RegistersTheConfiguredNames()
+    {
+        var services = new ServiceCollection();
+        services.AddOutboxTelemetry(o =>
+        {
+            o.ApplicationName = "Billing.Api";
+            o.PublishSpanName = "billing.publish";
+        });
+
+        services.AddSaOutbox();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var telemetry = provider.GetRequiredService<OutboxTelemetry>();
+
+        Assert.Equal("Billing.Api.Sa.Outbox", telemetry.Source.Name);
+        Assert.Equal("billing.publish", telemetry.Names.PublishSpanName);
+        Assert.Equal("Billing.Api.outbox.store", telemetry.Names.StoreSpanName);
+    }
+
+    [Fact]
+    public void AddOutboxTelemetry_RejectsABlankNameAtRegistration()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentException>(() =>
+            services.AddOutboxTelemetry(o => o.PublishSpanName = " "));
+
+        Assert.Throws<ArgumentException>(() =>
+            services.AddOutboxTelemetry(o => o.ApplicationName = " "));
+    }
+
+    private static OutboxMessagePublisher CreatePublisher(CapturingWriter writer, OutboxTelemetry? telemetry)
+    {
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadata<string>("orders", m => m);
+
+        return new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            metadata,
+            providerRegistry: null,
+            telemetry: telemetry,
+            scopeKey: "billing");
+    }
+
+    private sealed class CapturingWriter : IOutboxBulkWriter
+    {
+        public List<(string Payload, int TenantId, Guid TraceId)> Seen { get; } = [];
+
+        public ValueTask<ulong> InsertBulk<TMessage>(
+            OutboxMessageBatch<TMessage> batch,
+            object? context,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (OutboxMessageBatchItem<TMessage> message in batch.Messages.Span)
+            {
+                Seen.Add((
+                    message.Payload?.ToString() ?? string.Empty,
+                    batch.PartInfo.TenantId,
+                    message.TraceId));
+            }
+
+            return new ValueTask<ulong>((ulong)batch.Count);
+        }
+    }
+
+    /// <summary>
+    /// Listens to one outbox source only. Listening to every source would change the sampling
+    /// behavior of tests running in parallel, which is exactly the kind of coupling a telemetry
+    /// test must not introduce.
+    /// </summary>
+    private sealed class ActivityCollector : IDisposable
+    {
+        private readonly ActivityListener _listener;
+        private readonly List<Activity> _started = [];
+
+        public ActivityCollector(OutboxTelemetry telemetry)
+        {
+            string sourceName = telemetry.Source.Name;
+
+            _listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == sourceName,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+                SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStarted = activity =>
+                {
+                    lock (_started)
+                    {
+                        _started.Add(activity);
+                    }
+                },
+            };
+
+            ActivitySource.AddActivityListener(_listener);
+        }
+
+        public IReadOnlyList<Activity> Started
+        {
+            get
+            {
+                lock (_started)
+                {
+                    return [.. _started];
+                }
+            }
+        }
+
+        public Activity Single(string operationName)
+            => Assert.Single(Started, a => a.OperationName == operationName);
+
+        public void Dispose() => _listener.Dispose();
+    }
+}

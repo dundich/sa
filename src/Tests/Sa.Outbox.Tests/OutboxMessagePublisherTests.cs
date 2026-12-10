@@ -114,6 +114,59 @@ public class OutboxMessagePublisherTests
     }
 
     [Fact]
+    public async Task PublishSingle_WithExplicitTraceId_OverridesTheMetadataResolver()
+    {
+        Guid metadataId = Guid.CreateVersion7();
+        Guid explicitId = Guid.CreateVersion7();
+
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadataWithTraceId<string>("part", m => m, _ => metadataId);
+
+        var writer = new CapturingBulkWriter();
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            metadata);
+
+        ulong sent = await publisher.PublishSingleWithTrace("a", tenantId: 1, explicitId, TestToken);
+
+        Assert.Equal(1UL, sent);
+        Assert.Equal(explicitId, Assert.Single(writer.Seen).TraceId);
+    }
+
+    [Fact]
+    public async Task PublishSingle_WithEmptyExplicitTraceId_FallsBackToTheMessageTrace()
+    {
+        Guid supplied = Guid.CreateVersion7();
+        var writer = new CapturingBulkWriter();
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System,
+            new OutboxIdGenerator(),
+            writer,
+            new OutboxPublishSettings { MaxBatchSize = 16 },
+            new MetadataConfiguration());
+
+        // Guid.Empty is documented as "not supplied": the message's own id must win.
+        await publisher.PublishSingleWithTrace(
+            new TraceableMessage(supplied), tenantId: 1, Guid.Empty, TestToken);
+
+        Assert.Equal(supplied, Assert.Single(writer.Seen).TraceId);
+    }
+
+    [Fact]
+    public async Task PublishSingle_WithExplicitTraceId_UnimplementedByThePublisher_Throws()
+    {
+        IOutboxMessagePublisher publisher = new PayloadOnlyPublisher();
+
+        // A publisher written before the overload existed cannot store the id; ignoring it would
+        // make a later lookup miss the message, so the default interface member must fail loudly.
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await publisher.PublishSingleWithTrace("a", tenantId: 1, Guid.CreateVersion7(), TestToken));
+    }
+
+    [Fact]
     public async Task Publish_ContextWithoutProviderCapability_ThrowsBeforeTheWrite()
     {
         var writer = new CapturingBulkWriter();
@@ -516,6 +569,24 @@ public class OutboxMessagePublisherTests
             string partName,
             Func<TMessage, string>? getPayloadId = null)
             => this;
+    }
+
+    /// <summary>A publisher written before the explicit-trace overload existed: only the base members.</summary>
+    private sealed class PayloadOnlyPublisher : IOutboxMessagePublisher
+    {
+        public ValueTask<ulong> Publish<TMessage>(
+            IReadOnlyCollection<TMessage> messages,
+            int tenantId,
+            object? context,
+            CancellationToken cancellationToken = default)
+            => new((ulong)messages.Count);
+
+        public ValueTask<ulong> PublishSingle<TMessage>(
+            TMessage message,
+            int tenantId,
+            object? context,
+            CancellationToken cancellationToken = default)
+            => new(1);
     }
 
     /// <summary>A provider written before typed metadata existed: only the untyped lookup.</summary>

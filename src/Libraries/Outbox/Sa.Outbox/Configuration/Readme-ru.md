@@ -301,11 +301,123 @@ options.AddMetadataWithTraceId<MyMessage>(
 ```
 
 `trace_id` идентифицирует одно сообщение от начала до конца. Он резолвится для каждого сообщения
-сначала из `getTraceId`, затем из `IOutboxPublishable.GetTraceId()`; сообщение, не задавшее ни того,
-ни другого, получает `Guid` v7, сгенерированный при публикации. Вызывающему, которому id нужен
-позже, следует задать свой: `Publish` возвращает число сообщений, а не сгенерированные id. Id
-сохраняется вместе с сообщением, доступен как `IOutboxContext.TraceId` при доставке и может быть
-найден через `IPgOutboxMessageTracker.GetByTraceIdAsync` в провайдере PostgreSQL.
+сначала из `getTraceId`, затем из `IOutboxPublishable.GetTraceId()`, затем из trace id текущей
+activity (см. *OpenTelemetry* ниже); сообщение, не задавшее ничего из этого, получает `Guid` v7,
+сгенерированный при публикации. Вызывающему, которому id нужен позже, следует задать свой:
+`Publish` возвращает число сообщений, а не сгенерированные id. Id сохраняется вместе с сообщением,
+доступен как `IOutboxContext.TraceId` при доставке и может быть найден через
+`IPgOutboxMessageTracker.GetByTraceIdAsync` в провайдере PostgreSQL.
+
+Одно сообщение можно пометить trace id прямо в вызове, не регистрируя метаданные типа:
+
+```csharp
+await publisher.PublishSingleWithTrace(order, tenantId: 1, traceId: myTrace, cancellationToken: ct);
+```
+
+Непустой `traceId` имеет приоритет над `getTraceId` и `IOutboxPublishable.GetTraceId`; `Guid.Empty`
+означает «не передан» и передаёт решение им. У метода нет publish-контекста, поэтому внутри
+транзакции используйте метаданные или интерфейс сообщения.
+
+## OpenTelemetry
+
+Outbox пишет activities в собственный `ActivitySource`. Зависимости на OpenTelemetry нет:
+`ActivitySource` входит в фреймворк, экспортёр живёт в приложении. Без listener'а каждый старт
+возвращает `null`, и публикация с доставкой работают ровно как раньше.
+
+Любое имя можно не задавать. Незаданное имя собирается в рантайме как `{ApplicationName}.<суффикс>`,
+где `ApplicationName` — имя entry assembly (или имя application domain, если entry assembly нет).
+Поэтому два приложения, пишущие в один бэкенд, различимы без единой строки кода: для процесса
+`Billing.Api` источник называется `Billing.Api.Sa.Outbox`, а спан публикации —
+`Billing.Api.outbox.publish`.
+
+```csharp
+// Один префикс для всех производных имён. AddSaOutbox уже регистрирует источник, а без префикса
+// берётся имя сборки — вызов ниже нужен только чтобы задать своё.
+services.AddOutboxTelemetry(o => o.WithPrefix("Billing.Api"));
+```
+
+Явно заданные имена переопределяют вывод и используются как есть; остальные сохраняют префикс:
+
+```csharp
+services.AddOutboxTelemetry(o =>
+{
+    o.WithPrefix("Billing.Api");
+    o.PublishSpanName = "billing.publish";   // без префикса, как задано
+    o.Enabled = false;                       // не писать спаны вообще
+});
+```
+
+| Настройка | Итоговое имя по умолчанию при `ApplicationName = "Billing.Api"` |
+|---|---|
+| `SourceName` | `Billing.Api.Sa.Outbox` |
+| `PublishSpanName` | `Billing.Api.outbox.publish` |
+| `StoreSpanName` | `Billing.Api.outbox.store` |
+| `MessageSpanName` | `Billing.Api.outbox.message` |
+
+В tracer provider регистрируется **итоговое** имя источника — единственное, которое нужно
+продублировать:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(t => t
+        .AddSource("Billing.Api.Sa.Outbox")      // telemetry.Names.SourceName
+        .AddOtlpExporter());
+```
+
+| Спан | Kind | Где | Атрибуты |
+|---|---|---|---|
+| publish | `Producer` | один на вызов публикации | `outbox.part`, `outbox.tenant_id`, `messaging.batch.message_count` |
+| store | `Client` | один на чанк bulk-записи | `outbox.operation` (`insert`), `outbox.provider`, `messaging.batch.message_count` |
+| message | `Consumer` | на сообщение, из вашего цикла consumer'а | `messaging.message.id`, `outbox.trace_id`, `outbox.attempt` |
+
+Тик планировщика и вызовы rent / settle по тенантам намеренно **не** спаны: один тик на группу на
+каждый интервал, умноженный на число тенантов, утопил бы реальные трейсы сообщений. Их сигнал —
+число взятых и обработанных сообщений, латентность хранилища — место в метриках, а не в трейсах.
+
+Спан **message** библиотека не создаёт: consumer получает батч, и только ваш цикл знает границы
+сообщений. Продолжайте трейс публикации внутри цикла:
+
+```csharp
+foreach (IOutboxContextOperations<Order> ctx in messages.Span)
+{
+    using Activity? span = telemetry.StartConsume(ctx);   // трейс, в котором сообщение опубликовано
+    await HandleAsync(ctx, ct);
+    ctx.Ok();
+}
+```
+
+`OutboxTelemetry` регистрируется в `AddSaOutbox`; внедрите его, чтобы вызвать `StartConsume`.
+
+### Trace id = trace id OpenTelemetry
+
+Trace id сообщения резолвится в таком порядке:
+
+1. явный `traceId` из `PublishSingleWithTrace`;
+2. `AddMetadataWithTraceId`;
+3. `IOutboxPublishable.GetTraceId()`;
+4. W3C trace id спана публикации — или `Activity.Current`, если спан outbox не сэмплировался;
+5. сгенерированный `Guid` v7.
+
+Шаг 4 и делает `IOutboxContext.TraceId` равным trace id OpenTelemetry того запроса, который породил
+сообщение, без кода в приложении. Явно заданный id по-прежнему выигрывает.
+
+`TraceId` — это `Guid`; и он, и W3C trace id занимают 128 бит, поэтому преобразование без потерь —
+но только через hex:
+
+```csharp
+string hex = OutboxTraceIds.ToHex(traceId);            // 32 символа, как показывает Jaeger/Tempo
+Guid back = OutboxTraceIds.FromHex(headerValue);       // 32 hex-символа или GUID с дефисами
+ActivityTraceId id = OutboxTraceIds.ToActivityTraceId(traceId);
+```
+
+Не преобразуйте через `Guid.ToByteArray()`: W3C trace id — big-endian, а раскладка байт `Guid` —
+нет, и id молча изменится. `OutboxTraceIds.TryFromHex` намеренно отвергает 64-битные id и
+произвольные строки, а не дополняет и не хеширует их: выдуманный id не найти в системе, которая его
+породила.
+
+Провайдер хранит trace id, но не span id, поэтому consumer-спан продолжает тот же трейс с
+синтетическим родителем: trace id совпадает, точной связи span→span нет. Если она нужна, положите
+полный `traceparent` в payload.
 
 Поддерживаются payload-ы и `class`, и `struct`. Для value-типа зарегистрируйте метаданные
 (`AddMetadata<T>()`, если он реализует `IOutboxPublishable`, или

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
+using Sa.Outbox.Telemetry;
 
 namespace Sa.Outbox.Publication;
 
@@ -54,7 +55,9 @@ internal static class Setup
                 OutboxProviderResolution.Required<IOutboxBulkWriter>(sp, scopeKey),
                 sp.GetRequiredKeyedService<OutboxPublishSettings>(scopeKey),
                 sp.GetRequiredService<IOutboxMessageMetadataProvider>(),
-                OutboxProviderResolution.Optional<IOutboxProviderRegistry>(sp, scopeKey)));
+                OutboxProviderResolution.Optional<IOutboxProviderRegistry>(sp, scopeKey),
+                sp.GetRequiredService<OutboxTelemetry>(),
+                scopeKey));
 
         if (string.Equals(scopeKey, OutboxScope.DefaultKey, StringComparison.Ordinal))
         {
