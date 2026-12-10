@@ -81,11 +81,15 @@ internal sealed partial class TempFolder : ITempFolder
         // runs nor survive one already under way, so the returned folder cannot be taken back
         // mid-call. The wait only bites when a pass is active (and cancels it); otherwise the
         // lease is already complete and this does not block.
+        // CreateSubfolder is synchronous by contract and the lease is a lock acquisition: the
+        // continuations inside the gate run on the thread pool, so blocking here cannot deadlock.
+#pragma warning disable S4462 // synchronous CreateSubfolder contract
         using var lease = _cleanupGate
             .EnterActivityAsync(CancellationToken.None)
             .AsTask()
             .GetAwaiter()
             .GetResult();
+#pragma warning restore S4462
 
         Directory.CreateDirectory(full);
         return full;

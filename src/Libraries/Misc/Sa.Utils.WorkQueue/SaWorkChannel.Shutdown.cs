@@ -232,7 +232,10 @@ public sealed partial class SaWorkChannel<TInput>
             // it, unless that shutdown is the one calling.
             if (!IsShuttingDownHere)
             {
+                // Shutdown() is synchronous: the loser waits for the winner's single-flight run.
+#pragma warning disable S4462 // synchronous Shutdown() contract
                 _shutdownCompleted.Task.Wait();
+#pragma warning restore S4462
             }
 
             return;
@@ -341,10 +344,12 @@ public sealed partial class SaWorkChannel<TInput>
     {
         try
         {
+#pragma warning disable S4462 // bounded wait, see the remarks on this method
             Task.WhenAll(tasks)
                 .WaitAsync(timeout, _timeProvider, CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();
+#pragma warning restore S4462
             return true;
         }
         catch (TimeoutException)
@@ -410,7 +415,10 @@ public sealed partial class SaWorkChannel<TInput>
             // itself; see _shutdownDepth.
             if (!IsShuttingDownHere)
             {
+                // Dispose() is synchronous: the loser waits for the winner's single-flight run.
+#pragma warning disable S4462 // synchronous Dispose() contract
                 _disposeCompleted.Task.Wait();
+#pragma warning restore S4462
             }
 
             return;

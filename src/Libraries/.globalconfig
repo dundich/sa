@@ -84,6 +84,10 @@ dotnet_diagnostic.S3260.severity = warning
 dotnet_diagnostic.S3878.severity = warning
 # S3897: Classes that provide "Equals(<T>)" should implement "IEquatable<T>"
 dotnet_diagnostic.S3897.severity = warning
+# S4462: Calls to "async" methods should not be blocking. A few synchronous contracts
+# (IConfigurationProvider.Load, Dispose, Shutdown, IJobErrorHandler.HandleError) have no
+# await to hand back; those call sites carry a narrow, documented pragma instead.
+dotnet_diagnostic.S4462.severity = warning
 # S4275: Getters and setters should access the expected fields
 dotnet_diagnostic.S4275.severity = warning
 # S6354: Use a testable date/time provider
@@ -441,7 +445,6 @@ dotnet_diagnostic.S4426.severity = none
 dotnet_diagnostic.S4428.severity = none
 dotnet_diagnostic.S4433.severity = none
 dotnet_diagnostic.S4456.severity = none
-dotnet_diagnostic.S4462.severity = none
 dotnet_diagnostic.S4502.severity = none
 dotnet_diagnostic.S4507.severity = none
 dotnet_diagnostic.S4524.severity = none

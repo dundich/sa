@@ -111,7 +111,11 @@ public sealed class SaConfigurationRuntime : ISaConfigurationReloader, IDisposab
     public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
 
     /// <inheritdoc/>
+    // The synchronous counterpart of ReloadDynamicAsync exists for callers that already run on a
+    // dedicated thread; blocking here is the documented contract, not an oversight.
+#pragma warning disable S4462 // synchronous ReloadDynamic() contract
     public void ReloadDynamic() => ReloadDynamicAsync().AsTask().GetAwaiter().GetResult();
+#pragma warning restore S4462
 
     /// <inheritdoc/>
     public async ValueTask ReloadDynamicAsync(CancellationToken cancellationToken = default)

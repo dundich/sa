@@ -365,9 +365,13 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
                     return;
             }
 
+            // Load() is the synchronous IConfigurationProvider contract: there is no caller to
+            // await on here, so the async row loader has to finish before this returns.
+#pragma warning disable S4462 // sync IConfigurationProvider.Load()
             Dictionary<string, Dictionary<string, string?>> rows = _rowLoader.LoadAsync(_services, CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();
+#pragma warning restore S4462
 
             lock (_stateGate)
             {

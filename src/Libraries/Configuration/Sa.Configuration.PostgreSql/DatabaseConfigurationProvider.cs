@@ -65,7 +65,11 @@ public sealed class DatabaseConfigurationProvider : ConfigurationProvider, ISaAs
 
         try
         {
+            // IConfigurationProvider.Load() is synchronous by contract; the async core exists for
+            // the reload path and is blocked on here because there is no await to hand back.
+#pragma warning disable S4462 // sync IConfigurationProvider.Load()
             LoadCoreAsync(CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore S4462
         }
         finally
         {

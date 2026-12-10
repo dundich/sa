@@ -179,7 +179,9 @@ internal sealed class PartCache(
         // goes through WaitAsync below, preserving the token contract.
         if (load.IsCompletedSuccessfully && !cancellationToken.IsCancellationRequested)
         {
-            return load.Result;
+            // A completed task takes the synchronous branch of the await, so this still avoids the
+            // Task that WaitAsync allocates for a finished operation.
+            return await load.ConfigureAwait(false);
         }
 
         try

@@ -74,8 +74,12 @@ internal sealed partial class JobScheduler
 
         try
         {
+            // Stop() is synchronous and the wait is bounded by timeoutCts, so this block cannot
+            // outlive the shutdown timeout.
+#pragma warning disable S4462 // synchronous Stop() with a bounded wait
             _queue.WaitForIdleAsync(cancellationToken: timeoutCts.Token)
                 .GetAwaiter().GetResult();
+#pragma warning restore S4462
         }
         catch (OperationCanceledException)
         {

@@ -78,7 +78,11 @@ internal sealed class JobErrorHandler(
 
         try
         {
+            // IJobErrorHandler.HandleError is a synchronous interface: the failing job already
+            // parked its reader, and the abort path has to finish before this throws.
+#pragma warning disable S4462 // sync IJobErrorHandler.HandleError
             Task.WhenAll(stops).GetAwaiter().GetResult();
+#pragma warning restore S4462
         }
         catch (Exception ex)
         {
