@@ -55,6 +55,7 @@ internal static class Setup
                         {sql.SqlCreateOffsetTable}
                         {sql.SqlAddMsgSeqColumnToTaskTable}
                         {sql.SqlAddGroupOffsetSeqColumnToOffsetTable}
+                        {sql.SqlTranslateLegacyCursors}
                         """)
                 ;
 

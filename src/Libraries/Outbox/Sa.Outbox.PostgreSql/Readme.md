@@ -493,6 +493,39 @@ Old (0.21) binaries against the upgraded schema are safe: the `COPY` column list
 new column and rows they write keep the `'{Guid.Empty}'` default — which is why `GetByTraceIdAsync`
 rejects an empty `Guid`.
 
+### Automatic cursor translation (pre-`msg_seq` deployments)
+
+A database created before the `msg_seq` cursor has `__offset$.group_offset_seq = 0` for every group
+while the legacy UUID `group_offset` still holds the real position. The migration post-hook
+(`SqlTranslateLegacyCursors`) translates it in the same pass that adds the column: the live cursor
+becomes `min(msg_seq among the messages above the legacy id) - 1`; when nothing sorts above the
+legacy id (the group was at the head) it becomes the tenant's `max(msg_seq)`. Nothing has to be run
+by hand.
+
+The data step is guarded by `group_offset_seq = 0 AND group_offset <> empty`, so a schema-only pass
+on a fresh or already-upgraded database matches no rows. A group whose translation is legitimately
+`0` — its legacy cursor sorts below the first message ever inserted, which an unstarted group
+initialized with a floor has — keeps matching, so the statement runs again on each migration pass
+until that group advances its cursor. That re-run scans the tenant's message partitions: bounded by
+retention, but not free.
+
+The translation is conservative — a message with a higher `msg_id` but a lower `msg_seq` stays above
+the boundary and is delivered, so the price is possible duplicates, never a skip (at-least-once). If
+exact historical ordering matters, renumber `msg_seq` by `msg_id` as a separate one-off operation;
+the cursor translation does not require it.
+
+Two operational notes:
+
+- `group_offset` is only read by this version. Setting `group_offset_seq = 0` by hand to replay a
+  group is therefore undone by the next migration pass while the legacy column still holds the old
+  position.
+- On a large legacy tenant the step is one scan of that tenant's message partitions per
+  `(group, tenant)` row, inside the migration run's deadline (`RunTimeout`, 10 s for the whole run
+  by default). If it does not fit, the run is cancelled and retried; until it completes, a group
+  that starts consuming begins at `0` and replays its history — the pre-0.22 behaviour this step
+  exists to avoid. For such a database, run the migration pass with delivery disabled
+  (`MigrationSettings.AsBackgroundJob = false`) before the new binaries serve traffic.
+
 ### Code changes
 
 | Before | After |

@@ -227,6 +227,54 @@ WHERE
 """;
 
 
+    // Automatic, conservative translation of a pre-C2 UUID cursor into msg_seq space, run from the
+    // migration post-hook. The live cursor becomes (min msg_seq among the messages the old binaries
+    // had NOT yet materialized) - 1: every message with msg_id > group_offset therefore stays at or
+    // above the boundary, so none can be skipped even when the historical msg_id order differs from
+    // the database-assigned msg_seq order (skewed/backdated application clocks). The price is
+    // duplicates, never loss — messages the old cursor had already passed but that were written
+    // physically later are delivered again, which is allowed by the at-least-once contract. When the
+    // two orders agree, the result is the exact boundary the old cursor had (sequence gaps from
+    // rolled-back transactions are skipped).
+    //
+    // "Only when necessary": the WHERE clause matches a row only while the live cursor is still at
+    // its DEFAULT 0 and the legacy UUID cursor is non-empty. The first successful pass moves the
+    // cursor above 0 and later passes match nothing. A group whose translation is legitimately 0 —
+    // its legacy cursor sorts below the first message ever inserted, e.g. an unstarted group
+    // initialized with a floor — keeps matching, so the statement runs again on every migration
+    // pass until that group advances its cursor. That re-run is a scan of the tenant's message
+    // partitions, not a point lookup: bounded, but not free. The legacy column is left untouched:
+    // old binaries may still be running during a rolling upgrade.
+    public readonly string SqlTranslateLegacyCursors =
+$"""
+DO $outbox_cursor_upgrade$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = '{QuoteLiteral(settings.DatabaseSchemaName)}'
+      AND table_name = '{QuoteLiteral(settings.Message.TableName)}'
+      AND column_name = '{QuoteLiteral(settings.Message.Fields.MsgSeq)}')
+  THEN
+    UPDATE {settings.GetQualifiedOffsetTableName()} o
+    SET {settings.Offset.Fields.GroupOffsetSeq} = COALESCE((
+      SELECT COALESCE(
+        MIN(m.{settings.Message.Fields.MsgSeq})
+          FILTER (WHERE m.{settings.Message.Fields.MsgId}>o.{settings.Offset.Fields.GroupOffset}) - 1,
+        MAX(m.{settings.Message.Fields.MsgSeq}),
+        0)
+      FROM {settings.GetQualifiedMsgTableName()} m
+      WHERE m.{settings.Message.Fields.TenantId}=o.{settings.Offset.Fields.TenantId}),
+    0)
+    WHERE {settings.Offset.Fields.GroupOffsetSeq}=0
+      AND {settings.Offset.Fields.GroupOffset}<>'{Guid.Empty}'
+    ;
+  END IF;
+END
+$outbox_cursor_upgrade$;
+""";
+
+
     public readonly string SqlUpdateOffset = $"""
 UPDATE {settings.GetQualifiedOffsetTableName()}
 SET
@@ -327,32 +375,20 @@ WHERE
     // The msg/task upgrades make the *schema* of an existing deployment match the new binaries;
     // the offset upgrade adds the live BIGINT cursor next to the legacy UUID one (expand), so
     // the UUID column can keep serving old binaries during a rolling upgrade and is dropped by
-    // a later contract version. This hook is the safe half — it must never rewrite cursor values.
+    // a later contract version.
     //
-    // Converting a *populated* deployment still needs a manual data step, and the hooks above
-    // cannot do it: they only add columns, whose defaults are 0. Two things have to be fixed by
-    // an operator, once, before the new binaries serve that database.
+    // Cursor translation is the one data step, and it runs from the same post-hook right after the
+    // column is added: SqlTranslateLegacyCursors turns a pre-C2 UUID cursor into its msg_seq
+    // boundary. It is guarded (`WHERE group_offset_seq = 0 AND group_offset <> empty`), so it does
+    // work only while a group still has an untranslated legacy cursor — a schema-only pass on a
+    // fresh or already-upgraded database matches no rows. Translation is conservative (no message
+    // can be skipped; duplicates are possible when the historical msg_id order differs from the
+    // DB-assigned msg_seq order), which is what an at-least-once consumer tolerates.
     //
-    //   1. Backfill msg_seq on the rows that predate the column. BIGSERIAL numbers the backfill
-    //      in whatever order the UPDATE happens to touch rows, so if the historical msg_id order
-    //      matters, renumber explicitly by msg_id instead of trusting the physical order.
-    //   2. Seed group_offset_seq per consumer group. Skip this and every cursor starts at 0,
-    //      because the predicate is `msg_seq > @offset`, so the entire history is delivered again
-    //      — as new messages, to consumers that already processed it.
-    //
-    //   -- 1) renumber the old rows by msg_id (drop the ORDER BY if the physical order is fine)
-    //   UPDATE <msg$table> m SET msg_seq = n.seq
-    //   FROM (SELECT msg_id, ROW_NUMBER() OVER (ORDER BY msg_id) AS seq FROM <msg$table>) n
-    //   WHERE m.msg_id = n.msg_id;
-    //
-    //   -- 2) seed each group's cursor at its highest existing task
-    //   UPDATE <offset$table> o SET group_offset_seq = COALESCE((
-    //     SELECT MAX(t.msg_seq) FROM <task$table> t
-    //     WHERE t.consumer_group = o.consumer_group AND t.tenant_id = o.tenant_id), 0);
-    //
-    // The task table's msg_seq is denormalised and backfilled by the same statement that walks the
-    // message table, so run 1 before 2. Both are idempotent in effect: re-running 2 lands on the
-    // same MAX, and re-running 1 re-derives the same numbering from msg_id.
+    // ALTER ... BIGSERIAL fills msg_seq on pre-existing rows in physical order. That is enough for
+    // the cursor; renumber those rows by msg_id (an optional one-off operator step) only if exact
+    // historical ordering matters. The task table's msg_seq is denormalised for the loader's
+    // RETURNING and is not used by the consumption cursor, so it needs no backfill.
     public readonly string SqlAddMsgSeqColumnToMsgTable =
 $"""
 ALTER TABLE {settings.GetQualifiedMsgTableName()}
@@ -785,6 +821,19 @@ WHERE n.nspname={SqlParam.TrackSchema}
   AND c.relkind IN ('r','p')
 ;
 """;
+
+
+    /// <summary>
+    /// Escapes a value for a single-quoted SQL literal.
+    /// </summary>
+    /// <remarks>
+    /// Used only by <see cref="SqlTranslateLegacyCursors"/>, the one place a configured name is
+    /// embedded as text instead of as an identifier. Everywhere else a name goes through
+    /// <c>EscapeIdentifier</c>, which quotes with double quotes and does not help inside a string
+    /// literal. <c>ValidateName</c> rejects statement separators and line breaks but deliberately
+    /// allows an apostrophe (a legal character in a PostgreSQL name), so it has to be doubled here.
+    /// </remarks>
+    private static string QuoteLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
 
 
     private static string BuildTrackMessages(

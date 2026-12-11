@@ -151,8 +151,9 @@ public class SqlOutboxBuilderTests
     [Fact]
     public void OffsetTemplates_ReadAndWriteTheSeqColumn()
     {
-        // SqlSelectOffset/SqlUpdateOffset/SqlInitOffset must touch the BIGINT cursor column —
-        // the legacy UUID one is write-once-by-old-binaries and never read by this version.
+        // SqlSelectOffset/SqlUpdateOffset/SqlInitOffset must touch the BIGINT cursor column. The
+        // legacy UUID column is never read or written by this version: the migration translates it
+        // into group_offset_seq and leaves the old value for binaries still running a rollout.
         var builder = Create();
 
         Assert.Contains("SELECT group_offset_seq\nFROM", ExecutableSql(builder.SqlSelectOffset), StringComparison.Ordinal);
@@ -161,6 +162,45 @@ public class SqlOutboxBuilderTests
 
         Assert.DoesNotContain("SELECT group_offset\nFROM", ExecutableSql(builder.SqlSelectOffset), StringComparison.Ordinal);
         Assert.DoesNotContain("group_offset=", ExecutableSql(builder.SqlUpdateOffset), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LegacyCursorTranslation_IsGuardedAndConservative()
+    {
+        // The automatic translation must never skip a message the old binaries had not yet
+        // materialized. It therefore takes the MIN seq among messages above the legacy UUID cursor
+        // and steps one below it: when the historical msg_id order and the DB-assigned msg_seq order
+        // disagree, the result can replay already-processed messages (at-least-once) but cannot lose
+        // an unprocessed one. MAX(...) below the floor would be the opposite trade-off.
+        var sql = ExecutableSql(Create().SqlTranslateLegacyCursors);
+
+        Assert.Contains("MIN(m.msg_seq)", sql, StringComparison.Ordinal);
+        Assert.Contains("FILTER (WHERE m.msg_id>o.group_offset)", sql, StringComparison.Ordinal);
+        Assert.Contains("MAX(m.msg_seq)", sql, StringComparison.Ordinal);
+        Assert.Contains("COALESCE(", sql, StringComparison.Ordinal);
+
+        // "Only when necessary": an untranslated live cursor with a non-empty legacy one.
+        Assert.Contains("WHERE group_offset_seq=0", sql, StringComparison.Ordinal);
+        Assert.Contains("AND group_offset<>'00000000-0000-0000-0000-000000000000'", sql, StringComparison.Ordinal);
+
+        // The message table (or its msg_seq column) may not be there yet when this table's
+        // post-hook runs; the guard keeps the statement from referencing a missing column.
+        Assert.Contains("information_schema.columns", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LegacyCursorTranslation_EscapesApostrophesInConfiguredNames()
+    {
+        // The guard is the only template that embeds schema/table/column names as single-quoted
+        // literals. ValidateName rejects separators and line breaks but deliberately allows an
+        // apostrophe (a legal character in a PostgreSQL name), so the literal has to double it.
+        var settings = new PgOutboxTableSettings { DatabaseSchemaName = "o'brien" };
+        settings.Message.TableName = "msg'$";
+
+        var sql = new SqlOutboxBuilder(settings).SqlTranslateLegacyCursors;
+
+        Assert.Contains("table_schema = 'o''brien'", sql, StringComparison.Ordinal);
+        Assert.Contains("table_name = 'msg''$'", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -500,6 +540,7 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlAddMsgSeqColumnToMsgTable), b.SqlAddMsgSeqColumnToMsgTable),
         (nameof(b.SqlAddMsgSeqColumnToTaskTable), b.SqlAddMsgSeqColumnToTaskTable),
         (nameof(b.SqlAddGroupOffsetSeqColumnToOffsetTable), b.SqlAddGroupOffsetSeqColumnToOffsetTable),
+        (nameof(b.SqlTranslateLegacyCursors), b.SqlTranslateLegacyCursors),
         (nameof(b.SqlAddTraceIdColumnToMsgTable), b.SqlAddTraceIdColumnToMsgTable),
         (nameof(b.SqlCreateMsgCursorIndex), b.SqlCreateMsgCursorIndex),
         (nameof(b.SqlError), b.SqlError(1)),
