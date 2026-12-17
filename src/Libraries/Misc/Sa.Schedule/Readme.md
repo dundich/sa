@@ -308,6 +308,8 @@ The same effect is available from config via `ScheduleOptions.TimeZone` (all job
 
 ## Error Handling
 
+> **Migration note (0.22 → next):** the job-level retry policy was removed. `IfErrorRetry`, `IJobErrorHandling.RetryCount` / `HasRetryAttempts`, `IJobContext.FailedRetries` and `IJobSnapshot.FailedRetries` no longer exist, and the previous implicit default of 2 retries is gone. A non-suppressed failure now goes straight to the global error handler and the per-job action on the first failure — with the default `CloseApplication` that stops the application immediately. If a job needs retries, implement them inside the job (or with an interceptor) rather than in the error policy.
+
 Each job defines its own error policy:
 
 ```csharp

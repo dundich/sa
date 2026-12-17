@@ -92,6 +92,8 @@ var allGroups = manager.GetAllConsumerGroupIds();
 
 `OutboxConsumerSettings` — единый immutable record. Все параметры задаются через `OutboxConsumerSettingsBuilder`:
 
+> **Примечание о миграции (0.22 → следующая версия):** настройка повторов job'а при ошибке удалена вместе с `IfErrorRetry` из `Sa.Schedule`. `RetryCountOnError` (в `OutboxConsumerSettings`, `OutboxDefaults` и `PgOutboxDeliveryOptions`), `WithRetryCountOnError`, `WithNoRetries` и `WithInfiniteRetries` больше не существуют. Старый ключ конфигурации игнорируется; необработанная ошибка job'а доставки теперь закрывает приложение при первом же сбое. Повторы на уровне сообщений (`MaxDeliveryAttempts`, courier backoff, `Retry`/`Warn`) не затронуты.
+
 | Параметр | По умолчанию | Описание |
 |----------|-------------|---------|
 | `ConsumerGroupId` | — | Уникальный идентификатор группы |

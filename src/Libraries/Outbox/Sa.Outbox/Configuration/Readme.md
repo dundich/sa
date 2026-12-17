@@ -92,6 +92,8 @@ single-provider applications.
 
 `OutboxConsumerSettings` is a single immutable record. All parameters are set through `OutboxConsumerSettingsBuilder`:
 
+> **Migration note (0.22 → next):** the job-level retry-on-error setting was removed with `Sa.Schedule`'s `IfErrorRetry`. `RetryCountOnError` (on `OutboxConsumerSettings`, `OutboxDefaults` and `PgOutboxDeliveryOptions`), `WithRetryCountOnError`, `WithNoRetries` and `WithInfiniteRetries` no longer exist. The old configuration key is ignored; a delivery job's unhandled failure now closes the application on the first failure. Message-level retries (`MaxDeliveryAttempts`, courier backoff, `Retry`/`Warn`) are unaffected.
+
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `ConsumerGroupId` | — | Unique group identifier |
