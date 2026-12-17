@@ -90,7 +90,7 @@ public sealed class JobRunOnceLifecycleTests : IAsyncDisposable
 
 
 /// <summary>
-/// The mirror case: a run-once job that FAILS through its retries and is stopped
+/// The mirror case: a run-once job that FAILS and is stopped
 /// by the configured error action (ThenAbortJob) is NOT a natural completion —
 /// its run-once budget must NOT be consumed, so the job stays restartable, the
 /// same way any error-aborted job does.
@@ -130,9 +130,7 @@ public sealed class JobRunOnceErrorTests : IAsyncDisposable
             .AddJob<FailingOnceJob>((_, job) => job
                 .RunOnce()
                 .StartImmediate()
-                .ConfigureErrorHandling(err => err
-                    .IfErrorRetry(1)
-                    .ThenAbortJob()), jobId));
+                .ConfigureErrorHandling(err => err.ThenAbortJob()), jobId));
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
@@ -140,14 +138,14 @@ public sealed class JobRunOnceErrorTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task RunOnce_FailingThroughRetries_AbortDoesNotConsumeTheRun()
+    public async Task RunOnce_Failing_AbortDoesNotConsumeTheRun()
     {
         F.Clear();
 
         Assert.Equal(1, await _scheduler.StartAsync(TestContext.Current.CancellationToken));
 
-        // 1 attempt + 1 retry, then the error action aborts the job.
-        await WaitForConditionAsync(() => F.Runs >= 2 && !_jobScheduler.IsStarted);
+        // 1 attempt, then the error action aborts the job.
+        await WaitForConditionAsync(() => F.Runs >= 1 && !_jobScheduler.IsStarted);
         Assert.False(_jobScheduler.IsStarted);
 
         // Unlike a natural completion, the error abort leaves the job
@@ -156,7 +154,7 @@ public sealed class JobRunOnceErrorTests : IAsyncDisposable
         Assert.Equal(1, await _scheduler.StartAsync(TestContext.Current.CancellationToken));
         Assert.True(_jobScheduler.IsStarted);
 
-        await WaitForConditionAsync(() => F.Runs >= 2);
+        await WaitForConditionAsync(() => F.Runs >= 1);
 
         await _scheduler.StopAsync();
     }

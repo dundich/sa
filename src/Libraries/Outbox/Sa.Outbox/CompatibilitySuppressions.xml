@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
+<!--
+  Intentional 0.x break: the outbox consumer group's job-level retry-on-error setting
+  forwarded to Sa.Schedule's IfErrorRetry, which was removed together with the setting.
+-->
+<Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Delivery.OutboxConsumerSettings.get_RetryCountOnError</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Delivery.OutboxConsumerSettings.set_RetryCountOnError(System.Int32)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithInfiniteRetries</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithNoRetries</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithRetryCountOnError(System.Int32)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Delivery.OutboxDefaults.get_RetryCountOnError</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+</Suppressions>

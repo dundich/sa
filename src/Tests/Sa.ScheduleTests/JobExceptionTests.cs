@@ -73,19 +73,6 @@ public class JobExceptionTests
     }
 
     [Fact]
-    public void ContextSnapshot_FailedRetries_CapturedCorrectly()
-    {
-        var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
-        var context = CreateContext(settings);
-        context.FailedRetries = 2;
-
-        var innerEx = new Exception("error");
-        var jobException = new JobException(context, innerEx);
-
-        Assert.Equal(2, jobException.ContextSnapshot.FailedRetries);
-    }
-
-    [Fact]
     public void ContextSnapshot_LastErrorMessage_CapturedFromLastError()
     {
         var settings = JobSettings.Create<TestJob>(Guid.NewGuid());

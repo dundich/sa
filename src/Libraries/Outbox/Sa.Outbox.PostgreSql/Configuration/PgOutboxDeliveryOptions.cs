@@ -50,9 +50,6 @@ public sealed class PgOutboxDeliveryOptions
     /// <summary>Maximum number of simultaneously running jobs within this group. <see langword="null"/> — keep current.</summary>
     public int? MaxConcurrency { get; set; }
 
-    /// <summary>Retries of the job on error (not of the message). <see langword="null"/> — keep current.</summary>
-    public int? RetryCountOnError { get; set; }
-
     /// <summary>Upper bound for the rented batch size. <see langword="null"/> — keep current.</summary>
     public int? MaxBatchSize { get; set; }
 
@@ -125,7 +122,6 @@ public sealed class PgOutboxDeliveryOptions
 
     private void ApplyDelivery(OutboxConsumerSettingsBuilder builder, ref bool applied)
     {
-        if (RetryCountOnError is not null) { builder.WithRetryCountOnError(RetryCountOnError.Value); applied = true; }
         if (MaxBatchSize is not null) { builder.WithMaxBatchSize(MaxBatchSize.Value); applied = true; }
         if (MaxDeliveryAttempts is not null) { builder.WithMaxDeliveryAttempts(MaxDeliveryAttempts.Value); applied = true; }
         if (BatchingWindow is not null) { builder.WithBatchingWindow(BatchingWindow.Value); applied = true; }

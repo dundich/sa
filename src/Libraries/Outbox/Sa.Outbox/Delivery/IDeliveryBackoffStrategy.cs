@@ -7,9 +7,7 @@ namespace Sa.Outbox.Delivery;
 /// Only the delay is computed here — the retry itself is orchestrated by
 /// <see cref="DeliveryCourier"/>, which applies the returned value as the message's
 /// <c>PostponeDelay</c> when the consumer throws. This is deliberately unrelated to
-/// <see cref="OutboxConsumerSettings.RetryCountOnError"/>, which retries the whole delivery
-/// <em>job</em>, and to <c>Sa.Data.PostgreSql.PgRetryStrategy</c>, which retries a database
-/// operation.
+/// <c>Sa.Data.PostgreSql.PgRetryStrategy</c>, which retries a database operation.
 /// </para>
 /// </summary>
 public interface IDeliveryBackoffStrategy

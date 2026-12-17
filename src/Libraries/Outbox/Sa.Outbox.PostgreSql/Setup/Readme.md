@@ -167,9 +167,6 @@ The section just has to be part of the `IConfiguration` registered in DI (e.g. a
 | `StartImmediately()` | — | Start without waiting for the first interval |
 | `WithConcurrencyLimit(n)` | 1 | Concurrent jobs in the group |
 | `WithMaxConcurrency(n)` | 48 | Max simultaneously running jobs within the group (high — for cloud deployments with connection pooling; override for local/small deployments) |
-| `WithRetryCountOnError(n)` | 0 | Job retries on error; `WithInfiniteRetries()` sets `int.MaxValue`, negative values are rejected |
-| `WithNoRetries()` | — | Disable retries |
-| `WithInfiniteRetries()` | — | Infinite retries |
 | `WithMaxBatchSize(n)` | 128 | Max messages per batch |
 | `WithMaxProcessingIterations(n)` | 10 | Iterations per cycle (`-1` = drain until empty) |
 | `WithSingleIteration()` | — | One iteration (testing) |

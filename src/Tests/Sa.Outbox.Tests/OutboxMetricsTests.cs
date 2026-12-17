@@ -129,7 +129,6 @@ public sealed class OutboxMetricsTests
             InitialDelay = TimeSpan.Zero,
             ConcurrencyLimit = 1,
             MaxConcurrency = 1,
-            RetryCountOnError = 0,
             MaxBatchSize = 16,
             MaxProcessingIterations = 1,
             IterationDelay = TimeSpan.Zero,

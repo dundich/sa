@@ -36,7 +36,6 @@ public sealed class ScheduleErrorPolicyTests
             b.AddJob<FailingJob>((_, job) => job
                 .StartImmediate()
                 .ConfigureErrorHandling(err => err
-                    .IfErrorRetry(0)
                     .ThenAbortJob()));
         });
 
@@ -68,7 +67,6 @@ public sealed class ScheduleErrorPolicyTests
             .AddJob<FailingJob>((_, job) => job
                 .StartImmediate()
                 .ConfigureErrorHandling(err => err
-                    .IfErrorRetry(0)
                     .ThenCloseApplication())));
 
         await using var provider = services.BuildServiceProvider();
@@ -86,8 +84,8 @@ public sealed class ScheduleErrorPolicyTests
     [Fact]
     public async Task DefaultSchedule_GlobalErrorHandler_ReceivesTheOriginalException()
     {
-        // The handler sees the exception the job threw (same object retry/suppress
-        // see); the JobException wrapper is available as IJobContext.LastError.
+        // The handler sees the exception the job threw (same object suppress sees);
+        // the JobException wrapper is available as IJobContext.LastError.
         var seen = new TaskCompletionSource<Exception>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -102,7 +100,6 @@ public sealed class ScheduleErrorPolicyTests
             b.AddJob<FailingJob>((_, job) => job
                 .StartImmediate()
                 .ConfigureErrorHandling(err => err
-                    .IfErrorRetry(0)
                     .ThenAbortJob()));
         });
 

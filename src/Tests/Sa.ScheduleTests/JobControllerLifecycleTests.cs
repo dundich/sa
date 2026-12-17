@@ -7,7 +7,7 @@ namespace Sa.ScheduleTests;
 
 /// <summary>
 /// Unit tests for the real <see cref="JobController"/> — pause/resume gate,
-/// timing-based gating, retry counting, abort-on-exhaustion, and DI-scope
+/// timing-based gating, abort-on-exhaustion, and DI-scope
 /// lifecycle. No mocking framework: the DI container is the genuine
 /// <see cref="ServiceProvider"/> (see <see cref="TrackingScopeFactory"/>) so
 /// keyed-service lookups behave exactly as in production, while scope disposal
@@ -33,13 +33,12 @@ public sealed class JobControllerLifecycleTests
     }
 
     [Fact]
-    public async Task Execute_ExhaustsRetries_HandlerThrows_SetsAbortFlag()
+    public async Task Execute_Error_HandlerThrows_SetsAbortFlag()
     {
         // When the resolved IJobErrorHandler throws, the controller marks itself
         // aborted — mirroring the "action was applied" contract.
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.ErrorHandling.IfErrorRetry(0);
 
         var controller = MakeController(settings, services =>
             services.AddScoped<IJobErrorHandler>(_ =>
@@ -61,7 +60,6 @@ public sealed class JobControllerLifecycleTests
         // (in a short-lived scope of its own) and its decision honoured.
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.ErrorHandling.IfErrorRetry(0);
 
         int handlerCalls = 0;
 
@@ -84,19 +82,17 @@ public sealed class JobControllerLifecycleTests
     }
 
     [Fact]
-    public async Task Execute_ExhaustsRetries_NoHandler_DoesNotSetAbortFlag()
+    public async Task Execute_NoHandler_DoesNotSetAbortFlag()
     {
-        // With no IJobErrorHandler registered, the exhausted-retry path resolves
+        // With no IJobErrorHandler registered, the error path resolves
         // a null handler and returns normally — the abort flag stays false.
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.ErrorHandling.IfErrorRetry(1);
 
         var controller = MakeController(settings);
         controller.Start();
 
-        controller.ExecutionFailed(new InvalidOperationException("boom")); // 1/1
-        controller.ExecutionFailed(new InvalidOperationException("boom")); // exhausted
+        controller.ExecutionFailed(new InvalidOperationException("boom"));
 
         Assert.False(controller.AbortedByError);
 
@@ -108,17 +104,14 @@ public sealed class JobControllerLifecycleTests
     {
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.ErrorHandling
-            .DoSuppressError(_ => true) // suppress everything
-            .IfErrorRetry(2);
+        settings.ErrorHandling.DoSuppressError(_ => true); // suppress everything
 
         var controller = MakeController(settings);
         controller.Start();
 
         controller.ExecutionFailed(new InvalidOperationException("boom"));
 
-        // Suppressed errors bypass the retry accounting entirely and never
-        // mark the controller aborted.
+        // Suppressed errors never mark the controller aborted.
         Assert.False(controller.AbortedByError);
 
         controller.Shutdown();
@@ -329,156 +322,6 @@ public sealed class JobControllerLifecycleTests
     }
 
     [Fact]
-    public async Task RunOnce_RetryOwed_KeepsGateOpen_BudgetSpent_Aborts()
-    {
-        // Regression (#4): the RunOnce gate used to abort as soon as
-        // NumIterations > 0 — before the retry policy could ever run, so
-        // IfErrorRetry/ThenXxx were dead code for a RunOnce job.
-        var jobId = Guid.NewGuid();
-        var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.Properties.RunOnce();
-        settings.ErrorHandling.IfErrorRetry(1);
-
-        var controller = MakeController(settings);
-        controller.Start();
-        var ct = TestContext.Current.CancellationToken;
-
-        // First attempt is allowed.
-        Assert.Equal(CanJobExecuteResult.Ok, await controller.CanExecuteAsync(ct));
-
-        // It fails, and one retry is still owed.
-        var first = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => controller.ExecuteAsync(ct));
-        controller.ExecutionFailed(first);
-        Assert.False(controller.AbortedByError);
-
-        // The gate must stay open between two attempts of the *same* run.
-        Assert.Equal(CanJobExecuteResult.Ok, await controller.CanExecuteAsync(ct));
-
-        // The second attempt fails too; the budget (1 retry) is now spent and
-        // nothing is owed — the job has run as "once" as it ever will.
-        var second = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => controller.ExecuteAsync(ct));
-        controller.ExecutionFailed(second);
-
-        Assert.Equal(CanJobExecuteResult.Abort, await controller.CanExecuteAsync(ct));
-
-        controller.Shutdown();
-    }
-
-    [Fact]
-    public async Task RunOnce_RetrySucceeded_ClearsRetryDebt_GateCloses()
-    {
-        // After a consumed retry succeeds, ExecutionCompleted clears the retry
-        // debt and the RunOnce gate must close again — the job must not loop.
-        var jobId = Guid.NewGuid();
-        var settings = JobSettings.Create<FlakyJob>(jobId);
-        settings.Properties.RunOnce();
-        settings.ErrorHandling.IfErrorRetry(1);
-
-        int attempts = 0;
-
-        var controller = MakeController(settings, services =>
-            services.AddKeyedScoped<FlakyJob>(jobId, (_, _) =>
-                new FlakyJob(() => Interlocked.Increment(ref attempts) == 1)));
-
-        controller.Start();
-        var ct = TestContext.Current.CancellationToken;
-
-        Assert.Equal(CanJobExecuteResult.Ok, await controller.CanExecuteAsync(ct));
-
-        // Attempt 1 fails (retry owed), attempt 2 succeeds.
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => controller.ExecuteAsync(ct));
-        controller.ExecutionFailed(failure);
-
-        await controller.ExecuteAsync(ct);
-        controller.ExecutionCompleted();
-
-        Assert.Equal(2, Volatile.Read(ref attempts));
-        Assert.Equal(CanJobExecuteResult.Abort, await controller.CanExecuteAsync(ct));
-
-        controller.Shutdown();
-    }
-
-    [Fact]
-    public async Task Runner_RunOnceJob_ConsumesRetryBudget_AbortsAfterExhaustion()
-    {
-        // End-to-end over the real loop: a failing RunOnce job must get its
-        // whole retry budget (1 + 2 retries) before the loop aborts, instead
-        // of aborting after the very first failure.
-        var jobId = Guid.NewGuid();
-        var settings = JobSettings.Create<FlakyJob>(jobId);
-        settings.Properties.RunOnce();
-        settings.ErrorHandling.IfErrorRetry(2);
-
-        int attempts = 0;
-
-        var factory = TrackingScopeFactory.Create(services =>
-            services.AddKeyedScoped<FlakyJob>(jobId, (_, _) => new FlakyJob(() =>
-            {
-                Interlocked.Increment(ref attempts);
-                return true;
-            })));
-
-        var controller = new JobController(
-            0, settings, new InterceptorSettings([]), factory, TimeProvider.System);
-
-        JobRunResult result = await new JobRunner()
-            .RunAsync(controller, TestContext.Current.CancellationToken);
-
-        Assert.Equal(3, Volatile.Read(ref attempts)); // 1 attempt + 2 retries
-
-        // The loop ended because a RunOnce job has no more work — from the
-        // scheduler's point of view this is a finished job (it must stop and
-        // tear its readers down). No error handler threw, so the controller
-        // itself is not marked AbortedByError.
-        Assert.Equal(JobRunResult.Finished, result);
-        Assert.False(controller.AbortedByError);
-    }
-
-    [Fact]
-    public void Execute_ConsumedError_ResetsTheRetryBudgetForTheNextFailure()
-    {
-        // Regression: the budget was consumed exactly once per slot lifetime. After
-        // the first attempt+retries and a handler that *consumed* the error, every
-        // later failure went straight to the handler with zero retries, because
-        // FailedRetries was still equal to RetryCount.
-        var jobId = Guid.NewGuid();
-        var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.ErrorHandling.IfErrorRetry(1);
-
-        int handlerCalls = 0;
-
-        var controller = MakeController(settings, services =>
-            services.AddScoped<IJobErrorHandler>(_ =>
-                new ConsumingErrorHandler(() => Interlocked.Increment(ref handlerCalls))));
-
-        controller.Start();
-
-        // 1st failure: one retry owed, the handler is not involved yet.
-        controller.ExecutionFailed(new InvalidOperationException("1"));
-        Assert.Equal(0, handlerCalls);
-
-        // 2nd failure: budget spent -> handler consumes the error.
-        controller.ExecutionFailed(new InvalidOperationException("2"));
-        Assert.Equal(1, handlerCalls);
-
-        // 3rd failure: a fresh budget must apply, so the handler is NOT called.
-        controller.ExecutionFailed(new InvalidOperationException("3"));
-        Assert.Equal(1, handlerCalls);
-
-        // 4th failure: budget spent again -> handler, for the second time.
-        controller.ExecutionFailed(new InvalidOperationException("4"));
-        Assert.Equal(2, handlerCalls);
-
-        // The handler consumed every error, so the job was never aborted.
-        Assert.False(controller.AbortedByError);
-
-        controller.Shutdown();
-    }
-
-    [Fact]
     public void Execute_ErrorHandlerCannotBeResolved_AbortsWithoutThrowing()
     {
         // A handler whose factory throws means the policy cannot be applied at all.
@@ -486,7 +329,6 @@ public sealed class JobControllerLifecycleTests
         // failure must not escape ExecutionFailed — it is logged instead.
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.ErrorHandling.IfErrorRetry(0);
 
         var controller = MakeController(settings, services =>
             services.AddScoped<IJobErrorHandler>(_ =>
@@ -509,7 +351,6 @@ public sealed class JobControllerLifecycleTests
         // ContextSnapshot, stays available as IJobContext.LastError.
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.ErrorHandling.IfErrorRetry(0);
 
         Exception? seen = null;
         IJobContext? seenContext = null;
@@ -563,7 +404,6 @@ public sealed class JobControllerLifecycleTests
         // ContextSnapshot.FailedIterations lagged the context by one.
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<FailingJob>(jobId);
-        settings.ErrorHandling.IfErrorRetry(0);
 
         IJobContext? seenContext = null;
 
@@ -667,17 +507,5 @@ public sealed class JobControllerLifecycleTests
             onExecute(context.Stack.Count());
             return Task.CompletedTask;
         }
-    }
-
-    /// <summary>
-    /// Fails when <paramref name="shouldFail"/> says so — lets a test script
-    /// fail-then-succeed sequences (retry debt, RunOnce gate).
-    /// </summary>
-    sealed class FlakyJob(Func<bool> shouldFail) : IJob
-    {
-        public Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken)
-            => shouldFail()
-                ? throw new InvalidOperationException("flaky")
-                : Task.CompletedTask;
     }
 }

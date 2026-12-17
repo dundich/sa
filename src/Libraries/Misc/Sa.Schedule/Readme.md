@@ -46,7 +46,7 @@ dotnet add package Sa.Schedule
 - **[Periodic & one-shot jobs](#defining-jobs)** — `EveryMinutes`, `EveryHours`, `RunOnce`, etc.
 - **[Cron scheduling](#cron-scheduling)** — 5-field expressions, or 6 fields with a leading seconds field.
 - **[Dynamic concurrency](#concurrency-model)** — change `ConcurrencyLimit` on the fly.
-- **[Error recovery policies](#error-handling)** — retry, suppress errors, stop individual job or the whole app.
+- **[Error recovery policies](#error-handling)** — suppress errors, stop individual job or the whole app.
 - **[Interceptors](#interceptors)** — chain-of-responsibility for logging, metrics, tracing.
 - **[Lambda jobs](#lambda-jobs)** — anonymous delegates without dedicated classes.
 - **[Graceful shutdown](#runtime-management)** — configurable timeout for running iterations.
@@ -69,7 +69,6 @@ builder.Services.AddSaSchedule(b =>
             .WithName("Database cleanup")
             .WithConcurrencyLimit(2)
             .ConfigureErrorHandling(err => err
-                .IfErrorRetry(3)
                 .ThenAbortJob());
      })
      .AddJob<ReportGenerationJob>(jobId: Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7"))
@@ -313,9 +312,8 @@ Each job defines its own error policy:
 
 ```csharp
 .ConfigureErrorHandling(err => err
-    .IfErrorRetry(count: 3)           // Retry up to 3 times
     .DoSuppressError(ex => ex is TimeoutException)  // Suppress timeouts silently
-    .ThenAbortJob())                  // After retries exhausted, stop this job only
+    .ThenAbortJob())                  // Stop this job only
 ```
 
 ### Error Handling Actions
@@ -328,8 +326,7 @@ Each job defines its own error policy:
 
 ### Global Error Handler
 
-Register a global handler that runs after the per-job retries are exhausted and before the
-per-job action is chosen:
+Register a global handler that runs before the per-job action is chosen:
 
 ```csharp
 b.AddErrorHandler((context, exception) =>
@@ -345,14 +342,14 @@ b.AddErrorHandler((context, exception) =>
 });
 ```
 
-`exception` is the exception the job actually threw — the same object the retry/suppress
-predicates see. The wrapped `JobException` (with its `ContextSnapshot`) is available as
+`exception` is the exception the job actually threw — the same object the suppress
+predicate sees. The wrapped `JobException` (with its `ContextSnapshot`) is available as
 `context.LastError`.
 
 Handlers accumulate: registering more than one — including from separate `AddSaSchedule` calls —
 means the error is consumed as soon as **any** handler returns `true`. Only when every handler
 returns `false` does the per-job error policy decide. Errors suppressed by
-`DoSuppressError` never reach a handler, and retried failures reach it only on the final attempt.
+`DoSuppressError` never reach a handler.
 
 ### Failures outside a run
 
@@ -361,7 +358,7 @@ instead of only one slot:
 
 - a job or interceptor that cannot be constructed is logged, and the job is stopped;
 - a throwing custom `IJobTiming` (or any other loop-level failure) is reported to the job's
-  error policy once and then the job is stopped — it is not retried in a loop, because the
+  error policy once and then the job is stopped — the loop is not restarted, because the
   loop's state is no longer known.
 
 Neither counts as a **natural completion**, so a `RunOnce` job keeps its single run and can

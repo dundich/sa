@@ -534,7 +534,7 @@ OutboxDefaults  →  PgPollingSettings (only with WithPolling*)  →  the group'
 
 ### Bindable properties
 
-All 16 `OutboxConsumerSettings` scalars are bindable and **nullable** — `null` means "not specified, keep current":
+All 15 `OutboxConsumerSettings` scalars are bindable and **nullable** — `null` means "not specified, keep current":
 
 | Property | Type | Notes |
 |---|---|---|
@@ -542,7 +542,6 @@ All 16 `OutboxConsumerSettings` scalars are bindable and **nullable** — `null`
 | `InitialDelay` | `TimeSpan?` | Delay before the first run after startup |
 | `ConcurrencyLimit` | `int?` | Group-level schedule concurrency limit |
 | `MaxConcurrency` | `int?` | Max simultaneously running jobs within the group |
-| `RetryCountOnError` | `int?` | Job retries on error (`WithInfiniteRetries()` = `int.MaxValue`; negative values are rejected) |
 | `MaxBatchSize` | `int?` | Upper bound for the rented batch size |
 | `MaxProcessingIterations` | `int?` | Iterations per cycle (`-1` = drain until empty) |
 | `IterationDelay` | `TimeSpan?` | Delay between processing iterations within a cycle |

@@ -33,13 +33,6 @@ internal sealed partial class JobController(
     private volatile bool _disposed;
     private volatile bool _abortedByError;
 
-    // Armed by ExecutionFailed while the failed attempt still owns its retry
-    // budget, cleared again as soon as the budget is spent or the attempt
-    // succeeds. The RunOnce gate in CanExecute must not stop the loop between
-    // two attempts of the *same* run — otherwise IfErrorRetry/ThenXxx would be
-    // dead code for a RunOnce job (it would abort after the first failure).
-    private volatile bool _retryOwed;
-
     private volatile JobExecutor? _executor;
     private readonly CancellationTokenSource _shutdownCts = new();
 
@@ -206,8 +199,7 @@ internal sealed partial class JobController(
             return CanJobExecuteResult.Abort;
 
         if (settings.Properties.IsRunOnce == true
-            && _context.NumIterations > 0
-            && !_retryOwed)
+            && _context.NumIterations > 0)
         {
             return CanJobExecuteResult.Abort;
         }
@@ -271,8 +263,6 @@ internal sealed partial class JobController(
     public void ExecutionCompleted()
     {
         _context.CompletedIterations++;
-        _context.FailedRetries = 0;
-        _retryOwed = false;
     }
 
 }

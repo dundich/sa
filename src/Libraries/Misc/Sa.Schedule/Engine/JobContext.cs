@@ -21,8 +21,6 @@ internal sealed class JobContext(IJobSettings settings) : IJobContext
 
     public ulong CompletedIterations { get; set; }
 
-    public int FailedRetries { get; set; }
-
     public JobException? LastError { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

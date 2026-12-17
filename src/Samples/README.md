@@ -200,7 +200,7 @@ Demonstrates `Sa.Schedule` — a scheduled job executor with failure handling st
 ### What it does
 
 1. Prompts whether to run as a hosted service (Y/n).
-2. Registers `SomeJob` that runs every 2 seconds with retry-on-error logic.
+2. Registers `SomeJob` that runs every 2 seconds and aborts itself on error.
 3. Adds an interceptor that logs `<beg>` / `<end>` around each execution.
 4. After 5s stops the scheduler, waits 2s, then restarts.
 5. After 30s cancels everything.

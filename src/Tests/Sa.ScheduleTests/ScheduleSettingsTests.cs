@@ -53,13 +53,12 @@ public class ScheduleSettingsTests
     public void Merge_JobProperties_PrioritizesNonDefault()
     {
         var job1 = JobSettings.Create<TestJob>(Guid.NewGuid());
-        job1.ErrorHandling.IfErrorRetry(5).ThenAbortJob();
+        job1.ErrorHandling.ThenAbortJob();
 
         var _ = JobSettings.Create<TestJob>(Guid.NewGuid());
         // job2 keeps defaults
 
         var merged = JobSettings.Create(job1);
-        Assert.Equal(5, merged.ErrorHandling.RetryCount);
         Assert.Equal(ErrorHandlingAction.AbortJob, merged.ErrorHandling.ThenAction);
     }
 
@@ -74,16 +73,15 @@ public class ScheduleSettingsTests
         var jobId = Guid.NewGuid();
 
         var job1 = JobSettings.Create<TestJob>(jobId);
-        job1.ErrorHandling.IfErrorRetry(5).ThenAbortJob();
+        job1.ErrorHandling.ThenAbortJob();
         job1.ErrorHandling.DoSuppressError(ex => ex is TimeoutException);
 
         var job2 = JobSettings.Create<TestJob>(jobId);
-        job2.ErrorHandling.IfErrorRetry(1).ThenStopAllJobs();
+        job2.ErrorHandling.ThenStopAllJobs();
 
         var settings = ScheduleSettings.Create([job1, job2], false, null);
         var merged = settings.GetJobSettings().Single();
 
-        Assert.Equal(5, merged.ErrorHandling.RetryCount);
         Assert.Equal(ErrorHandlingAction.AbortJob, merged.ErrorHandling.ThenAction);
         Assert.NotNull(merged.ErrorHandling.SuppressError);
     }
@@ -95,13 +93,12 @@ public class ScheduleSettingsTests
 
         var job1 = JobSettings.Create<TestJob>(jobId);      // defaults
         var job2 = JobSettings.Create<TestJob>(jobId);
-        job2.ErrorHandling.IfErrorRetry(3).ThenStopAllJobs();
+        job2.ErrorHandling.ThenStopAllJobs();
 
         // job2 (explicit) merges first, then job1's defaults must NOT overwrite it.
         var settings = ScheduleSettings.Create([job2, job1], false, null);
         var merged = settings.GetJobSettings().Single();
 
-        Assert.Equal(3, merged.ErrorHandling.RetryCount);
         Assert.Equal(ErrorHandlingAction.StopAllJobs, merged.ErrorHandling.ThenAction);
         Assert.Null(merged.ErrorHandling.SuppressError);
     }
@@ -118,13 +115,13 @@ public class ScheduleSettingsTests
     {
         var original = JobSettings.Create<TestJob>(Guid.NewGuid());
         original.Properties.WithName("Original");
-        original.ErrorHandling.IfErrorRetry(3).ThenStopAllJobs();
+        original.ErrorHandling.ThenStopAllJobs();
 
         var clone = original.Clone();
 
         Assert.Equal(original.JobId, clone.JobId);
         Assert.Equal(original.Properties.JobName, clone.Properties.JobName);
-        Assert.Equal(original.ErrorHandling.RetryCount, clone.ErrorHandling.RetryCount);
+        Assert.Equal(original.ErrorHandling.ThenAction, clone.ErrorHandling.ThenAction);
         Assert.Same(original.JobType, clone.JobType);
     }
 
@@ -172,12 +169,12 @@ public class ScheduleSettingsTests
         var jobId = Guid.NewGuid();
         var first = JobSettings.Create<TestJob>(jobId);
         var second = JobSettings.Create<TestJob>(jobId);
-        second.ErrorHandling.IfErrorRetry(4);
+        second.ErrorHandling.ThenAbortJob();
 
         var settings = ScheduleSettings.Create([first, second], false, null);
 
         Assert.Single(settings.GetJobSettings());
-        Assert.Equal(4, settings.GetJobSettings().Single().ErrorHandling.RetryCount);
+        Assert.Equal(ErrorHandlingAction.AbortJob, settings.GetJobSettings().Single().ErrorHandling.ThenAction);
     }
 
     private sealed class TestJob : IJob

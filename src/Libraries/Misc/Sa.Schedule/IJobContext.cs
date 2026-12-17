@@ -44,11 +44,6 @@ public interface IJobContext
     ulong CompletedIterations { get; }
 
     /// <summary>
-    /// The number of failed retries on this slot.
-    /// </summary>
-    int FailedRetries { get; }
-
-    /// <summary>
     /// When this context was created.
     /// </summary>
     DateTimeOffset CreatedAt { get; }

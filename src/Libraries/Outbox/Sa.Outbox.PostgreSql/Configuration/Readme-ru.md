@@ -533,7 +533,7 @@ OutboxDefaults  →  PgPollingSettings (только при WithPolling*)  →  
 
 ### Свойства, которые можно задать
 
-Все 16 скаляров `OutboxConsumerSettings` биндируемы и **nullable** — `null` означает «не задано, оставить как есть»:
+Все 15 скаляров `OutboxConsumerSettings` биндируемы и **nullable** — `null` означает «не задано, оставить как есть»:
 
 | Свойство | Тип | Примечание |
 |---|---|---|
@@ -541,7 +541,6 @@ OutboxDefaults  →  PgPollingSettings (только при WithPolling*)  →  
 | `InitialDelay` | `TimeSpan?` | Задержка перед первым запуском после старта |
 | `ConcurrencyLimit` | `int?` | Предел конкурентности расписания группы |
 | `MaxConcurrency` | `int?` | Макс. одновременно работающих job'ов в группе |
-| `RetryCountOnError` | `int?` | Повторы job'а при ошибке (`WithInfiniteRetries()` = `int.MaxValue`; отрицательные значения отклоняются) |
 | `MaxBatchSize` | `int?` | Верхняя граница арендуемого батча |
 | `MaxProcessingIterations` | `int?` | Итераций за цикл (`-1` = до опустошения) |
 | `IterationDelay` | `TimeSpan?` | Задержка между итерациями в цикле |

@@ -25,7 +25,6 @@ public class PgOutboxDeliveryOptionsTests
             ["DeliveryGroups:grp_a:InitialDelay"] = "00:00:02",
             ["DeliveryGroups:grp_a:ConcurrencyLimit"] = "2",
             ["DeliveryGroups:grp_a:MaxConcurrency"] = "3",
-            ["DeliveryGroups:grp_a:RetryCountOnError"] = "4",
             ["DeliveryGroups:grp_a:MaxBatchSize"] = "5",
             ["DeliveryGroups:grp_a:MaxProcessingIterations"] = "6",
             ["DeliveryGroups:grp_a:IterationDelay"] = "00:00:07",
@@ -46,7 +45,6 @@ public class PgOutboxDeliveryOptionsTests
         Assert.Equal(TimeSpan.FromSeconds(2), options.InitialDelay);
         Assert.Equal(2, options.ConcurrencyLimit);
         Assert.Equal(3, options.MaxConcurrency);
-        Assert.Equal(4, options.RetryCountOnError);
         Assert.Equal(5, options.MaxBatchSize);
         Assert.Equal(6, options.MaxProcessingIterations);
         Assert.Equal(TimeSpan.FromSeconds(7), options.IterationDelay);
@@ -76,7 +74,6 @@ public class PgOutboxDeliveryOptionsTests
         Assert.Null(options.InitialDelay);
         Assert.Null(options.ConcurrencyLimit);
         Assert.Null(options.MaxConcurrency);
-        Assert.Null(options.RetryCountOnError);
         Assert.Null(options.MaxBatchSize);
         Assert.Null(options.MaxProcessingIterations);
         Assert.Null(options.IterationDelay);

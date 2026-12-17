@@ -283,7 +283,6 @@ services.AddSaOutbox(builder => builder
 | `InitialDelay` | 10 с | `WithInitialDelay` / `StartImmediately` | Задержка перед первым запуском после старта |
 | `ConcurrencyLimit` | 1 | `WithConcurrencyLimit` | Параллелизм расписания на уровне группы |
 | `MaxConcurrency` | 48 | `WithMaxConcurrency` | Потолок запланированного параллелизма группы |
-| `RetryCountOnError` | 0 | `WithRetryCountOnError` / `WithNoRetries` / `WithInfiniteRetries` | Повторы **задачи**, а не сообщения |
 | `MaxBatchSize` | 128 | `WithMaxBatchSize` | Верхняя граница для `IDeliveryBatcher` |
 | `MaxProcessingIterations` | 10 | `WithMaxProcessingIterations` / `WithSingleIteration` / `WithUnlimitedIterations` | `-1` — жадно, пока очередь не опустеет |
 | `IterationDelay` | ноль | `WithIterationDelay` | Вместе с нулём и `-1` цикл превращается в горячий слив |

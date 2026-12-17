@@ -13,7 +13,6 @@ public sealed class OutboxConsumerSettingsBuilder
     private TimeSpan? _initialDelay;
     private int? _concurrencyLimit;
     private int? _maxConcurrency;
-    private int? _retryCountOnError;
     private int? _maxBatchSize;
     private int? _maxProcessingIterations;
     private TimeSpan? _iterationDelay;
@@ -45,7 +44,6 @@ public sealed class OutboxConsumerSettingsBuilder
             InitialDelay = _initialDelay ?? OutboxDefaults.InitialDelay,
             ConcurrencyLimit = _concurrencyLimit ?? OutboxDefaults.ConcurrencyLimit,
             MaxConcurrency = _maxConcurrency ?? OutboxDefaults.MaxConcurrency,
-            RetryCountOnError = _retryCountOnError ?? OutboxDefaults.RetryCountOnError,
             MaxBatchSize = _maxBatchSize ?? OutboxDefaults.MaxBatchSize,
             MaxProcessingIterations = _maxProcessingIterations ?? OutboxDefaults.MaxProcessingIterations,
             IterationDelay = _iterationDelay ?? OutboxDefaults.IterationDelay,
@@ -145,26 +143,6 @@ public sealed class OutboxConsumerSettingsBuilder
         _maxConcurrency = maxConcurrency;
         return this;
     }
-
-    /// <summary>
-    /// Sets the number of retry attempts on error.
-    /// </summary>
-    public OutboxConsumerSettingsBuilder WithRetryCountOnError(int retryCountOnError)
-    {
-        ThrowIf(OutboxConsumerSettingsValidation.NonNegative(nameof(OutboxConsumerSettings.RetryCountOnError), retryCountOnError), nameof(retryCountOnError));
-        _retryCountOnError = retryCountOnError;
-        return this;
-    }
-
-    /// <summary>
-    /// Configures no retries on error.
-    /// </summary>
-    public OutboxConsumerSettingsBuilder WithNoRetries() => WithRetryCountOnError(0);
-
-    /// <summary>
-    /// Configures infinite retries on error.
-    /// </summary>
-    public OutboxConsumerSettingsBuilder WithInfiniteRetries() => WithRetryCountOnError(int.MaxValue);
 
     // Consumption
 

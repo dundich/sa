@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
+<!--
+  Intentional 0.x break: PgOutboxDeliveryOptions.RetryCountOnError was removed together with
+  the Sa.Schedule job-level retry-on-error policy it configured.
+-->
+<Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.get_RetryCountOnError</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.set_RetryCountOnError(System.Nullable{System.Int32})</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+</Suppressions>

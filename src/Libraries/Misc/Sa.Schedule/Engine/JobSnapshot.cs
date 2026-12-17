@@ -19,8 +19,6 @@ internal sealed class JobSnapshot(IJobContext context) : IJobSnapshot
 
     public DateTimeOffset? ExecuteAt { get; } = context.ExecuteAt;
 
-    public int FailedRetries { get; } = context.FailedRetries;
-
     /// <summary>
     /// The message of the underlying error of the previous failure
     /// (<see cref="Exception.InnerException"/>), if any.

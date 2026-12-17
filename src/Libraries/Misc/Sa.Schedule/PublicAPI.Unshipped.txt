@@ -1,1 +1,6 @@
 #nullable enable
+*REMOVED*Sa.Schedule.IJobContext.FailedRetries.get -> int
+*REMOVED*Sa.Schedule.IJobErrorHandling.RetryCount.get -> int?
+*REMOVED*Sa.Schedule.IJobErrorHandling.HasRetryAttempts.get -> bool
+*REMOVED*Sa.Schedule.IJobErrorHandlingBuilder.IfErrorRetry(int? count = null) -> Sa.Schedule.IJobErrorHandlingBuilder!
+*REMOVED*Sa.Schedule.IJobSnapshot.FailedRetries.get -> int

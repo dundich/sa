@@ -1,4 +1,10 @@
 #nullable enable
+*REMOVED*static Sa.Outbox.Delivery.OutboxDefaults.RetryCountOnError.get -> int
+*REMOVED*Sa.Outbox.Delivery.OutboxConsumerSettings.RetryCountOnError.get -> int
+*REMOVED*Sa.Outbox.Delivery.OutboxConsumerSettings.RetryCountOnError.init -> void
+*REMOVED*Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithRetryCountOnError(int retryCountOnError) -> Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!
+*REMOVED*Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithNoRetries() -> Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!
+*REMOVED*Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithInfiniteRetries() -> Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!
 Sa.Outbox.Publication.IOutboxMessagePublisherWithTrace
 Sa.Outbox.Publication.IOutboxMessagePublisherWithTrace.PublishSingleWithTrace<TMessage>(TMessage message, int tenantId, System.Guid traceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
 Sa.Outbox.Telemetry.OutboxTelemetry

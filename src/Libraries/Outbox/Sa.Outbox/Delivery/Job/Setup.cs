@@ -100,10 +100,7 @@ internal static class Setup
                     .WithConcurrencyLimit(settings.ConcurrencyLimit)
                     .WithMaxConcurrency(settings.MaxConcurrency)
                     .WithName(consumerGroupId)
-                    .ConfigureErrorHandling(c => c
-                        .IfErrorRetry(settings.RetryCountOnError)
-                        .ThenCloseApplication())
-                    ;
+                    .ConfigureErrorHandling(c => c.ThenCloseApplication());
 
             }, resolvedJobId);
 

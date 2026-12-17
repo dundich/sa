@@ -1,4 +1,6 @@
 #nullable enable
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.RetryCountOnError.get -> int?
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.RetryCountOnError.set -> void
 Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings
 Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings.MaxTaskAge.get -> System.TimeSpan?
 Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings.MaxTaskAge.set -> void

@@ -238,7 +238,7 @@ public sealed class ScheduleKeyedRegistrationTests
     [Fact]
     public async Task KeyedSchedule_ErrorAbort_ResolvesItsOwnKeyedHandler()
     {
-        // End-to-end: the failing job exhausts retries, and the error handler — which is keyed
+        // End-to-end: the failing job's error handler — which is keyed
         // for a named schedule — must be found through the job's own scope by schedule key,
         // aborting this schedule's job.
         var services = new ServiceCollection();
@@ -253,9 +253,7 @@ public sealed class ScheduleKeyedRegistrationTests
                     .StartImmediate()
                     .WithConcurrencyLimit(1)
                     .WithMaxConcurrency(2)
-                    .ConfigureErrorHandling(err => err
-                        .IfErrorRetry(1)
-                        .ThenAbortJob());
+                    .ConfigureErrorHandling(err => err.ThenAbortJob());
             }, jobId);
         });
 
@@ -270,7 +268,7 @@ public sealed class ScheduleKeyedRegistrationTests
 
         var deadline = DateTime.UtcNow.AddSeconds(15);
 
-        // Retried once, then the keyed handler aborts the job — with the keyed resolution the
+        // The keyed handler aborts the job — with the keyed resolution the
         // job really stops; a null handler (keyed lookup missed) would leave it running forever.
         while (jobScheduler.IsStarted && DateTime.UtcNow < deadline)
         {
@@ -278,7 +276,7 @@ public sealed class ScheduleKeyedRegistrationTests
         }
 
         Assert.False(jobScheduler.IsStarted);
-        Assert.True(AbortCounter.Total >= 2);
+        Assert.True(AbortCounter.Total >= 1);
 
         await scheduler.StopAsync();
     }

@@ -110,7 +110,6 @@ single-provider applications.
 | `BatchingWindow` | 3 sec | Message aggregation window |
 | `PerTenantTimeout` | 0 | Timeout per tenant processing |
 | `PerTenantMaxDegreeOfParallelism` | 1 | Tenant parallelism (1 = sequential, -1 = all cores) |
-| `RetryCountOnError` | 0 | Retries of the job (not of the message) on error; `WithInfiniteRetries()` sets `int.MaxValue`, negative values are rejected |
 | `Paused` | false | Pause flag |
 | `IdleMaxInterval` | 0 (disabled) | Upper bound of the adaptive empty-queue poll back-off; must be `>= Interval` when set |
 

@@ -7,18 +7,10 @@ internal sealed class JobErrorHandling : IJobErrorHandling, IJobErrorHandlingBui
     internal static class Default
     {
         public const ErrorHandlingAction Action = ErrorHandlingAction.CloseApplication;
-        public const int RetryCount = 2;
         public readonly static Func<Exception, bool> SuppressError = ex => !ex.IsCritical();
     }
 
     public ErrorHandlingAction ThenAction => _thenAction;
-
-    /// <summary>
-    /// The configured retry count; <see langword="null"/> when
-    /// <see cref="IfErrorRetry"/> was not called (the
-    /// <see cref="Default.RetryCount"/> default applies at execution time).
-    /// </summary>
-    public int? RetryCount { get; private set; }
 
     public Func<Exception, bool>? SuppressError { get; private set; }
 
@@ -48,17 +40,10 @@ internal sealed class JobErrorHandling : IJobErrorHandling, IJobErrorHandlingBui
             }
         }
 
-        if (RetryCount is null) { RetryCount = handling.RetryCount; }
         if (SuppressError is null) { SuppressError = handling.SuppressError; }
         return this;
     }
 
-
-    public IJobErrorHandlingBuilder IfErrorRetry(int? count = null)
-    {
-        RetryCount = count ?? Default.RetryCount;
-        return this;
-    }
 
     public IJobErrorHandlingBuilder ThenCloseApplication()
     {

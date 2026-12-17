@@ -4,8 +4,8 @@ using Sa.Schedule;
 namespace Sa.ScheduleTests;
 
 /// <summary>
-/// Regression test for the error-abort lifecycle: when retries are exhausted
-/// and <c>ThenAbortJob</c> is configured, the job must stop, but the underlying
+/// Regression test for the error-abort lifecycle: when the job fails and
+/// <c>ThenAbortJob</c> is configured, the job must stop, but the underlying
 /// work queue must stay alive, so the job can be restarted via Stop() + Start().
 /// (Before the fix the error handler's throw reached the work queue and
 /// permanently shut it down, so the restart failed.)
@@ -51,9 +51,7 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
                     .StartImmediate()
                     .WithConcurrencyLimit(1)
                     .WithMaxConcurrency(2)
-                    .ConfigureErrorHandling(err => err
-                        .IfErrorRetry(1)
-                        .ThenAbortJob());
+                    .ConfigureErrorHandling(err => err.ThenAbortJob());
             }, jobId);
         });
 
@@ -63,19 +61,19 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task RetriesExhausted_AbortStopsJob_QueueStaysAlive_JobIsRestartable()
+    public async Task AbortStopsJob_QueueStaysAlive_JobIsRestartable()
     {
         Counter.Clear();
 
         Assert.Equal(1, await _scheduler.StartAsync(TestContext.Current.CancellationToken));
         Assert.True(_jobScheduler.IsStarted);
 
-        // The job runs once, retries once, then the error handler aborts it.
-        // The job always fails, so no more than 2 executions can happen.
-        await WaitForConditionAsync(() => Counter.Total >= 2);
+        // The job runs once, then the error handler aborts it.
+        // The job always fails, so no more than 1 execution can happen.
+        await WaitForConditionAsync(() => Counter.Total >= 1);
         var stable = await WaitForStableCounterAsync(TimeSpan.FromSeconds(15));
 
-        Assert.Equal(2, stable);
+        Assert.Equal(1, stable);
         Assert.False(_jobScheduler.IsStarted);
 
         // Stop after an abort is a no-op, and the job must remain restartable:
@@ -87,7 +85,7 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
         Assert.True(_jobScheduler.IsStarted);
 
         // The restarted job runs again (and eventually aborts again, which is fine).
-        await WaitForConditionAsync(() => Counter.Total >= 2);
+        await WaitForConditionAsync(() => Counter.Total >= 1);
 
         await _scheduler.StopAsync();
     }

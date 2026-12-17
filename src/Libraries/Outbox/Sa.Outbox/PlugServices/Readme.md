@@ -565,7 +565,7 @@ public interface IOutboxProviderInitializer
   of that provider. After success it is an instant no-op; after a failure the entry is removed and
   the next tick retries the warm-up.
 - `DeliveryJob` awaits the gate before `ProcessMessages`; a warm-up failure goes through the job's
-  usual error policy (`IfErrorRetry`/`ThenCloseApplication`) instead of surfacing on a random tick.
+  usual error policy (`ThenCloseApplication`) instead of surfacing on a random tick.
 - The wait observes the caller's `CancellationToken` (shutdown does not wait for a connection); the
   hook itself takes no token, because the warm-up is shared by every group of the provider and must
   not be cancelled by one caller's token. The provider's own command timeouts bound it.

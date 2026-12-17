@@ -25,9 +25,6 @@ public static class OutboxDefaults
     /// </remarks>
     public static int MaxConcurrency => 48;
 
-    /// <summary>Default retry count on error — no retries.</summary>
-    public static int RetryCountOnError => 0;
-
     /// <summary>Default maximum batch size for database polling (128).</summary>
     /// <remarks>
     /// The cost of one poll is dominated by its fixed part — the transaction, the advisory lock, the

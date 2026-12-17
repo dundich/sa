@@ -40,7 +40,6 @@ public sealed class JobErrorHandlerIntegrationTests : IAsyncDisposable
                 job
                     .EverySeconds(1)
                     .ConfigureErrorHandling(err => err
-                        .IfErrorRetry(3)
                         .DoSuppressError(ex => ex is TimeoutException)
                         .ThenAbortJob());
             });
@@ -51,7 +50,6 @@ public sealed class JobErrorHandlerIntegrationTests : IAsyncDisposable
         var jobSettings = scheduleSettings.GetJobSettings().First();
 
         Assert.Equal(ErrorHandlingAction.AbortJob, jobSettings.ErrorHandling.ThenAction);
-        Assert.Equal(3, jobSettings.ErrorHandling.RetryCount);
         Assert.NotNull(jobSettings.ErrorHandling.SuppressError);
     }
 

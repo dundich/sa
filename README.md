@@ -53,7 +53,7 @@ The [transactional outbox](https://microservices.io/patterns/data/transactional-
 
 ## Scheduling & concurrency
 
-- **[Sa.Schedule](src/Libraries/Misc/Sa.Schedule)** — runs tasks on cron expressions, fixed intervals or one-shot delays, with retries, concurrency limits and start/stop at runtime.
+- **[Sa.Schedule](src/Libraries/Misc/Sa.Schedule)** — runs tasks on cron expressions, fixed intervals or one-shot delays, with error-handling policies, concurrency limits and start/stop at runtime.
 - **[Sa.Utils.WorkQueue](src/Libraries/Misc/Sa.Utils.WorkQueue)** — a bounded async work queue with back-pressure and a concurrency limit that can be changed at runtime.
 
 ## Samples

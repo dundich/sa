@@ -137,7 +137,6 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
                     InitialDelay = TimeSpan.Zero,
                     ConcurrencyLimit = 1,
                     MaxConcurrency = 1,
-                    RetryCountOnError = 0,
                     MaxBatchSize = 1,
                     MaxProcessingIterations = -1,
                     IterationDelay = TimeSpan.Zero,

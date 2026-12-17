@@ -25,9 +25,6 @@ public sealed record OutboxConsumerSettings
     /// <summary>Maximum number of simultaneously running processors (jobs) within this group.</summary>
     public required int MaxConcurrency { get; init; }
 
-    /// <summary>Number of job retry attempts on error. Must be non-negative; <see cref="OutboxConsumerSettingsBuilder.WithInfiniteRetries"/> sets <see cref="int.MaxValue"/>, which is the practical "no limit".</summary>
-    public required int RetryCountOnError { get; init; }
-
     /// <summary>Maximum batch size (number of messages) per processing iteration.</summary>
     public required int MaxBatchSize { get; init; }
 
@@ -98,7 +95,6 @@ public sealed record OutboxConsumerSettings
 
         // Integers: non-negative (>= 0)
         Add(OutboxConsumerSettingsValidation.NonNegative(nameof(ConcurrencyLimit), ConcurrencyLimit));
-        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(RetryCountOnError), RetryCountOnError));
 
         // Integers: strictly positive (> 0)
         Add(OutboxConsumerSettingsValidation.Positive(nameof(MaxBatchSize), MaxBatchSize));

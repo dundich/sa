@@ -174,9 +174,6 @@ OutboxDefaults  →  секция конфигурации  →  callback config
 | `WithNoBatchingWindow()` | — | Взять всё доступное сейчас |
 | `WithConcurrencyLimit(n)` | 1 | Одновременных задач |
 | `WithMaxConcurrency(n)` | 48 | Макс. параллельных процессоров |
-| `WithRetryCountOnError(n)` | 0 | Повторы job'а при ошибке; `WithInfiniteRetries()` ставит `int.MaxValue`, отрицательные значения отклоняются |
-| `WithNoRetries()` | — | Отключить повторы |
-| `WithInfiniteRetries()` | — | Бесконечные повторы |
 | `WithMaxProcessingIterations(n)` | 10 | Итераций за цикл (-1 = безлимитно) |
 | `WithSingleIteration()` | — | Одна итерация (тестирование) |
 | `WithUnlimitedIterations()` | — | Безлимитные итерации |

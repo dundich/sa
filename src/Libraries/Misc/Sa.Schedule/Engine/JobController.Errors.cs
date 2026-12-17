@@ -15,7 +15,6 @@ internal sealed partial class JobController
 
         JobException error = new(_context, exception);
         _context.LastError = error;
-        _retryOwed = false;
 
         IJobErrorHandling errorHandling = settings.ErrorHandling;
 
@@ -30,30 +29,12 @@ internal sealed partial class JobController
             return;
         }
 
-        int retryCount = errorHandling.RetryCount ?? JobErrorHandling.Default.RetryCount;
-
-        // Track retry count. The scheduler decides whether to re-enqueue the job
-        // based on FailedRetries < RetryCount.
-        if (_context.FailedRetries < retryCount)
-        {
-            _context.FailedRetries++;
-            _retryOwed = true;
-            LogFailedRetryAttempts(
-                _context.Logger,
-                _context.JobName,
-                _context.FailedRetries,
-                retryCount,
-                exception.GetType().Name,
-                exception.Message);
-            return;
-        }
-
-        // All retries exhausted — delegate to the registered error handler.
+        // Delegate to the registered error handler.
         // Returning normally means the global handler consumed the error and
         // the job continues; throwing means the configured action was applied
         // (abort job / stop all jobs / close application) and this job must stop.
         //
-        // The handler receives the ORIGINAL exception: retry/suppress already see it,
+        // The handler receives the ORIGINAL exception: suppress already saw it,
         // and the wrapped JobException (with its ContextSnapshot) stays available as
         // IJobContext.LastError.
         //
@@ -110,11 +91,7 @@ internal sealed partial class JobController
                 return;
             }
 
-            // The handler consumed the error and the job continues. The retry budget
-            // belongs to one failure, so it is reset here: leaving it at RetryCount would
-            // make every later failure skip its retries and go straight to the handler for
-            // the rest of the slot's life.
-            _context.FailedRetries = 0;
+            // The handler consumed the error and the job continues.
         }
         finally
         {
@@ -132,13 +109,6 @@ internal sealed partial class JobController
         Level = LogLevel.Warning,
         Message = "[{JobName}] the error: {Type} “{Error}” on job was suppressed to continue.")]
     static partial void LogJobWasSuppressed(ILogger logger, string jobName, string type, string error);
-
-    [LoggerMessage(
-        EventId = 402,
-        Level = LogLevel.Warning,
-        Message = "[{JobName}] {FailedRetryAttempts} out of {RetryCount} reps when the job failed due to an error: {Type} “{Error}”")]
-    static partial void LogFailedRetryAttempts(
-        ILogger logger, string jobName, int failedRetryAttempts, int retryCount, string type, string error);
 
     [LoggerMessage(
         EventId = 403,

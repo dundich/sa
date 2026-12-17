@@ -279,7 +279,6 @@ services.AddSaOutbox(builder => builder
 | `InitialDelay` | 10 s | `WithInitialDelay` / `StartImmediately` | Delay before the first run after startup |
 | `ConcurrencyLimit` | 1 | `WithConcurrencyLimit` | Group-level schedule concurrency |
 | `MaxConcurrency` | 48 | `WithMaxConcurrency` | Upper bound of the group's scheduled concurrency |
-| `RetryCountOnError` | 0 | `WithRetryCountOnError` / `WithNoRetries` / `WithInfiniteRetries` | Retries of the **job**, not of the message |
 | `MaxBatchSize` | 128 | `WithMaxBatchSize` | Upper bound for `IDeliveryBatcher` |
 | `MaxProcessingIterations` | 10 | `WithMaxProcessingIterations` / `WithSingleIteration` / `WithUnlimitedIterations` | `-1` = greedy until the queue drains |
 | `IterationDelay` | zero | `WithIterationDelay` | With zero and `-1` the loop becomes a hot drain loop |

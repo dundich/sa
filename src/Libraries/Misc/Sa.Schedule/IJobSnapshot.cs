@@ -24,9 +24,6 @@ public interface IJobSnapshot
     /// <summary>Gets the time of the last execution, if any.</summary>
     DateTimeOffset? ExecuteAt { get; }
 
-    /// <summary>Gets the number of retry attempts for the current failure.</summary>
-    int FailedRetries { get; }
-
     /// <summary>Gets the message of the last error, if any.</summary>
     string? LastErrorMessage { get; }
 

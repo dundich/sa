@@ -37,7 +37,6 @@ public class DeliveryProcessorTests
             InitialDelay = TimeSpan.Zero,
             ConcurrencyLimit = 1,
             MaxConcurrency = 1,
-            RetryCountOnError = 0,
             MaxBatchSize = 16,
             MaxProcessingIterations = maxProcessingIterations,
             IterationDelay = TimeSpan.Zero,

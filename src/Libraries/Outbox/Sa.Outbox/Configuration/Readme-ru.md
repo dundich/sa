@@ -110,7 +110,6 @@ var allGroups = manager.GetAllConsumerGroupIds();
 | `BatchingWindow` | 3 сек | Окно агрегации сообщений |
 | `PerTenantTimeout` | 0 | Таймаут на обработку одного арендатора |
 | `PerTenantMaxDegreeOfParallelism` | 1 | Параллелизм по арендаторам (1 = последовательно, -1 = все ядра) |
-| `RetryCountOnError` | 0 | Повторы job (не сообщения) при ошибке; `WithInfiniteRetries()` ставит `int.MaxValue`, отрицательные значения отклоняются |
 | `Paused` | false | Флаг паузы |
 | `IdleMaxInterval` | 0 (выключено) | Верхняя граница адаптивного backoff-а пустой очереди; при установке должен быть `>= Interval` |
 

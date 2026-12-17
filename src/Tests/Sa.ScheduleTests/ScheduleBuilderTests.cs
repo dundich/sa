@@ -235,22 +235,19 @@ public class ScheduleBuilderTests
     }
 
     [Fact]
-    public void JobBuilder_ConfigureErrorHandling_SetsRetryAndAction()
+    public void JobBuilder_ConfigureErrorHandling_SetsAction()
     {
         var services = new ServiceCollection();
         var builder = new ScheduleBuilder(services);
 
         builder.AddJob<TestJob>((sp, job) =>
         {
-            job.ConfigureErrorHandling(err => err
-                .IfErrorRetry(5)
-                .ThenAbortJob());
+            job.ConfigureErrorHandling(err => err.ThenAbortJob());
         });
 
         var provider = services.BuildServiceProvider();
         var jobSettings = provider.GetRequiredService<JobSettings>();
 
-        Assert.Equal(5, jobSettings.ErrorHandling.RetryCount);
         Assert.Equal(ErrorHandlingAction.AbortJob, jobSettings.ErrorHandling.ThenAction);
     }
 
@@ -288,9 +285,6 @@ public class ScheduleBuilderTests
 
         // Default error handling action is CloseApplication
         Assert.Equal(ErrorHandlingAction.CloseApplication, jobSettings.ErrorHandling.ThenAction);
-        // Retry count is not set unless IfErrorRetry is called
-        // (the built-in default of 2 retries applies at execution time)
-        Assert.Null(jobSettings.ErrorHandling.RetryCount);
     }
 
     [Fact]

@@ -11,13 +11,6 @@ public interface IJobErrorHandling
     ErrorHandlingAction ThenAction { get; }
 
     /// <summary>
-    /// Gets the configured number of retry attempts, or
-    /// <see langword="null"/> when not set
-    /// (the default retry count applies at execution time).
-    /// </summary>
-    int? RetryCount { get; }
-
-    /// <summary>
     /// Gets a function that determines whether to suppress an error.
     /// </summary>
     Func<Exception, bool>? SuppressError { get; }
@@ -26,9 +19,4 @@ public interface IJobErrorHandling
     /// Gets a value indicating whether an error suppression function is defined.
     /// </summary>
     bool HasSuppressError => SuppressError != null;
-
-    /// <summary>
-    /// Gets a value indicating whether a retry count was configured.
-    /// </summary>
-    bool HasRetryAttempts => RetryCount.HasValue;
 }

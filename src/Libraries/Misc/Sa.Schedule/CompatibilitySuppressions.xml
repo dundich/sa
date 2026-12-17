@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
+<!--
+  Intentional 0.x break: the job-level retry-on-error policy was removed from Sa.Schedule.
+  Removed members: IJobErrorHandlingBuilder.IfErrorRetry, IJobErrorHandling.RetryCount and
+  HasRetryAttempts, IJobContext.FailedRetries, IJobSnapshot.FailedRetries.
+-->
+<Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobContext.get_FailedRetries</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobErrorHandling.get_HasRetryAttempts</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobErrorHandling.get_RetryCount</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobErrorHandlingBuilder.IfErrorRetry(System.Nullable{System.Int32})</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobSnapshot.get_FailedRetries</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+</Suppressions>
