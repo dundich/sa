@@ -1,4 +1,4 @@
-using Sa;
+using Sa.Classes;
 using Sa.Extensions;
 
 namespace SaTests.Classes;

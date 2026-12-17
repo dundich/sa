@@ -1,1 +1,3 @@
 #nullable enable
+Sa.HybridFileStorage.S3.S3FileStorageOptions.CheckFileExistsOnDelete.get -> bool
+Sa.HybridFileStorage.S3.S3FileStorageOptions.CheckFileExistsOnDelete.set -> void

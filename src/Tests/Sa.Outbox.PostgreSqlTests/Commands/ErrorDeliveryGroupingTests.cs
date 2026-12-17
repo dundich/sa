@@ -255,6 +255,38 @@ public class ErrorDeliveryGroupingTests
         Assert.Same(ex1, rows.Values.Single().Exception);
     }
 
+    [Fact]
+    public void Combine_ZeroIsFoldedOntoOneAndTheIdStaysPositive()
+    {
+        // 0 is the column's "no error" value: task.error_id defaults to it and the tracker reports a
+        // delivery as errorless unless the id is > 0. A text whose combined hash is exactly 0 would
+        // otherwise be stored and then read back as "this delivery had no error".
+        Assert.Equal(1, ErrorDeliveryCommand.Combine(0, 0));
+        Assert.Equal(1, ErrorDeliveryCommand.Combine(0, 1));
+
+        long max = ((long)(uint.MaxValue & 0x7FFFFFFF) << 32) | uint.MaxValue;
+        Assert.Equal(max, ErrorDeliveryCommand.Combine(uint.MaxValue, uint.MaxValue));
+        Assert.True(ErrorDeliveryCommand.Combine(uint.MaxValue, uint.MaxValue) > 0);
+    }
+
+    [Fact]
+    public void ErrorId_UsesBothHashHalves_SoA32BitCollisionDoesNotMergeErrors()
+    {
+        // A real Murmur3(seed 0) collision: these two texts (the composed exception messages for
+        // InvalidOperationException with these messages) share the 32-bit hash. Under the old
+        // single-hash id they produced one __error$ key and the second error was silently stored
+        // as the first one's text.
+        const string first = "System.InvalidOperationException: error 76589";
+        const string second = "System.InvalidOperationException: error 92867";
+
+        long firstId = ErrorDeliveryCommand.ErrorIdOf(first);
+        long secondId = ErrorDeliveryCommand.ErrorIdOf(second);
+
+        // The low 32 bits are the seed-0 Murmur3, so equal low halves prove the collision.
+        Assert.Equal((uint)firstId, (uint)secondId);
+        Assert.NotEqual(firstId, secondId);
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────
 
     private static (

@@ -69,18 +69,20 @@ internal sealed class PgOutboxBacklogProbe(
     {
         if (targets.Count == 0) return [];
 
-        int[] tenantIds = await GetTenantIdsAsync(cancellationToken).ConfigureAwait(false);
-        if (tenantIds.Length == 0) return Zeroes(targets);
-
-        if (!await storage.ExistsAsync(PgOutboxStorageTable.Task, cancellationToken).ConfigureAwait(false))
-        {
-            return Zeroes(targets);
-        }
-
-        DateTimeOffset now = _timeProvider.GetUtcNow();
-
         try
         {
+            // Tenant discovery can hit the same missing schema/table as the measurement itself
+            // (auto-detect reads __msg$), so it belongs under the same missing-relation guard.
+            int[] tenantIds = await GetTenantIdsAsync(cancellationToken).ConfigureAwait(false);
+            if (tenantIds.Length == 0) return Zeroes(targets);
+
+            if (!await storage.ExistsAsync(PgOutboxStorageTable.Task, cancellationToken).ConfigureAwait(false))
+            {
+                return Zeroes(targets);
+            }
+
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+
             // Through the tables probe: its remembered "the task table exists" goes stale when the
             // schema is recreated under a live process, and it is what discards the stale answer and
             // re-runs the read once against the truth.
@@ -90,9 +92,9 @@ internal sealed class PgOutboxBacklogProbe(
         }
         catch (PostgresException ex) when (PgOutboxStorageTablesProbe.IsMissingRelation(ex))
         {
-            // The retry proved the table is really gone (a recreated schema): read that as "nothing
-            // to rent", exactly like a table that was never created, instead of failing this refresh
-            // and leaving the gauges on a stale sample for the rest of the process.
+            // The retry proved the table/schema is really gone (a recreated schema): read that as
+            // "nothing to rent", exactly like one that was never created, instead of failing this
+            // refresh and leaving the gauges on a stale sample for the rest of the process.
             return Zeroes(targets);
         }
     }

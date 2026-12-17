@@ -323,9 +323,41 @@ public class PartMigrationServiceTests
 
         gate.SetResult();
 
-        // Signalling the completion and releasing the lock both touch disposed state; neither may
-        // turn a run that actually finished into a reported failure.
+        // Signalling the completion and releasing the lock must not turn a run that actually finished
+        // into a reported failure.
         Assert.Equal(1, await run);
+    }
+
+    [Fact]
+    public async Task Migrate_QueuedCaller_FinishesNormally_WhenTheServiceIsDisposedWhileItWaits()
+    {
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        FakeRepository repository = new()
+        {
+            OnMigrate = async ct =>
+            {
+                await gate.Task.WaitAsync(ct);
+                return 1;
+            }
+        };
+
+        PartMigrationService service = Create(repository);
+
+        Task<int> first = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // A second explicit call queues on the migration lock (WaitAsync registers the waiter before
+        // returning, so it is queued by the time Dispose runs below).
+        Task<int> second = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
+
+        // Disposing the semaphore used to fail this queued caller with ObjectDisposedException.
+        service.Dispose();
+
+        gate.SetResult();
+
+        Assert.Equal(1, await first);
+        Assert.Equal(1, await second);
     }
 
     [Fact]

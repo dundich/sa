@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 
-namespace Sa;
+namespace Sa.Classes;
 
 internal interface IProcessExecutor
 {

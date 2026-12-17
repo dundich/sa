@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Partitional.PostgreSql;
+using Sa.Partitional.PostgreSql.Repositories;
 
 namespace Sa.Partitional.PostgreSqlTests.Cleaning;
 
@@ -180,6 +181,91 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         Assert.True(await Exists("public.\"repair_prune__kept\""));
         Assert.False(await Exists("public.\"repair_prune__transient\""));
         Assert.True(await Exists("public.\"repair_prune__busy\""));
+    }
+
+    [Fact]
+    public async Task PruneEmptyListParts_WaitsForTheRepositoryDdlGate()
+    {
+        await Rep.MigrateAsync([Day], Ct);
+        await Manager.EnsurePartsAsync("repair_prune", Day, ["gated"], Ct);
+
+        var gate = (SemaphoreSlim)typeof(PartRepository)
+            .GetField("_migrationSemaphore", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(Rep)!;
+
+        await gate.WaitAsync(Ct);
+        bool held = true;
+        try
+        {
+            Task<int> pruning = Rep.PruneEmptyListPartsAsync("repair_prune", Ct);
+
+            await Task.Delay(250, Ct);
+            Assert.False(
+                pruning.IsCompleted,
+                "Prune ran its DDL without taking the repository's migration gate.");
+
+            held = false;
+            gate.Release();
+            Assert.Equal(1, await pruning);
+        }
+        finally
+        {
+            if (held) gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task PruneEmptyListParts_DoesNotDropABranchThatReceivesARowDuringTheCheck()
+    {
+        await Rep.MigrateAsync([Day], Ct);
+        await Manager.EnsurePartsAsync("repair_prune", Day, ["racing"], Ct);
+
+        // Hold an uncommitted row in the branch. The emptiness check cannot see it, so a check and a
+        // DROP in separate units of work would drop the table - and with it the row - as soon as this
+        // transaction commits. The lock taken by the prune makes it wait here instead.
+        await using NpgsqlConnection connection = await fixture.DataSource.OpenDbConnectionAsync(Ct);
+        await using NpgsqlTransaction tx = await connection.BeginTransactionAsync(Ct);
+
+        await using (NpgsqlCommand insert = connection.CreateCommand())
+        {
+            insert.Transaction = tx;
+            insert.CommandText =
+                $"INSERT INTO public.repair_prune (id, tenant, created_at) VALUES (7, 'racing', {Day.ToUnixTimeSeconds()});";
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        Task<int> pruning = Rep.PruneEmptyListPartsAsync("repair_prune", Ct);
+
+        // Wait until the prune is actually blocked on the partition lock, so the commit below lands
+        // after its emptiness check would have run in the racy implementation.
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            long waiting = await ScalarLong(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock';");
+            if (waiting > 0) break;
+            if (attempt == 99) Assert.Fail("The prune never waited on the partition lock.");
+            await Task.Delay(50, Ct);
+        }
+
+        await tx.CommitAsync(Ct);
+
+        Assert.Equal(0, await pruning);
+        Assert.True(await Exists("public.\"repair_prune__racing\""));
+        Assert.Equal(1, await Count("public.\"repair_prune__racing\""));
+    }
+
+    [Fact]
+    public async Task Archive_IntoTheSourceSchema_IsRejected()
+    {
+        await Rep.MigrateAsync([Day], Ct);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Rep.ArchivePartsToDateAsync("repair_live", DateTimeOffset.UtcNow.AddDays(30), "public", Ct));
+
+        // Rejected before any DDL: the live partition is still attached and still in the cache.
+        Assert.True(await Exists($"public.\"repair_live__{Suffix}\""));
+        Assert.True(await Attached($"public.\"repair_live__{Suffix}\""));
+        Assert.Single(await Rep.GetPartsFromDate("repair_live", Day.AddDays(-1), Ct));
     }
 
     [Fact]

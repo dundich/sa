@@ -33,16 +33,29 @@ internal sealed partial class PartMigrationService(
     public CancellationToken OnMigrated => _migratedCts.Token;
 
     /// <summary>
-    /// Releases the run lock.
+    /// Intentionally releases nothing: the lock and the completion signal must outlive the service.
     /// </summary>
     /// <remarks>
-    /// The one-shot cancellation source is deliberately <b>not</b> disposed. <see cref="OnMigrated"/>
-    /// hands its token out and <c>WaitMigrationAsync</c> registers on it; a token of a disposed source
-    /// throws <see cref="ObjectDisposedException"/> as soon as it is registered on, which would turn an
-    /// orderly shutdown into a failure for whoever is still waiting for the signal. The source owns no
-    /// timer and no unmanaged resource, so leaving it to the GC is safe.
+    /// <para>
+    /// Neither member is disposed. The one-shot cancellation source: <see cref="OnMigrated"/> hands its
+    /// token out and <c>WaitMigrationAsync</c> registers on it; a token of a disposed source throws
+    /// <see cref="ObjectDisposedException"/> as soon as it is registered on, which would turn an orderly
+    /// shutdown into a failure for whoever is still waiting for the signal.
+    /// </para>
+    /// <para>
+    /// The run lock: the host disposes singletons while a manual call may already be queued on
+    /// <see cref="MigrateAsync(DateTimeOffset[], CancellationToken)"/> behind a background run.
+    /// Disposing the <see cref="SemaphoreSlim"/> fails that waiting call with
+    /// <see cref="ObjectDisposedException"/> instead of letting it run or wait for its own token.
+    /// Neither type owns a timer or an unmanaged resource while <c>AvailableWaitHandle</c> is unused,
+    /// so leaving both to the GC is safe. The method stays because DI disposes singletons that
+    /// implement <see cref="IDisposable"/>.
+    /// </para>
     /// </remarks>
-    public void Dispose() => _migrationLock.Dispose();
+    public void Dispose()
+    {
+        // Nothing to release - see the remarks.
+    }
 
     public Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
     {
@@ -155,24 +168,10 @@ internal sealed partial class PartMigrationService(
     }
 
     /// <summary>
-    /// Releases the run lock, tolerating a service that was disposed while a run was in flight.
+    /// Releases the run lock. The semaphore is never disposed (see <see cref="Dispose"/>), so this
+    /// cannot fail.
     /// </summary>
-    /// <remarks>
-    /// Same shutdown race as <see cref="SignalMigrated"/>: the host disposes this service on its way
-    /// out, which can happen while a manual run still holds the lock. Releasing a disposed semaphore
-    /// would turn an orderly shutdown into an unhandled exception on the way out of <c>Migrate</c>.
-    /// </remarks>
-    private void ReleaseLock()
-    {
-        try
-        {
-            _migrationLock.Release();
-        }
-        catch (ObjectDisposedException)
-        {
-            // The service was disposed while this run finished - the lock died with it.
-        }
-    }
+    private void ReleaseLock() => _migrationLock.Release();
 
     /// <summary>
     /// Raises the one-shot <see cref="OnMigrated"/> signal.

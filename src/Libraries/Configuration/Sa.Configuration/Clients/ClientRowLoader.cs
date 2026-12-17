@@ -1,3 +1,4 @@
+using Sa.Classes;
 namespace Sa.Configuration.Clients;
 
 /// <summary>

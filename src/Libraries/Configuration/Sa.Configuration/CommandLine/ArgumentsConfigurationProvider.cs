@@ -1,5 +1,6 @@
 
 using Microsoft.Extensions.Configuration;
+using Sa.Classes;
 
 namespace Sa.Configuration.CommandLine;
 

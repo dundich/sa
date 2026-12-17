@@ -1,3 +1,4 @@
+using Sa.Classes;
 using Sa.Data.S3;
 using Sa.HybridFileStorage.Domain;
 using System.Runtime.CompilerServices;
@@ -17,8 +18,10 @@ internal sealed class S3FileStorage(
     // fallback to "share" was unreachable.
     private readonly string _pathPrefix = options.Basket;
     private readonly string _schemePrefix = $"{options.StorageType}{SchemeSeparator}";
+    private readonly string _fileIdPrefix = $"{options.StorageType}{SchemeSeparator}{options.Basket}/";
     private readonly string _storageType = options.StorageType;
     private readonly bool _isReadOnly = options.IsReadOnly;
+    private readonly bool _checkFileExistsOnDelete = options.CheckFileExistsOnDelete;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     // One bucket initialization per storage, retried after a failure. A cached Task (the previous
@@ -43,8 +46,20 @@ internal sealed class S3FileStorage(
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool CanProcess(string? fileId)
     {
-        if (string.IsNullOrEmpty(fileId)) return false;
-        return fileId.AsSpan().StartsWith(_schemePrefix.AsSpan(), StringComparison.Ordinal);
+        if (string.IsNullOrEmpty(fileId)
+            || !fileId.AsSpan().StartsWith(_fileIdPrefix.AsSpan(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return FileIdParser.TryParse(
+            fileId,
+            FileIdFormat.WithoutTimestamp,
+            out var basket,
+            out _,
+            out _,
+            out _)
+            && string.Equals(basket, _pathPrefix, StringComparison.Ordinal);
     }
 
     public async Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
@@ -55,6 +70,12 @@ internal sealed class S3FileStorage(
             return false;
 
         var filePath = GetFilePath(fileId);
+        if (_checkFileExistsOnDelete
+            && !await client.IsFileExistsAsync(filePath, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
         await client.DeleteFileAsync(filePath, cancellationToken).ConfigureAwait(false);
         return true;
     }

@@ -1,4 +1,4 @@
-using Sa;
+using Sa.Classes;
 using System.Collections.Concurrent;
 
 namespace SaTests.Classes;

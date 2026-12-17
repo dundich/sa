@@ -126,7 +126,7 @@ internal sealed class ErrorDeliveryCommand(
 
             ErrorInfo info = new()
             {
-                ErrorId = errorMessage.GetMurmurHash3(),
+                ErrorId = ErrorIdOf(errorMessage),
                 TypeName = message.Exception.GetType().Name,
                 CreatedAt = message.DeliveryResult.CreatedAt.StartOfDay(),
             };
@@ -148,14 +148,45 @@ internal sealed class ErrorDeliveryCommand(
     internal readonly record struct ErrorRow(Exception Exception, string ErrorMessage, ErrorInfo Info);
 
     /// <summary>
+    /// Maps the compact error text onto its stored <c>error_id</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The column is a <c>BIGINT</c> and the design treats a single 32-bit Murmur3 as the whole
+    /// identifier. That had two defects. A text hashing to exactly <c>0</c> would collide with the
+    /// column's "no error" value — <c>task.error_id</c> defaults to 0 and the tracker reports a
+    /// delivery as having no error unless the id is greater than 0. And two distinct errors whose
+    /// texts hashed alike on the same day produced one <c>(error_id, error_created_at)</c> primary
+    /// key, so the batch silently stored only the first text under both. The 63 positive bits are
+    /// filled from two hashes with distinct seeds, and 0 is folded onto 1.
+    /// </para>
+    /// <para>
+    /// The mapping is a pure function of the text, so every process and deployment derives the
+    /// same id. Rows written by earlier versions keep their 32-bit ids — nothing recomputes a
+    /// stored id — and the only effect of the change is that a same-day duplicate reported across
+    /// an upgrade lands as a second row with the wider id instead of being deduplicated.
+    /// </para>
+    /// </remarks>
+    internal static long ErrorIdOf(string errorMessage)
+        => Combine(errorMessage.GetMurmurHash3(seed: 0x9E3779B9), errorMessage.GetMurmurHash3());
+
+    /// <summary>Combines the two hash halves into a positive identifier; <c>0</c> becomes <c>1</c>.</summary>
+    internal static long Combine(uint high, uint low)
+    {
+        long id = ((long)(high & 0x7FFFFFFF) << 32) | low;
+        return id == 0 ? 1 : id;
+    }
+
+    /// <summary>
     /// Hash of the compact error text, for callers that do not have the text at hand (test pins).
-    /// The production path computes the text once in <see cref="GroupByException"/> and hashes it
-    /// directly — do not route production through this helper, it would compose the text twice (M5).
+    /// The production path computes the text once in <see cref="GroupByException"/> and derives
+    /// the id from it directly — do not route production through this helper, it would compose
+    /// the text twice (M5).
     /// </summary>
     internal static long GetErrorMessageHash(Exception exception)
     {
         // Hash the same compact representation used in GetErrorMessage so that
         // identical errors produce the same hash even across deployments.
-        return GetErrorMessage(exception).GetMurmurHash3();
+        return ErrorIdOf(GetErrorMessage(exception));
     }
 }

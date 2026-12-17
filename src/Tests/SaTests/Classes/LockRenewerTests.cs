@@ -1,4 +1,4 @@
-using Sa;
+using Sa.Classes;
 using System.Diagnostics;
 
 namespace SaTests.Classes;
@@ -492,6 +492,91 @@ public class LockRenewerTests
 
         await handle.DisposeAsync();
         handle.Dispose();
+    }
+
+    [Fact]
+    public async Task KeepLocked_ConcurrentDisposeAsync_WaitsForTheSameCleanup()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cts = new CancellationTokenSource();
+
+        async Task extendLocked(CancellationToken _)
+        {
+            entered.TrySetResult();
+            await gate.Task;
+        }
+
+        var handle = LockRenewer.KeepLocked(
+            TimeSpan.FromMinutes(5),
+            extendLocked,
+            blockImmediately: true,
+            cancellationToken: cts.Token);
+
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        var first = handle.DisposeAsync().AsTask();
+        var second = handle.DisposeAsync().AsTask();
+
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.False(second.IsCompleted, "A repeated DisposeAsync returned before the renewal loop finished.");
+
+        gate.TrySetResult();
+        await Task.WhenAll(first, second)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task KeepLocked_SyncDispose_ReleasesLinkedCancellationSource()
+    {
+        using var cts = new CancellationTokenSource();
+        var handle = LockRenewer.KeepLocked(
+            TimeSpan.FromMinutes(5),
+            static _ => Task.CompletedTask,
+            blockImmediately: true,
+            cancellationToken: cts.Token);
+
+        var linkedCts = (CancellationTokenSource)typeof(LockRenewerHandle)
+            .GetField("_linkedCts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(handle)!;
+
+        handle.Dispose();
+
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            try
+            {
+                _ = linkedCts.Token;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Fail("Sync Dispose did not release the linked cancellation source.");
+    }
+
+    [Fact]
+    public async Task KeepLocked_ConcurrentDisposeAndDisposeAsync_DoNotRaceOnSources()
+    {
+        using var cts = new CancellationTokenSource();
+
+        for (var i = 0; i < 100; i++)
+        {
+            var handle = LockRenewer.KeepLocked(
+                TimeSpan.FromMinutes(5),
+                static _ => Task.CompletedTask,
+                cancellationToken: cts.Token);
+
+            var sync = Task.Run(handle.Dispose, TestContext.Current.CancellationToken);
+            var async = Task.Run(async () => await handle.DisposeAsync(), TestContext.Current.CancellationToken);
+
+            await Task.WhenAll(sync, async);
+        }
     }
 
     #region WaitForConditionAsync

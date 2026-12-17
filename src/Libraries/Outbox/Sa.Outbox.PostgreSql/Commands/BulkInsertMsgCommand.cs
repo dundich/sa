@@ -1,5 +1,6 @@
 using Npgsql;
 using NpgsqlTypes;
+using Sa.Classes;
 using Sa.Data.PostgreSql;
 using Sa.Outbox.IdGen;
 using Sa.Outbox.PlugServices;

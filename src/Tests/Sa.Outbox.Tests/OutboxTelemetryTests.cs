@@ -327,6 +327,36 @@ public class OutboxTelemetryTests
         Assert.Same(publisher, traceable);
     }
 
+    [Fact]
+    public void AddSaOutbox_CustomPublisherWithoutTraceCapability_ResolvesNoTraceService()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IOutboxBulkWriter>(new CapturingWriter());
+        services.AddKeyedSingleton<IOutboxMessagePublisher>(
+            OutboxScope.DefaultKey,
+            new LegacyPublisher());
+
+        services.AddSaOutbox();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.Null(provider.GetService<IOutboxMessagePublisherWithTrace>());
+        Assert.Null(provider.GetKeyedService<IOutboxMessagePublisherWithTrace>(OutboxScope.DefaultKey));
+        Assert.IsType<LegacyPublisher>(provider.GetRequiredService<IOutboxMessagePublisher>());
+    }
+
+    /// <summary>A third-party publisher written before the trace capability existed.</summary>
+    private sealed class LegacyPublisher : IOutboxMessagePublisher
+    {
+        public ValueTask<ulong> Publish<TMessage>(
+            IReadOnlyCollection<TMessage> messages,
+            int tenantId,
+            object? context,
+            CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(0UL);
+    }
+
     private static OutboxTelemetry CreateTelemetry(bool enabled = true)
         => new(new OutboxTelemetryOptions
         {

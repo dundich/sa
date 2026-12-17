@@ -18,7 +18,10 @@ internal sealed class SelectTenantCommand(
                 reader => reader.GetInt32(0),
                 cancellationToken);
         }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
+        // A fresh deployment before the first migration has neither the schema nor the table;
+        // both mean "no tenants yet" to the callers (delivery loop, backlog gauges, migrations).
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UndefinedTable
+            or PostgresErrorCodes.InvalidSchemaName)
         {
             return [];
         }

@@ -2,7 +2,7 @@ using Sa.Extensions;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 
-namespace Sa;
+namespace Sa.Classes;
 
 /// <summary>
 /// Provides retry strategy helpers: constant, linear, exponential, and decorrelated jitter back-off.

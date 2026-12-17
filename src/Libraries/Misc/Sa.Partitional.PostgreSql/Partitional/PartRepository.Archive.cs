@@ -39,6 +39,8 @@ internal sealed partial class PartRepository
             return 0;
         }
 
+        EnsureArchiveSchemaIsSeparate(tableSettings, archiveSchemaName);
+
         List<PartByRangeInfo> list = await GetPartsToDate(tableName, toDate, cancellationToken).ConfigureAwait(false);
 
         LogStartingToArchive(tableName, toDate, archiveSchemaName);
@@ -60,6 +62,8 @@ internal sealed partial class PartRepository
                 LogSkipToArchiveIfNoSettings(part.RootTableName);
                 continue;
             }
+
+            EnsureArchiveSchemaIsSeparate(settings, archiveSchemaName);
 
             try
             {
@@ -96,6 +100,28 @@ internal sealed partial class PartRepository
         }
 
         return archivedCount;
+    }
+
+    /// <summary>
+    /// Rejects an archive schema that is the table's own schema.
+    /// </summary>
+    /// <remarks>
+    /// With both schemas equal, the partition never changes schema: every placement query sees the
+    /// same live table as both the source and the archived copy. <see cref="ArchiveCollisionMode.Fail"/>
+    /// then treats the source as a collision and skips every partition, while
+    /// <see cref="ArchiveCollisionMode.RenameExisting"/> would rename the live partition out from
+    /// under its parent and then look for it under the old name. There is no useful archive in the
+    /// source schema, so the call is rejected before any DDL runs.
+    /// </remarks>
+    private static void EnsureArchiveSchemaIsSeparate(ITableSettings settings, string archiveSchemaName)
+    {
+        if (!string.Equals(archiveSchemaName, settings.DatabaseSchemaName, StringComparison.Ordinal)) return;
+
+        throw new ArgumentException(
+            $"Archive schema '{archiveSchemaName}' is the schema of table '{settings.FullName}'. "
+            + "The archive schema must differ from the source schema: the partition keeps its name, "
+            + "so in the same schema it would be mistaken for an already archived copy.",
+            nameof(archiveSchemaName));
     }
 
     /// <summary>

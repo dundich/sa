@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-using Sa;
+using Sa.Classes;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;

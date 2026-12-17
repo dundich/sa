@@ -252,20 +252,13 @@ internal sealed class HybridFileStorage(
                 break;
             }
 
+            T result;
+
             try
             {
                 if (!await beforeOperation(storage, cancellationToken).ConfigureAwait(false)) continue;
 
-                var result = await operation(storage, cancellationToken).ConfigureAwait(false);
-                await afterOperation(storage, result, cancellationToken).ConfigureAwait(false);
-
-                if (!missPolicy.IsNotFound(result))
-                {
-                    return result;
-                }
-
-                missedType ??= storage.StorageType;
-                notFound = result;
+                result = await operation(storage, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -278,7 +271,21 @@ internal sealed class HybridFileStorage(
             {
                 exceptions.Add(e);
                 await onError(storage, e, cancellationToken).ConfigureAwait(false);
+                continue;
             }
+
+            // The storage operation has completed successfully. An after-interceptor failure is
+            // not a storage failure: retrying in another provider could repeat a committed upload
+            // or invoke a download consumer more than once.
+            await afterOperation(storage, result, cancellationToken).ConfigureAwait(false);
+
+            if (!missPolicy.IsNotFound(result))
+            {
+                return result;
+            }
+
+            missedType ??= storage.StorageType;
+            notFound = result;
         }
 
         // A definitive "not found" beats the errors collected on the way: at least one storage

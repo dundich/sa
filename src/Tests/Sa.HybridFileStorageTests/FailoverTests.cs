@@ -331,6 +331,60 @@ public sealed class FailoverTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task HybridFileStorage_AfterUploadFailure_DoesNotFailOverAfterWriteSucceeded()
+    {
+        var first = new InMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "share" });
+        var second = new FakeFileStorage("share", "fake");
+        var interceptor = new ThrowingAfterUploadInterceptor();
+
+        var services = new ServiceCollection()
+            .AddSaHybridFileStorage(b => b
+                .ConfigureStorage((_, c) => c.AddStorage(first).AddStorage(second))
+                .ConfigureInterceptors((_, i) => i.AddUploadInterceptor(interceptor)));
+
+        using var provider = services.BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var input = new UploadFileInput { FileName = "written.txt", TenantId = 1 };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => storage.UploadAsync("share", input, new MemoryStream([1, 2, 3]), _cts.Token));
+
+        Assert.NotNull(await first.GetMetadataAsync("mem://share/1/written.txt", _cts.Token));
+        Assert.Equal(0, second.UploadCount);
+        Assert.Equal(0, interceptor.ErrorCalls);
+    }
+
+    [Fact]
+    public async Task HybridFileStorage_AfterDownloadFailure_DoesNotInvokeConsumerAgain()
+    {
+        var first = new FakeFileStorage("share", "fake", hasFileOnDownload: true);
+        var second = new FakeFileStorage("share", "fake", hasFileOnDownload: true);
+        var interceptor = new ThrowingAfterDownloadInterceptor();
+        var services = new ServiceCollection()
+            .AddSaHybridFileStorage(b => b
+                .ConfigureStorage((_, c) => c.AddStorage(first).AddStorage(second))
+                .ConfigureInterceptors((_, i) => i.AddDownloadInterceptor(interceptor)));
+
+        using var provider = services.BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        int consumerCalls = 0;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            storage.DownloadAsync(
+                "fake://share/1/file.txt",
+                (_, _) =>
+                {
+                    consumerCalls++;
+                    return Task.CompletedTask;
+                },
+                _cts.Token));
+
+        Assert.Equal(1, consumerCalls);
+        Assert.Equal(0, second.DownloadCount);
+        Assert.Equal(0, interceptor.ErrorCalls);
+    }
+
+    [Fact]
     public async Task HybridFileStorage_CancelledToken_PropagatesTheCancellation()
     {
         // Arrange — one writable storage; the token is cancelled before the call.
@@ -446,4 +500,60 @@ internal sealed class BlockInstanceUploadInterceptor(IFileStorage blocked) : IUp
 
     public ValueTask OnUploadErrorAsync(IFileStorage storage, Exception exception, CancellationToken cancellationToken)
         => ValueTask.CompletedTask;
+}
+
+internal sealed class ThrowingAfterUploadInterceptor : IUploadInterceptor
+{
+    public int ErrorCalls { get; private set; }
+
+    public ValueTask<bool> CanUploadAsync(
+        IFileStorage storage,
+        UploadFileInput input,
+        Stream fileStream,
+        CancellationToken cancellationToken)
+        => ValueTask.FromResult(true);
+
+    public ValueTask AfterUploadAsync(
+        IFileStorage storage,
+        StorageResult result,
+        CancellationToken cancellationToken)
+        => ValueTask.FromException(new InvalidOperationException("After-upload failed."));
+
+    public ValueTask OnUploadErrorAsync(
+        IFileStorage storage,
+        Exception exception,
+        CancellationToken cancellationToken)
+    {
+        ErrorCalls++;
+        return ValueTask.CompletedTask;
+    }
+}
+
+internal sealed class ThrowingAfterDownloadInterceptor : IDownloadInterceptor
+{
+    public int ErrorCalls { get; private set; }
+
+    public ValueTask<bool> CanDownloadAsync(
+        IFileStorage storage,
+        string fileId,
+        Func<Stream, CancellationToken, Task> loadStream,
+        CancellationToken cancellationToken)
+        => ValueTask.FromResult(true);
+
+    public ValueTask AfterDownloadAsync(
+        IFileStorage storage,
+        string fileId,
+        bool success,
+        CancellationToken cancellationToken)
+        => ValueTask.FromException(new InvalidOperationException("After-download failed."));
+
+    public ValueTask OnDownloadErrorAsync(
+        IFileStorage storage,
+        string fileId,
+        Exception exception,
+        CancellationToken cancellationToken)
+    {
+        ErrorCalls++;
+        return ValueTask.CompletedTask;
+    }
 }

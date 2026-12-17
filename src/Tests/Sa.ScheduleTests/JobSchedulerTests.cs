@@ -258,6 +258,28 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task DisposeAsync_ControllerShutdownFailure_StillShutsDownRemainingControllers()
+    {
+        var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
+        settings.Properties
+            .WithMaxConcurrency(2)
+            .WithConcurrencyLimit(2);
+        var controllers = new ConcurrentDictionary<int, ShutdownTrackingController>();
+        var scheduler = new JobScheduler(
+            settings,
+            new TokenWaitingRunner(),
+            i => controllers.GetOrAdd(i, index => new ShutdownTrackingController(index, throwOnShutdown: index == 0)));
+
+        Assert.True(await scheduler.StartAsync(TestContext.Current.CancellationToken));
+
+        await Assert.ThrowsAsync<AggregateException>(async () => await scheduler.DisposeAsync());
+
+        Assert.Equal(2, controllers.Count);
+        Assert.All(controllers.Values, controller => Assert.Equal(1, controller.ShutdownCalls));
+        Assert.Equal(0, scheduler.QueueTasks);
+    }
+
+    [Fact]
     public void ChangeToken_ReflectsStoppedState()
     {
         var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
@@ -718,5 +740,36 @@ public class JobSchedulerTests
         }
 
         public ValueTask WaitToRunAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    }
+
+    private sealed class ShutdownTrackingController(int index, bool throwOnShutdown) : IJobController
+    {
+        private int _shutdownCalls;
+
+        public int Index => index;
+        public int ShutdownCalls => Volatile.Read(ref _shutdownCalls);
+        public bool IsPaused => false;
+        public bool AbortedByError => false;
+
+        public void Start() { }
+        public void Pause() { }
+        public void Resume() { }
+        public ValueTask WaitToRunAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask WaitIfPausedAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask<CanJobExecuteResult> CanExecuteAsync(CancellationToken cancellationToken)
+            => ValueTask.FromResult(CanJobExecuteResult.Ok);
+        public Task ExecuteAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public void ExecutionCompleted() { }
+        public void ExecutionFailed(Exception exception) { }
+
+        public void Shutdown()
+        {
+            Interlocked.Increment(ref _shutdownCalls);
+
+            if (throwOnShutdown)
+            {
+                throw new InvalidOperationException("controller shutdown failed");
+            }
+        }
     }
 }

@@ -1,1 +1,165 @@
 #nullable enable
+*REMOVED*Sa.Section<T>
+*REMOVED*virtual Sa.Section<T>.EqualityContract.get -> System.Type!
+*REMOVED*override Sa.Section<T>.ToString() -> string!
+*REMOVED*virtual Sa.Section<T>.PrintMembers(System.Text.StringBuilder! builder) -> bool
+*REMOVED*static Sa.Section<T>.operator !=(Sa.Section<T>? left, Sa.Section<T>? right) -> bool
+*REMOVED*static Sa.Section<T>.operator ==(Sa.Section<T>? left, Sa.Section<T>? right) -> bool
+*REMOVED*override Sa.Section<T>.GetHashCode() -> int
+*REMOVED*override Sa.Section<T>.Equals(object? obj) -> bool
+*REMOVED*virtual Sa.Section<T>.Equals(Sa.Section<T>? other) -> bool
+*REMOVED*virtual Sa.Section<T>.<Clone>$() -> Sa.Section<T>!
+*REMOVED*Sa.Section<T>.Section(Sa.Section<T>! original) -> void
+*REMOVED*Sa.Section<T>.Section() -> void
+*REMOVED*Sa.HalfSection<T>
+*REMOVED*virtual Sa.HalfSection<T>.EqualityContract.get -> System.Type!
+*REMOVED*override Sa.HalfSection<T>.ToString() -> string!
+*REMOVED*virtual Sa.HalfSection<T>.PrintMembers(System.Text.StringBuilder! builder) -> bool
+*REMOVED*static Sa.HalfSection<T>.operator !=(Sa.HalfSection<T>? left, Sa.HalfSection<T>? right) -> bool
+*REMOVED*static Sa.HalfSection<T>.operator ==(Sa.HalfSection<T>? left, Sa.HalfSection<T>? right) -> bool
+*REMOVED*override Sa.HalfSection<T>.GetHashCode() -> int
+*REMOVED*override Sa.HalfSection<T>.Equals(object? obj) -> bool
+*REMOVED*virtual Sa.HalfSection<T>.Equals(Sa.HalfSection<T>? other) -> bool
+*REMOVED*virtual Sa.HalfSection<T>.<Clone>$() -> Sa.HalfSection<T>!
+*REMOVED*Sa.HalfSection<T>.HalfSection(Sa.HalfSection<T>! original) -> void
+*REMOVED*Sa.HalfSection<T>.HalfSection() -> void
+*REMOVED*Sa.LimSection<T>
+*REMOVED*override Sa.LimSection<T>.EqualityContract.get -> System.Type!
+*REMOVED*override Sa.LimSection<T>.ToString() -> string!
+*REMOVED*override Sa.LimSection<T>.PrintMembers(System.Text.StringBuilder! builder) -> bool
+*REMOVED*static Sa.LimSection<T>.operator !=(Sa.LimSection<T>? left, Sa.LimSection<T>? right) -> bool
+*REMOVED*static Sa.LimSection<T>.operator ==(Sa.LimSection<T>? left, Sa.LimSection<T>? right) -> bool
+*REMOVED*override Sa.LimSection<T>.GetHashCode() -> int
+*REMOVED*override Sa.LimSection<T>.Equals(object? obj) -> bool
+*REMOVED*override sealed Sa.LimSection<T>.Equals(Sa.Section<T>? other) -> bool
+*REMOVED*virtual Sa.LimSection<T>.Equals(Sa.LimSection<T>? other) -> bool
+*REMOVED*override Sa.LimSection<T>.<Clone>$() -> Sa.LimSection<T>!
+*REMOVED*Sa.LimSection<T>.LimSection(Sa.LimSection<T>! original) -> void
+*REMOVED*Sa.LimSection<T>.LimSection() -> void
+*REMOVED*Sa.RangeExtensions
+*REMOVED*Sa.Section<T>.Start.init -> void
+*REMOVED*Sa.Section<T>.End.get -> T
+*REMOVED*Sa.Section<T>.Start.get -> T
+*REMOVED*Sa.Section<T>.End.init -> void
+*REMOVED*Sa.HalfSection<T>.Start.get -> T
+*REMOVED*Sa.HalfSection<T>.End.get -> T?
+*REMOVED*Sa.HalfSection<T>.Start.init -> void
+*REMOVED*Sa.HalfSection<T>.End.init -> void
+*REMOVED*Sa.HalfSection<T>.HasEnd.get -> bool
+*REMOVED*Sa.HalfSection<T>.HasEnd.init -> void
+*REMOVED*Sa.LimSection<T>.HasEnd.get -> bool
+*REMOVED*Sa.LimSection<T>.HasEnd.init -> void
+*REMOVED*static Sa.RangeExtensions.RangeTo<T>(Sa.Section<T>! range, bool hasEnd) -> Sa.LimSection<T>!
+*REMOVED*static Sa.RangeExtensions.RangeTo<T>(this T from, T to) -> Sa.Section<T>!
+*REMOVED*static Sa.RangeExtensions.RangeTo<T>(this T from, System.Func<T, T>! to) -> Sa.Section<T>!
+*REMOVED*static Sa.RangeExtensions.RangeTo<T>(this T from, T to, bool hasEnd) -> Sa.LimSection<T>!
+*REMOVED*static Sa.RangeExtensions.RangeTo<T>(this T from, System.Func<T, T>! to, bool hasEnd) -> Sa.LimSection<T>!
+*REMOVED*static Sa.RangeExtensions.IsPositive<T>(this Sa.Section<T>! range) -> bool
+*REMOVED*static Sa.RangeExtensions.IsPositive<T>(this Sa.LimSection<T>! range) -> bool
+*REMOVED*static Sa.RangeExtensions.Reverse<T>(this Sa.Section<T>! range) -> Sa.Section<T>!
+*REMOVED*static Sa.RangeExtensions.Reverse<T>(this Sa.LimSection<T>! range) -> Sa.LimSection<T>!
+*REMOVED*static Sa.RangeExtensions.Normalize<T>(this Sa.Section<T>! range) -> Sa.Section<T>!
+*REMOVED*static Sa.RangeExtensions.Normalize<T>(this Sa.LimSection<T>! range) -> Sa.LimSection<T>!
+*REMOVED*static Sa.RangeExtensions.InRange<T>(this Sa.Section<T>! range, T value) -> bool
+*REMOVED*static Sa.RangeExtensions.InRange<T>(this Sa.LimSection<T>! range, T value) -> bool
+*REMOVED*static Sa.RangeExtensions.FindEmptyIntervals<T>(this Sa.Section<T>! range, System.Collections.Generic.IEnumerable<Sa.Section<T>!>! busyIntervals) -> System.Collections.Generic.List<Sa.Section<T>!>!
+*REMOVED*static Sa.RangeExtensions.FindIntersections<T>(this Sa.Section<T>! self, Sa.Section<T>! other) -> Sa.Section<T>?
+*REMOVED*Sa.Partitional.PostgreSql.PgPartBy.GetRange.get -> System.Func<System.DateTimeOffset, Sa.LimSection<System.DateTimeOffset>!>!
+*REMOVED*static Sa.RangeExtensions.MergeIntervals<T>(this Sa.Section<T>! self, System.Collections.Generic.IEnumerable<Sa.Section<T>!>! intervals) -> System.Collections.Generic.List<Sa.Section<T>!>!
+*REMOVED*static Sa.RangeExtensions.MergeIntervals<T>(System.Collections.Generic.IEnumerable<Sa.Section<T>!>! intervals) -> System.Collections.Generic.List<Sa.Section<T>!>!
+*REMOVED*static Sa.RangeExtensions.Enumerate<T>(this Sa.Section<T>! self, System.Func<T?, T>! next) -> System.Collections.Generic.IEnumerable<T>!
+*REMOVED*static Sa.RangeExtensions.SplitInterval<T>(this Sa.Section<T>! self, params T[]! points) -> System.Collections.Generic.List<Sa.Section<T>!>!
+*REMOVED*static Sa.RangeExtensions.SplitInterval<T>(this Sa.Section<T>! self, System.Collections.Generic.IEnumerable<T>! points) -> System.Collections.Generic.List<Sa.Section<T>!>!
+*REMOVED*static Sa.RangeExtensions.SplitInterval<T>(this Sa.Section<T>! self, System.Func<T?, T>! next) -> System.Collections.Generic.List<Sa.Section<T>!>!
+*REMOVED*static Sa.RangeExtensions.IsIntervalIncluded<T>(this Sa.Section<T>! self, Sa.Section<T>! other) -> bool
+*REMOVED*static Sa.RangeExtensions.IsPoint<T>(this Sa.Section<T>! self) -> bool
+*REMOVED*static Sa.RangeExtensions.IsEmpty<T>(this Sa.Section<T>! self) -> bool
+*REMOVED*static Sa.RangeExtensions.GetLength(this Sa.Section<System.DateTime>! range) -> System.TimeSpan
+*REMOVED*static Sa.RangeExtensions.IsEmpty<T>(this Sa.LimSection<T>! self) -> bool
+*REMOVED*static Sa.RangeExtensions.GetLength(this Sa.Section<int>! range) -> int
+*REMOVED*static Sa.RangeExtensions.IsEmpty<T>(this Sa.HalfSection<T>! self) -> bool
+*REMOVED*static Sa.RangeExtensions.GetLength(this Sa.Section<long>! range) -> long
+*REMOVED*static Sa.RangeExtensions.GetLength(this Sa.Section<float>! range) -> float
+*REMOVED*static Sa.RangeExtensions.GetLength(this Sa.Section<double>! range) -> double
+Sa.Classes.HalfSection<T>
+Sa.Classes.HalfSection<T>.End.get -> T?
+Sa.Classes.HalfSection<T>.End.init -> void
+Sa.Classes.HalfSection<T>.HalfSection() -> void
+Sa.Classes.HalfSection<T>.HalfSection(Sa.Classes.HalfSection<T>! original) -> void
+Sa.Classes.HalfSection<T>.HasEnd.get -> bool
+Sa.Classes.HalfSection<T>.HasEnd.init -> void
+Sa.Classes.HalfSection<T>.Start.get -> T
+Sa.Classes.HalfSection<T>.Start.init -> void
+Sa.Classes.LimSection<T>
+Sa.Classes.LimSection<T>.HasEnd.get -> bool
+Sa.Classes.LimSection<T>.HasEnd.init -> void
+Sa.Classes.LimSection<T>.LimSection() -> void
+Sa.Classes.LimSection<T>.LimSection(Sa.Classes.LimSection<T>! original) -> void
+Sa.Classes.RangeExtensions
+Sa.Classes.Section<T>
+Sa.Classes.Section<T>.End.get -> T
+Sa.Classes.Section<T>.End.init -> void
+Sa.Classes.Section<T>.Section() -> void
+Sa.Classes.Section<T>.Section(Sa.Classes.Section<T>! original) -> void
+Sa.Classes.Section<T>.Start.get -> T
+Sa.Classes.Section<T>.Start.init -> void
+Sa.Partitional.PostgreSql.PgPartBy.GetRange.get -> System.Func<System.DateTimeOffset, Sa.Classes.LimSection<System.DateTimeOffset>!>!
+override Sa.Classes.HalfSection<T>.Equals(object? obj) -> bool
+override Sa.Classes.HalfSection<T>.GetHashCode() -> int
+override Sa.Classes.HalfSection<T>.ToString() -> string!
+override Sa.Classes.LimSection<T>.<Clone>$() -> Sa.Classes.LimSection<T>!
+override Sa.Classes.LimSection<T>.EqualityContract.get -> System.Type!
+override Sa.Classes.LimSection<T>.Equals(object? obj) -> bool
+override Sa.Classes.LimSection<T>.GetHashCode() -> int
+override Sa.Classes.LimSection<T>.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override Sa.Classes.LimSection<T>.ToString() -> string!
+override Sa.Classes.Section<T>.Equals(object? obj) -> bool
+override Sa.Classes.Section<T>.GetHashCode() -> int
+override Sa.Classes.Section<T>.ToString() -> string!
+override sealed Sa.Classes.LimSection<T>.Equals(Sa.Classes.Section<T>? other) -> bool
+static Sa.Classes.HalfSection<T>.operator !=(Sa.Classes.HalfSection<T>? left, Sa.Classes.HalfSection<T>? right) -> bool
+static Sa.Classes.HalfSection<T>.operator ==(Sa.Classes.HalfSection<T>? left, Sa.Classes.HalfSection<T>? right) -> bool
+static Sa.Classes.LimSection<T>.operator !=(Sa.Classes.LimSection<T>? left, Sa.Classes.LimSection<T>? right) -> bool
+static Sa.Classes.LimSection<T>.operator ==(Sa.Classes.LimSection<T>? left, Sa.Classes.LimSection<T>? right) -> bool
+static Sa.Classes.RangeExtensions.Enumerate<T>(this Sa.Classes.Section<T>! self, System.Func<T?, T>! next) -> System.Collections.Generic.IEnumerable<T>!
+static Sa.Classes.RangeExtensions.FindEmptyIntervals<T>(this Sa.Classes.Section<T>! range, System.Collections.Generic.IEnumerable<Sa.Classes.Section<T>!>! busyIntervals) -> System.Collections.Generic.List<Sa.Classes.Section<T>!>!
+static Sa.Classes.RangeExtensions.FindIntersections<T>(this Sa.Classes.Section<T>! self, Sa.Classes.Section<T>! other) -> Sa.Classes.Section<T>?
+static Sa.Classes.RangeExtensions.GetLength(this Sa.Classes.Section<System.DateTime>! range) -> System.TimeSpan
+static Sa.Classes.RangeExtensions.GetLength(this Sa.Classes.Section<double>! range) -> double
+static Sa.Classes.RangeExtensions.GetLength(this Sa.Classes.Section<float>! range) -> float
+static Sa.Classes.RangeExtensions.GetLength(this Sa.Classes.Section<int>! range) -> int
+static Sa.Classes.RangeExtensions.GetLength(this Sa.Classes.Section<long>! range) -> long
+static Sa.Classes.RangeExtensions.InRange<T>(this Sa.Classes.LimSection<T>! range, T value) -> bool
+static Sa.Classes.RangeExtensions.InRange<T>(this Sa.Classes.Section<T>! range, T value) -> bool
+static Sa.Classes.RangeExtensions.IsEmpty<T>(this Sa.Classes.HalfSection<T>! self) -> bool
+static Sa.Classes.RangeExtensions.IsEmpty<T>(this Sa.Classes.LimSection<T>! self) -> bool
+static Sa.Classes.RangeExtensions.IsEmpty<T>(this Sa.Classes.Section<T>! self) -> bool
+static Sa.Classes.RangeExtensions.IsIntervalIncluded<T>(this Sa.Classes.Section<T>! self, Sa.Classes.Section<T>! other) -> bool
+static Sa.Classes.RangeExtensions.IsPoint<T>(this Sa.Classes.Section<T>! self) -> bool
+static Sa.Classes.RangeExtensions.IsPositive<T>(this Sa.Classes.LimSection<T>! range) -> bool
+static Sa.Classes.RangeExtensions.IsPositive<T>(this Sa.Classes.Section<T>! range) -> bool
+static Sa.Classes.RangeExtensions.MergeIntervals<T>(System.Collections.Generic.IEnumerable<Sa.Classes.Section<T>!>! intervals) -> System.Collections.Generic.List<Sa.Classes.Section<T>!>!
+static Sa.Classes.RangeExtensions.MergeIntervals<T>(this Sa.Classes.Section<T>! self, System.Collections.Generic.IEnumerable<Sa.Classes.Section<T>!>! intervals) -> System.Collections.Generic.List<Sa.Classes.Section<T>!>!
+static Sa.Classes.RangeExtensions.Normalize<T>(this Sa.Classes.LimSection<T>! range) -> Sa.Classes.LimSection<T>!
+static Sa.Classes.RangeExtensions.Normalize<T>(this Sa.Classes.Section<T>! range) -> Sa.Classes.Section<T>!
+static Sa.Classes.RangeExtensions.RangeTo<T>(Sa.Classes.Section<T>! range, bool hasEnd) -> Sa.Classes.LimSection<T>!
+static Sa.Classes.RangeExtensions.RangeTo<T>(this T from, System.Func<T, T>! to) -> Sa.Classes.Section<T>!
+static Sa.Classes.RangeExtensions.RangeTo<T>(this T from, System.Func<T, T>! to, bool hasEnd) -> Sa.Classes.LimSection<T>!
+static Sa.Classes.RangeExtensions.RangeTo<T>(this T from, T to) -> Sa.Classes.Section<T>!
+static Sa.Classes.RangeExtensions.RangeTo<T>(this T from, T to, bool hasEnd) -> Sa.Classes.LimSection<T>!
+static Sa.Classes.RangeExtensions.Reverse<T>(this Sa.Classes.LimSection<T>! range) -> Sa.Classes.LimSection<T>!
+static Sa.Classes.RangeExtensions.Reverse<T>(this Sa.Classes.Section<T>! range) -> Sa.Classes.Section<T>!
+static Sa.Classes.RangeExtensions.SplitInterval<T>(this Sa.Classes.Section<T>! self, System.Collections.Generic.IEnumerable<T>! points) -> System.Collections.Generic.List<Sa.Classes.Section<T>!>!
+static Sa.Classes.RangeExtensions.SplitInterval<T>(this Sa.Classes.Section<T>! self, System.Func<T?, T>! next) -> System.Collections.Generic.List<Sa.Classes.Section<T>!>!
+static Sa.Classes.RangeExtensions.SplitInterval<T>(this Sa.Classes.Section<T>! self, params T[]! points) -> System.Collections.Generic.List<Sa.Classes.Section<T>!>!
+static Sa.Classes.Section<T>.operator !=(Sa.Classes.Section<T>? left, Sa.Classes.Section<T>? right) -> bool
+static Sa.Classes.Section<T>.operator ==(Sa.Classes.Section<T>? left, Sa.Classes.Section<T>? right) -> bool
+virtual Sa.Classes.HalfSection<T>.<Clone>$() -> Sa.Classes.HalfSection<T>!
+virtual Sa.Classes.HalfSection<T>.EqualityContract.get -> System.Type!
+virtual Sa.Classes.HalfSection<T>.Equals(Sa.Classes.HalfSection<T>? other) -> bool
+virtual Sa.Classes.HalfSection<T>.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Sa.Classes.LimSection<T>.Equals(Sa.Classes.LimSection<T>? other) -> bool
+virtual Sa.Classes.Section<T>.<Clone>$() -> Sa.Classes.Section<T>!
+virtual Sa.Classes.Section<T>.EqualityContract.get -> System.Type!
+virtual Sa.Classes.Section<T>.Equals(Sa.Classes.Section<T>? other) -> bool
+virtual Sa.Classes.Section<T>.PrintMembers(System.Text.StringBuilder! builder) -> bool

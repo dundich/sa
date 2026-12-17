@@ -307,15 +307,42 @@ internal sealed partial class JobScheduler : IJobScheduler
             // Cancel the token this start created first, so any loop that
             // already began unwinds on its next await, then dispose the
             // already-created (possibly enqueued) controllers.
-            TryCancel(_stoppingTokenSource);
-
-            foreach (var controller in controllers)
+            List<Exception>? exceptions = null;
+            try
             {
-                controller.Shutdown();
+                TryCancel(_stoppingTokenSource);
+            }
+            catch (Exception ex)
+            {
+                (exceptions ??= []).Add(ex);
+            }
+
+            ShutdownControllers(controllers, ref exceptions);
+
+            if (exceptions is { Count: > 0 })
+            {
+                throw new AggregateException("A failed job start could not fully tear down its controllers.", exceptions);
             }
         }
 
         return success;
+    }
+
+    private static void ShutdownControllers(
+        IEnumerable<IJobController> controllers,
+        ref List<Exception>? exceptions)
+    {
+        foreach (var controller in controllers)
+        {
+            try
+            {
+                controller.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                (exceptions ??= []).Add(ex);
+            }
+        }
     }
 
     /// <summary>

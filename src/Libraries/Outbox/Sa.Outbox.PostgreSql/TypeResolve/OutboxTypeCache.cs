@@ -1,3 +1,4 @@
+using Sa.Classes;
 using Sa.Outbox.PostgreSql.Services;
 
 namespace Sa.Outbox.PostgreSql.TypeResolve;
@@ -15,15 +16,6 @@ internal sealed class OutboxTypeCache : IOutboxTypeCache
     /// snapshot, which only makes a lookup for a newly added type fall back to the slow path.
     /// </summary>
     private volatile Storage? _ready;
-
-    /// <summary>
-    /// Token of the caller that started the current load. <see cref="ResetLazy{T}"/>'s factory
-    /// takes no arguments, so the token cannot be passed in; it is stored here before
-    /// <see cref="ResetLazy{T}.Value"/> starts the factory. Later callers share that load.
-    /// <c>volatile</c>: the field is read by the load and written by whichever caller starts it,
-    /// and a bare <see cref="CancellationToken"/> field could be read torn.
-    /// </summary>
-    private volatile LoadScope _loadScope = new(CancellationToken.None);
 
     public OutboxTypeCache(IOutboxMsgTypeRepository repository)
     {
@@ -104,23 +96,41 @@ internal sealed class OutboxTypeCache : IOutboxTypeCache
 
     private Task<Storage> GetStorageAsync(CancellationToken cancellationToken)
     {
-        // Only the caller that starts the load owns its token. Replacing this after the factory
-        // has started would not affect the in-flight request anyway — it reads the scope once.
-        if (!_cache.IsValueCreated)
-            _loadScope = new LoadScope(cancellationToken);
+        // Starting the shared load is not cancellable, so an already-cancelled caller must not
+        // trigger it: there may be nobody left to use the snapshot, and the query would hold a
+        // connection until its command timeout. A completed cache value is still served through
+        // ObserveAsync/WaitAsync above this check.
+        if (!_cache.IsValueCreated && cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<Storage>(cancellationToken);
+        }
 
-        return ObserveAsync(_cache.Value);
+        return ObserveAsync(_cache.Value, cancellationToken);
     }
 
     /// <summary>
-    /// A faulted load used to stick in <see cref="ResetLazy{T}"/> forever: every later
-    /// <see cref="GetCodeAsync"/> replayed the same failure and never tried the database again.
+    /// Waits for the shared load on the caller's token, and forgets a load that failed so the next
+    /// lookup asks the database again instead of replaying the same failure forever.
     /// </summary>
-    private async Task<Storage> ObserveAsync(Task<Storage> load)
+    /// <remarks>
+    /// The load itself runs untied to any one caller (<see cref="CancellationToken.None"/> in
+    /// <see cref="LoadAsync"/>): it belongs to the cache. Handing it the first caller's token meant
+    /// that caller's cancellation — an aborted publish, a poll ending with the host — faulted the
+    /// shared task, so every concurrent caller whose own token was still live failed with it, and
+    /// the reset below made them retry a load nobody had cancelled. A caller that gives up waiting
+    /// still returns promptly; the read in flight finishes on the data source's command timeout and
+    /// publishes its snapshot for the next lookup.
+    /// </remarks>
+    private async Task<Storage> ObserveAsync(Task<Storage> load, CancellationToken cancellationToken)
     {
         try
         {
-            return await load.ConfigureAwait(false);
+            return await load.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Only this caller stopped waiting: the shared load is neither faulted nor reset.
+            throw;
         }
         catch
         {
@@ -131,18 +141,12 @@ internal sealed class OutboxTypeCache : IOutboxTypeCache
 
     private async Task<Storage> LoadAsync()
     {
-        CancellationToken token = _loadScope.Token;
-        var hashCodes = await _repository.SelectAll(token).ConfigureAwait(false);
+        var hashCodes = await _repository.SelectAll(CancellationToken.None).ConfigureAwait(false);
 
         // The snapshot is immutable and fully built before the volatile publish, so a reader
         // that sees _ready sees a consistent pair of maps.
         var storage = new Storage(hashCodes);
         _ready = storage;
         return storage;
-    }
-
-    private sealed class LoadScope(CancellationToken token)
-    {
-        public CancellationToken Token { get; } = token;
     }
 }

@@ -1,4 +1,4 @@
-using Sa;
+using Sa.Classes;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.Partitional;
 

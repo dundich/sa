@@ -1,5 +1,5 @@
 
-using Sa;
+using Sa.Classes;
 namespace SaTests.Classes;
 
 /// <summary>

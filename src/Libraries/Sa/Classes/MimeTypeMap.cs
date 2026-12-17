@@ -1,4 +1,4 @@
-namespace Sa;
+namespace Sa.Classes;
 
 /// <summary>
 /// Class MimeTypeMap.

@@ -1,4 +1,5 @@
 using Npgsql;
+using Sa.Classes;
 
 namespace Sa.Data.PostgreSql;
 

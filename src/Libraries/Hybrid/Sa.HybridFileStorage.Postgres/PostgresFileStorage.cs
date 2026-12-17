@@ -1,4 +1,5 @@
 using Npgsql;
+using Sa.Classes;
 using Sa.Data.PostgreSql;
 using Sa.HybridFileStorage.Domain;
 using Sa.Partitional.PostgreSql;

@@ -31,6 +31,7 @@ internal sealed partial class JobController(
     private volatile TaskCompletionSource<bool>? _pauseWaiters;
 
     private volatile bool _disposed;
+    private int _shutdownState;
     private volatile bool _abortedByError;
 
     private volatile JobExecutor? _executor;
@@ -172,10 +173,22 @@ internal sealed partial class JobController(
 
     public void Shutdown()
     {
-        if (_disposed) return;
+        if (Interlocked.Exchange(ref _shutdownState, 1) != 0) return;
 
         _disposed = true;
-        _shutdownCts.Cancel();
+        List<Exception>? exceptions = null;
+        try
+        {
+            _shutdownCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // A concurrent shutdown already disposed the source.
+        }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
+        }
 
         // Complete the pause gate so a waiter parked on it can exit;
         // waiters that observe the _shutdownCts cancellation first
@@ -189,8 +202,30 @@ internal sealed partial class JobController(
         waiters?.TrySetResult(true);
 
         _context.ServiceProvider = NullJobServices.Instance;
-        _executor?.Dispose();
-        _shutdownCts.Dispose();
+        try
+        {
+            _executor?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
+        }
+        finally
+        {
+            try
+            {
+                _shutdownCts.Dispose();
+            }
+            catch (Exception ex)
+            {
+                (exceptions ??= []).Add(ex);
+            }
+        }
+
+        if (exceptions is { Count: > 0 })
+        {
+            throw new AggregateException("The job controller failed to shut down cleanly.", exceptions);
+        }
     }
 
     public async ValueTask<CanJobExecuteResult> CanExecuteAsync(CancellationToken cancellationToken)

@@ -48,6 +48,9 @@ internal static partial class SaWorkQueueLogMessages
                   "The queue cannot drain them on its own; set ConcurrencyLimit above 0 to resume.")]
     public static partial void IdleWaitGaveUp(ILogger logger, int pending, SaWorkPoolState reason);
 
+    [LoggerMessage(EventId = 11, Level = LogLevel.Error, Message = "A reader cancellation callback failed")]
+    public static partial void ReaderCancellationCallbackFailed(ILogger logger, Exception exception);
+
     public static void LogReaderLost(ILogger? logger, int concurrency)
     {
         if (logger is not null) ReaderLost(logger, concurrency);
@@ -96,5 +99,10 @@ internal static partial class SaWorkQueueLogMessages
     public static void LogIdleWaitGaveUp(ILogger? logger, int pending, SaWorkPoolState reason)
     {
         if (logger is not null) IdleWaitGaveUp(logger, pending, reason);
+    }
+
+    public static void LogReaderCancellationCallbackFailed(ILogger? logger, Exception ex)
+    {
+        if (logger is not null) ReaderCancellationCallbackFailed(logger, ex);
     }
 }

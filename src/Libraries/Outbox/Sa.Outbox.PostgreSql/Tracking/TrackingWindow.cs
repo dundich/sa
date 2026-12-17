@@ -68,6 +68,12 @@ internal static class TrackingWindow
 
         if (utc < DateTimeOffset.MinValue.UtcTicks) return DateTimeOffset.MinValue;
 
+        // The UTC instant being in range is not enough: read in value's own offset it must still be
+        // a representable clock reading. A negative offset within 14 hours of MinValue makes
+        // ToOffset throw an ArgumentOutOfRangeException whose parameter is "t" — the operand, not
+        // the caller's date — so that case saturates like the UTC one instead.
+        if (utc + value.Offset.Ticks < DateTimeOffset.MinValue.Ticks) return DateTimeOffset.MinValue;
+
         return new DateTimeOffset(utc, TimeSpan.Zero).ToOffset(value.Offset);
     }
 }

@@ -61,4 +61,20 @@ public class TrackingWindowTests
         Assert.Equal(DateTimeOffset.MinValue, TrackingWindow.Floor(value, TimeSpan.FromDays(7)));
         Assert.Equal(DateTimeOffset.MinValue, TrackingWindow.Floor(value, TimeSpan.FromDays(30)));
     }
+
+    [Fact]
+    public void Floor_WithNegativeOffsetNearMinValue_SaturatesInsteadOfThrowing()
+    {
+        // The UTC instant is inside the representable range, but read in the value's own -14:00 it
+        // falls below DateTime.MinValue, and ToOffset rejects that with an ArgumentOutOfRangeException
+        // on parameter "t" — the operand, not the caller's date. Constructed from the clock reading
+        // (that is what the constructor takes): 01:00 at -14:00 is 15:00 UTC, and two hours earlier
+        // is 13:00 UTC, i.e. -01:00 on the same day.
+        DateTimeOffset value = new(TimeSpan.FromHours(1).Ticks, TimeSpan.FromHours(-14));
+
+        Assert.Equal(DateTimeOffset.MinValue, TrackingWindow.Floor(value, TimeSpan.FromHours(2)));
+
+        // A delta that keeps the clock representable still converts normally.
+        Assert.Equal(value, TrackingWindow.Floor(value, TimeSpan.Zero));
+    }
 }

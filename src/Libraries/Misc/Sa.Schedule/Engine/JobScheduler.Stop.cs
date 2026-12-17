@@ -56,6 +56,8 @@ internal sealed partial class JobScheduler
             ctsStopping = _stoppingTokenSource;
         }
 
+        List<Exception>? exceptions = null;
+
         try
         {
             ctsStopping.Cancel();
@@ -63,6 +65,10 @@ internal sealed partial class JobScheduler
         catch (ObjectDisposedException)
         {
             // ignore
+        }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
         }
 
         // Give in-flight iterations a bounded chance to observe the cancellation
@@ -85,12 +91,32 @@ internal sealed partial class JobScheduler
         {
             // Timeout — this iteration ignores cancellation; force-dispose below
         }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
+        }
 
-        ShutdownControllers();
+        ShutdownControllers(ref exceptions);
 
-        _queue.Dispose();
+        try
+        {
+            _queue.Dispose();
+        }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
+        }
 
-        ctsStopping.Dispose();
+        try
+        {
+            ctsStopping.Dispose();
+        }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
+        }
+
+        ThrowIfAny(exceptions);
     }
 
     public async ValueTask DisposeAsync()
@@ -104,6 +130,8 @@ internal sealed partial class JobScheduler
             ctsStopping = _stoppingTokenSource;
         }
 
+        List<Exception>? exceptions = null;
+
         // Cancelling wakes slots parked on the pause gate and interrupts
         // running iterations; without it the controllers would never be
         // released (and their DI scopes would leak).
@@ -114,6 +142,10 @@ internal sealed partial class JobScheduler
         catch (ObjectDisposedException)
         {
             // ignore
+        }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
         }
 
         // Drain before tearing the scopes down: after the cancellation lands the
@@ -131,15 +163,35 @@ internal sealed partial class JobScheduler
         {
             // Timeout — this iteration ignores cancellation; force-dispose below
         }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
+        }
 
-        ShutdownControllers();
+        ShutdownControllers(ref exceptions);
 
-        await _queue.DisposeAsync();
+        try
+        {
+            await _queue.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
+        }
 
-        ctsStopping.Dispose();
+        try
+        {
+            ctsStopping.Dispose();
+        }
+        catch (Exception ex)
+        {
+            (exceptions ??= []).Add(ex);
+        }
+
+        ThrowIfAny(exceptions);
     }
 
-    private void ShutdownControllers()
+    private void ShutdownControllers(ref List<Exception>? exceptions)
     {
         IReadOnlyList<IJobController> controllers;
 
@@ -148,10 +200,14 @@ internal sealed partial class JobScheduler
             controllers = _jobControllers;
         }
 
-        foreach (var controller in controllers)
+        ShutdownControllers(controllers, ref exceptions);
+    }
+
+    private static void ThrowIfAny(List<Exception>? exceptions)
+    {
+        if (exceptions is { Count: > 0 })
         {
-            // Idempotent — the queue shutdown may have already done it.
-            controller.Shutdown();
+            throw new AggregateException("One or more job resources failed to dispose.", exceptions);
         }
     }
 }

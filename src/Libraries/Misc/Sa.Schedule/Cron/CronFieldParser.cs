@@ -192,8 +192,8 @@ internal static class CronFieldParser
         if (!TryParseNumber(stepToken, out int step) || step <= 0)
             throw new CronParseException($"Invalid step value '{stepToken}' for {name}.", name, stepToken);
 
-        for (int value = start; value <= end; value += step)
-            acc.Values.Add(value);
+        for (long value = start; value <= end; value += step)
+            acc.Values.Add((int)value);
     }
 
     private static void ParseRange(string token, CronFieldKind kind, string name, Accumulator acc)

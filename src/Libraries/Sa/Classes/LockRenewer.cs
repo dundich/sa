@@ -1,6 +1,7 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 
-namespace Sa;
+namespace Sa.Classes;
 
 /// <summary>
 /// Фоновое продление блокировки по таймеру.
@@ -152,12 +153,21 @@ internal sealed class LockRenewerHandle : IDisposable, IAsyncDisposable
     private readonly Task _task;
 
     /// <summary>
-    /// Признак того, что освобождение уже прошло через <see cref="DisposeAsync"/>. Синхронный
-    /// <see cref="Dispose"/> не дожидается цикла, поэтому освобождать источники отмены там
-    /// нельзя — иначе они достались бы ещё работающему циклу. Флаг нужен, чтобы второе
-    /// освобождение не дёргало уже освобождённый источник.
+    /// Признак того, что очистка уже запущена. Оба вида освобождения приводят к одному
+    /// асинхронному сценарию: он гасит цикл, дожидается его завершения и только после этого
+    /// освобождает источники отмены. Синхронный <see cref="Dispose"/> запускает его, но не
+    /// ждёт, а <see cref="DisposeAsync"/> ждёт общего результата, поэтому повторный или
+    /// параллельный вызов не возвращается раньше фактической очистки.
     /// </summary>
-    private int _asyncDisposed;
+    private int _cleanupStarted;
+
+    private readonly TaskCompletionSource _cleanupCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Ошибка шага очистки, если она возникла (например, из обработчика отмены). Хранится
+    /// здесь, чтобы синхронный путь не оставил её необработанной в отброшенной задаче.
+    /// </summary>
+    private Exception? _cleanupError;
 
     /// <summary>
     /// Первая ошибка продления, если оно упало. <c>null</c>, пока блокировка продлевается
@@ -221,33 +231,19 @@ internal sealed class LockRenewerHandle : IDisposable, IAsyncDisposable
 
     public void Dispose()
     {
-        // Асинхронное освобождение уже погасило цикл и освободило CTS — второй раз трогать их
-        // нельзя, Cancel на освобождённом источнике бросает ObjectDisposedException.
-        if (Volatile.Read(ref _asyncDisposed) == 1) return;
-
-        // Гасим цикл, а не только таймер: иначе фоновое продление продолжалось бы до
-        // следующего тика после освобождения держателя. CancelAsync, а не Cancel, чтобы
-        // Dispose не блокировался на продолжениях внутри extendLocked.
-        _stopping.CancelAsync();
-        _timer.Dispose();
-
-        // CancellationTokenSource здесь освобождать нельзя: цикл ещё жив и продолжает
-        // пользоваться его токеном, а Dispose не дожидается его завершения. Освобождается
-        // в DisposeAsync, который дожидается.
+        // Запускаем общую очистку, но не ждём: Dispose не должен блокироваться на
+        // продолжениях внутри extendLocked. Источники отмены освободит сама очистка,
+        // когда цикл действительно завершится.
+        _ = StartCleanup();
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _asyncDisposed, 1) == 0)
-        {
-            _stopping.Cancel();
-            _timer.Dispose();
-            await _task.ConfigureAwait(false);
+        await StartCleanup().ConfigureAwait(false);
 
-            // Цикл гарантированно завершён, значит токен больше никем не используется, а
-            // связанный CTS держит регистрацию на токене вызывающего — её надо снять.
-            _linkedCts.Dispose();
-            _stopping.Dispose();
+        if (_cleanupError is not null)
+        {
+            ExceptionDispatchInfo.Capture(_cleanupError).Throw();
         }
 
         // Повторное освобождение тоже сообщает об ошибке: вызывающий мог не обработать её
@@ -260,6 +256,89 @@ internal sealed class LockRenewerHandle : IDisposable, IAsyncDisposable
             throw RenewalError as LockRenewalException
                 ?? new LockRenewalException(
                     "Lock renewal has failed and the lock was no longer being extended.", RenewalError);
+        }
+    }
+
+    /// <summary>
+    /// Запускает очистку ровно один раз и возвращает общий сигнал её завершения. Все
+    /// вызывающие освобождения ждут один и тот же результат: иначе один из них вернулся бы,
+    /// пока цикл ещё работает или источники отмены ещё не освобождены.
+    /// </summary>
+    private Task StartCleanup()
+    {
+        if (Interlocked.CompareExchange(ref _cleanupStarted, 1, 0) == 0)
+        {
+            _ = CleanupAsync();
+        }
+
+        return _cleanupCompleted.Task;
+    }
+
+    private async Task CleanupAsync()
+    {
+        Exception? cleanupError = null;
+
+        Task cancelTask;
+        try
+        {
+            // CancelAsync, а не Cancel, чтобы синхронный Dispose не блокировался на
+            // продолжениях внутри extendLocked. DisposeAsync ждёт тот же результат ниже.
+            cancelTask = _stopping.CancelAsync();
+        }
+        catch (Exception ex)
+        {
+            cleanupError = ex;
+            cancelTask = Task.CompletedTask;
+        }
+        finally
+        {
+            _timer.Dispose();
+        }
+
+        try
+        {
+            await cancelTask.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            cleanupError ??= ex;
+        }
+
+        try
+        {
+            await _task.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            cleanupError ??= ex;
+        }
+
+        try
+        {
+            // Цикл гарантированно завершён, значит токен больше никем не используется, а
+            // связанный CTS держит регистрацию на токене вызывающего — её надо снять.
+            try
+            {
+                _linkedCts.Dispose();
+            }
+            catch (Exception ex)
+            {
+                cleanupError ??= ex;
+            }
+
+            try
+            {
+                _stopping.Dispose();
+            }
+            catch (Exception ex)
+            {
+                cleanupError ??= ex;
+            }
+        }
+        finally
+        {
+            _cleanupError = cleanupError;
+            _cleanupCompleted.TrySetResult();
         }
     }
 }

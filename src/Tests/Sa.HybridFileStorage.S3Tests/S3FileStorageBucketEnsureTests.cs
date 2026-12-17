@@ -56,6 +56,63 @@ public sealed class S3FileStorageBucketEnsureTests
         Assert.True(client.BucketCreated);
     }
 
+    [Fact]
+    public async Task CanProcess_RequiresThisBasketAndAValidFileId()
+    {
+        var client = new FakeS3BucketClient();
+        var storage = new S3FileStorage(client, new S3FileStorageOptions());
+
+        Assert.True(storage.CanProcess("s3://share/1/file.txt"));
+        Assert.False(storage.CanProcess("s3://other/1/file.txt"));
+        Assert.False(storage.CanProcess("s3://share/not-a-tenant/file.txt"));
+
+        Assert.False(await storage.DeleteAsync("s3://other/1/file.txt", Token));
+        Assert.Equal(0, client.DeleteCalls);
+    }
+
+    [Fact]
+    public async Task Delete_ByDefault_DoesNotProbeExistence()
+    {
+        var client = new FakeS3BucketClient { FileExists = false };
+        var storage = new S3FileStorage(client, new S3FileStorageOptions());
+
+        bool deleted = await storage.DeleteAsync("s3://share/1/missing.txt", Token);
+
+        Assert.True(deleted);
+        Assert.Equal(0, client.FileExistenceChecks);
+        Assert.Equal(1, client.DeleteCalls);
+    }
+
+    [Fact]
+    public async Task Delete_MissingObject_ReturnsFalse_WhenExistenceCheckEnabled()
+    {
+        var client = new FakeS3BucketClient { FileExists = false };
+        var storage = new S3FileStorage(
+            client,
+            new S3FileStorageOptions { CheckFileExistsOnDelete = true });
+
+        bool deleted = await storage.DeleteAsync("s3://share/1/missing.txt", Token);
+
+        Assert.False(deleted);
+        Assert.Equal(1, client.FileExistenceChecks);
+        Assert.Equal(0, client.DeleteCalls);
+    }
+
+    [Fact]
+    public async Task Delete_ExistingObject_ReturnsTrue_WhenExistenceCheckEnabled()
+    {
+        var client = new FakeS3BucketClient { FileExists = true };
+        var storage = new S3FileStorage(
+            client,
+            new S3FileStorageOptions { CheckFileExistsOnDelete = true });
+
+        bool deleted = await storage.DeleteAsync("s3://share/1/existing.txt", Token);
+
+        Assert.True(deleted);
+        Assert.Equal(1, client.FileExistenceChecks);
+        Assert.Equal(1, client.DeleteCalls);
+    }
+
     /// <summary>
     /// An <see cref="IS3BucketClient"/> whose bucket lifecycle can be made to fail or hang once,
     /// so bucket initialization is observable without Docker. Object operations are not exercised
@@ -70,9 +127,15 @@ public sealed class S3FileStorageBucketEnsureTests
 
         public bool HangFirstBucketCheck { get; init; }
 
+        public bool FileExists { get; init; }
+
         public bool BucketCreated => _bucketCreated;
 
         public int BucketChecks => Volatile.Read(ref _bucketChecks);
+
+        public int FileExistenceChecks { get; private set; }
+
+        public int DeleteCalls { get; private set; }
 
         public string Bucket => "mybucket";
 
@@ -112,7 +175,11 @@ public sealed class S3FileStorageBucketEnsureTests
 
         public string BuildFileUrl(string fileName, TimeSpan expiration) => throw new NotSupportedException();
 
-        public Task DeleteFileAsync(string fileName, CancellationToken ct) => throw new NotSupportedException();
+        public Task DeleteFileAsync(string fileName, CancellationToken ct)
+        {
+            DeleteCalls++;
+            return Task.CompletedTask;
+        }
 
         public Task<S3File> GetFileAsync(string fileName, CancellationToken ct) => throw new NotSupportedException();
 
@@ -121,7 +188,11 @@ public sealed class S3FileStorageBucketEnsureTests
         public Task<string?> GetFileUrlAsync(string fileName, TimeSpan expiration, CancellationToken ct)
             => throw new NotSupportedException();
 
-        public Task<bool> IsFileExistsAsync(string fileName, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> IsFileExistsAsync(string fileName, CancellationToken ct)
+        {
+            FileExistenceChecks++;
+            return Task.FromResult(FileExists);
+        }
 
         public IAsyncEnumerable<string> List(string? prefix, CancellationToken ct) => throw new NotSupportedException();
 

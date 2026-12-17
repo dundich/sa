@@ -145,8 +145,8 @@ builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
 | `outbox.backlog.messages` | ObservableGauge | `{message}` | `outbox.provider`, `outbox.consumer_group` | Задачи, которые цикл доставки арендует на следующем опросе |
 | `outbox.delivery.age` | ObservableGauge | `s` | `outbox.provider`, `outbox.consumer_group` | Возраст самой старой арендуемой задачи от создания сообщения |
 
-`outbox.outcome` — ограниченный набор: `ok` (`Ok`..`Aborted`, то есть 200–299, включая намеренно
-прерванную консьюмером доставку), `postponed` (103), `retry` (`Retry` и 4xx), `dead` (5xx, включая
+`outbox.outcome` — ограниченный набор: `ok` (`Ok`..298), `aborted` (299 — консьюмер намеренно
+отказался от обработки сообщения), `postponed` (103), `retry` (`Retry` и 4xx), `dead` (5xx, включая
 `MaximumAttemptsError`), `skipped` (`MovedPermanently`/301 и всё вне этих диапазонов), — поэтому текст
 ошибки консьюмера в теги не попадает. Тенант, id сообщения и trace id остаются в трейсах и логах.
 

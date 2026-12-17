@@ -1,6 +1,6 @@
 using System.Buffers;
 
-namespace Sa;
+namespace Sa.Classes;
 
 /// <summary>
 /// A seekable, growable <see cref="Stream"/> over a buffer rented from

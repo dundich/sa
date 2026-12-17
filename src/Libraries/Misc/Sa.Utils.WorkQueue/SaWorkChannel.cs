@@ -16,7 +16,7 @@ namespace Sa.Utils.WorkQueue;
 /// <item><description><c>_readersSync</c> — the reader pool: the registry, the
 /// concurrency limit, and each reader's stop reason. Used by
 /// <see cref="SetConcurrencyLimit"/>, <see cref="RegisterReaderUnderLock"/>,
-/// <see cref="CancelReadersUnderLock"/>, <see cref="CancelAndTrackReaders"/>,
+/// <see cref="MarkReadersToCancelUnderLock"/>, <see cref="CancelAndTrackReaders"/>,
 /// <see cref="RemoveReader"/>, <see cref="LiveReaderCount"/> and
 /// <see cref="SnapshotReaderTasks"/>.</description></item>
 /// <item><description><c>_pendingSync</c> — the pending-item count and the idle
@@ -512,6 +512,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
     private void SetConcurrencyLimit(int newLimit)
     {
         Reader[]? toStart = null;
+        Reader[]? toCancel = null;
         var started = 0;
 
         try
@@ -548,12 +549,22 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
                 }
                 else if (delta < 0)
                 {
-                    CancelReadersUnderLock(-delta);
+                    toCancel = MarkReadersToCancelUnderLock(-delta);
                 }
             }
         }
         finally
         {
+            // Cancellation runs outside _readersSync: Cancel invokes callbacks that
+            // consumers registered on the token handed to the processor, and one of
+            // them waiting on another thread that needs the pool's lock would
+            // deadlock this setter. All decisions are already recorded and all slots
+            // released above.
+            if (toCancel is not null)
+            {
+                CancelSelectedReaders(toCancel);
+            }
+
             // Launched even when registration threw partway: a reader that is already in
             // the registry but never launched would hold a slot forever and never complete
             // its published task, stalling every shutdown wait on it.

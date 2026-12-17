@@ -146,11 +146,11 @@ builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
 | `outbox.backlog.messages` | ObservableGauge | `{message}` | `outbox.provider`, `outbox.consumer_group` | Tasks the delivery loop would rent on its next poll |
 | `outbox.delivery.age` | ObservableGauge | `s` | `outbox.provider`, `outbox.consumer_group` | Age of the oldest rentable task, from the message's creation |
 
-`outbox.outcome` is a bounded set — `ok` (`Ok`..`Aborted`, i.e. 200–299, which includes a consumer
-that deliberately aborted the message), `postponed` (103), `retry` (`Retry` and 4xx), `dead` (5xx,
-including `MaximumAttemptsError`), `skipped` (`MovedPermanently`/301 and anything outside those
-ranges) — so a consumer's error text never becomes a tag. Tenant, message and trace ids stay in traces
-and logs; they are not metric attributes.
+`outbox.outcome` is a bounded set — `ok` (`Ok`..298), `aborted` (299, a consumer that deliberately
+gave up on the message), `postponed` (103), `retry` (`Retry` and 4xx), `dead` (5xx, including
+`MaximumAttemptsError`), `skipped` (`MovedPermanently`/301 and anything outside those ranges) — so a
+consumer's error text never becomes a tag. Tenant, message and trace ids stay in traces and logs; they
+are not metric attributes.
 
 `outbox.provider` on a metric is the outbox **provider key** — the scope key the provider was
 registered under, `outbox` by default — because that is what tells two providers of the same kind

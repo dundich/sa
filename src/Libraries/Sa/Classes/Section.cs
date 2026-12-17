@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Sa;
+namespace Sa.Classes;
 
 /// <summary>
 /// line

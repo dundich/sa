@@ -191,10 +191,13 @@ public sealed partial class SaWorkChannel<TInput>
     private void LaunchReader(Reader reader) => _ = ReaderLoopAsync(reader);
 
     /// <summary>
-    /// Tells <paramref name="toCancel"/> live readers to stop, in the configured
-    /// order. Must be called under <c>_readersSync</c>.
+    /// Selects <paramref name="toCancel"/> live readers to stop, in the configured
+    /// order, and records their stop reason. Must be called under <c>_readersSync</c>.
+    /// The returned readers are cancelled by the caller after the lock is released,
+    /// because <see cref="CancellationTokenSource.Cancel()"/> invokes callbacks that can
+    /// block on other threads needing <c>_readersSync</c>.
     /// </summary>
-    private void CancelReadersUnderLock(int toCancel)
+    private Reader[] MarkReadersToCancelUnderLock(int toCancel)
     {
         var live = new List<Reader>();
         foreach (var reader in _readers)
@@ -202,20 +205,60 @@ public sealed partial class SaWorkChannel<TInput>
             if (reader.IsLive) live.Add(reader);
         }
 
-        if (live.Count == 0) return;
+        if (live.Count == 0) return [];
 
         toCancel = Math.Min(toCancel, live.Count);
+        var indices = SelectRemovalIndices(live.Count, toCancel);
+        var selected = new Reader[toCancel];
 
-        foreach (var idx in SelectRemovalIndices(live.Count, toCancel))
+        for (var i = 0; i < indices.Length; i++)
         {
-            var reader = live[idx];
+            var reader = live[indices[i]];
 
-            // Recording the decision and cancelling are one step, under the same
-            // hold as the limit change that asked for it. LiveReaderCount stops
-            // counting this reader immediately, and the slot is not released again
-            // when its loop unwinds.
+            // Recording the decision and releasing the slot happen together under
+            // the hold that read the limit: LiveReaderCount stops counting this
+            // reader immediately, and its teardown must not release the slot again.
             reader.Stop = ReaderStop.LimitDecrease;
-            reader.Loop.Cancel();
+            selected[i] = reader;
+        }
+
+        return selected;
+    }
+
+    /// <summary>Cancels readers selected by a limit decrease, outside the pool lock.</summary>
+    private void CancelSelectedReaders(Reader[] readers)
+    {
+        foreach (var reader in readers)
+        {
+            _ = TryCancelTokenSource(reader.Loop);
+        }
+    }
+
+    /// <summary>
+    /// Cancels <paramref name="source"/> without letting a concurrent teardown or a
+    /// throwing cancellation callback abort the caller's loop over other readers.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the source was not already disposed, so cancellation
+    /// actually ran; <see langword="false"/> when it had already been reaped.
+    /// </returns>
+    private bool TryCancelTokenSource(CancellationTokenSource source)
+    {
+        try
+        {
+            source.Cancel();
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false; // reaped by RemoveReader between selection and cancellation
+        }
+        catch (Exception ex)
+        {
+            // A consumer callback registered on the token threw. The source is still
+            // cancelled; log it and let the remaining readers be cancelled too.
+            SaWorkQueueLogMessages.LogReaderCancellationCallbackFailed(_logger, ex);
+            return true;
         }
     }
 
@@ -688,13 +731,9 @@ public sealed partial class SaWorkChannel<TInput>
     /// Cancels the loop token of a reader <see cref="TryStopReader"/> just stopped,
     /// and escalates to its work token.
     /// </summary>
-    private static void CancelReaderTokens(Reader reader)
+    private void CancelReaderTokens(Reader reader)
     {
-        try
-        {
-            reader.Loop.Cancel();
-        }
-        catch (ObjectDisposedException)
+        if (!TryCancelTokenSource(reader.Loop))
         {
             return; // reaped by RemoveReader between the snapshot and here
         }
@@ -705,14 +744,7 @@ public sealed partial class SaWorkChannel<TInput>
         // already owns the item in flight.
         if (reader.Work is { } work)
         {
-            try
-            {
-                work.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // reaped concurrently; nothing left to escalate
-            }
+            _ = TryCancelTokenSource(work);
         }
     }
 

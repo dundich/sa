@@ -672,4 +672,115 @@ public sealed class WorkQueueConcurrencyTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task LimitDecrease_CancellationCallback_RunsOutsideThePoolLock()
+    {
+        var probe = new CancellationLockProbe();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+
+        using var queue = new SaWorkChannel<int>(
+            SaWorkQueueOptions.Create<int>(async (_, ct) =>
+            {
+                var wait = gate.Task.WaitAsync(ct);
+                using (ct.Register(probe.OnCancel))
+                {
+                    Interlocked.Increment(ref entered);
+                    await wait;
+                }
+            })
+                .WithConcurrencyLimit(2)
+                .WithMaxConcurrency(4)
+                .WithShutdownTimeout(TimeSpan.FromSeconds(5)));
+
+        await queue.EnqueueAsync(1, CancellationToken.None);
+        await queue.EnqueueAsync(2, CancellationToken.None);
+        await WaitUntilAsync(() => Volatile.Read(ref entered) == 2);
+
+        probe.Arm(queue);
+        queue.ConcurrencyLimit = 1;
+
+        Assert.True(probe.Ran, "The reader cancellation callback did not run.");
+        Assert.True(probe.OtherThreadGotIn,
+            "The reader cancellation callback ran under _readersSync: another thread could not access the pool.");
+
+        gate.TrySetResult();
+        await queue.WaitForIdleAsync(cancellationToken: TestToken)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestToken);
+    }
+
+    [Fact]
+    public async Task LimitDecrease_CancellationCallbackFault_StillCancelsEverySelectedReader()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        var cancelled = 0;
+
+        using var queue = new SaWorkChannel<int>(
+            SaWorkQueueOptions.Create<int>(async (_, ct) =>
+            {
+                var wait = gate.Task.WaitAsync(ct);
+                using (ct.Register(() => throw new InvalidOperationException("callback fault")))
+                {
+                    Interlocked.Increment(ref entered);
+                    await wait;
+                }
+            })
+                .WithConcurrencyLimit(2)
+                .WithMaxConcurrency(4)
+                .WithShutdownTimeout(TimeSpan.FromSeconds(5))
+                .WithStatusCallback((_, status, _) =>
+                {
+                    if (status == SaWorkStatus.Cancelled) Interlocked.Increment(ref cancelled);
+                }));
+
+        await queue.EnqueueAsync(1, CancellationToken.None);
+        await queue.EnqueueAsync(2, CancellationToken.None);
+        await WaitUntilAsync(() => Volatile.Read(ref entered) == 2);
+
+        var exception = Record.Exception(() => queue.ConcurrencyLimit = 0);
+
+        Assert.Null(exception);
+        await WaitUntilAsync(() => Volatile.Read(ref cancelled) == 2 && queue.IsIdle());
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(10));
+
+        while (!condition())
+        {
+            await Task.Delay(5, cts.Token);
+        }
+    }
+
+    private sealed class CancellationLockProbe
+    {
+        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
+        private SaWorkChannel<int>? _queue;
+        private int _armed;
+        private volatile bool _ran;
+        private volatile bool _otherThreadGotIn;
+
+        public bool Ran => _ran;
+        public bool OtherThreadGotIn => _otherThreadGotIn;
+
+        public void Arm(SaWorkChannel<int> queue)
+        {
+            _queue = queue;
+            Volatile.Write(ref _armed, 1);
+        }
+
+        public void OnCancel()
+        {
+            if (Interlocked.Exchange(ref _armed, 0) == 0) return;
+
+            _ran = true;
+            var queue = _queue!;
+            var worker = Task.Run(() => _ = queue.PoolState);
+            _otherThreadGotIn = worker.Wait(Deadline);
+        }
+    }
+
 }

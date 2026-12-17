@@ -193,7 +193,8 @@ if (metadata != null)
 
 ```csharp
 bool deleted = await storage.DeleteAsync(result.FileId, ct);
-// Всегда возвращает true, если CanProcess(fileId) == true — S3 игнорирует отсутствие объектов
+// Возвращает true для любого принимаемого fileId — S3 игнорирует отсутствие объектов.
+// Установите CheckFileExistsOnDelete = true, чтобы перед DELETE отправлялся HEAD и отсутствующий файл возвращал false.
 ```
 
 ---
@@ -212,6 +213,7 @@ bool deleted = await storage.DeleteAsync(result.FileId, ct);
 | `Region` | Регион AWS для SigV4 подписи | `"eu-central-1"` |
 | `StorageType` | Префикс схемы в File ID | `"s3"` |
 | `IsReadOnly` | Запрет операций записи/удаления | `false` |
+| `CheckFileExistsOnDelete` | Делать HEAD перед DELETE, чтобы отсутствующий файл возвращал `false`; требует `s3:GetObject` и добавляет лишний запрос | `false` |
 | `TotalRequestTimeout` | Таймаут одного запроса | `180 сек` |
 | `ConnectionPoolLifetime` | Время жизни пула соединений | `15 мин` |
 | `HandlerLifetime` | Время жизни handler'а HttpClient | `∞` (бесконечность) |

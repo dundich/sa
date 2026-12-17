@@ -167,16 +167,64 @@ internal sealed partial class PartRepository
     {
         string qualified = SqlTemplate.QualifiedName(part.SchemaName, part.BareName);
 
+        // Serialize with the rest of the module's DDL: the transaction bypasses ExecuteDDLAsync
+        // (it owns one connection and commits the check and the drop together), so it has to take
+        // the same gate explicitly or migration/archive/retention can interleave with it.
+        await _migrationSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (await TableHasRowsAsync(qualified, cancellationToken).ConfigureAwait(false)) return false;
+            // A fresh transaction per attempt: a retry after a transport failure must not reuse the
+            // lock or the snapshot of the failed attempt.
+            return await PgRetryStrategy.ExecuteWithRetry(
+                async t => await TryDropEmptyPartCoreAsync(qualified, t).ConfigureAwait(false),
+                next: CanRetryByError,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _migrationSemaphore.Release();
+        }
+    }
 
-            await ExecuteDDLAsync(SqlTemplate.DropTableSql(qualified), cancellationToken).ConfigureAwait(false);
+    /// <summary>
+    /// Checks that the partition's subtree is empty and drops it, under one lock.
+    /// </summary>
+    /// <remarks>
+    /// The emptiness check and the <c>DROP</c> share a transaction that starts with an
+    /// <c>ACCESS EXCLUSIVE</c> lock on the partition. The lock covers the subtree of a partitioned
+    /// parent and blocks every insert that routes through it, so a row committed between the two
+    /// statements can no longer be missed by the check (a committed row is visible after the lock is
+    /// granted) and deleted together with the table. Without it, a row that arrived in that window
+    /// was silently lost.
+    /// </remarks>
+    private async Task<bool> TryDropEmptyPartCoreAsync(string qualifiedName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using PgTransaction tx = await dataSource.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+            await ExecuteInTransactionAsync(
+                tx, $"LOCK TABLE {qualifiedName} IN ACCESS EXCLUSIVE MODE;", cancellationToken).ConfigureAwait(false);
+
+            // Runs under the lock, so an insert either committed before it (and is seen here) or is
+            // still waiting for the lock (and therefore waits for the DROP as well).
+            if (await ScalarBoolInTransactionAsync(
+                tx, SqlTemplate.TableHasRowsSql(qualifiedName), cancellationToken).ConfigureAwait(false))
+            {
+                // Disposing the transaction rolls back the no-op unit of work and releases the lock.
+                return false;
+            }
+
+            await ExecuteInTransactionAsync(
+                tx, SqlTemplate.DropTableSql(qualifiedName), cancellationToken).ConfigureAwait(false);
+
+            await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+
             return true;
         }
         catch (PostgresException pgErr) when (UndefinedTable(pgErr))
         {
-            // Dropped between the listing and the emptiness check (by hand or by another run).
+            // Dropped between the listing and the lock (by hand or by another run).
             return false;
         }
     }
@@ -233,17 +281,25 @@ internal sealed partial class PartRepository
         return false;
     }
 
-    private async Task<bool> TableHasRowsAsync(string qualifiedName, CancellationToken cancellationToken)
+    private static async Task ExecuteInTransactionAsync(
+        PgTransaction tx, string sql, CancellationToken cancellationToken)
     {
-        List<bool> rows = await PgRetryStrategy.ExecuteWithRetry(
-            async t => await dataSource.ExecuteReaderListAsync(
-                SqlTemplate.TableHasRowsSql(qualifiedName),
-                static reader => reader.GetBoolean(0),
-                t).ConfigureAwait(false),
-            next: CanRetryByError,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        await using NpgsqlCommand command = tx.Connection.CreateCommand();
+        command.Transaction = tx.Transaction;
+        command.CommandText = sql;
 
-        return rows.Count > 0 && rows[0];
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> ScalarBoolInTransactionAsync(
+        PgTransaction tx, string sql, CancellationToken cancellationToken)
+    {
+        await using NpgsqlCommand command = tx.Connection.CreateCommand();
+        command.Transaction = tx.Transaction;
+        command.CommandText = sql;
+
+        object? value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return value is true;
     }
 
 }

@@ -7,10 +7,25 @@ internal sealed class OutboxTypeResolver(
     IOutboxTypeCache cache,
     IOutboxMsgTypeRepository repository) : IOutboxTypeResolver, IDisposable
 {
+    /// <summary>
+    /// Serializes the cold insert path.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately not disposed: the resolver is a singleton and a hot-path caller may hold or be
+    /// waiting on this gate when the container tears its singletons down, at which point
+    /// <c>Release</c> throws <see cref="ObjectDisposedException"/> and fails a publish that was
+    /// otherwise fine. A <see cref="SemaphoreSlim"/> without a wait handle owns no unmanaged
+    /// resource, so leaving it to the GC is safe.
+    /// </remarks>
     private readonly SemaphoreSlim _insertLock = new(1, 1);
 
-    /// <summary>Releases the insert gate.</summary>
-    public void Dispose() => _insertLock.Dispose();
+    /// <summary>
+    /// Satisfies CA1001's requirement for the gate above; it intentionally does nothing.
+    /// </summary>
+    public void Dispose()
+    {
+        // See _insertLock: disposing the semaphore could break a concurrent caller mid-publish.
+    }
 
     public ValueTask<long> GetHashCodeAsync(string typeName, CancellationToken cancellationToken)
     {

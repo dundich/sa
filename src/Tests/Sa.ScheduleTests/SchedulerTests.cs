@@ -69,6 +69,32 @@ public sealed class SchedulerTests
         Assert.Equal(0, await scheduler.RestartAsync(TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public void Dispose_OneJobThrowing_StillDisposesTheOthers()
+    {
+        var throwing = new StubJobScheduler { DisposeThrows = true };
+        var healthy = new StubJobScheduler();
+        var scheduler = CreateScheduler(throwing, healthy);
+
+        Assert.Throws<AggregateException>(scheduler.Dispose);
+
+        Assert.Equal(1, throwing.DisposeCalls);
+        Assert.Equal(1, healthy.DisposeCalls);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_OneJobThrowing_StillDisposesTheOthers()
+    {
+        var throwing = new StubJobScheduler { DisposeAsyncThrows = true };
+        var healthy = new StubJobScheduler();
+        var scheduler = CreateScheduler(throwing, healthy);
+
+        await Assert.ThrowsAsync<AggregateException>(async () => await scheduler.DisposeAsync());
+
+        Assert.Equal(1, throwing.DisposeAsyncCalls);
+        Assert.Equal(1, healthy.DisposeAsyncCalls);
+    }
+
     private static Scheduler CreateScheduler(params StubJobScheduler[] jobs)
     {
         IJobSettings[] settings = [.. jobs.Select(_ => JobSettings.Create<TestJob>(Guid.NewGuid()))];
@@ -111,6 +137,10 @@ public sealed class SchedulerTests
 
         public bool StartThrows { get; init; }
 
+        public bool DisposeThrows { get; init; }
+
+        public bool DisposeAsyncThrows { get; init; }
+
         public int QueueTasks => 0;
 
         public int ConcurrencyLimit { get; set; } = 1;
@@ -118,6 +148,10 @@ public sealed class SchedulerTests
         public int StartCalls { get; private set; }
 
         public int StopCalls { get; private set; }
+
+        public int DisposeCalls { get; private set; }
+
+        public int DisposeAsyncCalls { get; private set; }
 
         public IChangeToken StartChangeToken() => new CancellationChangeToken(CancellationToken.None);
 
@@ -149,8 +183,21 @@ public sealed class SchedulerTests
 
         public void Dispose()
         {
+            DisposeCalls++;
+
+            if (DisposeThrows)
+            {
+                throw new InvalidOperationException("dispose failed");
+            }
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            DisposeAsyncCalls++;
+
+            return DisposeAsyncThrows
+                ? ValueTask.FromException(new InvalidOperationException("async dispose failed"))
+                : ValueTask.CompletedTask;
+        }
     }
 }

@@ -5,6 +5,7 @@ using Sa.Outbox.Delivery;
 using Sa.Outbox.Partitional;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
+using Sa.Outbox.PostgreSql.Commands;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.Tracking;
@@ -193,6 +194,28 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
     }
 
     [Fact]
+    public async Task ReportsAZeroEntryPerGroupWhenTheSchemaDoesNotExistYet()
+    {
+        // Auto-detect reads __msg$ before the task table is checked, so a schema that has never
+        // been created (or was dropped under a live process) surfaces as invalid_schema_name there.
+        // It must still read as an empty queue, not fail the probe.
+        PgOutboxTableSettings settings = new() { DatabaseSchemaName = "backlog_missing_schema" };
+        var sql = new SqlOutboxBuilder(settings);
+        var probe = new PgOutboxBacklogProbe(
+            fixture.DataSource,
+            sql,
+            new PgOutboxStorageTablesProbe(fixture.DataSource, sql, settings),
+            new SelectingTenants(new SelectTenantCommand(fixture.DataSource, sql)));
+
+        IReadOnlyList<OutboxBacklogEntry> entries = await probe.GetBacklogAsync([Target()], Ct);
+
+        OutboxBacklogEntry entry = Assert.Single(entries);
+        Assert.Equal(Group, entry.ConsumerGroup);
+        Assert.Equal(0, entry.ReadyCount);
+        Assert.Equal(TimeSpan.Zero, entry.OldestAge);
+    }
+
+    [Fact]
     public async Task ReportsAZeroEntryPerGroupWhenTheProviderHasNoTenants()
     {
         // No tenant detector: the delivery loop rents nothing, so the probe reports the group as
@@ -204,6 +227,19 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
         OutboxBacklogEntry entry = Assert.Single(entries);
         Assert.Equal(Group, entry.ConsumerGroup);
         Assert.Equal(0, entry.ReadyCount);
+    }
+
+    /// <summary>Runs the real auto-detect command, like the provider's tenant support does.</summary>
+    private sealed class SelectingTenants(SelectTenantCommand command) : IOutboxPartitionalSupport
+    {
+        public async ValueTask<int[]> GetTenantIdsAsync(CancellationToken cancellationToken)
+            => [.. await command.ExecuteAsync(cancellationToken)];
+
+        public Task<IReadOnlyCollection<OutboxTenantPartPair>> GetMsgParts(CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyCollection<OutboxTenantPartPair>>([]);
+
+        public Task<IReadOnlyCollection<OutboxTenantPartPair>> GetTaskParts(CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyCollection<OutboxTenantPartPair>>([]);
     }
 
     [Fact]

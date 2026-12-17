@@ -54,6 +54,19 @@ public class CronTimingTests
         Assert.Equal(expected, result);
     }
 
+    [Theory]
+    [InlineData("1/2147483647 * * * *")]
+    [InlineData("1-59/2147483647 * * * *")]
+    public void GetNextOccurrence_LargeStepDoesNotOverflow(string cronExpression)
+    {
+        var timing = new CronTiming(cronExpression);
+        var start = new DateTimeOffset(2026, 6, 25, 10, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(
+            new DateTimeOffset(2026, 6, 25, 10, 1, 0, TimeSpan.Zero),
+            timing.GetNextOccurrence(start));
+    }
+
     [Fact]
     public void GetNextOccurrence_HourlyAtMinute0_NextHour()
     {

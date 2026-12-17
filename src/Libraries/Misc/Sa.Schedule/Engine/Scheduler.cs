@@ -8,7 +8,7 @@ internal sealed class Scheduler(
     ILogger<Scheduler>? logger = null)
     : IScheduler, IDisposable, IAsyncDisposable
 {
-    private volatile bool _disposed;
+    private int _disposeState;
 
     public IScheduleSettings Settings => settings;
 
@@ -70,34 +70,63 @@ internal sealed class Scheduler(
 
     public void Dispose()
     {
-        if (!_disposed)
+        if (Interlocked.Exchange(ref _disposeState, 1) == 0)
         {
-            _disposed = true;
+            List<Exception>? exceptions = null;
 
             foreach (var job in Jobs)
             {
-                job.Dispose();
+                try
+                {
+                    job.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    (exceptions ??= []).Add(ex);
+                }
             }
+
+            ThrowIfAny(exceptions);
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposeState, 1) != 0) return;
+
+        List<Exception>? exceptions = null;
 
         try
         {
             await StopAsync();
         }
-        finally
+        catch (Exception ex)
         {
-            // A throwing Stop must not leave the remaining jobs (and their controllers/scopes)
-            // undisposed; each job still gets its own teardown.
-            foreach (var job in Jobs)
+            (exceptions ??= []).Add(ex);
+        }
+
+        // A throwing stop or one job's teardown must not leave the remaining jobs
+        // (and their controllers/scopes) undisposed.
+        foreach (var job in Jobs)
+        {
+            try
             {
                 await job.DisposeAsync();
             }
+            catch (Exception ex)
+            {
+                (exceptions ??= []).Add(ex);
+            }
+        }
+
+        ThrowIfAny(exceptions);
+    }
+
+    private static void ThrowIfAny(List<Exception>? exceptions)
+    {
+        if (exceptions is { Count: > 0 })
+        {
+            throw new AggregateException("One or more scheduled jobs failed to dispose.", exceptions);
         }
     }
 }

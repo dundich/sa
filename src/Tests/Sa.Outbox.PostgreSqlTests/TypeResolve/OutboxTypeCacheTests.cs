@@ -112,6 +112,55 @@ public class OutboxTypeCacheTests
         Assert.Equal(1, repository.InsertCalls);
     }
 
+    [Fact]
+    public async Task GetCode_AlreadyCancelledToken_DoesNotStartTheLoad()
+    {
+        var repository = new FakeTypeRepository();
+        var cache = new OutboxTypeCache(repository);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cache.GetCodeAsync("A", cts.Token));
+
+        Assert.Equal(0, repository.SelectAllCalls);
+    }
+
+    [Fact]
+    public async Task GetCode_CompletedCache_IsStillServedAfterCallerCancellation()
+    {
+        var repository = new FakeTypeRepository();
+        repository.Rows.Add((1, "A"));
+        var cache = new OutboxTypeCache(repository);
+        Assert.Equal(1, await cache.GetCodeAsync("A", TestToken));
+
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        Assert.Equal(1, await cache.GetCodeAsync("A", cts.Token));
+        Assert.Equal(1, repository.SelectAllCalls);
+    }
+
+    [Fact]
+    public async Task GetCode_CancelledCaller_DoesNotFailOtherCallersWaitingOnTheSameLoad()
+    {
+        var repository = new BlockingTypeRepository();
+        var cache = new OutboxTypeCache(repository);
+        using var cts = new CancellationTokenSource();
+
+        Task<long?> abandoned = cache.GetCodeAsync("A", cts.Token);
+        await repository.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestToken);
+
+        // A second caller joins the load the first one started.
+        Task<long?> waiting = cache.GetCodeAsync("A", TestToken);
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned);
+
+        // The abandoned caller's token used to fault the shared load, so this await failed too.
+        repository.Release.TrySetResult();
+        Assert.Null(await waiting);
+    }
+
     private sealed class FakeTypeRepository : IOutboxMsgTypeRepository
     {
         public List<(long id, string typeName)> Rows { get; } = [];
@@ -141,6 +190,31 @@ public class OutboxTypeCacheTests
                 throw new InvalidOperationException("select failed");
 
             return Task.FromResult<IReadOnlyCollection<(long id, string typeName)>>([.. Rows]);
+        }
+    }
+
+    /// <summary>A repository whose first SELECT blocks until released, honouring the token it is given.</summary>
+    private sealed class BlockingTypeRepository : IOutboxMsgTypeRepository
+    {
+        private int _selects;
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<int> InsertAsync(long id, string typeName, CancellationToken cancellationToken)
+            => Task.FromResult(1);
+
+        public async Task<IReadOnlyCollection<(long id, string typeName)>> SelectAll(
+            CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _selects) == 1)
+            {
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+
+            return [];
         }
     }
 }
