@@ -153,6 +153,8 @@ public class SqlOutboxBuilderTests
         Assert.Contains($"msg_seq>current_offset.seq", future, StringComparison.Ordinal);
         Assert.Contains($"msg_created_at>{SqlParam.NowDate}", future, StringComparison.Ordinal);
         Assert.Contains("LIMIT" + SqlParam.Limit, future, StringComparison.Ordinal);
+        Assert.True(future.IndexOf("LIMIT", StringComparison.Ordinal)
+            < future.IndexOf($"msg_created_at>{SqlParam.NowDate}", StringComparison.Ordinal));
     }
 
     [Fact]

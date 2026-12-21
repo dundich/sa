@@ -993,7 +993,7 @@ WITH current_offset AS (
        AND {settings.Offset.Fields.TenantId}={SqlParam.TenantId}),
     0) AS seq
 )
-SELECT DISTINCT m.{settings.Message.Fields.MsgCreatedAt}
+SELECT DISTINCT (floor(m.{settings.Message.Fields.MsgCreatedAt}::numeric / 86400) * 86400)::bigint
 FROM (
   SELECT {settings.Message.Fields.MsgSeq}, {settings.Message.Fields.MsgCreatedAt}
   FROM {settings.GetQualifiedMsgTableName()}, current_offset
@@ -1005,11 +1005,11 @@ FROM (
     AND ({SqlParam.FloorId} IS NULL OR {settings.Message.Fields.MsgId}>={SqlParam.FloorId})
     AND {settings.Message.Fields.MsgSeq}>current_offset.seq
     AND {settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
-    AND {settings.Message.Fields.MsgCreatedAt}>{SqlParam.NowDate}
   ORDER BY {settings.Message.Fields.MsgSeq}
   LIMIT {SqlParam.Limit}
 ) m
-ORDER BY m.{settings.Message.Fields.MsgCreatedAt}
+WHERE m.{settings.Message.Fields.MsgCreatedAt}>{SqlParam.NowDate}
+ORDER BY 1
 ;
 """;
 

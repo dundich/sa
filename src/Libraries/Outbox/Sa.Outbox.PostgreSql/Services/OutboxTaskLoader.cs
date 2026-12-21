@@ -109,9 +109,6 @@ internal sealed partial class OutboxTaskLoader(
 
         ConsumerGroupIdentifier consumerGroup = new(filter.ConsumerGroupId, filter.TenantId);
 
-        await AcquireOffsetLockAsync(consumerGroup, conn, tx, cancellationToken);
-
-
         long currentOffset = await GetCurrentOffsetAsync(consumerGroup, conn, tx, cancellationToken);
 
         var batchResult = await LoadTasksByOffsetAsync(currentOffset, typeCode, filter, batchSize, conn, tx, cancellationToken);
@@ -132,7 +129,7 @@ internal sealed partial class OutboxTaskLoader(
         int batchSize,
         CancellationToken cancellationToken)
     {
-        List<DateTimeOffset> futureDays = [];
+        List<DateTimeOffset>? futureDays = null;
 
         await using (NpgsqlConnection conn = await pg.OpenDbConnectionAsync(cancellationToken))
         {
@@ -154,11 +151,11 @@ internal sealed partial class OutboxTaskLoader(
 
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                futureDays.Add(reader.GetInt64(0).ToDateTimeOffsetFromUnixTimestamp());
+                (futureDays ??= []).Add(reader.GetInt64(0).ToDateTimeOffsetFromUnixTimestamp());
             }
         }
 
-        if (futureDays.Count == 0) return;
+        if (futureDays is null) return;
 
         await partRepository.EnsureTaskPartsAsync(
             futureDays.Select(day => new OutboxPartInfo(filter.TenantId, filter.ConsumerGroupId, day)),
@@ -213,17 +210,26 @@ internal sealed partial class OutboxTaskLoader(
         }
     }
 
-    private async Task AcquireOffsetLockAsync(
+    // Send both statements in one round trip. They must stay separate statements so
+    // READ COMMITTED takes the cursor snapshot after the advisory lock has been acquired.
+    private readonly string _lockAndReadOffset = sql.SqlLockOffset + "\n" + sql.SqlSelectOffset;
+
+    private async Task<long?> LockAndReadOffsetAsync(
         ConsumerGroupIdentifier consumerGroup,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
     {
-        int lockKey = _lockKeys.Get(consumerGroup);
+        await using var command = new NpgsqlCommand(_lockAndReadOffset, conn, tx);
+        command.AddParamAdvisoryXactLock(_lockKeys.Get(consumerGroup))
+            .AddParamTenantId(consumerGroup.TenantId)
+            .AddParamConsumerGroupId(consumerGroup.ConsumerGroupId);
 
-        using var command = new NpgsqlCommand(sql.SqlLockOffset, conn, tx);
-        command.AddParamAdvisoryXactLock(lockKey);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.NextResultAsync(cancellationToken))
+            throw new InvalidOperationException("The locked outbox cursor query returned no result set.");
+
+        return await reader.ReadAsync(cancellationToken) ? reader.GetInt64(0) : null;
     }
 
     private async Task UpdateOffsetAsync(
@@ -249,21 +255,14 @@ internal sealed partial class OutboxTaskLoader(
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
     {
-        await using var command = new NpgsqlCommand(sql.SqlSelectOffset, conn, tx);
-
-        command
-            .AddParamTenantId(consumerGroup.TenantId)
-            .AddParamConsumerGroupId(consumerGroup.ConsumerGroupId);
-
-        object? currentOffsetObj = await command.ExecuteScalarAsync(cancellationToken);
+        long? stored = await LockAndReadOffsetAsync(consumerGroup, conn, tx, cancellationToken);
 
         long minOffset = consumeSettings.HasFloor(consumerGroup.ConsumerGroupId)
             ? await ResolveMinOffsetAsync(consumerGroup, conn, tx, cancellationToken)
             : 0;
 
-        long currentOffset = (currentOffsetObj != null)
-            ? (long)currentOffsetObj
-            : await InitializeOffsetAsync(consumerGroup, minOffset, conn, tx, cancellationToken);
+        long currentOffset = stored
+            ?? await InitializeOffsetAsync(consumerGroup, minOffset, conn, tx, cancellationToken);
 
         return (currentOffset > minOffset) ? currentOffset : minOffset;
     }
