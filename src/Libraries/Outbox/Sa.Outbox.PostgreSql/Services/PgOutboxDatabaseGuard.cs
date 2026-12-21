@@ -1,6 +1,5 @@
 using Npgsql;
 using Sa.Data.PostgreSql;
-using System.Collections.Concurrent;
 
 namespace Sa.Outbox.PostgreSql.Services;
 
@@ -10,20 +9,12 @@ namespace Sa.Outbox.PostgreSql.Services;
 /// </summary>
 internal sealed class PgOutboxDatabaseGuard : IPgOutboxDatabaseGuard
 {
-    private readonly string _outboxIdentity;
-
-    /// <summary>
-    /// Parsed identities keyed by the connection string they came from. The guard is a singleton
-    /// and the transaction side is checked on every transactional publish, so rebuilding the
-    /// identity meant parsing the connection string and interpolating it on each of those calls.
-    /// A process has one pool — a handful of distinct strings at most — so this stays bounded.
-    /// </summary>
-    private readonly ConcurrentDictionary<string, string> _identities = new(StringComparer.Ordinal);
+    private readonly NpgsqlConnectionStringBuilder _outbox;
 
     public PgOutboxDatabaseGuard(IPgDataSource dataSource)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
-        _outboxIdentity = BuildIdentity(dataSource.GetConnectionString());
+        _outbox = new NpgsqlConnectionStringBuilder(dataSource.GetConnectionString());
     }
 
     public void EnsureSameDatabase(NpgsqlTransaction transaction)
@@ -34,19 +25,18 @@ internal sealed class PgOutboxDatabaseGuard : IPgOutboxDatabaseGuard
             ?? throw new InvalidOperationException(
                 "The supplied transaction is not associated with a connection.");
 
-        string targetIdentity = _identities.GetOrAdd(connection.ConnectionString, BuildIdentity);
-
-        if (!string.Equals(_outboxIdentity, targetIdentity, StringComparison.OrdinalIgnoreCase))
+        // Read the open connection directly. Never retain caller connection strings.
+        if (!Matches(_outbox, connection.Host, connection.Port, connection.Database))
         {
             throw new InvalidOperationException(
                 "The supplied transaction belongs to a different database than the Outbox. " +
-                $"Outbox: {_outboxIdentity}. Transaction: {targetIdentity}.");
+                $"Outbox: Host={_outbox.Host};Port={_outbox.Port};Database={_outbox.Database}. " +
+                $"Transaction: Host={connection.Host};Port={connection.Port};Database={connection.Database}.");
         }
     }
 
-    private static string BuildIdentity(string connectionString)
-    {
-        var builder = new NpgsqlConnectionStringBuilder(connectionString);
-        return $"Host={builder.Host};Port={builder.Port};Database={builder.Database}";
-    }
+    internal static bool Matches(NpgsqlConnectionStringBuilder source, string? host, int port, string database)
+        => source.Port == port
+            && string.Equals(source.Host, host, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(source.Database ?? source.Username ?? Environment.UserName, database, StringComparison.Ordinal);
 }

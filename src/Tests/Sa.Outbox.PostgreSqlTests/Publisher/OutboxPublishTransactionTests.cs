@@ -3,6 +3,7 @@ using Sa.Data.PostgreSql;
 using Sa.Outbox.Exceptions;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Publication;
+using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.Publication;
 
 namespace Sa.Outbox.PostgreSqlTests.Publisher;
@@ -25,6 +26,15 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
     private IPgDataSource DataSource => fixture.DataSource;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void Guard_OnlyHostIsCaseInsensitive()
+    {
+        var source = new NpgsqlConnectionStringBuilder("Host=Db;Port=5432;Database=Orders");
+        Assert.True(PgOutboxDatabaseGuard.Matches(source, "db", 5432, "Orders"));
+        Assert.False(PgOutboxDatabaseGuard.Matches(source, "db", 5432, "orders"));
+        Assert.False(PgOutboxDatabaseGuard.Matches(source, "db", 5433, "Orders"));
+    }
 
     [Fact]
     public async Task Publish_ExplicitTransaction_Commit_MakesRowsVisible()
