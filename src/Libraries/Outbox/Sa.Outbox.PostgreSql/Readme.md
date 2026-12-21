@@ -4,6 +4,9 @@
 
 An AOT-compatible library for implementing the **Transactional Outbox** pattern using PostgreSQL in .NET applications. Provides guaranteed message delivery with support for multi-tenancy, concurrent processing, partitioning, and advanced consumer management.
 
+> [!WARNING]
+> Types sharing a message table, tenant and part must have distinct CLR short names. Routing uses `typeof(TMessage).Name`, so `Billing.OrderCreated` and `Warehouse.OrderCreated` collide, as do closed variants of the same generic type. Use separate tables or distinct message parts to isolate them. Separate consumer groups alone do not isolate types.
+
 ## Installation
 
 ```bash
