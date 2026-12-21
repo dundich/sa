@@ -230,16 +230,12 @@ builder.Services
 ```
 
 ```csharp
-// Тот же сервис ядра, но настроенный на провайдере:
+// Только для этого провайдера PostgreSQL.
 builder.Services.AddSaOutboxUsingPostgreSql(cfg => cfg
     .WithMessageSerializer(MyJsonSerializer.Instance));
 ```
 
-`WithMessageSerializer(...)` удаляет прежние регистрации, поэтому побеждает последний вызов;
-сериализатор, зарегистрированный в DI до `AddSaOutbox`, тоже перекрывает fallback. Интерфейсы
-`Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer` и
-`Sa.Outbox.Redis.Serialization.IOutboxMessageSerializer` оставлены только как совместимые подтипы
-основного — в новом коде реализуйте интерфейс ядра.
+Реализуйте `Sa.Outbox.Serialization.IOutboxMessageSerializer`. Настройка в ядре задаёт общий сериализатор. PostgreSQL переопределяет его только для своего ключа, включая ключ по умолчанию.
 
 `OutboxPayloadCodec` — парный мост в байты для провайдеров, которые хранят payload отдельным
 массивом (stream-ы Redis): сериализует через пул-стрим и возвращает массив точного размера.

@@ -38,13 +38,9 @@ services.AddSaOutboxUsingPostgreSql(
         .WithDeliveries(d => d.AddDelivery<OrderConsumer, OrderCreated>("orders")));
 ```
 
-> **Isolation.** The Outbox registers its internal `Sa.Schedule` schedule and its
-> `Sa.Partitional.PostgreSql` module under the scope key `"outbox"`
-> (`Sa.Outbox.OutboxScope.DefaultKey`), and never touches the application's default schedule or
-> partitional module. Both entry points take an optional trailing `scopeKey` parameter. In the
-> one-call form `AddSaOutboxUsingPostgreSql(cfg, outbox, scopeKey)` it is written once; when the core
-> is registered separately, pass the same value to both calls. The reserved `"default"` key is
-> rejected.
+> **Isolation.** The schedule and partition module use `OutboxScope.DefaultKey` (`"outbox"`) by default.
+> For named providers use `AddSaOutboxUsingPostgreSql(scopeKey, cfg, outbox)`.
+> When registering the core separately use the same key in `AddSaOutbox(outbox, scopeKey)`. The key `"default"` is reserved.
 
 ## Turning the provider off
 
@@ -67,12 +63,21 @@ use the one-call form.
 
 ## Registering the same key twice
 
-A repeated `AddSaOutboxUsingPostgreSql(..., scopeKey)` for one key is tolerated: the provider
-contracts, the startup validator, the migration guard, the consumer-group registrations and the
-schedule deduplicate. The outbox-settings and polling callbacks of the last registration replace the
-ones recorded before, so they run once — not once per registration. The **first** data-source
-registration owns the connection — a second *outbox* call's data-source callback is ignored instead
-of throwing, so register the connection once.
+A second enabled registration with the same key throws `InvalidOperationException`.
+Additional storage and polling callbacks run in registration order before validation.
+Set the connection, serializer and poison handler at registration.
+
+```csharp
+services.AddSaOutboxUsingPostgreSql("orders", pg => pg
+    .WithConnectionString(connectionString)
+    .WithSchema("sales")
+    .WithTablePrefix("events"));
+
+services.ConfigureSaOutboxPostgreSql(
+    configure: (_, settings) => settings.CleanupSettings.WithRetentionDays(30),
+    configurePolling: (_, polling) => polling.WithPerTenantParallelism(2),
+    scopeKey: "orders");
+```
 
 A data source another module registered under the same key is shared, not duplicated: a bare
 `WithDataSource()` borrows it. `WithDataSource(configure)` is an explicit connection intent and is
@@ -257,7 +262,7 @@ Where inside `AddSaOutboxUsingPostgreSql`:
 .AddSaOutboxUsingPostgreSql(cfg => cfg
     .WithMessageSerializer(OrderSerializer.Instance)   // singleton instance
     // .WithMessageSerializer<MySerializer>()                   // DI-resolved singleton
-    // .WithMessageSerializer(sp => sp.GetRequiredService<MySerializer>())  // factory
+    // .WithMessageSerializer(sp => new MySerializer(sp.GetRequiredService<MyOptions>()))  // factory
 )
 ```
 
@@ -303,7 +308,7 @@ object storage, or raise an alert — register `IPgOutboxPoisonHandler`:
 
 The handler receives `PgOutboxPoisonMessage`: `OutboxId`, `TaskId`, `PayloadId`, `TraceId`,
 `PayloadType`, `ConsumerGroup`, `TenantId`, `Part`, `Attempt`, `StatusCode`, `StatusMessage`,
-`Exception`, and the payload serialized with the core `IOutboxMessageSerializer`.
+`Exception`, and the original payload bytes read from PostgreSQL.
 
 It is called for every `Error`/`Error5xx` and for `MaximumAttemptsError`, **before** the task is
 finalized, and its return value selects the strategy:

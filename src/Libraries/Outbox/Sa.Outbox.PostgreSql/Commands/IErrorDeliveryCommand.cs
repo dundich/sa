@@ -2,7 +2,7 @@ namespace Sa.Outbox.PostgreSql.Commands;
 
 
 /// <summary>One row of the provider's error log.</summary>
-public record struct ErrorInfo
+internal record struct ErrorInfo
 {
     /// <summary>The error row id.</summary>
     public long ErrorId { get; init; }

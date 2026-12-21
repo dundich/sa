@@ -29,7 +29,6 @@ internal sealed class PgOutboxConfiguration(
     private bool _dataSourceRequested;
     private bool _settingsRequested;
     private bool _pollingRequested;
-    private bool _compatibilityBridge;
 
     private Func<IServiceProvider, IOutboxMessageSerializer>? _serializerFactory;
     private IOutboxMessageSerializer? _serializerInstance;
@@ -160,18 +159,6 @@ internal sealed class PgOutboxConfiguration(
     }
 
     /// <summary>
-    /// Bridges a serializer registered directly in DI under the legacy provider-specific
-    /// <see cref="PostgreSql.Serialization.IOutboxMessageSerializer"/> type to the core service the
-    /// provider resolves. The default JSON serializer is registered by <c>AddSaOutbox</c>; this only
-    /// preserves the old registration style.
-    /// </summary>
-    internal IPgOutboxConfiguration WithSerializerCompatibilityBridge()
-    {
-        _compatibilityBridge = true;
-        return this;
-    }
-
-    /// <summary>
     /// Applies every recorded intent to the container. Idempotent; the root setup calls it only when
     /// <see cref="Enabled"/> is true. Direct users of this type (tests) call it themselves.
     /// </summary>
@@ -182,11 +169,6 @@ internal sealed class PgOutboxConfiguration(
 
         if (_settingsRequested)
         {
-            // A repeated registration for the same key replaces the callbacks it recorded earlier
-            // instead of stacking a second copy: the settings factory applies every action of the
-            // key, so appending made a re-registered callback run once per registration.
-            services.RemoveAllKeyed<Action<IServiceProvider, PgOutboxSettings>>(providerKey);
-
             foreach (Action<IServiceProvider, PgOutboxSettings> action in _settingsActions)
                 services.AddKeyedSingleton<Action<IServiceProvider, PgOutboxSettings>>(providerKey, action);
 
@@ -195,8 +177,6 @@ internal sealed class PgOutboxConfiguration(
 
         if (_pollingRequested)
         {
-            services.RemoveAllKeyed<Action<IServiceProvider, PgPollingSettings>>(providerKey);
-
             foreach (Action<IServiceProvider, PgPollingSettings> action in _pollingActions)
                 services.AddKeyedSingleton<Action<IServiceProvider, PgPollingSettings>>(providerKey, action);
 
@@ -219,27 +199,12 @@ internal sealed class PgOutboxConfiguration(
             else if (_poisonType is not null)
                 services.TryAddKeyedSingleton(typeof(IPgOutboxPoisonHandler), providerKey, _poisonType);
         }
-
-        if (_compatibilityBridge)
-        {
-#pragma warning disable CS0618 // The bridge exists precisely to read the legacy provider-local alias.
-            services.TryAddSingleton<IOutboxMessageSerializer>(static sp =>
-                (IOutboxMessageSerializer?)sp.GetService<Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer>()
-                ?? JsonOutboxMessageSerializer.Instance);
-#pragma warning restore CS0618
-        }
     }
 
     /// <summary>
     /// Registers the provider's data source unless the key already has one.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// A repeated registration of the same outbox key is tolerated and must not re-register the data
-    /// source: the first registration owns the connection, and passing the key to
-    /// <c>AddSaPostgreSqlDataSource</c> a second time would be rejected as a duplicate
-    /// configuration. <see cref="PgOutboxDataSourceMarker"/> records what this provider owns.
-    /// </para>
     /// <para>
     /// A data source another module registered under the same key is a different case. A bare
     /// <c>WithDataSource()</c> only asks for a data source to exist, so that one is borrowed — the
@@ -256,8 +221,6 @@ internal sealed class PgOutboxConfiguration(
             ? string.Empty
             : providerKey;
 
-        if (IsOutboxDataSourceRegistered(dataSourceKey)) return;
-
         if (_dataSourceConfigure is null && HasDataSource(dataSourceKey)) return;
 
         // A keyed provider gets its own keyed data source (pool + connection). The default key
@@ -267,14 +230,7 @@ internal sealed class PgOutboxConfiguration(
             services.AddSaPostgreSqlDataSource(_dataSourceConfigure);
         else
             services.AddSaPostgreSqlDataSource(providerKey, _dataSourceConfigure);
-
-        services.TryAddKeyedSingleton(dataSourceKey, new PgOutboxDataSourceMarker());
     }
-
-    /// <summary>Whether an earlier outbox registration for this key already registered its data source.</summary>
-    private bool IsOutboxDataSourceRegistered(string dataSourceKey)
-        => services.Any(d => d.ServiceType == typeof(PgOutboxDataSourceMarker)
-            && Equals(d.ServiceKey, dataSourceKey));
 
     /// <summary>Whether any keyed data source exists for the key, outbox-owned or not.</summary>
     private bool HasDataSource(string dataSourceKey)
@@ -285,51 +241,41 @@ internal sealed class PgOutboxConfiguration(
     /// <summary>
     /// Registers the serializer per provider. The provider's commands resolve it keyed, so two
     /// providers never overwrite each other's codec; a provider without an explicit serializer
-    /// shares the container-level one (the core JSON serializer is the last fallback). The default
-    /// key additionally keeps the unkeyed registration for the classic single-provider surface.
+    /// shares the container-level one (the core JSON serializer is the last fallback).
     /// </summary>
     private void RegisterSerializer()
     {
-        bool isDefaultKey = string.Equals(providerKey, OutboxScope.DefaultKey, StringComparison.Ordinal);
+        if (_serializerFactory is not null || _serializerInstance is not null || _serializerType is not null)
+            services.RemoveAllKeyed<IOutboxMessageSerializer>(providerKey);
 
         if (_serializerFactory is not null)
         {
-            services.RemoveAllKeyed<IOutboxMessageSerializer>(providerKey);
-            services.TryAddKeyedSingleton<IOutboxMessageSerializer>(providerKey, (sp, _) => _serializerFactory(sp));
-
-            if (isDefaultKey)
-            {
-                services.RemoveAll<IOutboxMessageSerializer>();
-                services.TryAddSingleton<IOutboxMessageSerializer>(_serializerFactory);
-            }
+            services.AddKeyedSingleton<IOutboxMessageSerializer>(providerKey, (sp, _) => _serializerFactory(sp));
         }
         else if (_serializerInstance is not null)
         {
-            services.RemoveAllKeyed<IOutboxMessageSerializer>(providerKey);
-            services.TryAddKeyedSingleton<IOutboxMessageSerializer>(providerKey, _serializerInstance);
-
-            if (isDefaultKey)
-            {
-                services.RemoveAll<IOutboxMessageSerializer>();
-                services.TryAddSingleton<IOutboxMessageSerializer>(_serializerInstance);
-            }
+            services.AddKeyedSingleton<IOutboxMessageSerializer>(providerKey, _serializerInstance);
         }
         else if (_serializerType is not null)
         {
-            services.RemoveAllKeyed<IOutboxMessageSerializer>(providerKey);
-            services.TryAddKeyedSingleton(typeof(IOutboxMessageSerializer), providerKey, _serializerType);
-
-            if (isDefaultKey)
-            {
-                services.RemoveAll<IOutboxMessageSerializer>();
-                services.TryAddSingleton(typeof(IOutboxMessageSerializer), _serializerType);
-            }
+            services.AddKeyedSingleton(typeof(IOutboxMessageSerializer), providerKey, _serializerType);
         }
+        else
+        {
+            services.TryAddKeyedSingleton<IOutboxMessageSerializer>(providerKey, static (sp, _) =>
+            {
+                var shared = sp.GetService<IOutboxMessageSerializer>() ?? JsonOutboxMessageSerializer.Instance;
+                // DI tracks disposable factory results under every key. Only the core owns this instance.
+                return shared is IDisposable or IAsyncDisposable ? new BorrowedSerializer(shared) : shared;
+            });
+        }
+    }
 
-        // Registered after the explicit case: TryAddKeyed keeps an explicit serializer above, and a
-        // provider without one follows the container-level registration.
-        services.TryAddKeyedSingleton<IOutboxMessageSerializer>(providerKey, static (sp, _) =>
-            sp.GetService<IOutboxMessageSerializer>() ?? JsonOutboxMessageSerializer.Instance);
+    private sealed class BorrowedSerializer(IOutboxMessageSerializer inner) : IOutboxMessageSerializer
+    {
+        public T? Deserialize<T>(Stream stream) => inner.Deserialize<T>(stream);
+
+        public void Serialize<T>(Stream stream, T value) => inner.Serialize(stream, value);
     }
 
     private void RegisterOutboxSettings()
@@ -408,7 +354,7 @@ internal sealed class PgOutboxConfiguration(
     /// it is still being constructed. Registered only when <c>WithPolling</c> is called, so a container
     /// that never opts in has no such service and the provider keeps the previous behaviour.
     /// </summary>
-    private void RegisterPollingSettings()
+    internal void RegisterPollingSettings()
     {
         services.TryAddKeyedSingleton(providerKey, (sp, _) =>
         {
@@ -433,14 +379,4 @@ internal sealed class PgOutboxConfiguration(
                 sp => sp.GetRequiredKeyedService<PgPollingSettings>(providerKey));
         }
     }
-}
-
-/// <summary>
-/// Records that the outbox provider registered the PostgreSQL data source for a key. The key is
-/// carried as the marker's <see cref="ServiceDescriptor.ServiceKey"/>, so a marker for one scope
-/// does not hide another scope's own data source. Used to tell "this provider already owns the
-/// connection" apart from "another module registered one for the same key".
-/// </summary>
-internal sealed class PgOutboxDataSourceMarker
-{
 }

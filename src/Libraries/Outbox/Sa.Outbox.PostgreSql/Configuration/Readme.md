@@ -27,11 +27,11 @@
 | Schema, table names, fill factors, migration, cleanup | `WithOutboxSettings(...)` (code) or `WithOutboxSettingsFromConfiguration("Sa:Outbox:Pg")` (appsettings) |
 | One group's settings: batch, locks, attempts, intervals | section `Outbox:DeliveryGroups:{group}` or the `AddDelivery` callback |
 | Polling latency for every group | `WithPollingBudget(...)`, `WithPollingProfile(...)`, `WithPollingFromConfiguration(...)` |
-| Tenants | `WithTenants(...)` in `AddSaOutbox` / `AddSaOutboxUsingPostgreSql(configureOutbox: ...)` |
+| Tenants | `WithTenants(...)` in `AddSaOutbox` / `AddSaOutboxUsingPostgreSql(pg, outbox)` |
 | Serializer | `WithMessageSerializer(...)` — in the core (shared) or in the PG provider |
 | Permanent-failure handler | `WithPoisonHandler(...)` |
 | Runtime: pause, live changes | `IOutboxConsumerManager` (`Pause` / `Resume` / `Apply`) |
-| A custom schedule scope | one `scopeKey` in `AddSaOutboxUsingPostgreSql(pg, outbox, scopeKey)` |
+| A custom schedule scope | one `scopeKey` in `AddSaOutboxUsingPostgreSql(scopeKey, pg, outbox)` |
 
 ## Overview
 
@@ -39,72 +39,13 @@
 
 ## Registration flow (DI)
 
-### Entry chain
+### Registration order
 
-```
-services.AddSaOutboxUsingPostgreSql(configure)   // package root: Setup.cs (public)
-  → AddOutboxSqlBuilder(configure)               // SqlBuilder/Setup.cs (internal)
-      → AddPgOutboxSettings(configure)           // Configuration/Setup.cs (internal)
-```
+`AddSaOutboxUsingPostgreSql` collects settings and evaluates `Enabled` before registering services. A disabled provider registers nothing. Register each enabled key once and append settings with `ConfigureSaOutboxPostgreSql` before building the container.
 
-`AddPgOutboxSettings` constructs the configuration object and applies the defaults **before** the user delegate:
+Use `WithConnectionString` for a dedicated connection or `WithDataSource()` to borrow a registered data source. The schema starts with the connection's `Search Path`. Callbacks run in registration order. `WithSchema` sets the schema and `WithTablePrefix("events")` names the task table `events` and derives the other names from it.
 
-```csharp
-var configuration = new PgOutboxConfiguration(services);
-
-configuration.WithOutboxSettings();   // ①
-configuration.WithDataSource();       // ②
-
-configure?.Invoke(configuration);     // ③ user delegate — always runs last
-```
-
-### Serializer fallback
-
-Serialization is a core concern: `AddSaOutbox` registers
-`Sa.Outbox.Serialization.JsonOutboxMessageSerializer` via `TryAddSingleton`, and the provider resolves
-`Sa.Outbox.Serialization.IOutboxMessageSerializer` from DI. After the user delegate,
-`AddPgOutboxSettings` adds a compatibility bridge: when a serializer was registered under the legacy
-provider-specific `Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer` type and no core
-serializer exists, the core service resolves that instance; otherwise it falls back to the JSON
-serializer. A serializer registered earlier in your code (or by another provider) also wins over the
-fallback.
-
-### ① Outbox settings
-
-`WithOutboxSettings(configure)`:
-
-1. If a delegate is passed, it is registered as a singleton of `Action<IServiceProvider, PgOutboxSettings>`.
-2. `RegisterOutboxSettings()` registers the singleton `PgOutboxSettings` via a **factory** (the object is built lazily on first resolution, once per container):
-   - `new PgOutboxSettings()` — all four sub-settings start as `new()`.
-   - **Schema auto-inheritance**: the factory resolves `IPgDataSource` and reads `GetSearchPath()` (the Npgsql `Search Path` key of the connection string, or `"public"` if absent/unparseable). If the value is non-empty and non-whitespace, it is applied as `settings.TableSettings.WithSchema(...)`. This runs **before** the user delegates, so a user `WithSchema("x")` always wins over the connection's search path.
-   - **All** registered `Action<IServiceProvider, PgOutboxSettings>` delegates are then invoked on this single instance, in registration order. The last write wins per property.
-3. `RegisterComponentSettings()` registers four more singletons as **projections** of `PgOutboxSettings`:
-
-   | Registered type | Projects |
-   |---|---|
-   | `PgOutboxTableSettings` | `PgOutboxSettings.TableSettings` |
-   | `PgOutboxMigrationSettings` | `PgOutboxSettings.MigrationSettings` |
-   | `PgOutboxCleanupSettings` | `PgOutboxSettings.CleanupSettings` |
-   | `PgOutboxConsumeSettings` | `PgOutboxSettings.ConsumeSettings` |
-
-   All use `TryAddSingleton`, so any injected `PgOutboxMigrationSettings` is the exact same object instance as `PgOutboxSettings.MigrationSettings`.
-
-### ② Data source
-
-`WithDataSource(configure)` delegates to `AddSaPostgreSqlDataSource(configure)` from `Sa.Data.PostgreSql`, which registers the data source on the standard `Microsoft.Extensions.Options` pipeline:
-
-- The configuration surface is the flat options type `PgDataSourceOptions` — its single property is `ConnectionString`; pooling, timeout, and search path live inside the string itself.
-- The bare call in step ② (no callback) is idempotent: `AddOptions<T>` registers its infrastructure via `TryAdd`, and the normaliser / validator / factory registrations are deduplicated via `TryAddEnumerable`, so a repeated bare call adds nothing. The step ③ `WithDataSource(configure)` call is the first *configuring* call — it is the one that adds the `Configure` callbacks / section binding — and it runs last, so it has the last word on the options value.
-- `IPgDataSource` is registered as a singleton; its factory reads `IOptions<PgDataSourceOptions>.Value` (which runs the validators) at first resolve: a non-empty `ConnectionString` builds an owned `NpgsqlDataSource`; an empty string falls back to an `NpgsqlDataSource` registered in DI (sharing its connection pool — the wrapper does not dispose it); neither available → `OptionsValidationException`.
-- The `Search Path` key of the connection string (or `"public"` when absent or unparseable) is the source for the schema auto-inheritance in step ①.
-
-### ③ User delegate
-
-Your `configure` delegate runs **last** (after all defaults). Its three public methods:
-
-- `WithMessageSerializer(...)` — removes every existing core `Sa.Outbox.Serialization.IOutboxMessageSerializer` registration (`RemoveAll`) and adds exactly one new one (`TryAddSingleton`), so it always wins over the core JSON fallback. The legacy provider-specific interface is accepted as a subtype, so an existing implementation keeps working.
-- `WithOutboxSettings(userAction)` — appends your delegate to the registered list of `Action<IServiceProvider, PgOutboxSettings>`; it will run after any previously registered delegate.
-- `WithDataSource(configure)` — delegates to `AddSaPostgreSqlDataSource(configure)`. The step ② call is bare, so this is the first *configuring* call: its `Configure` callbacks / section binding (`Options(...)` / `FromConfiguration(...)` in the same delegate) are what actually shape `PgDataSourceOptions`. A second configuring call on the same service collection (e.g. a direct `services.AddSaPostgreSqlDataSource(configure)` earlier in your code) throws `InvalidOperationException`, because both `Configure` callbacks would otherwise stack onto the same unnamed options instance and the settings would silently merge.
+Storage and polling settings are built and validated separately per key. See the [registration guide](../Setup/Readme.md) for examples.
 
 ### Where the values are actually consumed
 
@@ -125,7 +66,7 @@ The public fluent surface received as the `configure` argument of `AddSaOutboxUs
 |---|---|
 | `WithMessageSerializer(Func<IServiceProvider, IOutboxMessageSerializer>)` | Replace the serializer with a factory resolved from DI |
 | `WithMessageSerializer<TService>(TService instance)` | Replace the serializer with a pre-created instance |
-| `WithMessageSerializer<TService>()` | Register a serializer type with a parameterless constructor |
+| `WithMessageSerializer<TService>()` | Register a serializer type with DI-resolvable dependencies |
 | `WithOutboxSettings(Action<IServiceProvider, PgOutboxSettings>?)` | Register a delegate that customizes `PgOutboxSettings` (table / migration / cleanup / consume) |
 | `WithOutboxSettingsFromConfiguration(string)` *(extension)* | Bind the scalar part of `PgOutboxSettings` from an `IConfiguration` section (see `PgOutboxOptions`) |
 | `WithPolling(Action<IServiceProvider, PgPollingSettings>?)` | Register polling defaults for every group (see `PgPollingSettings`); without this call the service is not registered at all |
@@ -137,21 +78,15 @@ All methods return the same `IPgOutboxConfiguration` for chaining.
 
 ### `WithMessageSerializer` — three overloads
 
-Each overload first removes all existing core `IOutboxMessageSerializer` registrations (`RemoveAll`) and then adds exactly one, so any overload always replaces the core JSON fallback. The serializer is the shared core service: a serializer set here is also used by another provider in the same container.
-
-| Overload | DI registration | When to use |
-|---|---|---|
-| `Func<IServiceProvider, IOutboxMessageSerializer>` | `TryAddSingleton` with a factory | The serializer depends on DI — e.g. reads options from `IConfiguration`, or obtains a source-generated `JsonSerializerContext` from the container |
-| `TService instance` (`TService : class, IOutboxMessageSerializer`) | `TryAddSingleton` with the instance | You already have a pre-built serializer (custom options, injected dependencies in the constructor); it is used directly, never resolved from DI |
-| `TService` (`TService : class, IOutboxMessageSerializer`) | `TryAddSingleton<IOutboxMessageSerializer, TService>` | Simple stateless serializer with a parameterless constructor. The XML doc calls this "transient", but the code registers a **singleton** — the same instance is reused for the container's lifetime |
+A PostgreSQL serializer applies only to its key, including `OutboxScope.DefaultKey`. Providers without an override use the shared core serializer, which defaults to `JsonOutboxMessageSerializer`. A factory should create a fresh instance. DI disposes the singleton created by a factory or type registration. The caller owns a supplied instance.
 
 ### `WithOutboxSettings`
 
-Takes an optional `Action<IServiceProvider, PgOutboxSettings>`. When the delegate is non-null it is stored as a singleton and later applied inside the `PgOutboxSettings` factory (see Registration flow ①). The `IServiceProvider` parameter is available if you need to read other registered services while configuring (e.g. `IConfiguration`).
+Takes an optional `Action<IServiceProvider, PgOutboxSettings>`. When the delegate is non-null it is stored as a singleton and later applied inside the `PgOutboxSettings` factory (see Registration order). The `IServiceProvider` parameter is available if you need to read other registered services while configuring (e.g. `IConfiguration`).
 
 ### `WithDataSource`
 
-Takes an optional `Action<IDataSourceBuilder>` callback and delegates it to `AddSaPostgreSqlDataSource(...)` from `Sa.Data.PostgreSql` — the section comes via `FromConfiguration(...)`, the options pipeline via `Options(...)`; its [readme](../../../Data/Sa.Data.PostgreSql/Readme.md) covers the full pipeline (normalisation, validation, `ValidateOnStart()`). The only option is `ConnectionString`; pooling and other Npgsql options are configured inside the string itself (e.g. `Minimum Pool Size`, `Maximum Pool Size`, `Search Path`, `Timeout`). `Search Path` additionally drives the automatic schema inheritance of the outbox tables (step ①); an empty string reuses an `NpgsqlDataSource` registered in DI instead of opening a second pool.
+Takes an optional `Action<IDataSourceBuilder>` callback and delegates it to `AddSaPostgreSqlDataSource(...)` from `Sa.Data.PostgreSql` — the section comes via `FromConfiguration(...)`, the options pipeline via `Options(...)`; its [readme](../../../Data/Sa.Data.PostgreSql/Readme.md) covers the full pipeline (normalisation, validation, `ValidateOnStart()`). The only option is `ConnectionString`; pooling and other Npgsql options are configured inside the string itself (e.g. `Minimum Pool Size`, `Maximum Pool Size`, `Search Path`, `Timeout`). `Search Path` additionally drives the automatic schema inheritance of the outbox tables; an empty string reuses an `NpgsqlDataSource` registered in DI instead of opening a second pool.
 
 ### `WithPolling` and the presets
 
@@ -744,11 +679,6 @@ Serialization lives in the core (`Sa.Outbox.Serialization`) and is shared by eve
 - `OutboxPayloadCodec` — the pooled-stream byte bridge for providers that store a payload as a
   self-contained array (not used by the PostgreSQL `COPY` path, which streams directly).
 
-This provider resolves the core service and ships no serializer of its own. The
-`Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer` interface is a compatibility subtype of
-the core one: an existing implementation still compiles and still satisfies
-`WithMessageSerializer(...)`, and a direct DI registration under it is bridged to the core service.
-
 When to replace the default: (a) you are publishing with **Native AOT** and want source-generated
 JSON (`[JsonSourceGenerationOptions]` + `JsonSerializerContext`) instead of reflection; (b) you need
 a non-JSON wire format (e.g. ProtoBuf, MessagePack); (c) you need custom options (naming policy,
@@ -826,7 +756,7 @@ services.AddSaOutboxUsingPostgreSql(cfg => cfg
             .WithMinOffset("cg_order_consumer", DateTimeOffset.UtcNow)
             .WithMinOffset("cg_analytics", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     })
-    // removes the default JSON serializer and registers yours
+    // sets this provider’s serializer
     .WithMessageSerializer<OrderMessageSerializer>()
 );
 ```

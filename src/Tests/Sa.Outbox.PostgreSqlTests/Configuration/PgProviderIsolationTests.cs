@@ -54,17 +54,17 @@ public class PgProviderIsolationTests
         // contacted because the data source opens connections lazily.
         services
             .AddSaOutboxUsingPostgreSql(
+                "snap-a",
                 ConfigureProvider,
                 outbox => outbox
                     .WithMetadata((_, metadata) => metadata.AddMetadata<Message>("part", m => m.PayloadId))
-                    .WithDeliveries(deliveries => deliveries.AddDelivery<ConsumerA, Message>("shared")),
-                "snap-a")
+                    .WithDeliveries(deliveries => deliveries.AddDelivery<ConsumerA, Message>("shared")))
             .AddSaOutboxUsingPostgreSql(
+                "snap-b",
                 ConfigureProvider,
                 outbox => outbox
                     .WithMetadata((_, metadata) => metadata.AddMetadata<Message>("part", m => m.PayloadId))
-                    .WithDeliveries(deliveries => deliveries.AddDelivery<ConsumerB, Message>("shared")),
-                "snap-b");
+                    .WithDeliveries(deliveries => deliveries.AddDelivery<ConsumerB, Message>("shared")));
 
         return services;
     }

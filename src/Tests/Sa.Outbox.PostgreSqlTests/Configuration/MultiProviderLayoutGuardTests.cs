@@ -26,16 +26,14 @@ public class MultiProviderLayoutGuardTests
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
 
         services.AddSaOutboxUsingPostgreSql(
-            Configure(a.ConnectionString, a.Schema),
-            configureOutbox: null,
-            a.Key);
+            a.Key,
+            Configure(a.ConnectionString, a.Schema));
 
         if (b is { } other)
         {
             services.AddSaOutboxUsingPostgreSql(
-                Configure(other.ConnectionString, other.Schema),
-                configureOutbox: null,
-                other.Key);
+                other.Key,
+                Configure(other.ConnectionString, other.Schema));
         }
 
         return services.BuildServiceProvider();

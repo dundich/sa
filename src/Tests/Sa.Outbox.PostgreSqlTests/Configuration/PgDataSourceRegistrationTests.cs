@@ -19,11 +19,10 @@ public class PgDataSourceRegistrationTests
     {
         var services = new ServiceCollection();
 
-        services.AddSaOutboxUsingPostgreSql(Configure, scopeKey: "dup");
-        services.AddSaOutboxUsingPostgreSql(Configure, scopeKey: "dup");
+        services.AddSaOutboxUsingPostgreSql("dup", Configure);
+        Assert.Throws<InvalidOperationException>(() => services.AddSaOutboxUsingPostgreSql("dup", Configure));
 
         Assert.Single(services, d => d.ServiceType == typeof(IPgDataSource) && d.IsKeyedService);
-        Assert.Single(services, d => d.ServiceType == typeof(PgOutboxDataSourceMarker));
 
         static void Configure(IPgOutboxConfiguration pg)
             => pg.WithDataSource(ds => ds.Options(options => options.Configure(
@@ -38,10 +37,9 @@ public class PgDataSourceRegistrationTests
         // E.g. an application repository or another keyed module configured the shared key first.
         services.AddSaPostgreSqlDataSource("shared");
 
-        services.AddSaOutboxUsingPostgreSql(cfg => cfg.WithDataSource(), scopeKey: "shared");
+        services.AddSaOutboxUsingPostgreSql("shared", cfg => cfg.WithDataSource());
 
         Assert.Single(services, d => d.ServiceType == typeof(IPgDataSource) && d.IsKeyedService);
-        Assert.DoesNotContain(services, d => d.ServiceType == typeof(PgOutboxDataSourceMarker));
     }
 
     [Fact]
@@ -55,9 +53,9 @@ public class PgDataSourceRegistrationTests
         services.AddSaPostgreSqlDataSource("shared");
 
         services.AddSaOutboxUsingPostgreSql(
+            "shared",
             cfg => cfg.WithDataSource(ds => ds.Options(options => options.Configure(
-                o => o.ConnectionString = "Host=outbox-db"))),
-            scopeKey: "shared");
+                o => o.ConnectionString = "Host=outbox-db"))));
 
         using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -79,8 +77,8 @@ public class PgDataSourceRegistrationTests
         // Two configuring calls for one key would stack two Configure callbacks; the data source
         // guard reports it instead of the outbox silently keeping the other connection.
         Assert.Throws<InvalidOperationException>(() => services.AddSaOutboxUsingPostgreSql(
+            "shared",
             cfg => cfg.WithDataSource(ds => ds.Options(options => options.Configure(
-                o => o.ConnectionString = "Host=outbox-db"))),
-            scopeKey: "shared"));
+                o => o.ConnectionString = "Host=outbox-db")))));
     }
 }

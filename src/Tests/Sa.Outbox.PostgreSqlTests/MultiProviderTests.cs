@@ -59,20 +59,20 @@ public class MultiProviderTests(MultiProviderTests.Fixture fixture)
         {
             Services
                 .AddSaOutboxUsingPostgreSql(
+                    ProviderA,
                     ConfigureProvider(SchemaA),
                     outbox => outbox
                         .WithTenants((_, tenants) => tenants.WithTenantIds(1))
                         .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>("mp", m => m.PayloadId))
                         .WithDeliveries(deliveries => deliveries
-                            .AddDelivery<ConsumerA, TestMessage>("mp_a_group")),
-                    ProviderA)
+                            .AddDelivery<ConsumerA, TestMessage>("mp_a_group")))
                 .AddSaOutboxUsingPostgreSql(
+                    ProviderB,
                     ConfigureProvider(SchemaB),
                     outbox => outbox
                         .WithTenants((_, tenants) => tenants.WithTenantIds(2, 3))
                         .WithDeliveries(deliveries => deliveries
-                            .AddDelivery<ConsumerB, TestMessage>("mp_b_group")),
-                    ProviderB);
+                            .AddDelivery<ConsumerB, TestMessage>("mp_b_group")));
         }
 
         private Action<IPgOutboxConfiguration> ConfigureProvider(string schema)

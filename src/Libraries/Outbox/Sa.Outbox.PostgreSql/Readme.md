@@ -79,49 +79,42 @@ using Sa.Outbox;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.Publication;
-using Sa.Outbox.Serialization;
+using Sa.Outbox.PostgreSql.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 IHost host = Host.CreateDefaultBuilder()
     .ConfigureServices(services => services
-        // ① Register outbox core + tenants + consumers
-        .AddSaOutbox(builder => builder
-            .WithTenants((_, t) => t.WithTenantIds(1, 2, 3))
-            .WithDeliveries(b => b
-                .AddDeliveryScoped<OrderConsumer, OrderCreated>((_, s) =>
-                {
-                    s
-                        .WithInterval(TimeSpan.FromSeconds(5))
-                        .StartImmediately()
-                        .WithMaxBatchSize(16)
-                        .WithMaxDeliveryAttempts(3)
-                        .WithLockDuration(TimeSpan.FromSeconds(10))
-                        .WithLookbackInterval(TimeSpan.FromDays(7));
-                })
-            )
-        )
-        // ② Wire up PostgreSQL
-        .AddSaOutboxUsingPostgreSql(cfg => cfg
-            .WithDataSource(ds => ds
-                .Options(ob => ob.Configure(o => o.ConnectionString =
-                    "Host=localhost;Database=outbox_db;Username=postgres;Password=postgres")))
-            .WithOutboxSettings((_, settings) =>
-            {
-                settings.TableSettings.WithSchema("outbox");
-                settings.CleanupSettings.WithRetentionPeriod(TimeSpan.FromDays(30));
-            })
-            .WithMessageSerializer(JsonOutboxMessageSerializer.Instance) // the core default; replace with yours
-        )
+        .AddSaOutboxUsingPostgreSql(
+            pg => pg
+                .WithConnectionString("Host=localhost;Database=outbox_db;Username=postgres")
+                .WithSchema("outbox")
+                .WithOutboxSettings((_, settings) =>
+                    settings.CleanupSettings.WithRetentionPeriod(TimeSpan.FromDays(30))),
+            builder => builder
+                .WithTenants((_, t) => t.WithTenantIds(1, 2, 3))
+                .WithDeliveries(b => b
+                    .AddDeliveryScoped<OrderConsumer, OrderCreated>((_, s) =>
+                    {
+                        s
+                            .WithInterval(TimeSpan.FromSeconds(5))
+                            .StartImmediately()
+                            .WithMaxBatchSize(16)
+                            .WithMaxDeliveryAttempts(3)
+                            .WithLockDuration(TimeSpan.FromSeconds(10))
+                            .WithLookbackInterval(TimeSpan.FromDays(7));
+                    })
+                ))
     )
 .Build();
 
-// ③ Publish a message
+// Publish a message
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
 await publisher.Publish([
     new OrderCreated("order-42", "Premium Widget"),
     new OrderCreated("order-43", "Standard Gadget")
 ], tenantId: 1);
 
-// ④ Run (consumers will pick up messages automatically)
+// Run (consumers will pick up messages automatically)
 await host.RunAsync();
 
 
@@ -131,7 +124,7 @@ public sealed record OrderCreated(string PayloadId, string ProductName);
 
 public sealed class OrderConsumer : IConsumer<OrderCreated>
 {
-    public async ValueTask Consume(
+    public ValueTask ConsumeAsync(
         OutboxConsumerSettings settings,
         OutboxMessageFilter filter,
         ReadOnlyMemory<IOutboxContextOperations<OrderCreated>> messages,
@@ -142,6 +135,8 @@ public sealed class OrderConsumer : IConsumer<OrderCreated>
             Console.WriteLine($"[{filter.ConsumerGroupId}] {msg.Payload.ProductName}");
             msg.Ok();   // ← mark success
         }
+
+        return ValueTask.CompletedTask;
     }
 }
 ```
@@ -167,7 +162,7 @@ using Sa.Data.PostgreSql;                 // IPgDataSource / PgTransaction
 
 // Open the transaction through the base PostgreSQL data source:
 IPgDataSource dataSource = services.GetRequiredService<IPgDataSource>();
-await using PgTransaction sqlTx = await dataSource.BeginTransaction(ct);
+await using PgTransaction sqlTx = await dataSource.BeginTransactionAsync(ct);
 
 // Outbox rows go into the caller's transaction:
 await publisher.PublishInTransaction(events, tenantId: 1, sqlTx.Transaction, ct);
@@ -533,6 +528,12 @@ Two operational notes:
 
 | Before | After |
 |---|---|
+| Named provider with a trailing key | Move the key first in `AddSaOutboxUsingPostgreSql("orders", pg, outbox)`. Omit it for the default provider. Recompile the application. |
+| Registering one key twice | A second enabled registration throws `InvalidOperationException`. Append settings with `ConfigureSaOutboxPostgreSql`. |
+| `Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer` | Implement `Sa.Outbox.Serialization.IOutboxMessageSerializer`. For a shared serializer use `AddSaOutbox(b => b.WithMessageSerializer<MySerializer>())`. |
+| Resolving a PostgreSQL serializer without a key | Use `sp.GetRequiredKeyedService<IOutboxMessageSerializer>(OutboxScope.DefaultKey)` or the named provider key. Check how other providers read existing payloads if they inherited the default provider's codec. |
+| `PgOutboxPublishExtensions.Publish` and `PublishSingle` | Import `Sa.Outbox.PostgreSql.Publication` and call `PublishInTransaction` or `PublishSingleInTransaction` with an `NpgsqlTransaction`. |
+| `Commands.ErrorInfo`, `Services.LoadGroupResult`, `SqlBuilder.Setup` | These types are internal. Use `IPgOutboxMessageTracker` to read statuses. |
 | `Sa.Outbox.PostgreSql.IdGen.IOutboxIdGenerator` | moved to `Sa.Outbox.IdGen.IOutboxIdGenerator`; update the `using` and the DI registration (the interface signature is unchanged) |
 | a provider failure from `Publish` surfaced as its own exception (`PostgresException`, the database guard's `InvalidOperationException`) | wrapped in `Sa.Outbox.Exceptions.OutboxPublishException`; the original is `InnerException`, and `Sent`/`Items` describe the failing chunk |
 

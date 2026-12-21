@@ -12,3 +12,48 @@ Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.CreateRe
 Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.CreateRentIndex.set -> void
 Sa.Outbox.PostgreSql.Configuration.PgOutboxTableOptions.CreateRentIndex.get -> bool?
 Sa.Outbox.PostgreSql.Configuration.PgOutboxTableOptions.CreateRentIndex.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.PgOutboxPublishExtensions
+*REMOVED*Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo.ErrorInfo() -> void
+*REMOVED*~override Sa.Outbox.PostgreSql.Commands.ErrorInfo.ToString() -> string
+*REMOVED*static Sa.Outbox.PostgreSql.Commands.ErrorInfo.operator !=(Sa.Outbox.PostgreSql.Commands.ErrorInfo left, Sa.Outbox.PostgreSql.Commands.ErrorInfo right) -> bool
+*REMOVED*static Sa.Outbox.PostgreSql.Commands.ErrorInfo.operator ==(Sa.Outbox.PostgreSql.Commands.ErrorInfo left, Sa.Outbox.PostgreSql.Commands.ErrorInfo right) -> bool
+*REMOVED*override Sa.Outbox.PostgreSql.Commands.ErrorInfo.GetHashCode() -> int
+*REMOVED*~override Sa.Outbox.PostgreSql.Commands.ErrorInfo.Equals(object obj) -> bool
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo.Equals(Sa.Outbox.PostgreSql.Commands.ErrorInfo other) -> bool
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult
+*REMOVED*override Sa.Outbox.PostgreSql.Services.LoadGroupResult.ToString() -> string!
+*REMOVED*static Sa.Outbox.PostgreSql.Services.LoadGroupResult.operator !=(Sa.Outbox.PostgreSql.Services.LoadGroupResult? left, Sa.Outbox.PostgreSql.Services.LoadGroupResult? right) -> bool
+*REMOVED*static Sa.Outbox.PostgreSql.Services.LoadGroupResult.operator ==(Sa.Outbox.PostgreSql.Services.LoadGroupResult? left, Sa.Outbox.PostgreSql.Services.LoadGroupResult? right) -> bool
+*REMOVED*override Sa.Outbox.PostgreSql.Services.LoadGroupResult.GetHashCode() -> int
+*REMOVED*override Sa.Outbox.PostgreSql.Services.LoadGroupResult.Equals(object? obj) -> bool
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult.Equals(Sa.Outbox.PostgreSql.Services.LoadGroupResult? other) -> bool
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult.<Clone>$() -> Sa.Outbox.PostgreSql.Services.LoadGroupResult!
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult.LoadGroupResult() -> void
+*REMOVED*Sa.Outbox.PostgreSql.SqlBuilder.Setup
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo.ErrorId.get -> long
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo.ErrorId.init -> void
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo.TypeName.init -> void
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo.TypeName.get -> string!
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo.CreatedAt.get -> System.DateTimeOffset
+*REMOVED*Sa.Outbox.PostgreSql.Commands.ErrorInfo.CreatedAt.init -> void
+*REMOVED*static Sa.Outbox.PostgreSql.PgOutboxPublishExtensions.Publish<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, int tenantId, Npgsql.NpgsqlTransaction! transaction, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*static Sa.Outbox.PostgreSql.PgOutboxPublishExtensions.PublishSingle<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, TMessage message, int tenantId, Npgsql.NpgsqlTransaction! transaction, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult.CopiedRows.get -> int
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult.NewOffset.get -> long
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult.NewOffset.init -> void
+*REMOVED*static Sa.Outbox.PostgreSql.Services.LoadGroupResult.Empty.get -> Sa.Outbox.PostgreSql.Services.LoadGroupResult!
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult.IsEmpty() -> bool
+*REMOVED*Sa.Outbox.PostgreSql.Services.LoadGroupResult.CopiedRows.init -> void
+static Sa.Outbox.PostgreSql.Setup.ConfigureSaOutboxPostgreSql(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, Sa.Outbox.PostgreSql.Configuration.PgOutboxSettings!>? configure = null, System.Action<System.IServiceProvider!, Sa.Outbox.PostgreSql.Configuration.PgPollingSettings!>? configurePolling = null, string! scopeKey = "outbox") -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxConfigurationExtensions
+static Sa.Outbox.PostgreSql.Configuration.PgOutboxConfigurationExtensions.WithConnectionString(this Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration! configuration, string! connectionString) -> Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!
+static Sa.Outbox.PostgreSql.Configuration.PgOutboxConfigurationExtensions.WithSchema(this Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration! configuration, string! schemaName) -> Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!
+static Sa.Outbox.PostgreSql.Configuration.PgOutboxConfigurationExtensions.WithTablePrefix(this Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration! configuration, string! prefix) -> Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!
+*REMOVED*static Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!>? configure, System.Action<Sa.Outbox.IOutboxBuilder!>? configureOutbox, string! scopeKey = "outbox") -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+*REMOVED*static Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!>? configure = null, string! scopeKey = "outbox") -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!>? configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!>? configure, System.Action<Sa.Outbox.IOutboxBuilder!>? configureOutbox) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! scopeKey, System.Action<Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!>? configure = null, System.Action<Sa.Outbox.IOutboxBuilder!>? configureOutbox = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

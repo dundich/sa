@@ -2,7 +2,7 @@ namespace Sa.Outbox.PostgreSql.Services;
 
 
 /// <summary>Outcome of one task-queue load for a consumer group.</summary>
-public sealed record LoadGroupResult
+internal sealed record LoadGroupResult
 {
     /// <summary>Rows copied into the queue by the load.</summary>
     public int CopiedRows { get; init; }

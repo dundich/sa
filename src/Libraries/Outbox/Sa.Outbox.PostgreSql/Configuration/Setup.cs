@@ -16,14 +16,10 @@ internal static class Setup
     {
         var configuration = new PgOutboxConfiguration(services, providerKey);
 
-        // Built-ins first, the user callback last (it overrides them). The serializer bridge is
-        // recorded here and applied by Commit after the user's serializer, preserving the order.
         configuration.WithOutboxSettings();
         configuration.WithDataSource();
 
         configure?.Invoke(configuration);
-
-        configuration.WithSerializerCompatibilityBridge();
 
         return configuration;
     }

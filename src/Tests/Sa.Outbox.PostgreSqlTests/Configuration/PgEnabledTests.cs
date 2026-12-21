@@ -67,12 +67,12 @@ public class PgEnabledTests
         var services = new ServiceCollection();
 
         services.AddSaOutboxUsingPostgreSql(
-            cfg => cfg.WithEnabled(false),
-            scopeKey: "pg-disabled");
+            "pg-disabled",
+            cfg => cfg.WithEnabled(false));
 
         services.AddSaOutboxUsingPostgreSql(
-            cfg => cfg.WithDataSource(),
-            scopeKey: "pg-enabled");
+            "pg-enabled",
+            cfg => cfg.WithDataSource());
 
         using ServiceProvider provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true });

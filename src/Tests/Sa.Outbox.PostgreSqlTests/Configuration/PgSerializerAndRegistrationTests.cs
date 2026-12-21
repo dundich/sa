@@ -1,9 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
-using Sa.Data.PostgreSql;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Sa.Outbox;
+using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
-using Sa.Outbox.PostgreSql.Services.Plug;
 using Sa.Outbox.Serialization;
 
 namespace Sa.Outbox.PostgreSqlTests.Configuration;
@@ -11,7 +12,7 @@ namespace Sa.Outbox.PostgreSqlTests.Configuration;
 /// <summary>
 /// Provider-level registration rules: the serializer is keyed by the provider key (a second provider
 /// never overwrites it, and one without an explicit serializer follows the container-level one), and
-/// registering the same key twice is idempotent.
+/// duplicate keys fail before any settings are changed.
 /// </summary>
 public class PgSerializerAndRegistrationTests
 {
@@ -30,12 +31,12 @@ public class PgSerializerAndRegistrationTests
         var services = new ServiceCollection();
 
         services.AddSaOutboxUsingPostgreSql(
-            cfg => cfg.WithDataSource().WithMessageSerializer(explicitSerializer),
-            scopeKey: "pg-a");
+            "pg-a",
+            cfg => cfg.WithDataSource().WithMessageSerializer(explicitSerializer));
 
         services.AddSaOutboxUsingPostgreSql(
-            cfg => cfg.WithDataSource(),
-            scopeKey: "pg-b");
+            "pg-b",
+            cfg => cfg.WithDataSource());
 
         using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -48,7 +49,7 @@ public class PgSerializerAndRegistrationTests
     }
 
     [Fact]
-    public void Serializer_OnDefaultKey_StaysAvailableUnkeyed()
+    public void Serializer_OnDefaultKey_IsProviderLocal()
     {
         var serializer = new MarkerSerializer(JsonOutboxMessageSerializer.Instance);
         var services = new ServiceCollection();
@@ -61,43 +62,68 @@ public class PgSerializerAndRegistrationTests
             serializer,
             provider.GetRequiredKeyedService<IOutboxMessageSerializer>(OutboxScope.DefaultKey));
 
-        // Backward compatibility: the classic single-provider surface resolves it without a key.
-        Assert.Same(serializer, provider.GetRequiredService<IOutboxMessageSerializer>());
+        Assert.Same(JsonOutboxMessageSerializer.Instance, provider.GetRequiredService<IOutboxMessageSerializer>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RegistrationOrder_PreservesDefaultOptionsAndIsolatesSerializers(bool defaultFirst)
+    {
+        var services = new ServiceCollection();
+        var serializer = new MarkerSerializer(JsonOutboxMessageSerializer.Instance);
+        void AddDefault() => services.AddSaOutboxUsingPostgreSql(pg => pg.WithMessageSerializer(serializer));
+
+        if (defaultFirst) AddDefault();
+        services.AddSaOutboxUsingPostgreSql("named", pg => pg.WithSchema("other"));
+        if (!defaultFirst) AddDefault();
+
+        using var provider = services.BuildServiceProvider();
+        Assert.Same(provider.GetRequiredKeyedService<IDeliveryGroupOptionsProvider>(OutboxScope.DefaultKey),
+            provider.GetRequiredService<IDeliveryGroupOptionsProvider>());
+        Assert.NotSame(provider.GetRequiredKeyedService<IDeliveryGroupOptionsProvider>("named"),
+            provider.GetRequiredService<IDeliveryGroupOptionsProvider>());
+        Assert.Same(serializer, provider.GetRequiredKeyedService<IOutboxMessageSerializer>(OutboxScope.DefaultKey));
+        Assert.Same(JsonOutboxMessageSerializer.Instance, provider.GetRequiredKeyedService<IOutboxMessageSerializer>("named"));
+    }
+
+    [Theory]
+    [InlineData("outbox")]
+    [InlineData("named")]
+    public void DuplicateRegistration_ThrowsBeforeMutatingServices(string key)
+    {
+        var services = new ServiceCollection();
+        services.AddSaOutboxUsingPostgreSql(key, pg => pg.WithSchema("one"));
+        var before = services.ToArray();
+        services.AddSaOutboxUsingPostgreSql(key, pg => pg.WithEnabled(false));
+        Assert.Throws<InvalidOperationException>(() =>
+            services.AddSaOutboxUsingPostgreSql(key, pg => pg.WithSchema("two")));
+        Assert.Equal(before, services.ToArray());
     }
 
     [Fact]
-    public void SameKeyRegisteredTwice_IsIdempotent()
+    public void Configure_AppendsSettingsAndCanEnablePolling()
     {
         var services = new ServiceCollection();
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        Assert.Throws<InvalidOperationException>(() =>
+            services.ConfigureSaOutboxPostgreSql((_, _) => { }, scopeKey: "missing"));
 
-        services.AddSaOutboxUsingPostgreSql(Configure, scopeKey: "dup");
-        services.AddSaOutboxUsingPostgreSql(Configure, scopeKey: "dup");
+        services.AddSaOutboxUsingPostgreSql("orders", pg => pg
+            .WithConnectionString("Host=localhost;Database=orders")
+            .WithSchema("initial")
+            .WithTablePrefix("events"));
+        services.ConfigureSaOutboxPostgreSql((_, settings) =>
+        {
+            Assert.Equal("initial", settings.TableSettings.DatabaseSchemaName);
+            settings.TableSettings.WithSchema("final");
+        }, (_, polling) => polling.WithPerTenantParallelism(2), "orders");
 
-        // One layout marker (the guard must not compare the provider with itself) and one data source.
-        Assert.Single(services, d => d.ServiceType == typeof(PgProviderLayout));
-        Assert.Single(services, d => d.ServiceType == typeof(IPgDataSource) && d.IsKeyedService);
-
-        static void Configure(IPgOutboxConfiguration pg)
-            => pg.WithDataSource(ds => ds.Options(options => options.Configure(
-                o => o.ConnectionString = "Host=localhost;Database=outbox")));
-    }
-
-    [Fact]
-    public void SameKeyRegisteredTwice_RecordsTheSettingsCallbacksOnce()
-    {
-        var services = new ServiceCollection();
-
-        services.AddSaOutboxUsingPostgreSql(Settings, scopeKey: "dup-settings");
-        services.AddSaOutboxUsingPostgreSql(Settings, scopeKey: "dup-settings");
-
-        // The settings factory applies every action of the key, so a repeated registration replaces
-        // the callbacks it recorded earlier instead of making them run once per registration.
-        Assert.Single(
-            services,
-            d => d.ServiceType == typeof(Action<IServiceProvider, PgOutboxSettings>)
-                && Equals(d.ServiceKey, "dup-settings"));
-
-        static void Settings(IPgOutboxConfiguration pg)
-            => pg.WithOutboxSettings((_, settings) => settings.TableSettings.DatabaseSchemaName = "dup");
+        using var provider = services.BuildServiceProvider();
+        var tables = provider.GetRequiredKeyedService<PgOutboxTableSettings>("orders");
+        Assert.Equal("final", tables.DatabaseSchemaName);
+        Assert.Equal("events", tables.TaskQueue.TableName);
+        Assert.Equal("events" + PgOutboxTableSettings.MessageTable.Suffix, tables.Message.TableName);
+        Assert.Equal(2, provider.GetRequiredKeyedService<PgPollingSettings>("orders").PerTenantMaxDegreeOfParallelism);
     }
 }

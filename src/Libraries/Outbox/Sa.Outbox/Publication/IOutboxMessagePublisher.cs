@@ -40,7 +40,7 @@ public interface IOutboxMessagePublisher
     /// <param name="context">
     /// An opaque provider-specific context. <c>null</c> for the default (auto-commit) behavior.
     /// Out of the box only the PostgreSQL provider interprets it
-    /// (see <c>PgOutboxPublishExtensions</c>); a provider that does not support contexts throws
+    /// (see <c>PgOutboxPublisherExtensions.PublishInTransaction</c>); a provider that does not support contexts throws
     /// <see cref="NotSupportedException"/> when one is supplied.
     /// </param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>

@@ -80,13 +80,13 @@ public class MixedProvidersTests(MixedProvidersTests.Fixture fixture)
         {
             Services
                 .AddSaOutboxUsingPostgreSql(
+                    PgKey,
                     ConfigurePostgres,
                     outbox => outbox
                         .WithTenants((_, tenants) => tenants.WithTenantIds(1))
                         .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>(Part, m => m.PayloadId))
                         .WithDeliveries(deliveries => deliveries
-                            .AddDelivery<PgConsumer, TestMessage>("mixed_pg_group")),
-                    PgKey)
+                            .AddDelivery<PgConsumer, TestMessage>("mixed_pg_group")))
                 .AddSaOutboxUsingRedis(
                     ConfigureRedis,
                     outbox => outbox

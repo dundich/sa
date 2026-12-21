@@ -7,6 +7,7 @@ using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Interceptors;
 using Sa.Outbox.PostgreSql.Partitional;
 using Sa.Outbox.PostgreSql.Services;
+using Sa.Outbox.PostgreSql.Services.Plug;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.TypeResolve;
 
@@ -28,18 +29,19 @@ public static class Setup
     /// <param name="scopeKey">
     /// The dependency-injection scope of the outbox — the key under which its internal
     /// <c>Sa.Partitional.PostgreSql</c> module and its named <c>Sa.Schedule</c> schedule (migration,
-    /// cleanup and delivery jobs) are registered. Defaults to <see cref="OutboxScope.DefaultKey"/>.
+    /// cleanup and delivery jobs) are registered. Use <see cref="OutboxScope.DefaultKey"/> for the default provider.
     /// Pass it once here; the core is registered by this method, so no separate <c>AddSaOutbox</c>
     /// call is needed.
     /// </param>
     /// <returns>The updated <see cref="IServiceCollection"/>.</returns>
+    /// <exception cref="InvalidOperationException">The provider key is already registered.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="scopeKey"/> is null, empty,
     /// whitespace, or <see cref="Sa.Schedule.Setup.DefaultName"/>.</exception>
     public static IServiceCollection AddSaOutboxUsingPostgreSql(
         this IServiceCollection services,
-        Action<IPgOutboxConfiguration>? configure,
-        Action<IOutboxBuilder>? configureOutbox,
-        string scopeKey = OutboxScope.DefaultKey)
+        string scopeKey,
+        Action<IPgOutboxConfiguration>? configure = null,
+        Action<IOutboxBuilder>? configureOutbox = null)
     {
         OutboxScope.EnsureValid(scopeKey);
 
@@ -48,6 +50,12 @@ public static class Setup
         // A disabled provider registers nothing: no settings, no keyed data source (whose
         // ValidateOnStart would fail on an empty connection string), no groups, no schedule.
         if (!pg.Enabled) return services;
+
+        if (IsRegistered(services, scopeKey))
+        {
+            throw new InvalidOperationException(
+                $"PostgreSQL outbox '{scopeKey}' is already registered. Use ConfigureSaOutboxPostgreSql to append settings.");
+        }
 
         pg.Commit();
 
@@ -68,18 +76,25 @@ public static class Setup
         // AddDelivery/AddDeliveryScoped. Both IConfiguration and PgPollingSettings are resolved as
         // optional services — absent, the corresponding layer is simply not applied.
         // Keyed per provider: polling defaults and the group section convention are provider-local.
-        services
-            .RemoveAll<IDeliveryGroupOptionsProvider>()
-            .AddKeyedSingleton<IDeliveryGroupOptionsProvider>(
-                scopeKey,
-                (sp, _) => new PgOutboxDeliveryOptionsProvider(
-                    sp.GetService<IConfiguration>(),
-                    sp.GetKeyedService<PgPollingSettings>(scopeKey)));
+        services.AddKeyedSingleton<IDeliveryGroupOptionsProvider>(
+            scopeKey,
+            (sp, _) => new PgOutboxDeliveryOptionsProvider(
+                sp.GetService<IConfiguration>(),
+                sp.GetKeyedService<PgPollingSettings>(scopeKey)));
 
         if (string.Equals(scopeKey, OutboxScope.DefaultKey, StringComparison.Ordinal))
         {
-            // Backward compatibility: the classic single-provider API resolves the options provider
-            // without a key.
+            // Replace only the core fallback. Leave application registrations intact.
+            for (int i = services.Count - 1; i >= 0; i--)
+            {
+                var descriptor = services[i];
+                if (!descriptor.IsKeyedService && descriptor.ServiceType == typeof(IDeliveryGroupOptionsProvider)
+                    && descriptor.ImplementationType == typeof(NoopDeliveryGroupOptionsProvider))
+                {
+                    services.RemoveAt(i);
+                }
+            }
+
             services.TryAddSingleton<IDeliveryGroupOptionsProvider>(
                 sp => sp.GetRequiredKeyedService<IDeliveryGroupOptionsProvider>(scopeKey));
         }
@@ -87,22 +102,52 @@ public static class Setup
         return services;
     }
 
-    /// <summary>
-    /// Registers the PostgreSQL-backed Outbox and the provider-agnostic core in one call.
-    /// </summary>
-    /// <remarks>
-    /// Convenience overload: identical to <c>AddSaOutboxUsingPostgreSql(configure, scopeKey)</c>
-    /// followed by <c>AddSaOutbox(configureOutbox, scopeKey)</c>, with the scope key written once.
-    /// </remarks>
-    /// <param name="services">The service collection to add outbox services to.</param>
-    /// <param name="configure">An optional action to configure the PostgreSQL provider.</param>
-    /// <param name="scopeKey">The shared outbox scope key.</param>
-    /// <returns>The updated <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="scopeKey"/> is null, empty,
-    /// whitespace, or <see cref="Sa.Schedule.Setup.DefaultName"/>.</exception>
+    /// <summary>Registers the default PostgreSQL outbox using the shared data source.</summary>
+    public static IServiceCollection AddSaOutboxUsingPostgreSql(this IServiceCollection services)
+        => services.AddSaOutboxUsingPostgreSql(OutboxScope.DefaultKey);
+
+    /// <summary>Registers the default PostgreSQL outbox.</summary>
     public static IServiceCollection AddSaOutboxUsingPostgreSql(
         this IServiceCollection services,
-        Action<IPgOutboxConfiguration>? configure = null,
+        Action<IPgOutboxConfiguration>? configure)
+        => services.AddSaOutboxUsingPostgreSql(OutboxScope.DefaultKey, configure);
+
+    /// <summary>Registers the default PostgreSQL outbox and configures the core in one call.</summary>
+    public static IServiceCollection AddSaOutboxUsingPostgreSql(
+        this IServiceCollection services,
+        Action<IPgOutboxConfiguration>? configure,
+        Action<IOutboxBuilder>? configureOutbox)
+        => services.AddSaOutboxUsingPostgreSql(OutboxScope.DefaultKey, configure, configureOutbox);
+
+    /// <summary>
+    /// Appends storage and polling settings to an existing PostgreSQL outbox in registration order.
+    /// The original connection, serializer and consumers remain unchanged.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No enabled PostgreSQL outbox has this key.</exception>
+    public static IServiceCollection ConfigureSaOutboxPostgreSql(
+        this IServiceCollection services,
+        Action<IServiceProvider, PgOutboxSettings>? configure = null,
+        Action<IServiceProvider, PgPollingSettings>? configurePolling = null,
         string scopeKey = OutboxScope.DefaultKey)
-        => services.AddSaOutboxUsingPostgreSql(configure, configureOutbox: null, scopeKey);
+    {
+        OutboxScope.EnsureValid(scopeKey);
+        if (!IsRegistered(services, scopeKey))
+            throw new InvalidOperationException($"Register PostgreSQL outbox '{scopeKey}' before configuring it.");
+        if (configure is null && configurePolling is null)
+            throw new ArgumentException("Supply storage or polling settings.", nameof(configure));
+
+        if (configure is not null)
+            services.AddKeyedSingleton(scopeKey, configure);
+        if (configurePolling is not null)
+        {
+            services.AddKeyedSingleton(scopeKey, configurePolling);
+            new PgOutboxConfiguration(services, scopeKey).RegisterPollingSettings();
+        }
+
+        return services;
+    }
+
+    private static bool IsRegistered(IServiceCollection services, string scopeKey)
+        => services.Any(d => !d.IsKeyedService && d.ImplementationInstance is PgProviderLayout layout
+            && string.Equals(layout.ProviderKey, scopeKey, StringComparison.Ordinal));
 }

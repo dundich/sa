@@ -38,13 +38,9 @@ services.AddSaOutboxUsingPostgreSql(
         .WithDeliveries(d => d.AddDelivery<OrderConsumer, OrderCreated>("orders")));
 ```
 
-> **Изоляция.** Outbox регистрирует своё внутреннее расписание `Sa.Schedule` и свой модуль
-> `Sa.Partitional.PostgreSql` под ключом скопа `"outbox"` (`Sa.Outbox.OutboxScope.DefaultKey`) и
-> никогда не трогает расписание/партициальный модуль приложения по умолчанию. Оба входных метода
-> принимают необязательный последний параметр `scopeKey`. В форме одного вызова
-> `AddSaOutboxUsingPostgreSql(cfg, outbox, scopeKey)` он задаётся один раз; при раздельной
-> регистрации передайте одно и то же значение в `AddSaOutbox` и `AddSaOutboxUsingPostgreSql`.
-> Зарезервированный ключ `"default"` отклоняется.
+> **Изоляция.** По умолчанию расписание и партиции используют `OutboxScope.DefaultKey` (`"outbox"`).
+> Для именованного провайдера передайте ключ первым аргументом в `AddSaOutboxUsingPostgreSql(scopeKey, cfg, outbox)`.
+> При отдельной регистрации ядра укажите тот же ключ в `AddSaOutbox(outbox, scopeKey)`. Ключ `"default"` зарезервирован.
 
 ## Выключение провайдера
 
@@ -67,12 +63,21 @@ keyed data source (поэтому `ValidateOnStart` не упадёт на от�
 
 ## Повторная регистрация того же ключа
 
-Повторный `AddSaOutboxUsingPostgreSql(..., scopeKey)` для одного ключа допустим: контракты
-провайдера, стартовый валидатор, миграционный guard, регистрации consumer-групп и расписание
-дедуплицируются. Колбэки настроек outbox и polling из последней регистрации заменяют ранее
-записанные, поэтому выполняются один раз — а не по разу на регистрацию. Подключение принадлежит
-**первой** регистрации data source — callback второго вызова *outbox* игнорируется вместо
-исключения, поэтому соединение настраивайте один раз.
+Повторная регистрация активного провайдера с тем же ключом вызывает `InvalidOperationException`.
+Дополнительные настройки хранилища и опроса применяются по порядку до проверки параметров.
+Подключение, сериализатор и обработчик ошибок задавайте при регистрации.
+
+```csharp
+services.AddSaOutboxUsingPostgreSql("orders", pg => pg
+    .WithConnectionString(connectionString)
+    .WithSchema("sales")
+    .WithTablePrefix("events"));
+
+services.ConfigureSaOutboxPostgreSql(
+    configure: (_, settings) => settings.CleanupSettings.WithRetentionDays(30),
+    configurePolling: (_, polling) => polling.WithPerTenantParallelism(2),
+    scopeKey: "orders");
+```
 
 Data source, зарегистрированный под тем же ключом другим модулем, переиспользуется, а не
 дублируется: «голый» `WithDataSource()` его заимствует. `WithDataSource(configure)` — это явное
@@ -256,7 +261,7 @@ bool paused = manager.IsPaused("cg_order_consumer");
 .AddSaOutboxUsingPostgreSql(cfg => cfg
     .WithMessageSerializer(OrderSerializer.Instance)   // синглтон-экземпляр
     // .WithMessageSerializer<MySerializer>()                   // DI-resolved синглтон
-    // .WithMessageSerializer(sp => sp.GetRequiredService<MySerializer>())  // фабрика
+    // .WithMessageSerializer(sp => new MySerializer(sp.GetRequiredService<MyOptions>()))  // фабрика
 )
 ```
 
@@ -302,7 +307,7 @@ object storage или поднять алерт — зарегистрируйт
 
 Обработчик получает `PgOutboxPoisonMessage`: `OutboxId`, `TaskId`, `PayloadId`, `TraceId`,
 `PayloadType`, `ConsumerGroup`, `TenantId`, `Part`, `Attempt`, `StatusCode`, `StatusMessage`,
-`Exception` и payload, сериализованный сериализатором ядра `IOutboxMessageSerializer`.
+`Exception` и исходные байты сообщения из PostgreSQL.
 
 Он вызывается для каждого `Error`/`Error5xx` и для `MaximumAttemptsError`, **до** финализации задачи,
 а возвращаемое значение выбирает стратегию:

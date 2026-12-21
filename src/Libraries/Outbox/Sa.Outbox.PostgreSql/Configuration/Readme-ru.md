@@ -27,11 +27,11 @@
 | Схема, имена таблиц, fill factor, миграция, очистка | `WithOutboxSettings(...)` (код) или `WithOutboxSettingsFromConfiguration("Sa:Outbox:Pg")` (appsettings) |
 | Параметры одной группы: батч, локи, попытки, интервалы | секция `Outbox:DeliveryGroups:{group}` или callback `AddDelivery` |
 | Латентность опроса сразу всех групп | `WithPollingBudget(...)`, `WithPollingProfile(...)`, `WithPollingFromConfiguration(...)` |
-| Тенанты | `WithTenants(...)` в `AddSaOutbox` / `AddSaOutboxUsingPostgreSql(configureOutbox: ...)` |
+| Тенанты | `WithTenants(...)` в `AddSaOutbox` / `AddSaOutboxUsingPostgreSql(pg, outbox)` |
 | Сериализатор | `WithMessageSerializer(...)` — в ядре (общий) или в PG-провайдере |
 | Обработчик permanent-ошибок | `WithPoisonHandler(...)` |
 | Runtime: пауза, изменение настроек | `IOutboxConsumerManager` (`Pause` / `Resume` / `Apply`) |
-| Свой scope расписания | один `scopeKey` в `AddSaOutboxUsingPostgreSql(pg, outbox, scopeKey)` |
+| Свой scope расписания | один `scopeKey` в `AddSaOutboxUsingPostgreSql(scopeKey, pg, outbox)` |
 
 ## Обзор
 
@@ -39,71 +39,13 @@
 
 ## Поток регистрации (DI)
 
-### Цепочка входа
+### Порядок регистрации
 
-```
-services.AddSaOutboxUsingPostgreSql(configure)   // корень пакета: Setup.cs (public)
-  → AddOutboxSqlBuilder(configure)               // SqlBuilder/Setup.cs (internal)
-      → AddPgOutboxSettings(configure)           // Configuration/Setup.cs (internal)
-```
+`AddSaOutboxUsingPostgreSql` сначала собирает настройки и проверяет `Enabled`. Отключённый провайдер ничего не регистрирует. Для каждого активного ключа разрешена одна регистрация. Дополнительные параметры задаёт `ConfigureSaOutboxPostgreSql` до построения контейнера.
 
-`AddPgOutboxSettings` создаёт объект конфигурации и применяет значения по умолчанию **до** делегата пользователя:
+`WithConnectionString` задаёт подключение. Для общего источника данных используйте `WithDataSource()`. Схема берётся из `Search Path`, затем выполняются настройки в порядке регистрации. `WithSchema` меняет схему, а `WithTablePrefix("events")` задаёт имя таблицы задач `events` и базовое имя остальных таблиц.
 
-```csharp
-var configuration = new PgOutboxConfiguration(services);
-
-configuration.WithOutboxSettings();   // ①
-configuration.WithDataSource();       // ②
-
-configure?.Invoke(configuration);     // ③ делегат пользователя — всегда выполняется последним
-```
-
-### Сериализатор по умолчанию
-
-Сериализация — забота ядра: `AddSaOutbox` регистрирует
-`Sa.Outbox.Serialization.JsonOutboxMessageSerializer` через `TryAddSingleton`, а провайдер резолвит
-из DI `Sa.Outbox.Serialization.IOutboxMessageSerializer`. После делегата пользователя
-`AddPgOutboxSettings` добавляет мост совместимости: если сериализатор зарегистрирован под старым
-провайдерским типом `Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer`, а core-сервиса
-нет, core-сервис резолвит этот инстанс; иначе используется JSON-сериализатор. Сериализатор,
-зарегистрированный раньше в вашем коде (или другим провайдером), тоже перекрывает fallback.
-
-### ① Настройки outbox
-
-`WithOutboxSettings(configure)`:
-
-1. Если делегат передан, он регистрируется как singleton типа `Action<IServiceProvider, PgOutboxSettings>`.
-2. `RegisterOutboxSettings()` регистрирует singleton `PgOutboxSettings` через **фабрику** (объект создаётся лениво при первом обращении, один на контейнер):
-   - `new PgOutboxSettings()` — все четыре поднастройки стартуют как `new()`.
-   - **Авто-наследование схемы**: фабрика резолвит `IPgDataSource` и читает `GetSearchPath()` (ключ Npgsql `Search Path` из connection string, либо `"public"`, если ключ отсутствует/непарсируется). Если значение не пусто, оно применяется как `settings.TableSettings.WithSchema(...)`. Это выполняется **до** делегатов пользователя, поэтому `WithSchema("x")` пользователя всегда перебивает search path соединения.
-   - Затем **все** зарегистрированные делегаты `Action<IServiceProvider, PgOutboxSettings>` вызываются на этом едином инстансе в порядке регистрации. Последняя запись побеждает по каждому свойству.
-3. `RegisterComponentSettings()` регистрирует ещё четыре singleton'а как **проекции** `PgOutboxSettings`:
-
-   | Регистрируемый тип | Проецирует |
-   |---|---|
-   | `PgOutboxTableSettings` | `PgOutboxSettings.TableSettings` |
-   | `PgOutboxMigrationSettings` | `PgOutboxSettings.MigrationSettings` |
-   | `PgOutboxCleanupSettings` | `PgOutboxSettings.CleanupSettings` |
-   | `PgOutboxConsumeSettings` | `PgOutboxSettings.ConsumeSettings` |
-
-   Все через `TryAddSingleton`, поэтому любой внедрённый `PgOutboxMigrationSettings` — это тот самый объект, что и `PgOutboxSettings.MigrationSettings`.
-
-### ② Источник данных
-
-`WithDataSource(configure)` делегирует в `AddSaPostgreSqlDataSource(configure)` из `Sa.Data.PostgreSql`, который регистрирует источник данных на стандартном конвейере `Microsoft.Extensions.Options`:
-
-- Поверхность конфигурации — плоский тип опций `PgDataSourceOptions`, единственное свойство — `ConnectionString`; пулинг, таймауты и search path задаются внутри самой строки.
-- «Голый» вызов в шаге ② (без callback'а) идемпотентен: `AddOptions<T>` регистрирует свою инфраструктуру через `TryAdd`, а регистрации нормализатора / валидатора / фабрики дедуплицируются через `TryAddEnumerable`, поэтому повторный «голый» вызов ничего не добавляет. Именно настраивающий вызов `WithDataSource(configure)` из шага ③ — первый *настраивающий* — добавляет `Configure`-callback'и / привязку секции, и, поскольку выполняется последним, имеет последнее слово в значении опций.
-- `IPgDataSource` регистрируется как singleton; его фабрика при первом resolve читает `IOptions<PgDataSourceOptions>.Value` (что прогоняет валидаторы): непустой `ConnectionString` строит собственный `NpgsqlDataSource`, пустая строка — фолбэк на `NpgsqlDataSource`, зарегистрированный в DI (общий pool соединений — обёртка не dispose его), ни того ни другого → `OptionsValidationException`.
-- Ключ `Search Path` в connection string (или `"public"`, если отсутствует или не разбирается) — источник авто-наследования схемы из шага ①.
-
-### ③ Делегат пользователя
-
-Ваш `configure`-делегат выполняется **последним** (после всех значений по умолчанию). Его три публичных метода:
-
-- `WithMessageSerializer(...)` — удаляет все существующие регистрации core-интерфейса `Sa.Outbox.Serialization.IOutboxMessageSerializer` (`RemoveAll`) и добавляет ровно одну новую (`TryAddSingleton`), поэтому всегда перебивает JSON-fallback ядра. Старый провайдерский интерфейс принимается как подтип, так что существующая реализация продолжает работать.
-- `WithOutboxSettings(userAction)` — дописывает ваш делегат в зарегистрированный список `Action<IServiceProvider, PgOutboxSettings>`; он выполнится после ранее зарегистрированных делегатов.
-- `WithDataSource(configure)` — делегирует в `AddSaPostgreSqlDataSource(configure)`. Вызов в шаге ② «голый», поэтому это первый *настраивающий* вызов: именно его `Configure`-callback'и / привязка секции (`Options(...)` / `FromConfiguration(...)` в том же delegate'е) задают `PgDataSourceOptions`. Второй настраивающий вызов на той же service collection (например, прямой `services.AddSaPostgreSqlDataSource(configure)` раньше в коде) бросает `InvalidOperationException` — иначе два `Configure`-callback'а наслоились бы на один unnamed-инстанс опций и настройки тихо слитались бы.
+Настройки хранилища и опроса создаются и проверяются отдельно для каждого ключа. Примеры приведены в [руководстве по регистрации](../Setup/Readme-ru.md).
 
 ### Где значения реально применяются
 
@@ -124,7 +66,7 @@ configure?.Invoke(configuration);     // ③ делегат пользовате
 |---|---|
 | `WithMessageSerializer(Func<IServiceProvider, IOutboxMessageSerializer>)` | Заменить сериализатор фабрикой, резолвимой из DI |
 | `WithMessageSerializer<TService>(TService instance)` | Заменить сериализатор заранее созданным инстансом |
-| `WithMessageSerializer<TService>()` | Зарегистрировать тип сериализатора с parameterless-конструктором |
+| `WithMessageSerializer<TService>()` | Зарегистрировать тип сериализатора с зависимостями из DI |
 | `WithOutboxSettings(Action<IServiceProvider, PgOutboxSettings>?)` | Зарегистрировать делегат, настраивающий `PgOutboxSettings` (таблицы / миграция / очистка / consume) |
 | `WithOutboxSettingsFromConfiguration(string)` *(extension)* | Забиндить скалярную часть `PgOutboxSettings` из секции `IConfiguration` (см. `PgOutboxOptions`) |
 | `WithPolling(Action<IServiceProvider, PgPollingSettings>?)` | Зарегистрировать дефолтный профиль опроса для всех групп (см. `PgPollingSettings`); без вызова сервис не регистрируется |
@@ -136,21 +78,15 @@ configure?.Invoke(configuration);     // ③ делегат пользовате
 
 ### `WithMessageSerializer` — три перегрузки
 
-Каждая перегрузка сначала удаляет все существующие регистрации core-интерфейса `IOutboxMessageSerializer` (`RemoveAll`), затем добавляет ровно одну — поэтому любая перегрузка всегда заменяет JSON-fallback ядра. Сериализатор — общий сервис ядра: заданный здесь, он используется и другим провайдером в том же контейнере.
-
-| Перегрузка | Регистрация в DI | Когда использовать |
-|---|---|---|
-| `Func<IServiceProvider, IOutboxMessageSerializer>` | `TryAddSingleton` с фабрикой | Сериализатор зависит от DI — например, читает опции из `IConfiguration` или получает source-generated `JsonSerializerContext` из контейнера |
-| `TService instance` (`TService : class, IOutboxMessageSerializer`) | `TryAddSingleton` с инстансом | У вас уже есть готовый сериализатор (кастомные опции, зависимости в конструкторе); используется напрямую, без резолвинга из DI |
-| `TService` (`TService : class, IOutboxMessageSerializer`) | `TryAddSingleton<IOutboxMessageSerializer, TService>` | Простой stateless-сериализатор с parameterless-конструктором. XML-документация называет это «transient», но код регистрирует **singleton** — один инстанс на жизнь контейнера |
+Сериализатор PostgreSQL действует только для своего ключа, включая `OutboxScope.DefaultKey`. Если его нет, используется общий сериализатор ядра. По умолчанию это `JsonOutboxMessageSerializer`. Фабрика должна создавать новый экземпляр. Экземпляры, созданные фабрикой или контейнером по типу, освобождает DI. Переданный готовый экземпляр освобождает вызывающий код.
 
 ### `WithOutboxSettings`
 
-Принимает опциональный `Action<IServiceProvider, PgOutboxSettings>`. Если делегат не null, он сохраняется как singleton и затем применяется внутри фабрики `PgOutboxSettings` (см. Поток регистрации ①). Параметр `IServiceProvider` доступен, если при настройке нужно почитать другие зарегистрированные сервисы (например, `IConfiguration`).
+Принимает опциональный `Action<IServiceProvider, PgOutboxSettings>`. Если делегат не null, он сохраняется как singleton и затем применяется внутри фабрики `PgOutboxSettings` (см. порядок регистрации). Параметр `IServiceProvider` доступен, если при настройке нужно почитать другие зарегистрированные сервисы (например, `IConfiguration`).
 
 ### `WithDataSource`
 
-Принимает опциональный callback `Action<IDataSourceBuilder>` и делегирует его в `AddSaPostgreSqlDataSource(...)` из `Sa.Data.PostgreSql` — секция приходит через `FromConfiguration(...)`, конвейер опций — через `Options(...)`; полный конвейер (нормализация, валидация, `ValidateOnStart()`) описан в её [readme](../../../Data/Sa.Data.PostgreSql/Readme-ru.md). Единственная опция — `ConnectionString`; пулинг и прочие опции Npgsql настраиваются внутри самой строки (например, `Minimum Pool Size`, `Maximum Pool Size`, `Search Path`, `Timeout`). `Search Path` дополнительно управляет авто-наследованием схемы outbox-таблиц (шаг ①); пустая строка переиспользует `NpgsqlDataSource`, зарегистрированный в DI, вместо открытия второго pool'а.
+Принимает опциональный callback `Action<IDataSourceBuilder>` и делегирует его в `AddSaPostgreSqlDataSource(...)` из `Sa.Data.PostgreSql` — секция приходит через `FromConfiguration(...)`, конвейер опций — через `Options(...)`; полный конвейер (нормализация, валидация, `ValidateOnStart()`) описан в её [readme](../../../Data/Sa.Data.PostgreSql/Readme-ru.md). Единственная опция — `ConnectionString`; пулинг и прочие опции Npgsql настраиваются внутри самой строки (например, `Minimum Pool Size`, `Maximum Pool Size`, `Search Path`, `Timeout`). `Search Path` дополнительно управляет авто-наследованием схемы outbox-таблиц; пустая строка переиспользует `NpgsqlDataSource`, зарегистрированный в DI, вместо открытия второго pool'а.
 
 ### `WithPolling` и пресеты
 
@@ -743,11 +679,6 @@ Static-класс с именами колонок по умолчанию, ко
 - `OutboxPayloadCodec` — мост в байты через пул-стрим для провайдеров, хранящих payload массивом
   (путь `COPY` в PostgreSQL его не использует — он пишет поток напрямую).
 
-Этот провайдер резолвит core-сервис и своего сериализатора не имеет. Интерфейс
-`Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer` — совместимый подтип core-интерфейса:
-существующая реализация компилируется и проходит `WithMessageSerializer(...)`, а прямая регистрация
-в DI под ним мостится на core-сервис.
-
 Когда менять дефолт: (a) публикация в **Native AOT** и нужен source-generated JSON
 (`[JsonSourceGenerationOptions]` + `JsonSerializerContext`) вместо рефлексии; (b) нужен не-JSON
 wire-формат (ProtoBuf, MessagePack); (c) нужны кастомные опции (naming policy, полиморфизм,
@@ -825,7 +756,7 @@ services.AddSaOutboxUsingPostgreSql(cfg => cfg
             .WithMinOffset("cg_order_consumer", DateTimeOffset.UtcNow)
             .WithMinOffset("cg_analytics", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     })
-    // убирает дефолтный JSON-сериализатор и регистрирует ваш
+    // задаёт сериализатор этого провайдера
     .WithMessageSerializer<OrderMessageSerializer>()
 );
 ```

@@ -1,10 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
 <!--
-  Intentional 0.x break: PgOutboxDeliveryOptions.RetryCountOnError was removed together with
-  the Sa.Schedule job-level retry-on-error policy it configured.
+  Intentional 0.22 changes against 0.21. Rebuild consumers after moving the PostgreSQL
+  registration key to the first argument. Remove the legacy serializer and shadowed
+  publication helpers in favor of the core interface and PublishInTransaction.
+  ErrorInfo, LoadGroupResult and SqlBuilder.Setup are implementation details.
+  RetryCountOnError was removed with the Sa.Schedule job retry policy.
 -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Outbox.PostgreSql.Commands.ErrorInfo</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Outbox.PostgreSql.PgOutboxPublishExtensions</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Outbox.PostgreSql.Services.LoadGroupResult</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Outbox.PostgreSql.SqlBuilder.Setup</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.get_RetryCountOnError</Target>
@@ -15,6 +53,20 @@
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.set_RetryCountOnError(System.Nullable{System.Int32})</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration},System.Action{Sa.Outbox.IOutboxBuilder},System.String)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration},System.String)</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

@@ -230,16 +230,12 @@ builder.Services
 ```
 
 ```csharp
-// Same core service, configured on the provider instead:
+// Override for this PostgreSQL provider only.
 builder.Services.AddSaOutboxUsingPostgreSql(cfg => cfg
     .WithMessageSerializer(MyJsonSerializer.Instance));
 ```
 
-`WithMessageSerializer(...)` removes the existing registrations, so the last call wins; a serializer
-registered in DI before `AddSaOutbox` also wins over the fallback. The provider-specific
-`Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer` /
-`Sa.Outbox.Redis.Serialization.IOutboxMessageSerializer` interfaces remain only as compatibility
-subtypes of the core one — implement the core interface in new code.
+Implement `Sa.Outbox.Serialization.IOutboxMessageSerializer`. Core configuration sets the shared serializer. PostgreSQL overrides it only for the configured provider key, including the default key.
 
 `OutboxPayloadCodec` is the matching byte bridge for providers that store a payload as a
 self-contained array (Redis streams): it serializes through a pooled stream and returns an

@@ -49,9 +49,9 @@ public sealed class OutboxScopeIsolationTests
             scopeKey);
 
         services.AddSaOutboxUsingPostgreSql(
+            scopeKey,
             cfg => cfg.WithDataSource(ds => ds.Options(ob => ob.Configure(
-                o => o.ConnectionString = ConnectionString))),
-            scopeKey);
+                o => o.ConnectionString = ConnectionString))));
 
         return services;
     }

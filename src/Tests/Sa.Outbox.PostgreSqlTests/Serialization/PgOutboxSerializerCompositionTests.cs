@@ -1,83 +1,86 @@
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Outbox;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.Serialization;
-using System.Text.Json;
-
-#pragma warning disable CS0618 // This file tests the legacy provider-local serializer alias.
 
 namespace Sa.Outbox.PostgreSqlTests.Serialization;
 
-/// <summary>
-/// The PostgreSQL provider consumes the core serialization strategy: with no serializer of its own
-/// it resolves the core JSON fallback, a provider-level <c>WithMessageSerializer</c> replaces it,
-/// and a serializer registered under the old provider-specific interface still reaches the core
-/// service.
-/// </summary>
 public class PgOutboxSerializerCompositionTests
 {
-    private sealed record Order(int Id);
-
-    private sealed class CoreSerializer : IOutboxMessageSerializer
+    private sealed class Codec : IOutboxMessageSerializer, IDisposable, IAsyncDisposable
     {
-        public static CoreSerializer Instance { get; } = new();
+        public int Disposals { get; private set; }
 
-        public T? Deserialize<T>(Stream stream) => JsonSerializer.Deserialize<T>(stream);
+        public T? Deserialize<T>(Stream stream) => JsonOutboxMessageSerializer.Instance.Deserialize<T>(stream);
 
-        public void Serialize<T>(Stream stream, T value) => JsonSerializer.Serialize(stream, value);
+        public void Serialize<T>(Stream stream, T value) => JsonOutboxMessageSerializer.Instance.Serialize(stream, value);
+
+        public void Dispose() => Disposals++;
+
+        public ValueTask DisposeAsync()
+        {
+            Disposals++;
+            return ValueTask.CompletedTask;
+        }
     }
 
-    private sealed class LegacySerializer : Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Factory_CreatesAndDisposesOneSerializer(bool disposeAsync)
     {
-        public static LegacySerializer Instance { get; } = new();
-
-        public T? Deserialize<T>(Stream stream) => JsonSerializer.Deserialize<T>(stream);
-
-        public void Serialize<T>(Stream stream, T value) => JsonSerializer.Serialize(stream, value);
-    }
-
-    [Fact]
-    public void WithoutSerializer_UsesCoreJsonFallback()
-    {
-        using ServiceProvider provider = new ServiceCollection()
-            .AddSaOutboxUsingPostgreSql()
+        int calls = 0;
+        var provider = new ServiceCollection()
+            .AddSaOutboxUsingPostgreSql(pg => pg.WithMessageSerializer(_ =>
+            {
+                calls++;
+                return new Codec();
+            }))
             .BuildServiceProvider();
 
-        Assert.Same(
-            JsonOutboxMessageSerializer.Instance,
-            provider.GetRequiredService<IOutboxMessageSerializer>());
+        var codec = Assert.IsType<Codec>(provider.GetRequiredKeyedService<IOutboxMessageSerializer>(OutboxScope.DefaultKey));
+        Assert.Same(codec, provider.GetRequiredKeyedService<IOutboxMessageSerializer>(OutboxScope.DefaultKey));
+        Assert.Same(JsonOutboxMessageSerializer.Instance, provider.GetRequiredService<IOutboxMessageSerializer>());
+        Assert.Equal(1, calls);
+        if (disposeAsync) await provider.DisposeAsync();
+        else provider.Dispose();
+        Assert.Equal(1, codec.Disposals);
     }
 
     [Fact]
-    public void ProviderWithMessageSerializer_ReplacesCoreFallback()
-    {
-        using ServiceProvider provider = new ServiceCollection()
-            .AddSaOutboxUsingPostgreSql(cfg => cfg.WithMessageSerializer(CoreSerializer.Instance))
-            .BuildServiceProvider();
-
-        Assert.Same(CoreSerializer.Instance, provider.GetRequiredService<IOutboxMessageSerializer>());
-    }
-
-    [Fact]
-    public void LegacyInterfaceImplementation_IsAcceptedByProviderConfiguration()
-    {
-        using ServiceProvider provider = new ServiceCollection()
-            .AddSaOutboxUsingPostgreSql(cfg => cfg.WithMessageSerializer(LegacySerializer.Instance))
-            .BuildServiceProvider();
-
-        Assert.Same(LegacySerializer.Instance, provider.GetRequiredService<IOutboxMessageSerializer>());
-    }
-
-    [Fact]
-    public void LegacyRegistrationInDi_IsBridgedToCoreService()
+    public async Task SharedSerializer_BorrowedByTwoProviders_IsDisposedOnlyByCore()
     {
         var services = new ServiceCollection();
-        services.AddSingleton<Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer>(
-            LegacySerializer.Instance);
+        services.AddSingleton<IOutboxMessageSerializer, Codec>();
+        services.AddSaOutboxUsingPostgreSql();
+        services.AddSaOutboxUsingPostgreSql(scopeKey: "other");
+        var provider = services.BuildServiceProvider();
+        var codec = Assert.IsType<Codec>(provider.GetRequiredService<IOutboxMessageSerializer>());
+        foreach (var key in new[] { OutboxScope.DefaultKey, "other" })
+        {
+            var serializer = provider.GetRequiredKeyedService<IOutboxMessageSerializer>(key);
+            using var stream = new MemoryStream();
+            serializer.Serialize(stream, 42);
+            stream.Position = 0;
+            Assert.Equal(42, serializer.Deserialize<int>(stream));
+        }
 
-        using ServiceProvider provider = services
-            .AddSaOutboxUsingPostgreSql()
+        await provider.DisposeAsync();
+        Assert.Equal(1, codec.Disposals);
+    }
+
+    [Fact]
+    public void TypeIsOwnedByProvider_ExplicitInstanceIsOwnedByCaller()
+    {
+        using var supplied = new Codec();
+        var provider = new ServiceCollection()
+            .AddSaOutboxUsingPostgreSql(pg => pg.WithMessageSerializer<Codec>())
+            .AddSaOutboxUsingPostgreSql("other", pg => pg.WithMessageSerializer(supplied))
             .BuildServiceProvider();
-
-        Assert.Same(LegacySerializer.Instance, provider.GetRequiredService<IOutboxMessageSerializer>());
+        var created = Assert.IsType<Codec>(provider.GetRequiredKeyedService<IOutboxMessageSerializer>(OutboxScope.DefaultKey));
+        Assert.Same(supplied, provider.GetRequiredKeyedService<IOutboxMessageSerializer>("other"));
+        provider.Dispose();
+        Assert.Equal(1, created.Disposals);
+        Assert.Equal(0, supplied.Disposals);
     }
 }
