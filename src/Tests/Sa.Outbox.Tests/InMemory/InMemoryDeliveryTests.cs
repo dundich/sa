@@ -229,6 +229,33 @@ public class InMemoryDeliveryTests
     }
 
     [Fact]
+    public async Task TerminalOutcome_RemovesRecordAndFreesCapacity()
+    {
+        var clock = new TestClock(InMemoryTestHost.Start);
+        using ServiceProvider provider = InMemoryTestHost.Build(
+            settings => settings.Capacity = 1,
+            clock: clock);
+
+        await PublishAsync(provider, clock, "first");
+
+        IOutboxContextOperations<TestMessage>[] buffer = InMemoryTestHost.RentBuffer<TestMessage>(1);
+        Assert.Equal(1, await RentAsync(provider, clock, buffer, "tx-1"));
+
+        buffer[0].Ok();
+        int applied = await provider.Manager().ReturnDelivery<TestMessage>(
+            buffer.AsMemory(0, 1),
+            InMemoryTestHost.Filter<TestMessage>("tx-1", now: clock.Now),
+            TestToken);
+
+        Assert.Equal(1, applied);
+        Assert.Equal(0, provider.Store().Count);
+
+        // The capacity slot must be reusable after the completed message left the store.
+        Assert.Equal(1UL, await PublishAsync(provider, clock, "second"));
+        Assert.Equal(1, provider.Store().Count);
+    }
+
+    [Fact]
     public async Task NewProviderInstance_StartsEmpty()
     {
         var clock = new TestClock(InMemoryTestHost.Start);

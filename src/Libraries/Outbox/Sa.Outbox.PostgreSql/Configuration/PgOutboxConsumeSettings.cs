@@ -17,11 +17,17 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </remarks>
 public sealed class PgOutboxConsumeSettings
 {
+    /// <summary>Entries kept in the resolved-floor cache before the least recently used one is evicted.</summary>
+    internal const int MaxResolvedFloors = 1024;
+
     /// <summary>
-    /// Resolved seq floors, keyed by (consumer group, tenant). Filled by the task loader.
-    /// A group-only key reused the first tenant's boundary for every other tenant.
+    /// Resolved seq floors, keyed by (consumer group, tenant). Filled by the task loader only
+    /// for groups that actually configure a floor; bounded so dynamically discovered tenants
+    /// cannot grow the process forever.
     /// </summary>
-    private readonly ConcurrentDictionary<(string GroupId, int TenantId), long> _resolvedFloors = new();
+    private readonly Lock _floorLock = new();
+    private readonly Dictionary<(string GroupId, int TenantId), long> _resolvedFloors = new();
+    private readonly LinkedList<(string GroupId, int TenantId)> _floorLru = new();
 
     /// <summary>Legacy floors given as a v7 message id, keyed by consumer group id.</summary>
     private readonly ConcurrentDictionary<string, Guid> _guidFloors = new();
@@ -33,6 +39,7 @@ public sealed class PgOutboxConsumeSettings
     public PgOutboxConsumeSettings WithMinOffset(string consumerGroupId, Guid offset)
     {
         _guidFloors[consumerGroupId] = offset;
+        InvalidateResolvedFloors(consumerGroupId);
         return this;
     }
 
@@ -43,18 +50,62 @@ public sealed class PgOutboxConsumeSettings
     public PgOutboxConsumeSettings WithMinOffset(string consumerGroupId, DateTimeOffset offset)
     {
         _dateFloors[consumerGroupId] = offset;
+        InvalidateResolvedFloors(consumerGroupId);
         return this;
     }
 
     internal bool TryGetResolvedFloor(string consumerGroupId, int tenantId, out long floor)
-        => _resolvedFloors.TryGetValue((consumerGroupId, tenantId), out floor);
+    {
+        lock (_floorLock)
+        {
+            return _resolvedFloors.TryGetValue((consumerGroupId, tenantId), out floor);
+        }
+    }
 
     internal void SetResolvedFloor(string consumerGroupId, int tenantId, long floor)
-        => _resolvedFloors[(consumerGroupId, tenantId)] = floor;
+    {
+        var key = (consumerGroupId, tenantId);
+
+        lock (_floorLock)
+        {
+            if (_resolvedFloors.ContainsKey(key))
+            {
+                // Освежить позицию в LRU: активно используемый пол не должен вытесняться.
+                _resolvedFloors[key] = floor;
+                _floorLru.Remove(key);
+                _floorLru.AddFirst(key);
+                return;
+            }
+
+            while (_resolvedFloors.Count >= MaxResolvedFloors && _floorLru.Last is { } last)
+            {
+                _floorLru.RemoveLast();
+                _resolvedFloors.Remove(last.Value);
+            }
+
+            _resolvedFloors[key] = floor;
+            _floorLru.AddFirst(key);
+        }
+    }
+
+    internal bool HasFloor(string consumerGroupId)
+        => _guidFloors.ContainsKey(consumerGroupId) || _dateFloors.ContainsKey(consumerGroupId);
 
     internal bool TryGetGuidFloor(string consumerGroupId, out Guid floor)
         => _guidFloors.TryGetValue(consumerGroupId, out floor);
 
     internal bool TryGetDateFloor(string consumerGroupId, out DateTimeOffset floor)
         => _dateFloors.TryGetValue(consumerGroupId, out floor);
+
+    private void InvalidateResolvedFloors(string consumerGroupId)
+    {
+        lock (_floorLock)
+        {
+            foreach (var key in _resolvedFloors.Keys.Where(k => string.Equals(k.GroupId, consumerGroupId, StringComparison.Ordinal)).ToArray())
+            {
+                _resolvedFloors.Remove(key);
+                _floorLru.Remove(key);
+            }
+        }
+    }
 }

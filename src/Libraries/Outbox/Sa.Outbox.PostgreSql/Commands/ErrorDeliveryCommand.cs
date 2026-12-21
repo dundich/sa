@@ -63,7 +63,7 @@ internal sealed class ErrorDeliveryCommand(
         }
     }
 
-    private static string GetErrorMessage(Exception exception)
+    internal static string GetErrorMessage(Exception exception)
     {
         // Compose a compact error description without the stack trace.
         // Format: "FullTypeName: Message" (+ inner exception chain).

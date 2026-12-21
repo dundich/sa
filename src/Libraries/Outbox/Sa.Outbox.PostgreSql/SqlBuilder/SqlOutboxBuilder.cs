@@ -84,6 +84,7 @@ WITH locked_tasks AS (
     AND t.{settings.TaskQueue.Fields.ConsumerGroup} = {SqlParam.ConsumerGroupId}
     AND t.{settings.TaskQueue.Fields.TaskCreatedAt} >= {SqlParam.WindowFrom}
     AND t.{settings.TaskQueue.Fields.MsgCreatedAt} >= {SqlParam.WindowFrom}
+    AND t.{settings.TaskQueue.Fields.MsgCreatedAt} <= {SqlParam.RetryAfter}
     AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN (
       {LockAndSelectStatusCodes}
     )
@@ -174,6 +175,12 @@ CREATE TABLE IF NOT EXISTS {settings.GetQualifiedTypeTableName()}
 
 
     public readonly string SqlSelectType = $"SELECT * FROM {settings.GetQualifiedTypeTableName()}";
+
+    public readonly string SqlSelectTypeById = $"""
+SELECT * FROM {settings.GetQualifiedTypeTableName()}
+WHERE {settings.Type.Fields.TypeId}={SqlParam.TypeId}
+;
+""";
 
 
     // NB: `DISTINCT`, not a window function. The `ROW_NUMBER() OVER (PARTITION BY tenant_id)`
@@ -347,21 +354,29 @@ SELECT pg_advisory_xact_lock({SqlParam.LockNamespace}, k) FROM keys
     //               strictly before the floor.
     public readonly string SqlResolveMsgIdFloor =
 $"""
-SELECT COALESCE(MAX({settings.Message.Fields.MsgSeq}), 0)
-FROM {settings.GetQualifiedMsgTableName()}
-WHERE
-  {settings.Message.Fields.TenantId}={SqlParam.TenantId}
-  AND {settings.Message.Fields.MsgId}<{SqlParam.MsgId}
+SELECT COALESCE(
+  (SELECT MIN({settings.Message.Fields.MsgSeq}) - 1
+   FROM {settings.GetQualifiedMsgTableName()}
+   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}
+     AND {settings.Message.Fields.MsgId}>={SqlParam.MsgId}),
+  (SELECT MAX({settings.Message.Fields.MsgSeq})
+   FROM {settings.GetQualifiedMsgTableName()}
+   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}),
+  0)
 ;
 """;
 
     public readonly string SqlResolveDateFloor =
 $"""
-SELECT COALESCE(MAX({settings.Message.Fields.MsgSeq}), 0)
-FROM {settings.GetQualifiedMsgTableName()}
-WHERE
-  {settings.Message.Fields.TenantId}={SqlParam.TenantId}
-  AND {settings.Message.Fields.MsgCreatedAt}<{SqlParam.FloorDate}
+SELECT COALESCE(
+  (SELECT MIN({settings.Message.Fields.MsgSeq}) - 1
+   FROM {settings.GetQualifiedMsgTableName()}
+   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}
+     AND {settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate}),
+  (SELECT MAX({settings.Message.Fields.MsgSeq})
+   FROM {settings.GetQualifiedMsgTableName()}
+   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}),
+  0)
 ;
 """;
 
@@ -440,6 +455,20 @@ CREATE INDEX IF NOT EXISTS {$"ix_{settings.Message.TableName}_cursor".QuoteDeriv
 ON {settings.GetQualifiedMsgTableName()} (
   {settings.Message.Fields.MsgSeq}
 )
+;
+""";
+
+    // Partial index for the rent query. Terminal task rows stay until retention drops their
+    // partition, so an unindexed rent poll scans every finished row in the lookback window.
+    // The predicate mirrors LockAndSelectStatusCodes; the key (task_id) matches ORDER BY
+    // task_id LIMIT. The index therefore contains only rentable work, not the retained log.
+    public readonly string SqlCreateTaskRentIndex =
+$"""
+CREATE INDEX IF NOT EXISTS {$"ix_{settings.TaskQueue.TableName}_rent".QuoteDerivedIdentifier()}
+ON {settings.GetQualifiedTaskTableName()} (
+  {settings.TaskQueue.Fields.TaskId}
+)
+WHERE {settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
 ;
 """;
 
@@ -628,6 +657,7 @@ WHERE
   AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
   AND t.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.WindowFrom}
   AND t.{settings.TaskQueue.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
+  AND t.{settings.TaskQueue.Fields.MsgCreatedAt}<={SqlParam.RetryAfter}
   AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
   AND t.{settings.TaskQueue.Fields.TaskLockExpiresOn}<{SqlParam.RetryAfter}
 GROUP BY t.{settings.TaskQueue.Fields.ConsumerGroup}
@@ -950,6 +980,40 @@ WHERE
     }
 
 
+    // Identifies the task-table partitions a load will need for future-dated messages. The loader
+    // inserts such a task with task_created_at = msg_created_at, so its leaf must exist before the
+    // INSERT reaches PostgreSQL. Only the first batch after the cursor matters: rows beyond LIMIT
+    // are materialized on a later load, when the cursor has moved past this batch.
+    public readonly string SqlSelectFutureLoadDays = $"""
+WITH current_offset AS (
+  SELECT COALESCE(
+    (SELECT {settings.Offset.Fields.GroupOffsetSeq}
+     FROM {settings.GetQualifiedOffsetTableName()}
+     WHERE {settings.Offset.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
+       AND {settings.Offset.Fields.TenantId}={SqlParam.TenantId}),
+    0) AS seq
+)
+SELECT DISTINCT m.{settings.Message.Fields.MsgCreatedAt}
+FROM (
+  SELECT {settings.Message.Fields.MsgSeq}, {settings.Message.Fields.MsgCreatedAt}
+  FROM {settings.GetQualifiedMsgTableName()}, current_offset
+  WHERE
+    {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}
+    AND {settings.Message.Fields.TenantId}={SqlParam.TenantId}
+    AND {settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
+    AND ({SqlParam.FloorDate} IS NULL OR {settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate})
+    AND ({SqlParam.FloorId} IS NULL OR {settings.Message.Fields.MsgId}>={SqlParam.FloorId})
+    AND {settings.Message.Fields.MsgSeq}>current_offset.seq
+    AND {settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
+    AND {settings.Message.Fields.MsgCreatedAt}>{SqlParam.NowDate}
+  ORDER BY {settings.Message.Fields.MsgSeq}
+  LIMIT {SqlParam.Limit}
+) m
+ORDER BY m.{settings.Message.Fields.MsgCreatedAt}
+;
+""";
+
+
     // NB: the cursor is `msg_seq`, the database-assigned insertion order, not `msg_id` (v7 UUID).
     // A v7 id is minted by application clocks, so a message inserted after the cursor advanced can
     // sort *below* it (skewed clocks between app instances, backdating) and would be skipped by
@@ -957,7 +1021,9 @@ WHERE
     // "newer row" and "larger seq" are the same thing by construction. The ORDER BY seq + LIMIT
     // then walks a strict prefix of the message table, and the cursor (= max seq of the RETURNING
     // rows, which come from that same single data-modifying CTE) can never pass a not-yet-inserted
-    // row. `task_created_at` stays @now — it is the task's own birthing time, unrelated to the cursor.
+    // row. `task_created_at` is @now for an ordinary message; for a future-dated one it is the
+    // message's availability instant, so the task stays inside the lookback window and its task
+    // partition survives until rent time.
     public readonly string SqlLoadConsumerGroup = $"""
 WITH inserted_rows AS(
   INSERT INTO {settings.GetQualifiedTaskTableName()}
@@ -979,13 +1045,14 @@ WITH inserted_rows AS(
     ,{settings.Message.Fields.MsgPayloadId}
     ,{settings.Message.Fields.MsgPayloadType}
     ,{settings.Message.Fields.MsgCreatedAt}
-    ,{SqlParam.NowDate}
+    ,GREATEST({SqlParam.NowDate}, {settings.Message.Fields.MsgCreatedAt})
   FROM {settings.GetQualifiedMsgTableName()}
   WHERE
     {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}
     AND {settings.Message.Fields.TenantId}={SqlParam.TenantId}
     AND {settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
-    AND {settings.Message.Fields.MsgCreatedAt}<={SqlParam.WindowTo}
+    AND ({SqlParam.FloorDate} IS NULL OR {settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate})
+    AND ({SqlParam.FloorId} IS NULL OR {settings.Message.Fields.MsgId}>={SqlParam.FloorId})
     AND {settings.Message.Fields.MsgSeq}>{SqlParam.Offset}
     AND {settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
   ORDER BY {settings.Message.Fields.MsgSeq}
@@ -1000,6 +1067,96 @@ FROM inserted_rows
 ;
 """;
 
+
+    // Terminal failure for a task that could not even be materialized (deserialization
+    // exception in StartDeliveryCommand). Owned is the ownership gate: a stale worker matches no
+    // row, so it creates neither an error nor a delivery-log record and cannot update the task.
+    // Delivery-log and task update are one statement, mirroring SqlFinishDelivery, so a poison
+    // task has the same attempt timeline as every other terminal outcome. The Default variant
+    // also persists the optional __error$ row; Handled deliberately has no reference to that table.
+    public readonly string SqlFailRentedTask = BuildFailRentedTask(settings, persistError: true);
+
+    public readonly string SqlFailRentedTaskHandled = BuildFailRentedTask(settings, persistError: false);
+
+    private static string BuildFailRentedTask(PgOutboxTableSettings settings, bool persistError)
+    {
+        string errorCte = persistError
+            ? $"""
+error_row AS (
+  INSERT INTO {settings.GetQualifiedErrorTableName()}
+    ({settings.Error.Fields.ErrorId},{settings.Error.Fields.ErrorType},{settings.Error.Fields.ErrorMessage},{settings.Error.Fields.ErrorCreatedAt})
+  SELECT {SqlParam.ErrorId},{SqlParam.TypeName},{SqlParam.StatusMessage},{SqlParam.ErrorCreatedAt}
+  FROM owned
+  ON CONFLICT DO NOTHING
+),
+"""
+            : string.Empty;
+
+        string errorId = persistError ? SqlParam.ErrorId : "0";
+
+        return $"""
+WITH owned AS (
+  SELECT
+    t.{settings.TaskQueue.Fields.TaskId},
+    t.{settings.TaskQueue.Fields.TenantId},
+    t.{settings.TaskQueue.Fields.ConsumerGroup},
+    t.{settings.TaskQueue.Fields.MsgPayloadId},
+    t.{settings.TaskQueue.Fields.TaskCreatedAt}
+  FROM {settings.GetQualifiedTaskTableName()} t
+  WHERE
+    t.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
+    AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
+    AND t.{settings.TaskQueue.Fields.TaskId}={SqlParam.TaskId}
+    AND t.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
+  FOR UPDATE
+),
+{errorCte}inserted AS (
+  INSERT INTO {settings.GetQualifiedDeliveryTableName()} (
+    {settings.Delivery.Fields.DeliveryStatusCode}
+    ,{settings.Delivery.Fields.DeliveryStatusMessage}
+    ,{settings.Delivery.Fields.DeliveryCreatedAt}
+    ,{settings.Delivery.Fields.MsgPayloadId}
+    ,{settings.Delivery.Fields.TenantId}
+    ,{settings.Delivery.Fields.ConsumerGroup}
+    ,{settings.Delivery.Fields.TaskId}
+    ,{settings.Delivery.Fields.TaskTransactId}
+    ,{settings.Delivery.Fields.TaskLockExpiresOn}
+    ,{settings.Delivery.Fields.TaskCreatedAt}
+    ,{settings.Delivery.Fields.ErrorId}
+  )
+  SELECT
+    {(int)DeliveryStatusCode.MaximumAttemptsError}
+    ,{SqlParam.StatusMessage}
+    ,{SqlParam.CreatedAt}
+    ,owned.{settings.TaskQueue.Fields.MsgPayloadId}
+    ,owned.{settings.TaskQueue.Fields.TenantId}
+    ,owned.{settings.TaskQueue.Fields.ConsumerGroup}
+    ,owned.{settings.TaskQueue.Fields.TaskId}
+    ,{SqlParam.TransactId}
+    ,0
+    ,owned.{settings.TaskQueue.Fields.TaskCreatedAt}
+    ,{errorId}
+  FROM owned
+  RETURNING *
+)
+UPDATE {settings.GetQualifiedTaskTableName()} t
+SET
+  {settings.TaskQueue.Fields.DeliveryId}=inserted.{settings.Delivery.Fields.DeliveryId}
+  ,{settings.TaskQueue.Fields.DeliveryAttempt}=t.{settings.TaskQueue.Fields.DeliveryAttempt}+1
+  ,{settings.TaskQueue.Fields.ErrorId}=inserted.{settings.Delivery.Fields.ErrorId}
+  ,{settings.TaskQueue.Fields.DeliveryStatusCode}=inserted.{settings.Delivery.Fields.DeliveryStatusCode}
+  ,{settings.TaskQueue.Fields.DeliveryStatusMessage}=inserted.{settings.Delivery.Fields.DeliveryStatusMessage}
+  ,{settings.TaskQueue.Fields.DeliveryCreatedAt}=inserted.{settings.Delivery.Fields.DeliveryCreatedAt}
+  ,{settings.TaskQueue.Fields.TaskLockExpiresOn}=inserted.{settings.Delivery.Fields.TaskLockExpiresOn}
+FROM inserted
+WHERE
+  t.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
+  AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
+  AND t.{settings.TaskQueue.Fields.TaskId}=inserted.{settings.Delivery.Fields.TaskId}
+  AND t.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
+;
+""";
+    }
 
     public string SqlError(int count) => SqlError(settings, count);
 

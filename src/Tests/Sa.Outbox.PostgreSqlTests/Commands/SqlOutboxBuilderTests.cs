@@ -128,12 +128,58 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void SqlLoadConsumerGroup_UsesBothWindowBounds()
+    public void SqlLoadConsumerGroup_UsesOnlyLookbackLowerBound()
     {
-        var sql = Create().SqlLoadConsumerGroup;
+        // Upper time bound must NOT gate cursor advancement: a message with a lower msg_seq and
+        // a future msg_created_at would otherwise be skipped forever once a newer eligible row
+        // advances the cursor. Batching is enforced by SqlLockAndSelect instead.
+        var load = ExecutableSql(Create().SqlLoadConsumerGroup);
+        var rent = ExecutableSql(Create().SqlLockAndSelect);
 
-        Assert.Contains(SqlParam.WindowFrom, sql, StringComparison.Ordinal);
-        Assert.Contains(SqlParam.WindowTo, sql, StringComparison.Ordinal);
+        Assert.Contains(SqlParam.WindowFrom, load, StringComparison.Ordinal);
+        Assert.DoesNotContain(SqlParam.WindowTo, load, StringComparison.Ordinal);
+        Assert.Contains(SqlParam.RetryAfter, rent, StringComparison.Ordinal);
+        Assert.Contains("msg_created_at<=" + SqlParam.RetryAfter, rent.Replace(" ", string.Empty), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SqlLoadConsumerGroup_AnchorsFutureTaskToItsAvailabilityDay()
+    {
+        string load = ExecutableSql(Create().SqlLoadConsumerGroup).Replace(" ", string.Empty);
+        string future = ExecutableSql(Create().SqlSelectFutureLoadDays).Replace(" ", string.Empty);
+
+        Assert.Contains($"GREATEST({SqlParam.NowDate},msg_created_at)", load, StringComparison.Ordinal);
+        Assert.Contains("current_offset", future, StringComparison.Ordinal);
+        Assert.Contains($"msg_seq>current_offset.seq", future, StringComparison.Ordinal);
+        Assert.Contains($"msg_created_at>{SqlParam.NowDate}", future, StringComparison.Ordinal);
+        Assert.Contains("LIMIT" + SqlParam.Limit, future, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FailRentedTask_DefaultAndHandled_DifferOnlyInErrorTableAccess()
+    {
+        var settings = new PgOutboxTableSettings();
+        var builder = Create();
+        string defaultSql = ExecutableSql(builder.SqlFailRentedTask);
+        string handledSql = ExecutableSql(builder.SqlFailRentedTaskHandled);
+
+        Assert.Contains(settings.Error.TableName, defaultSql, StringComparison.Ordinal);
+        Assert.Contains("ON CONFLICT DO NOTHING", defaultSql, StringComparison.Ordinal);
+        Assert.DoesNotContain(settings.Error.TableName, handledSql, StringComparison.Ordinal);
+
+        foreach (string sql in new[] { defaultSql, handledSql })
+        {
+            string compact = sql.Replace(" ", string.Empty);
+            Assert.Contains("FORUPDATE", compact, StringComparison.Ordinal);
+            Assert.Contains("INSERTINTO" + settings.GetQualifiedDeliveryTableName().Replace(" ", string.Empty), compact, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("delivery_id=inserted.delivery_id", compact.ToLowerInvariant(), StringComparison.Ordinal);
+            Assert.Contains("=t." + settings.TaskQueue.Fields.DeliveryAttempt + "+1", compact.ToLowerInvariant(), StringComparison.Ordinal);
+            Assert.Contains(SqlParam.CreatedAt, sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("@persist_error", sql, StringComparison.Ordinal);
+        }
+
+        Assert.Contains(SqlParam.ErrorCreatedAt, defaultSql, StringComparison.Ordinal);
+        Assert.DoesNotContain(SqlParam.ErrorCreatedAt, handledSql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -289,24 +335,37 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void FloorResolvers_SelectMaxSeqBelowTheFloor()
+    public void FloorResolvers_UseConservativeMinimumAboveTheFloor()
     {
-        // WithMinOffset(Guid/DateTimeOffset) floors are translated to an *exclusive* seq boundary:
-        // the last message that still sorts below the floor. The loader compares `msg_seq > @offset`
-        // against it, so the first message at/above the floor is the first delivered — strict
-        // semantics matching the old UUID cursor, no off-by-one. A MIN(...>=floor) would collapse
-        // to 0 when nothing qualifies yet and silently deliver everything below the floor.
+        // msg_seq order need not match msg_created_at / msg_id order when clocks skew. MAX(seq)
+        // below the floor could skip an above-floor row with a lower seq; the conservative
+        // boundary is MIN(seq) among rows at/above the floor minus one, with MAX(seq) only as
+        // the fallback when nothing qualifies yet.
         var msgIdFloor = Create().SqlResolveMsgIdFloor;
         var dateFloor = Create().SqlResolveDateFloor;
         foreach (var sql in new[] { msgIdFloor, dateFloor })
         {
+            Assert.Contains("MIN(", sql, StringComparison.Ordinal);
             Assert.Contains("MAX(", sql, StringComparison.Ordinal);
-            Assert.Contains("COALESCE(MAX(", sql, StringComparison.Ordinal);
-            Assert.DoesNotContain("MIN(", sql, StringComparison.Ordinal);
+            Assert.Contains("COALESCE(", sql, StringComparison.Ordinal);
         }
 
-        Assert.Contains("<@msg_id", msgIdFloor, StringComparison.Ordinal);
-        Assert.Contains("<@flr_date", dateFloor, StringComparison.Ordinal);
+        Assert.Contains(">=@msg_id", msgIdFloor, StringComparison.Ordinal);
+        Assert.Contains(">=@flr_date", dateFloor, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SqlCreateTaskRentIndex_IsPartialOnRentableStatuses()
+    {
+        var settings = new PgOutboxTableSettings();
+        var sql = ExecutableSql(Create().SqlCreateTaskRentIndex);
+
+        Assert.Contains("CREATE INDEX IF NOT EXISTS", sql, StringComparison.Ordinal);
+        Assert.Contains(settings.TaskQueue.TableName, sql, StringComparison.Ordinal);
+        Assert.Contains(settings.TaskQueue.Fields.TaskId, sql, StringComparison.Ordinal);
+        Assert.Contains("WHERE", sql, StringComparison.Ordinal);
+        Assert.Contains($"{(int)DeliveryStatusCode.Pending},{(int)DeliveryStatusCode.Processing},{(int)DeliveryStatusCode.Postpone},{(int)DeliveryStatusCode.Retry},{(int)DeliveryStatusCode.Warn}", sql, StringComparison.Ordinal);
+        Assert.False(settings.TaskQueue.CreateRentIndex);
     }
 
     [Fact]
@@ -543,6 +602,9 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlTranslateLegacyCursors), b.SqlTranslateLegacyCursors),
         (nameof(b.SqlAddTraceIdColumnToMsgTable), b.SqlAddTraceIdColumnToMsgTable),
         (nameof(b.SqlCreateMsgCursorIndex), b.SqlCreateMsgCursorIndex),
+        (nameof(b.SqlSelectFutureLoadDays), b.SqlSelectFutureLoadDays),
+        (nameof(b.SqlFailRentedTask), b.SqlFailRentedTask),
+        (nameof(b.SqlFailRentedTaskHandled), b.SqlFailRentedTaskHandled),
         (nameof(b.SqlError), b.SqlError(1)),
         (nameof(b.SqlFinishDelivery), b.SqlFinishDelivery(1)),
         .. AllTrackingTemplates(b),

@@ -25,4 +25,20 @@ public class PgOutboxConsumeSettingsFloorTests
         Assert.False(settings.TryGetResolvedFloor("grp", 3, out _));
         Assert.False(settings.TryGetResolvedFloor("other", 1, out _));
     }
+
+    [Fact]
+    public void ResolvedFloorCache_IsBounded_AndRetainedForConfiguredGroup()
+    {
+        var settings = new PgOutboxConsumeSettings();
+
+        for (int tenant = 0; tenant < PgOutboxConsumeSettings.MaxResolvedFloors + 57; tenant++)
+            settings.SetResolvedFloor("grp", tenant, tenant);
+
+        Assert.False(settings.TryGetResolvedFloor("grp", 0, out _));
+        Assert.True(settings.TryGetResolvedFloor("grp", PgOutboxConsumeSettings.MaxResolvedFloors + 56, out long newest));
+        Assert.Equal(PgOutboxConsumeSettings.MaxResolvedFloors + 56, newest);
+
+        settings.WithMinOffset("grp", DateTimeOffset.UtcNow);
+        Assert.False(settings.TryGetResolvedFloor("grp", PgOutboxConsumeSettings.MaxResolvedFloors + 56, out _));
+    }
 }

@@ -1,0 +1,554 @@
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Sa.Data.PostgreSql.Fixture;
+using Sa.Outbox;
+using Sa.Outbox.Delivery;
+using Sa.Outbox.PlugServices;
+using Sa.Outbox.PostgreSql;
+using Sa.Outbox.PostgreSql.Commands;
+using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Poison;
+using Sa.Outbox.PostgreSql.Tracking;
+using System.Text.Json;
+
+namespace Sa.Outbox.PostgreSqlTests.Delivery;
+
+/// <summary>
+/// Deserialization failures on the rent path: the task is finalized with a delivery-log entry,
+/// poison-handler action controls __error$, and a failure of the handler or the context factory
+/// never turns into a silently truncated batch.
+/// </summary>
+public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture fixture)
+    : IClassFixture<DeliveryMalformedPayloadTests.Fixture>
+{
+    private const int TenantId = 1;
+    private const string Group = "malformed";
+    private const string Part = "part";
+
+    public sealed class Fixture : PgDataSourceFixture
+    {
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task DefaultAction_FreshSchema_FinalizesTaskWithLogAndError()
+    {
+        DateTimeOffset now = new(2026, 5, 6, 13, 45, 30, TimeSpan.Zero);
+        var clock = new FixedTimeProvider(now);
+        var handler = new RecordingPgPoisonHandler();
+        await using ServiceProvider provider = TestOutboxHost.Build(
+            fixture.ConnectionString, "malformed_default", clock, handler);
+
+        PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        DateTimeOffset createdAt = now.AddMinutes(-1);
+        Guid badTraceId = Guid.CreateVersion7();
+
+        await TestOutboxHost.PublishAsync(
+            provider,
+            [
+                new TestMessage { PayloadId = "bad", Content = "corrupt", TenantId = TenantId },
+                new TestMessage { PayloadId = "good", Content = "healthy", TenantId = TenantId },
+            ],
+            message => message.PayloadId,
+            TenantId,
+            Part,
+            createdAt,
+            Ct,
+            traceId: message => message.PayloadId == "bad" ? badTraceId : Guid.CreateVersion7());
+
+        await CorruptPayloadAsync(tables, "bad", "}"u8.ToArray());
+
+        OutboxMessageFilter filter = TestOutboxHost.Filter(Group, "tx-default", now);
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        var buffer = new IOutboxContextOperations<TestMessage>[2];
+
+        int rented = await manager.RentDelivery<TestMessage>(
+            buffer, TimeSpan.FromSeconds(30), filter, Ct);
+
+        // The healthy message still reaches the caller; the poison row lives in `failures` and is
+        // finalized by the manager after the rent statement produced the healthy suffix.
+        Assert.Equal(1, rented);
+        Assert.Equal("good", buffer[0].Payload.PayloadId);
+
+        PgOutboxPoisonMessage poisoned = Assert.Single(handler.Messages);
+        Assert.Equal("bad", poisoned.PayloadId);
+        Assert.Equal(typeof(TestMessage).FullName, poisoned.PayloadType);
+        Assert.Equal(Group, poisoned.ConsumerGroup);
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, poisoned.StatusCode);
+        Assert.Equal(1, poisoned.Attempt);
+        Assert.Equal("}"u8.ToArray(), poisoned.Payload.ToArray());
+        Assert.IsType<JsonException>(poisoned.Exception);
+        Assert.True(poisoned.TaskId > 0);
+        Assert.Equal(badTraceId, poisoned.TraceId);
+
+        TaskRow task = await ReadMalformedTaskAsync(tables, "bad");
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, task.Status);
+        Assert.Equal(1, task.Attempt);
+        Assert.Equal(now.ToUnixTimeSeconds(), task.DeliveryCreatedAt);
+        Assert.True(task.DeliveryId > 0);
+        Assert.True(task.ErrorId > 0);
+        Assert.Equal(poisoned.TaskId, task.TaskId);
+
+        long errorRows = await ScalarAsync<long>(
+            $"""
+            SELECT COUNT(*)
+            FROM {tables.GetQualifiedErrorTableName()}
+            WHERE {tables.Error.Fields.ErrorId}=@error_id
+              AND {tables.Error.Fields.ErrorCreatedAt}=@error_day
+              AND {tables.Error.Fields.ErrorType}=@error_type
+              AND {tables.Error.Fields.ErrorMessage} LIKE '%invalid%'
+            """,
+            new NpgsqlParameter("error_id", task.ErrorId),
+            new NpgsqlParameter("error_day", new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).ToUnixTimeSeconds()),
+            new NpgsqlParameter("error_type", nameof(JsonException)));
+        Assert.Equal(1, errorRows);
+
+        DeliveryRow delivery = await ReadDeliveryAsync(tables, task.TaskId);
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, delivery.Status);
+        Assert.Equal(now.ToUnixTimeSeconds(), delivery.CreatedAt);
+        Assert.Equal("tx-default", delivery.TransactId);
+        Assert.Equal(task.ErrorId, delivery.ErrorId);
+
+        IReadOnlyList<PgOutboxDeliveryAttempt> history = await provider
+            .GetRequiredService<IPgOutboxMessageTracker>()
+            .GetHistoryAsync("bad", TenantId, consumerGroup: Group, cancellationToken: Ct);
+
+        PgOutboxDeliveryAttempt attempt = Assert.Single(history);
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, attempt.StatusCode);
+        Assert.Equal(now.ToUnixTimeSeconds(), attempt.CreatedAt.ToUnixTimeSeconds());
+        Assert.Equal("JsonException", attempt.ErrorType);
+        Assert.Contains("invalid", attempt.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task HandledAction_FreshSchema_DoesNotCreateOrReferenceErrorTable()
+    {
+        DateTimeOffset now = new(2026, 5, 6, 14, 0, 0, TimeSpan.Zero);
+        var clock = new FixedTimeProvider(now);
+        var handler = new RecordingPgPoisonHandler { Result = PgOutboxPoisonAction.Handled };
+        await using ServiceProvider provider = TestOutboxHost.Build(
+            fixture.ConnectionString, "malformed_handled", clock, handler);
+
+        PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
+
+        await TestOutboxHost.PublishAsync(
+            provider,
+            [new TestMessage { PayloadId = "bad", Content = "corrupt", TenantId = TenantId }],
+            message => message.PayloadId,
+            TenantId,
+            Part,
+            now.AddMinutes(-1),
+            Ct);
+
+        await CorruptPayloadAsync(tables, "bad", "["u8.ToArray());
+
+        OutboxMessageFilter filter = TestOutboxHost.Filter(Group, "tx-handled", now);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+
+        int rented = await provider
+            .GetRequiredService<IOutboxDeliveryManager>()
+            .RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Ct);
+
+        Assert.Equal(0, rented);
+        Assert.Single(handler.Messages);
+
+        TaskRow task = await ReadMalformedTaskAsync(tables, "bad");
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, task.Status);
+        Assert.Equal(1, task.Attempt);
+        Assert.Equal(0, task.ErrorId);
+        Assert.True(task.DeliveryId > 0);
+        Assert.Equal(now.ToUnixTimeSeconds(), task.DeliveryCreatedAt);
+
+        Assert.False(await TableExistsAsync("malformed_handled", tables.Error.TableName));
+
+        // The statement itself must not mention the error table under Handled: a WHERE-guard is not
+        // enough because PostgreSQL resolves every relation in the statement during parsing.
+        var sql = new Sa.Outbox.PostgreSql.SqlBuilder.SqlOutboxBuilder(tables);
+        Assert.DoesNotContain(tables.Error.TableName, sql.SqlFailRentedTaskHandled, StringComparison.Ordinal);
+
+        DeliveryRow delivery = await ReadDeliveryAsync(tables, task.TaskId);
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, delivery.Status);
+        Assert.Equal(0, delivery.ErrorId);
+
+        IReadOnlyList<PgOutboxDeliveryAttempt> history = await provider
+            .GetRequiredService<IPgOutboxMessageTracker>()
+            .GetHistoryAsync("bad", TenantId, consumerGroup: Group, cancellationToken: Ct);
+
+        PgOutboxDeliveryAttempt attempt = Assert.Single(history);
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, attempt.StatusCode);
+        Assert.Null(attempt.ErrorType);
+        Assert.Null(attempt.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ThrowingHandler_LeavesTaskProcessingForRetry()
+    {
+        DateTimeOffset now = new(2026, 5, 6, 15, 0, 0, TimeSpan.Zero);
+        var handler = new ThrowingPoisonHandler();
+        await using ServiceProvider provider = TestOutboxHost.Build(
+            fixture.ConnectionString, "malformed_handler_throw", new FixedTimeProvider(now), handler);
+
+        PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
+
+        await TestOutboxHost.PublishAsync(
+            provider,
+            [new TestMessage { PayloadId = "bad", Content = "corrupt", TenantId = TenantId }],
+            message => message.PayloadId,
+            TenantId,
+            Part,
+            now.AddMinutes(-1),
+            Ct);
+
+        await CorruptPayloadAsync(tables, "bad", "}"u8.ToArray());
+
+        OutboxMessageFilter filter = TestOutboxHost.Filter(Group, "tx-throw", now);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+
+        int rented = await provider
+            .GetRequiredService<IOutboxDeliveryManager>()
+            .RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Ct);
+
+        Assert.Equal(0, rented);
+        Assert.Equal(1, handler.Calls);
+
+        TaskRow task = await ReadMalformedTaskAsync(tables, "bad");
+        Assert.Equal(DeliveryStatusCode.Processing, task.Status);
+        Assert.Equal(0, task.Attempt);
+        Assert.Equal(0, task.DeliveryId);
+        Assert.Equal(0, task.ErrorId);
+
+        // The handler threw before the terminal command ran, so neither lazily created log table
+        // was touched by the failed task.
+        Assert.False(await TableExistsAsync("malformed_handler_throw", tables.Delivery.TableName));
+        Assert.False(await TableExistsAsync("malformed_handler_throw", tables.Error.TableName));
+    }
+
+    [Fact]
+    public async Task StaleTransact_CannotCreateLogOrErrorOrUpdateTask()
+    {
+        DateTimeOffset now = new(2026, 5, 6, 16, 0, 0, TimeSpan.Zero);
+        var handler = new RecordingPgPoisonHandler();
+        await using ServiceProvider provider = TestOutboxHost.Build(
+            fixture.ConnectionString, "malformed_stale", new FixedTimeProvider(now), handler);
+
+        PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
+
+        await TestOutboxHost.PublishAsync(
+            provider,
+            [new TestMessage { PayloadId = "leased", Content = "healthy", TenantId = TenantId }],
+            message => message.PayloadId,
+            TenantId,
+            Part,
+            now.AddMinutes(-1),
+            Ct);
+
+        OutboxMessageFilter filter = TestOutboxHost.Filter(Group, "tx-owner", now);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+
+        Assert.Equal(1, await provider
+            .GetRequiredService<IOutboxDeliveryManager>()
+            .RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Ct));
+
+        IOutboxContextOperations<TestMessage> context = buffer[0];
+        var failure = new RentFailure(
+            OutboxId: context.OutboxId,
+            TaskId: context.DeliveryInfo.TaskId,
+            PayloadId: context.PayloadId,
+            TraceId: context.TraceId,
+            PayloadType: typeof(TestMessage).FullName!,
+            ConsumerGroup: Group,
+            TenantId: TenantId,
+            Part: Part,
+            Attempt: context.DeliveryInfo.Attempt,
+            Payload: ReadOnlyMemory<byte>.Empty,
+            Exception: new InvalidOperationException("stale failure"));
+
+        var failCommand = provider.GetRequiredKeyedService<IFailRentedCommand>(OutboxScope.DefaultKey);
+
+        int updated = await failCommand.ExecuteAsync(
+            failure,
+            persistError: true,
+            filter with { TransactId = "tx-stale" },
+            Ct);
+
+        Assert.Equal(0, updated);
+
+        TaskRow task = await ReadMalformedTaskAsync(tables, "leased");
+        Assert.Equal(DeliveryStatusCode.Processing, task.Status);
+        Assert.Equal(0, task.Attempt);
+        Assert.Equal(0, task.DeliveryId);
+        Assert.Equal(0, task.ErrorId);
+
+        Assert.Equal(0, await ScalarAsync<long>(
+            $"SELECT COUNT(*) FROM {tables.GetQualifiedDeliveryTableName()}"));
+        Assert.Equal(0, await ScalarAsync<long>(
+            $"SELECT COUNT(*) FROM {tables.GetQualifiedErrorTableName()}"));
+
+        // The real owner still finalizes normally after the stale attempt was rejected.
+        int finalized = await failCommand.ExecuteAsync(failure, persistError: true, filter, Ct);
+        Assert.Equal(1, finalized);
+        Assert.True((await ReadMalformedTaskAsync(tables, "leased")).DeliveryId > 0);
+    }
+
+    [Fact]
+    public async Task FactoryFailure_PropagatesInsteadOfReturningAnEmptyBufferSlot()
+    {
+        DateTimeOffset now = new(2026, 5, 6, 17, 0, 0, TimeSpan.Zero);
+        await using ServiceProvider provider = TestOutboxHost.Build(
+            fixture.ConnectionString,
+            "malformed_factory",
+            new FixedTimeProvider(now),
+            contextFactory: new ThrowingContextFactory());
+
+        PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
+
+        await TestOutboxHost.PublishAsync(
+            provider,
+            [new TestMessage { PayloadId = "good", Content = "healthy", TenantId = TenantId }],
+            message => message.PayloadId,
+            TenantId,
+            Part,
+            now.AddMinutes(-1),
+            Ct);
+
+        OutboxMessageFilter filter = TestOutboxHost.Filter(Group, "tx-factory", now);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => provider
+                .GetRequiredService<IOutboxDeliveryManager>()
+                .RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Ct));
+
+        Assert.Equal("factory unavailable", exception.Message);
+        Assert.Null(buffer[0]);
+
+        TaskRow task = await ReadMalformedTaskAsync(tables, "good");
+        Assert.Equal(DeliveryStatusCode.Processing, task.Status);
+        Assert.Equal(0, task.Attempt);
+        Assert.Equal(0, task.DeliveryId);
+    }
+
+    [Fact]
+    public async Task DeserializationCancellationAndCriticalExceptions_Propagate()
+    {
+        DateTimeOffset now = new(2026, 5, 6, 18, 0, 0, TimeSpan.Zero);
+
+        await AssertNotSwallowedAsync(new OperationCanceledException("serializer cancelled"));
+        await AssertNotSwallowedAsync(new OutOfMemoryException("serializer fatal"));
+
+        async Task AssertNotSwallowedAsync(Exception serializerFailure)
+        {
+            string schema = $"malformed_ser_{Guid.NewGuid():N}";
+            var handler = new RecordingPgPoisonHandler();
+            await using ServiceProvider provider = TestOutboxHost.Build(
+                fixture.ConnectionString,
+                schema,
+                new FixedTimeProvider(now),
+                handler,
+                serializer: new ThrowingDeserializeSerializer(serializerFailure));
+
+            PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
+            string payloadId = $"payload-{schema}";
+
+            await TestOutboxHost.PublishAsync(
+                provider,
+                [new TestMessage { PayloadId = payloadId, Content = "healthy", TenantId = TenantId }],
+                message => message.PayloadId,
+                TenantId,
+                Part,
+                now.AddMinutes(-1),
+                Ct);
+
+            OutboxMessageFilter filter = TestOutboxHost.Filter(Group, $"tx-{schema}", now);
+            var buffer = new IOutboxContextOperations<TestMessage>[1];
+
+            Exception thrown = await Assert.ThrowsAnyAsync<Exception>(
+                () => provider
+                    .GetRequiredService<IOutboxDeliveryManager>()
+                    .RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Ct));
+
+            Assert.Same(serializerFailure, thrown);
+            Assert.Empty(handler.Messages);
+
+            TaskRow task = await ReadMalformedTaskAsync(tables, payloadId);
+            Assert.Equal(DeliveryStatusCode.Processing, task.Status);
+            Assert.Equal(0, task.Attempt);
+        }
+    }
+
+    [Fact]
+    public async Task CancelledRent_DoesNotMaterializePoisonTask()
+    {
+        DateTimeOffset now = new(2026, 5, 6, 18, 30, 0, TimeSpan.Zero);
+        var handler = new RecordingPgPoisonHandler();
+        await using ServiceProvider provider = TestOutboxHost.Build(
+            fixture.ConnectionString, "malformed_cancelled", new FixedTimeProvider(now), handler);
+
+        PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        await TestOutboxHost.PublishAsync(
+            provider,
+            [new TestMessage { PayloadId = "never", Content = "healthy", TenantId = TenantId }],
+            message => message.PayloadId,
+            TenantId,
+            Part,
+            now.AddMinutes(-1),
+            Ct);
+
+        using var canceled = new CancellationTokenSource();
+        await canceled.CancelAsync();
+
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        int rented = await provider
+            .GetRequiredService<IOutboxDeliveryManager>()
+            .RentDelivery<TestMessage>(
+                buffer,
+                TimeSpan.FromSeconds(30),
+                TestOutboxHost.Filter(Group, "tx-cancel", now),
+                canceled.Token);
+
+        Assert.Equal(0, rented);
+        Assert.Empty(handler.Messages);
+        if (await TableExistsAsync("malformed_cancelled", tables.TaskQueue.TableName))
+        {
+            Assert.Equal(0, await ScalarAsync<long>(
+                $"SELECT COUNT(*) FROM {tables.GetQualifiedTaskTableName()}"));
+        }
+    }
+
+    private async Task CorruptPayloadAsync(PgOutboxTableSettings tables, string payloadId, byte[] payload)
+    {
+        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            $"""
+            UPDATE {tables.GetQualifiedMsgTableName()}
+            SET {tables.Message.Fields.MsgPayload}=@payload
+            WHERE {tables.Message.Fields.MsgPayloadId}=@payload_id
+            """,
+            connection);
+        command.Parameters.Add(new NpgsqlParameter("payload", payload));
+        command.Parameters.Add(new NpgsqlParameter("payload_id", payloadId));
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+    }
+
+    private async Task<bool> TableExistsAsync(string schema, string tableName)
+    {
+        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT to_regclass(@name) IS NOT NULL",
+            connection);
+        command.Parameters.Add(new NpgsqlParameter("name", $"\"{schema}\".\"{tableName}\""));
+        return (bool)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    private async Task<T> ScalarAsync<T>(string sql, params NpgsqlParameter[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddRange(parameters);
+        object? value = await command.ExecuteScalarAsync(Ct);
+        return (T)Convert.ChangeType(value!, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private async Task<TaskRow> ReadMalformedTaskAsync(PgOutboxTableSettings tables, string payloadId)
+    {
+        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            $"""
+            SELECT
+              {tables.TaskQueue.Fields.TaskId},
+              {tables.TaskQueue.Fields.DeliveryStatusCode},
+              {tables.TaskQueue.Fields.DeliveryAttempt},
+              {tables.TaskQueue.Fields.DeliveryCreatedAt},
+              {tables.TaskQueue.Fields.DeliveryId},
+              {tables.TaskQueue.Fields.ErrorId}
+            FROM {tables.GetQualifiedTaskTableName()}
+            WHERE {tables.TaskQueue.Fields.MsgPayloadId}=@payload_id
+            """,
+            connection);
+        command.Parameters.Add(new NpgsqlParameter("payload_id", payloadId));
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct));
+
+        return new TaskRow(
+            TaskId: reader.GetInt64(0),
+            Status: (DeliveryStatusCode)reader.GetInt32(1),
+            Attempt: reader.GetInt32(2),
+            DeliveryCreatedAt: reader.GetInt64(3),
+            DeliveryId: reader.GetInt64(4),
+            ErrorId: reader.GetInt64(5));
+    }
+
+    private async Task<DeliveryRow> ReadDeliveryAsync(PgOutboxTableSettings tables, long taskId)
+    {
+        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            $"""
+            SELECT
+              {tables.Delivery.Fields.DeliveryStatusCode},
+              {tables.Delivery.Fields.DeliveryCreatedAt},
+              {tables.Delivery.Fields.TaskTransactId},
+              {tables.Delivery.Fields.ErrorId}
+            FROM {tables.GetQualifiedDeliveryTableName()}
+            WHERE {tables.Delivery.Fields.TaskId}=@task_id
+            ORDER BY {tables.Delivery.Fields.DeliveryId} DESC
+            LIMIT 1
+            """,
+            connection);
+        command.Parameters.Add(new NpgsqlParameter("task_id", taskId));
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct));
+
+        return new DeliveryRow(
+            Status: (DeliveryStatusCode)reader.GetInt32(0),
+            CreatedAt: reader.GetInt64(1),
+            TransactId: reader.GetString(2),
+            ErrorId: reader.GetInt64(3));
+    }
+
+    private sealed record TaskRow(
+        long TaskId,
+        DeliveryStatusCode Status,
+        int Attempt,
+        long DeliveryCreatedAt,
+        long DeliveryId,
+        long ErrorId);
+
+    private sealed record DeliveryRow(
+        DeliveryStatusCode Status,
+        long CreatedAt,
+        string TransactId,
+        long ErrorId);
+
+    private sealed class ThrowingPoisonHandler : IPgOutboxPoisonHandler
+    {
+        public int Calls { get; private set; }
+
+        public ValueTask<PgOutboxPoisonAction> HandleAsync(
+            PgOutboxPoisonMessage message,
+            CancellationToken cancellationToken)
+        {
+            Calls++;
+            throw new InvalidOperationException("poison handler failed");
+        }
+    }
+
+    private sealed class ThrowingContextFactory : IOutboxContextFactory
+    {
+        public IOutboxContextOperations<TMessage> Create<TMessage>(OutboxDeliveryMessage<TMessage> deliveryMessage)
+            => throw new InvalidOperationException("factory unavailable");
+    }
+
+    private sealed class ThrowingDeserializeSerializer(Exception failure) : Sa.Outbox.Serialization.IOutboxMessageSerializer
+    {
+        public T? Deserialize<T>(Stream stream) => throw failure;
+
+        public void Serialize<T>(Stream stream, T value)
+            => OutboxMessageSerializer.Instance.Serialize(stream, value);
+    }
+}

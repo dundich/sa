@@ -71,6 +71,7 @@ public sealed class PgOutboxOptions
     private static void ApplyTables(PgOutboxTableSettings tables, PgOutboxTablesOptions configured)
     {
         Apply(configured.TaskQueue, n => tables.TaskQueue.TableName = n, f => tables.TaskQueue.FillFactor = f);
+        if (configured.TaskQueue?.CreateRentIndex is { } createRentIndex) tables.TaskQueue.CreateRentIndex = createRentIndex;
         Apply(configured.Message, n => tables.Message.TableName = n, f => tables.Message.FillFactor = f);
         Apply(configured.Delivery, n => tables.Delivery.TableName = n, f => tables.Delivery.FillFactor = f);
         Apply(configured.Error, n => tables.Error.TableName = n, f => tables.Error.FillFactor = f);
@@ -143,6 +144,12 @@ public sealed class PgOutboxTableOptions
     /// A value outside the range fails at startup.
     /// </summary>
     public int? FillFactor { get; set; }
+
+    /// <summary>
+    /// Task queue only: whether the migration hook creates the partial rent index.
+    /// Omitted — the code default (<see langword="false"/>) stays.
+    /// </summary>
+    public bool? CreateRentIndex { get; set; }
 }
 
 /// <summary>Partition migration schedule (binds the scalar part of <see cref="PgOutboxMigrationSettings"/>).</summary>

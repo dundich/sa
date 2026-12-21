@@ -1,3 +1,4 @@
+using Npgsql;
 using Sa.Data.PostgreSql;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 
@@ -14,5 +15,17 @@ internal sealed class InsertMsgTypeCommand(
                 .AddParamTypeId(id)
                 .AddParamTypeName(typeName)
             , cancellationToken);
+    }
+
+    public async Task<int> ExecuteAsync(
+        long id,
+        string typeName,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken)
+    {
+        await using var cmd = new NpgsqlCommand(template.SqlInsertType, connection, transaction);
+        cmd.AddParamTypeId(id).AddParamTypeName(typeName);
+        return await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

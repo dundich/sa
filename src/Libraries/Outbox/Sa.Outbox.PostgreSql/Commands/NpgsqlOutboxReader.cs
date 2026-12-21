@@ -167,6 +167,9 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
         public static Stream GetMgsPayload(NpgsqlDataReader reader, in Ordinals o)
             => reader.GetStream(o.MsgPayload);
 
+        public static byte[] GetPayloadBytes(NpgsqlDataReader reader, in Ordinals o)
+            => reader.IsDBNull(o.MsgPayload) ? [] : reader.GetFieldValue<byte[]>(o.MsgPayload);
+
         public static int GetTenantId(NpgsqlDataReader reader, in Ordinals o)
             => reader.GetInt32(o.TenantId);
 

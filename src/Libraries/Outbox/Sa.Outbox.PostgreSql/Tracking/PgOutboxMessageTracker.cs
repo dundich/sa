@@ -576,47 +576,20 @@ internal sealed class PgOutboxMessageTracker(
                 .OpenDbConnectionAsync(token)
                 .ConfigureAwait(false);
 
-            await using var command = new NpgsqlCommand(sql.SqlTrackHistory, connection);
-            command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
-            command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.PayloadId, payloadId));
-            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
-            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
-            command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.Limit, limit));
-
-            // Explicit NpgsqlDbType: an untyped NULL parameter cannot be bound to the `@gr IS NULL`
-            // predicate, and Npgsql refuses to infer the type of a null value.
-            command.Parameters.Add(new NpgsqlParameter(SqlParam.ConsumerGroupId, NpgsqlDbType.Text)
-            {
-                Value = consumerGroup ?? (object)DBNull.Value,
-            });
-
-            await using NpgsqlDataReader reader = await command
-                .ExecuteReaderAsync(token)
-                .ConfigureAwait(false);
-
-            List<AttemptRow> rows = [];
-
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
-            {
-                rows.Add(new AttemptRow(
-                    DeliveryId: reader.GetInt64(0),
-                    ConsumerGroup: reader.GetString(1),
-                    TaskId: reader.GetInt64(2),
-                    StatusCode: (DeliveryStatusCode)reader.GetInt32(3),
-                    StatusMessage: reader.GetString(4),
-                    CreatedAt: reader.GetInt64(5).ToDateTimeOffsetFromUnixTimestamp(),
-                    ErrorId: reader.GetInt64(6)));
-            }
-
-            // The statement returns newest first so LIMIT keeps the recent attempts; the caller gets a
-            // timeline, oldest first.
-            rows.Reverse();
+            // Read the history rows in a nested scope: its command and reader must be disposed
+            // before the same connection is used to resolve __error$ rows. Npgsql allows only one
+            // command in progress per connection.
+            List<AttemptRow> rows = await ReadHistoryRowsAsync(
+                connection,
+                new HistoryRead(payloadId, tenantId, consumerGroup, windowFrom, windowTo, limit),
+                token).ConfigureAwait(false);
 
             Dictionary<long, ErrorDetail> errors = await ResolveErrorsAsync(
                 [.. rows.Select(r => r.ErrorId).Where(id => id > 0).Distinct()],
                 windowFrom,
                 windowTo,
-                token).ConfigureAwait(false);
+                token,
+                connection).ConfigureAwait(false);
 
             PgOutboxDeliveryAttempt[] attempts = new PgOutboxDeliveryAttempt[rows.Count];
 
@@ -641,6 +614,57 @@ internal sealed class PgOutboxMessageTracker(
 
             return attempts;
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private readonly record struct HistoryRead(
+        string PayloadId,
+        int TenantId,
+        string? ConsumerGroup,
+        DateTimeOffset WindowFrom,
+        DateTimeOffset WindowTo,
+        int Limit);
+
+    private async Task<List<AttemptRow>> ReadHistoryRowsAsync(
+        NpgsqlConnection connection,
+        HistoryRead read,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(sql.SqlTrackHistory, connection);
+        command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, read.TenantId));
+        command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.PayloadId, read.PayloadId));
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, read.WindowFrom.ToUnixTimeSeconds()));
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, read.WindowTo.ToUnixTimeSeconds()));
+        command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.Limit, read.Limit));
+
+        // Explicit NpgsqlDbType: an untyped NULL parameter cannot be bound to the `@gr IS NULL`
+        // predicate, and Npgsql refuses to infer the type of a null value.
+        command.Parameters.Add(new NpgsqlParameter(SqlParam.ConsumerGroupId, NpgsqlDbType.Text)
+        {
+            Value = read.ConsumerGroup ?? (object)DBNull.Value,
+        });
+
+        await using NpgsqlDataReader reader = await command
+            .ExecuteReaderAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        List<AttemptRow> rows = [];
+
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(new AttemptRow(
+                DeliveryId: reader.GetInt64(0),
+                ConsumerGroup: reader.GetString(1),
+                TaskId: reader.GetInt64(2),
+                StatusCode: (DeliveryStatusCode)reader.GetInt32(3),
+                StatusMessage: reader.GetString(4),
+                CreatedAt: reader.GetInt64(5).ToDateTimeOffsetFromUnixTimestamp(),
+                ErrorId: reader.GetInt64(6)));
+        }
+
+        // The statement returns newest first so LIMIT keeps the recent attempts; the caller gets a
+        // timeline, oldest first.
+        rows.Reverse();
+        return rows;
     }
 
     /// <summary>
@@ -822,49 +846,71 @@ internal sealed class PgOutboxMessageTracker(
         long[] errorIds,
         DateTimeOffset windowFrom,
         DateTimeOffset windowTo,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        NpgsqlConnection? existingConnection = null)
     {
         if (errorIds.Length == 0) return [];
-        if (!await storage.ExistsAsync(PgOutboxStorageTable.Error, cancellationToken).ConfigureAwait(false))
+
+        if (existingConnection is null)
+        {
+            if (!await storage.ExistsAsync(PgOutboxStorageTable.Error, cancellationToken).ConfigureAwait(false))
+            {
+                return [];
+            }
+        }
+        else if (!await storage
+            .ExistsAsync(PgOutboxStorageTable.Error, existingConnection, transaction: null, cancellationToken)
+            .ConfigureAwait(false))
         {
             return [];
         }
 
-        await using NpgsqlConnection connection = await dataSource
-            .OpenDbConnectionAsync(cancellationToken)
-            .ConfigureAwait(false);
+        NpgsqlConnection? owned = existingConnection is null
+            ? await dataSource.OpenDbConnectionAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+        NpgsqlConnection connection = existingConnection ?? owned!;
 
-        await using var command = new NpgsqlCommand(sql.SqlTrackErrors, connection);
-        command.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.ErrorIds, errorIds));
-
-        // One day of slack below the window: the error row is keyed by the day start of the delivery
-        // timestamp, and a consumer reporting a non-UTC DateTimeOffset makes that instant differ from
-        // the UTC midnight the reader computes. The upper bound is the window end (now, by default).
-        // The subtraction is clamped rather than thrown: the lower bound is a caller-supplied date.
-        command.Parameters.Add(new NpgsqlParameter<long>(
-            SqlParam.WindowFrom,
-            TrackingWindow.Floor(windowFrom, TimeSpan.FromDays(1)).ToUnixTimeSeconds()));
-        command.Parameters.Add(new NpgsqlParameter<long>(
-            SqlParam.WindowTo,
-            windowTo.ToUnixTimeSeconds()));
-
-        Dictionary<long, ErrorDetail> errors = [];
-
-        await using NpgsqlDataReader reader = await command
-            .ExecuteReaderAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        try
         {
-            long errorId = reader.GetInt64(0);
+            await using var command = new NpgsqlCommand(sql.SqlTrackErrors, connection);
+            command.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.ErrorIds, errorIds));
 
-            // Same id => same text => same type and message; a second row (another day) adds nothing.
-            _ = errors.TryAdd(errorId, new ErrorDetail(
-                Type: reader.GetString(1),
-                Message: reader.GetString(2)));
+            // One day of slack below the window: the error row is keyed by the day start of the delivery
+            // timestamp, and a consumer reporting a non-UTC DateTimeOffset makes that instant differ from
+            // the UTC midnight the reader computes. The upper bound is the window end (now, by default).
+            // The subtraction is clamped rather than thrown: the lower bound is a caller-supplied date.
+            command.Parameters.Add(new NpgsqlParameter<long>(
+                SqlParam.WindowFrom,
+                TrackingWindow.Floor(windowFrom, TimeSpan.FromDays(1)).ToUnixTimeSeconds()));
+            command.Parameters.Add(new NpgsqlParameter<long>(
+                SqlParam.WindowTo,
+                windowTo.ToUnixTimeSeconds()));
+
+            Dictionary<long, ErrorDetail> errors = [];
+
+            await using NpgsqlDataReader reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                long errorId = reader.GetInt64(0);
+
+                // Same id => same text => same type and message; a second row (another day) adds nothing.
+                _ = errors.TryAdd(errorId, new ErrorDetail(
+                    Type: reader.GetString(1),
+                    Message: reader.GetString(2)));
+            }
+
+            return errors;
         }
-
-        return errors;
+        finally
+        {
+            if (owned is not null)
+            {
+                await owned.DisposeAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     private sealed record ErrorDetail(string Type, string Message);

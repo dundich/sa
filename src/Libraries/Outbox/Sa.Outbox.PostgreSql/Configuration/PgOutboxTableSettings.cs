@@ -245,6 +245,14 @@ public sealed class PgOutboxTableSettings
         /// <summary>Gets or sets the table name. Default is <see cref="Defaults.DatabaseTableName"/> (e.g. "outbox").</summary>
         public string TableName { get; set; } = Defaults.DatabaseTableName;
 
+        /// <summary>
+        /// Whether the migration post-hook creates the partial rent index on the task table.
+        /// Default is <see langword="false"/>; enable it for queues where retained terminal
+        /// tasks make empty polls scan a large portion of the table. On an existing large table
+        /// the blocking index creation should be scheduled in a maintenance window.
+        /// </summary>
+        public bool CreateRentIndex { get; set; }
+
         /// <summary>Gets or sets the fill factor (10–100). PostgreSQL constraint — throws <see cref="ArgumentOutOfRangeException"/> outside this range.</summary>
         public int FillFactor
         {
@@ -327,7 +335,12 @@ public sealed class PgOutboxTableSettings
             /// <summary>Reference to the __error$ row for permanent failures.</summary>
             public string ErrorId { get; set; } = OutboxFieldDefaults.ErrorId;
 
-            /// <summary>Task creation time — partition timestamp column.</summary>
+            /// <summary>
+            /// Task creation time — partition timestamp column. For a future-dated message the
+            /// load anchors the task at the message's availability time
+            /// (<c>max(load time, msg_created_at)</c>) so the task is not aged out or dropped
+            /// before the batching window lets it become rentable.
+            /// </summary>
             public string TaskCreatedAt { get; set; } = OutboxFieldDefaults.TaskCreatedAt;
 
             /// <summary>Returns the exact PostgreSQL column definitions used at table creation.</summary>

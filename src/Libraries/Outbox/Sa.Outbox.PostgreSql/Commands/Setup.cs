@@ -44,6 +44,12 @@ internal static class Setup
             sp.GetRequiredKeyedService<SqlOutboxBuilder>(providerKey),
             sp.GetService<ILogger<FinishDeliveryCommand>>()));
 
+        services.TryAddKeyedSingleton<IFailRentedCommand>(providerKey, (sp, _) => new FailRentedCommand(
+            PgDataSourceResolver.Resolve(sp, providerKey),
+            sp.GetRequiredKeyedService<SqlOutboxBuilder>(providerKey),
+            sp.GetRequiredKeyedService<Sa.Outbox.PostgreSql.Services.IOutboxPartRepository>(providerKey),
+            sp.GetService<TimeProvider>()));
+
         services.TryAddKeyedSingleton<IExtendDeliveryCommand>(providerKey, (sp, _) => new ExtendDeliveryCommand(
             PgDataSourceResolver.Resolve(sp, providerKey),
             sp.GetRequiredKeyedService<IOutboxTypeResolver>(providerKey),

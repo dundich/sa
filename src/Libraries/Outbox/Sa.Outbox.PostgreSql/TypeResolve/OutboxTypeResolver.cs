@@ -1,3 +1,4 @@
+using Npgsql;
 using Sa.Extensions;
 using Sa.Outbox.PostgreSql.Services;
 
@@ -38,6 +39,67 @@ internal sealed class OutboxTypeResolver(
         }
 
         return new ValueTask<long>(GetHashCodeSlowAsync(typeName, cancellationToken));
+    }
+
+    public ValueTask<long> GetHashCodeAsync(
+        string typeName,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken)
+    {
+        if (cache.TryGetCode(typeName, out long cached))
+        {
+            return new ValueTask<long>(cached);
+        }
+
+        return new ValueTask<long>(GetHashCodeOnConnectionSlowAsync(typeName, connection, transaction, cancellationToken));
+    }
+
+    private async Task<long> GetHashCodeOnConnectionSlowAsync(
+        string typeName,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken)
+    {
+        // Deliberately no _insertLock here. The INSERT may wait for another transaction that holds
+        // the same type row; waiting while holding the process-wide gate would deadlock with that
+        // transaction if it next publishes a different cold type. PostgreSQL's primary key plus
+        // ON CONFLICT serializes concurrent registrations without a process-wide lock.
+        if (cache.TryGetCode(typeName, out long alreadyCached))
+            return alreadyCached;
+
+        long computed = typeName.GetMurmurHash3();
+        string? stored = await repository
+            .SelectNameAsync(computed, connection, transaction, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (stored is not null)
+            return ValidateStoredName(typeName, computed, stored);
+
+        await repository
+            .InsertAsync(computed, typeName, connection, transaction, cancellationToken)
+            .ConfigureAwait(false);
+
+        stored = await repository
+            .SelectNameAsync(computed, connection, transaction, cancellationToken)
+            .ConfigureAwait(false);
+
+        _ = ValidateStoredName(typeName, computed, stored);
+
+        // Clear the snapshot only; a reload before the caller's transaction commits would not see
+        // the new row. The next lookup after commit loads it from the database. Clearing instead of
+        // adding locally is what keeps a rolled-back registration from becoming a permanent cache hit.
+        await cache.ResetAsync(cancellationToken).ConfigureAwait(false);
+        return computed;
+    }
+
+    private static long ValidateStoredName(string typeName, long computed, string? stored)
+    {
+        if (string.Equals(stored, typeName, StringComparison.Ordinal))
+            return computed;
+
+        throw new InvalidOperationException(
+            $"Outbox message type '{typeName}' hashes to {computed}, which is already registered as '{stored ?? "<missing>"}'.");
     }
 
     private async Task<long> GetHashCodeSlowAsync(string typeName, CancellationToken cancellationToken)

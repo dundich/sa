@@ -57,6 +57,7 @@ internal sealed partial class RentDeliveryCommand(
         await groups
             .EnsureAsync(streamKey, filter.ConsumerGroupId, filter.FromDate, cancellationToken)
             .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         // One consumer name per delivery call: ExtendDelivery then addresses exactly this call's
         // pending entries, and a later call never confuses its own entries with them.
@@ -67,12 +68,14 @@ internal sealed partial class RentDeliveryCommand(
 
         await ClaimStaleAsync(streamKey, consumer, batchSize, entries, attempts, filter, cancellationToken)
             .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (entries.Count < batchSize)
         {
             StreamEntry[] read = await database
                 .StreamReadGroupAsync(streamKey, filter.ConsumerGroupId, consumer, ">", batchSize - entries.Count)
                 .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
             foreach (StreamEntry entry in read)
             {
@@ -83,6 +86,8 @@ internal sealed partial class RentDeliveryCommand(
 
         if (entries.Count == 0)
             return 0;
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         for (int i = 0; i < entries.Count; i++)
         {
@@ -106,10 +111,14 @@ internal sealed partial class RentDeliveryCommand(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
-        // StackExchange.Redis has no CancellationToken on these commands: the caller's token is
-        // checked in the pipeline around this call, so it is not threaded into the two helpers.
+        // StackExchange.Redis has no CancellationToken on these commands, so the token is checked
+        // between every awaited Redis call. A command already in flight cannot be interrupted, but
+        // no further XAUTOCLAIM/XPENDING/XREADGROUP runs and no contexts are materialized after the
+        // shutdown request is observed.
+        cancellationToken.ThrowIfCancellationRequested();
         List<StreamEntry> claimed = await CollectClaimedAsync(
-            streamKey, consumer, batchSize, filter).ConfigureAwait(false);
+            streamKey, consumer, batchSize, filter, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (claimed.Count == 0)
             return;
@@ -117,7 +126,8 @@ internal sealed partial class RentDeliveryCommand(
         // XAUTOCLAIM hands back the entry body but not its delivery counter, so ask XPENDING once
         // for this call's pending entries. The consumer name is unique to this call.
         Dictionary<string, int> deliveryCounts = await LoadDeliveryCountsAsync(
-            streamKey, consumer, claimed, filter).ConfigureAwait(false);
+            streamKey, consumer, claimed, filter, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         int maxAttempts = settings.ConsumeSettings.MaxDeliveryAttempts;
         List<StreamEntry> poison = SplitByDeliveryLimit(claimed, deliveryCounts, maxAttempts, entries, attempts);
@@ -125,6 +135,7 @@ internal sealed partial class RentDeliveryCommand(
         if (poison.Count == 0)
             return;
 
+        cancellationToken.ThrowIfCancellationRequested();
         await HandlePoisonAsync(streamKey, poison, deliveryCounts, maxAttempts, filter, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -134,7 +145,8 @@ internal sealed partial class RentDeliveryCommand(
         RedisKey streamKey,
         string consumer,
         int batchSize,
-        OutboxMessageFilter filter)
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
     {
         List<StreamEntry> claimed = new(batchSize);
 
@@ -143,6 +155,7 @@ internal sealed partial class RentDeliveryCommand(
 
         while (claimed.Count < batchSize)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int count = Math.Min(batchSize - claimed.Count, AutoClaimPageSize);
 
             StreamAutoClaimResult page = await database
@@ -154,6 +167,7 @@ internal sealed partial class RentDeliveryCommand(
                     cursor,
                     count)
                 .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (page.IsNull)
                 break;
@@ -185,8 +199,10 @@ internal sealed partial class RentDeliveryCommand(
         RedisKey streamKey,
         string consumer,
         List<StreamEntry> claimed,
-        OutboxMessageFilter filter)
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         StreamPendingMessageInfo[] pending = await database
             .StreamPendingMessagesAsync(
                 streamKey,
@@ -196,6 +212,7 @@ internal sealed partial class RentDeliveryCommand(
                 minId: null,
                 maxId: null)
             .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         Dictionary<string, int> deliveryCounts = new(pending.Length, StringComparer.Ordinal);
         foreach (StreamPendingMessageInfo info in pending)
@@ -251,6 +268,7 @@ internal sealed partial class RentDeliveryCommand(
 
         foreach (StreamEntry entry in poison)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int deliveryCount = deliveryCounts.TryGetValue(entry.Id.ToString(), out int value) ? value : maxAttempts + 1;
 
             RedisOutboxPoisonMessage message = RedisOutboxPoisonMessageFactory.FromEntry(
@@ -277,9 +295,11 @@ internal sealed partial class RentDeliveryCommand(
 
         if (acknowledged.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             await database
                 .StreamAcknowledgeAsync(streamKey, filter.ConsumerGroupId, [.. acknowledged])
                 .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
         }
     }
 

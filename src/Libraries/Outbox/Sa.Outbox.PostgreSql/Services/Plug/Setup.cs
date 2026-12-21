@@ -96,6 +96,7 @@ internal static class Setup
                         sp.GetRequiredKeyedService<Sa.Outbox.Serialization.IOutboxMessageSerializer>(providerKey),
                         sp.GetKeyedService<IPgOutboxPoisonHandler>(providerKey)
                             ?? sp.GetRequiredService<IPgOutboxPoisonHandler>(),
+                        sp.GetRequiredKeyedService<IFailRentedCommand>(providerKey),
                         sp.GetService<Microsoft.Extensions.Logging.ILogger<OutboxDeliveryManager>>())))
                 .WithTenantDetector(sp => new OutboxTenantDetector(
                     sp.GetRequiredKeyedService<ISelectTenantCommand>(providerKey))));

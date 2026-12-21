@@ -46,7 +46,7 @@ internal enum PgOutboxStorageTable
 /// <para>
 /// The remembered set and the discard generation share one <see cref="long"/> (bits 0-5 for the
 /// tables, bits 32-63 for the generation) so a discard is a single compare-and-swap. That is what
-/// stops a <see cref="LoadAsync"/> that read the catalog <i>before</i> a drop from putting the stale
+/// stops a <see cref="LoadAsync(CancellationToken)"/> that read the catalog <i>before</i> a drop from putting the stale
 /// "yes" back after the discard: it compares the generation it started under and reports nothing if
 /// it moved.
 /// </para>
@@ -89,6 +89,25 @@ internal sealed class PgOutboxStorageTablesProbe(
     }
 
     /// <summary>
+    /// The connection-aware form of <see cref="ExistsAsync(PgOutboxStorageTable, CancellationToken)"/>.
+    /// Used when the caller already owns the only connection it can hold (for example history
+    /// resolution with <c>Maximum Pool Size=1</c>): the catalog lookup then runs on that connection
+    /// instead of borrowing a second one.
+    /// </summary>
+    public async ValueTask<bool> ExistsAsync(
+        PgOutboxStorageTable table,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken)
+    {
+        int bit = 1 << (int)table;
+
+        if ((BitsOf(Interlocked.Read(ref _state)) & bit) != 0) return true;
+
+        return (BitsOf(await LoadAsync(connection, transaction, cancellationToken).ConfigureAwait(false)) & bit) != 0;
+    }
+
+    /// <summary>
     /// Runs <paramref name="read"/> against a table set that is known to be true, re-running it once
     /// if a statement reports that a relation is missing after all.
     /// </summary>
@@ -123,7 +142,13 @@ internal sealed class PgOutboxStorageTablesProbe(
     /// an answer computed under a generation that no longer applies describes nothing usable, so it
     /// is reported as "no table exists" and never remembered.
     /// </returns>
-    private async ValueTask<long> LoadAsync(CancellationToken cancellationToken)
+    private ValueTask<long> LoadAsync(CancellationToken cancellationToken)
+        => LoadAsync(existingConnection: null, transaction: null, cancellationToken);
+
+    private async ValueTask<long> LoadAsync(
+        NpgsqlConnection? existingConnection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken)
     {
         long known = Interlocked.Read(ref _state);
         uint generation = GenerationOf(known);
@@ -138,28 +163,39 @@ internal sealed class PgOutboxStorageTablesProbe(
 
         if (unknown.Count == 0) return confirmed;
 
-        await using NpgsqlConnection connection = await dataSource
-            .OpenDbConnectionAsync(cancellationToken)
-            .ConfigureAwait(false);
+        NpgsqlConnection? owned = existingConnection is null
+            ? await dataSource.OpenDbConnectionAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+        NpgsqlConnection connection = existingConnection ?? owned!;
 
-        await using var command = new NpgsqlCommand(sql.SqlTrackExistingTables, connection);
-        command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.TrackSchema, settings.DatabaseSchemaName));
-        command.Parameters.Add(new NpgsqlParameter<string[]>(SqlParam.TrackTables, [.. unknown]));
-
-        long found = 0;
-
-        await using NpgsqlDataReader reader = await command
-            .ExecuteReaderAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        try
         {
-            int index = Array.IndexOf(_names, reader.GetString(0));
+            await using var command = new NpgsqlCommand(sql.SqlTrackExistingTables, connection, transaction);
+            command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.TrackSchema, settings.DatabaseSchemaName));
+            command.Parameters.Add(new NpgsqlParameter<string[]>(SqlParam.TrackTables, [.. unknown]));
 
-            if (index >= 0) found |= 1L << index;
+            long found = 0;
+
+            await using NpgsqlDataReader reader = await command
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                int index = Array.IndexOf(_names, reader.GetString(0));
+
+                if (index >= 0) found |= 1L << index;
+            }
+
+            return Commit(generation, found);
         }
-
-        return Commit(generation, found);
+        finally
+        {
+            if (owned is not null)
+            {
+                await owned.DisposeAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>

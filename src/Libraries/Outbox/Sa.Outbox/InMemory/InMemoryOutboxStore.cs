@@ -220,6 +220,22 @@ internal sealed class InMemoryOutboxStore(TimeProvider timeProvider, InMemoryOut
                 ? now + (outcome.Delay > TimeSpan.Zero ? outcome.Delay : TimeSpan.Zero)
                 : null;
 
+        // Terminal outcomes free the record, its payload/trace data and its capacity slot right
+        // away. Keeping completed records forever made a bounded Capacity look full after every
+        // successful delivery and kept payload/trace memory alive for the process lifetime.
+        if (!IsDeliverable(record.Status))
+        {
+            _byId.Remove(record.Id);
+
+            GroupKey key = new(record.TenantId, record.Part, record.PayloadType);
+            if (_index.TryGetValue(key, out SortedSet<long>? ids))
+            {
+                ids.Remove(record.Id);
+                if (ids.Count == 0)
+                    _index.Remove(key);
+            }
+        }
+
         return true;
     }
 

@@ -19,6 +19,7 @@ internal sealed partial class OutboxTaskLoader(
     SqlOutboxBuilder sql,
     PgOutboxConsumeSettings consumeSettings,
     IOutboxTypeResolver hashResolver,
+    IOutboxPartRepository partRepository,
     ILogger<OutboxTaskLoader>? logger = null) : IOutboxTaskLoader
 {
 
@@ -65,16 +66,43 @@ internal sealed partial class OutboxTaskLoader(
         int batchSize,
         CancellationToken cancellationToken)
     {
-        return await PgRetryStrategy.ExecuteWithRetry(
-            async t => await LoadGroupAndShiftOffsetAsync(filter, batchSize, t),
-            cancellationToken: cancellationToken);
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await PgRetryStrategy.ExecuteWithRetry(
+                    async t => await LoadGroupAndShiftOffsetAsync(filter, batchSize, t),
+                    cancellationToken: cancellationToken);
+            }
+            catch (PostgresException ex) when (attempt == 0 && IsMissingTaskPartition(ex))
+            {
+                // A publisher added a future-dated message between the partition prepass and the
+                // INSERT. The transaction rolled back, so repeat once: the next pass sees the new
+                // day and ensures its leaf before inserting.
+            }
+        }
     }
+
+    private bool IsMissingTaskPartition(PostgresException ex)
+        => ex.SqlState == PostgresErrorCodes.CheckViolation
+            && ex.MessageText.Contains(sql.TableSettings.TaskQueue.TableName, StringComparison.Ordinal)
+            && ex.MessageText.Contains("no partition", StringComparison.OrdinalIgnoreCase);
 
     private async Task<LoadGroupResult> LoadGroupAndShiftOffsetAsync(
         OutboxMessageFilter filter,
         int batchSize,
         CancellationToken cancellationToken)
     {
+        // Resolve the type BEFORE opening the connection/transaction: on a cold cache the resolver
+        // itself opens a connection, and doing that while holding the loader's connection can
+        // exhaust a small pool (or deadlock at Maximum Pool Size=1).
+        long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
+
+        // Future-dated tasks are stored in the partition of their availability day, not in today's
+        // partition. Ensure those leaves before holding the load transaction: partition DDL uses its
+        // own connection and would otherwise compete for the pool with the loader's connection.
+        await EnsureFutureTaskPartsAsync(filter, typeCode, batchSize, cancellationToken);
+
         await using var conn = await pg.OpenDbConnectionAsync(cancellationToken);
 
         await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
@@ -86,7 +114,7 @@ internal sealed partial class OutboxTaskLoader(
 
         long currentOffset = await GetCurrentOffsetAsync(consumerGroup, conn, tx, cancellationToken);
 
-        var batchResult = await LoadTasksByOffsetAsync(currentOffset, filter, batchSize, conn, tx, cancellationToken);
+        var batchResult = await LoadTasksByOffsetAsync(currentOffset, typeCode, filter, batchSize, conn, tx, cancellationToken);
 
         if (!batchResult.IsEmpty() && batchResult.NewOffset != currentOffset)
         {
@@ -98,16 +126,54 @@ internal sealed partial class OutboxTaskLoader(
         return batchResult;
     }
 
+    private async Task EnsureFutureTaskPartsAsync(
+        OutboxMessageFilter filter,
+        long typeCode,
+        int batchSize,
+        CancellationToken cancellationToken)
+    {
+        List<DateTimeOffset> futureDays = [];
+
+        await using (NpgsqlConnection conn = await pg.OpenDbConnectionAsync(cancellationToken))
+        {
+            await using var daysCommand = new NpgsqlCommand(sql.SqlSelectFutureLoadDays, conn);
+            daysCommand
+                .AddParamTenantId(filter.TenantId)
+                .AddParamConsumerGroupId(filter.ConsumerGroupId)
+                .AddParamMsgPart(filter.Part)
+                .AddParamLimit(batchSize)
+                .AddParamNowDate(filter.NowDate)
+                .AddParamWindowFrom(filter.FromDate)
+                .AddParamFloorDate(ResolveDateFloor(filter.ConsumerGroupId))
+                .AddParamFloorId(ResolveIdFloor(filter.ConsumerGroupId))
+                .AddParamTypeId(typeCode);
+
+            await using NpgsqlDataReader reader = await daysCommand
+                .ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                futureDays.Add(reader.GetInt64(0).ToDateTimeOffsetFromUnixTimestamp());
+            }
+        }
+
+        if (futureDays.Count == 0) return;
+
+        await partRepository.EnsureTaskPartsAsync(
+            futureDays.Select(day => new OutboxPartInfo(filter.TenantId, filter.ConsumerGroupId, day)),
+            cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<LoadGroupResult> LoadTasksByOffsetAsync(
         long currentOffset,
+        long typeCode,
         OutboxMessageFilter filter,
         int batchSize,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
     {
-        long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
-
         await using var command = new NpgsqlCommand(sql.SqlLoadConsumerGroup, conn, tx);
 
         command
@@ -118,7 +184,8 @@ internal sealed partial class OutboxTaskLoader(
             .AddParamLimit(batchSize)
             .AddParamNowDate(filter.NowDate)
             .AddParamWindowFrom(filter.FromDate)
-            .AddParamWindowTo(filter.ToDate)
+            .AddParamFloorDate(ResolveDateFloor(filter.ConsumerGroupId))
+            .AddParamFloorId(ResolveIdFloor(filter.ConsumerGroupId))
             .AddParamTypeId(typeCode)
             ;
 
@@ -190,7 +257,9 @@ internal sealed partial class OutboxTaskLoader(
 
         object? currentOffsetObj = await command.ExecuteScalarAsync(cancellationToken);
 
-        long minOffset = await ResolveMinOffsetAsync(consumerGroup, conn, tx, cancellationToken);
+        long minOffset = consumeSettings.HasFloor(consumerGroup.ConsumerGroupId)
+            ? await ResolveMinOffsetAsync(consumerGroup, conn, tx, cancellationToken)
+            : 0;
 
         long currentOffset = (currentOffsetObj != null)
             ? (long)currentOffsetObj
@@ -198,6 +267,15 @@ internal sealed partial class OutboxTaskLoader(
 
         return (currentOffset > minOffset) ? currentOffset : minOffset;
     }
+
+    private DateTimeOffset? ResolveDateFloor(string consumerGroupId)
+        => !consumeSettings.TryGetGuidFloor(consumerGroupId, out _)
+           && consumeSettings.TryGetDateFloor(consumerGroupId, out DateTimeOffset floor)
+            ? floor
+            : null;
+
+    private Guid? ResolveIdFloor(string consumerGroupId)
+        => consumeSettings.TryGetGuidFloor(consumerGroupId, out Guid floor) ? floor : null;
 
     /// <summary>
     /// Translates a configured floor into the exclusive <c>msg_seq</c> boundary below it — the

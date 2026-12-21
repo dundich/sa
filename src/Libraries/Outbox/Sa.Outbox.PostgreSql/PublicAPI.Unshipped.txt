@@ -8,3 +8,7 @@ Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings.PgOutboxBacklogSettin
 Sa.Outbox.PostgreSql.Configuration.PgOutboxSettings.BacklogSettings.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings!
 Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery.TraceId.get -> System.Guid?
 Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskQuery.TraceId.init -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.CreateRentIndex.get -> bool
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.CreateRentIndex.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableOptions.CreateRentIndex.get -> bool?
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableOptions.CreateRentIndex.set -> void

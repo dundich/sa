@@ -56,6 +56,7 @@ internal static class Setup
                         {sql.SqlAddMsgSeqColumnToTaskTable}
                         {sql.SqlAddGroupOffsetSeqColumnToOffsetTable}
                         {sql.SqlTranslateLegacyCursors}
+                        {(tableSettings.TaskQueue.CreateRentIndex ? sql.SqlCreateTaskRentIndex : string.Empty)}
                         """)
                 ;
 

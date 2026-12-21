@@ -23,6 +23,7 @@ internal sealed partial class OutboxDeliveryManager(
 {
     private readonly IOutboxMessageSerializer _serializer = environment.Serializer;
     private readonly IPgOutboxPoisonHandler _poisonHandler = environment.PoisonHandler;
+    private readonly IFailRentedCommand _failRentedCmd = environment.FailRentedCommand;
     private readonly ILogger _logger = environment.Logger ?? NullLogger<OutboxDeliveryManager>.Instance;
     public async Task<int> RentDelivery<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
@@ -39,7 +40,76 @@ internal sealed partial class OutboxDeliveryManager(
         var _ = await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
 
         // новых заданий может и не быть... продолжаем обработку старых
-        return await startCmd.ExecuteFill(writeBuffer, lockDuration, filter, cancellationToken);
+        var failures = new List<RentFailure>();
+        int rented = await startCmd.ExecuteFill(writeBuffer, lockDuration, filter, failures, cancellationToken);
+
+        if (failures.Count > 0)
+        {
+            await HandleRentFailuresAsync(failures, filter, cancellationToken).ConfigureAwait(false);
+        }
+
+        return rented;
+    }
+
+    private async Task HandleRentFailuresAsync(
+        List<RentFailure> failures,
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
+    {
+        foreach (RentFailure failure in failures)
+        {
+            var message = new PgOutboxPoisonMessage
+            {
+                OutboxId = failure.OutboxId,
+                TaskId = failure.TaskId,
+                PayloadId = failure.PayloadId,
+                TraceId = failure.TraceId,
+                PayloadType = failure.PayloadType,
+                ConsumerGroup = failure.ConsumerGroup,
+                TenantId = failure.TenantId,
+                Part = failure.Part,
+                Attempt = failure.Attempt + 1,
+                StatusCode = DeliveryStatusCode.MaximumAttemptsError,
+                StatusMessage = failure.Exception.Message,
+                Exception = failure.Exception,
+                Payload = failure.Payload,
+            };
+
+            PgOutboxPoisonAction action;
+            try
+            {
+                action = await _poisonHandler.HandleAsync(message, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogPoisonHandlerFailed(_logger, message.PayloadType, message.PayloadId, ex);
+                // Leave the task Processing with its current lease: after expiry it is re-rented
+                // and the deserialization failure reaches the handler again.
+                continue;
+            }
+
+            bool persistError = action switch
+            {
+                PgOutboxPoisonAction.Default => true,
+                PgOutboxPoisonAction.Handled => false,
+                _ => throw new InvalidOperationException(
+                    $"Unknown PostgreSQL Outbox poison action: {action}."),
+            };
+
+            try
+            {
+                await _failRentedCmd
+                    .ExecuteAsync(failure, persistError, filter, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Одно неудачное завершение яда не должно ломать аренду всей партии: здоровые
+                // сообщения уже сданы вызывающему, остальные ядовитые задачи завершатся в следующем
+                // проходе после истечения аренды.
+                LogRentFailureFinalizationFailed(_logger, failure.PayloadType, failure.PayloadId, ex);
+            }
+        }
     }
 
     public async Task<int> ReturnDelivery<TMessage>(
@@ -200,6 +270,12 @@ internal sealed partial class OutboxDeliveryManager(
         Level = LogLevel.Error,
         Message = "PostgreSQL Outbox poison handler failed for {PayloadType}/{PayloadId}; the task is left Processing and will be re-rented.")]
     static partial void LogPoisonHandlerFailed(ILogger logger, string payloadType, string payloadId, Exception exception);
+
+    [LoggerMessage(
+        EventId = 5202,
+        Level = LogLevel.Error,
+        Message = "PostgreSQL Outbox rent failure finalization failed for {PayloadType}/{PayloadId}; the task stays Processing and will be retried.")]
+    static partial void LogRentFailureFinalizationFailed(ILogger logger, string payloadType, string payloadId, Exception exception);
 }
 
 /// <summary>
@@ -209,8 +285,10 @@ internal sealed partial class OutboxDeliveryManager(
 /// </summary>
 /// <param name="Serializer">Serializer used to hand the raw payload bytes to the poison handler.</param>
 /// <param name="PoisonHandler">Sink consulted before a permanent failure is finalized.</param>
+/// <param name="FailRentedCommand">Command that finalizes a task whose payload could not be materialized.</param>
 /// <param name="Logger">Logger of the manager; <see langword="null"/> keeps logging off for this instance.</param>
 internal sealed record OutboxDeliveryEnvironment(
     IOutboxMessageSerializer Serializer,
     IPgOutboxPoisonHandler PoisonHandler,
+    IFailRentedCommand FailRentedCommand,
     ILogger<OutboxDeliveryManager>? Logger = null);

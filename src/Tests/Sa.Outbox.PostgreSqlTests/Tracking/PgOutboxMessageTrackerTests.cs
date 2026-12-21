@@ -1,9 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Sa.Data.PostgreSql;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.Tracking;
 using Sa.Outbox.Publication;
 
@@ -893,6 +895,53 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         Assert.Equal(2, newest.Count);
         Assert.Equal(all[^2].DeliveryId, newest[0].DeliveryId);
         Assert.Equal(all[^1].DeliveryId, newest[1].DeliveryId);
+    }
+
+    [Fact]
+    public async Task GetHistory_WithError_ReusesOneConnectionAndDisposesReader()
+    {
+        string payloadId = PayloadId(nameof(GetHistory_WithError_ReusesOneConnectionAndDisposesReader));
+
+        await DrainAsync();
+        await PublishAsync(payloadId);
+        Assert.Equal(1L, await ProcessAsync(Groups.Error));
+
+        // A private single-connection pool proves the history read does not borrow another
+        // connection for the error lookup, and a reader still open on the history query would
+        // surface as NpgsqlOperationInProgressException on the same connection.
+        var poolOne = new NpgsqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            MaxPoolSize = 1,
+            MinPoolSize = 0,
+        };
+        IPgDataSource dataSource = IPgDataSource.Create(poolOne.ConnectionString);
+        SqlOutboxBuilder sql = fixture.ServiceProvider.GetRequiredKeyedService<SqlOutboxBuilder>(OutboxScope.DefaultKey);
+        PgOutboxTableSettings settings = Settings;
+
+        try
+        {
+            var tracker = new PgOutboxMessageTracker(
+                dataSource,
+                sql,
+                new PgOutboxStorageTablesProbe(dataSource, sql, settings));
+
+            IReadOnlyList<PgOutboxDeliveryAttempt> history = await tracker.GetHistoryAsync(
+                payloadId,
+                TenantId,
+                consumerGroup: Groups.Error,
+                cancellationToken: Ct);
+
+            PgOutboxDeliveryAttempt attempt = Assert.Single(history);
+            Assert.Equal(DeliveryStatusCode.Error501, attempt.StatusCode);
+            Assert.NotNull(attempt.ErrorId);
+            Assert.Equal(nameof(PermanentException), attempt.ErrorType);
+            Assert.Contains("boom", attempt.ErrorMessage, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (dataSource is IAsyncDisposable disposable)
+                await disposable.DisposeAsync();
+        }
     }
 
     [Fact]

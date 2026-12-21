@@ -1,4 +1,5 @@
 using Npgsql;
+using NpgsqlTypes;
 using Sa.Data.PostgreSql;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql.Services;
@@ -116,6 +117,36 @@ internal static class NpgsqlCommandExtension
     public static NpgsqlCommand AddParamErrorId(this NpgsqlCommand command, long? value, int index)
         => command.AddParam<BatchParams, long>(SqlParam.ErrorId, value ?? 0, index);
 
+    public static NpgsqlCommand AddParamTaskId(this NpgsqlCommand command, long value)
+    {
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.TaskId, value));
+        return command;
+    }
+
+    public static NpgsqlCommand AddParamStatusMessage(this NpgsqlCommand command, string? value)
+    {
+        command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.StatusMessage, value ?? string.Empty));
+        return command;
+    }
+
+    public static NpgsqlCommand AddParamErrorId(this NpgsqlCommand command, long value)
+    {
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.ErrorId, value));
+        return command;
+    }
+
+    public static NpgsqlCommand AddParamCreatedAt(this NpgsqlCommand command, DateTimeOffset value)
+    {
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.CreatedAt, value.ToUnixTimeSeconds()));
+        return command;
+    }
+
+    public static NpgsqlCommand AddParamErrorCreatedAt(this NpgsqlCommand command, DateTimeOffset value)
+    {
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.ErrorCreatedAt, value.ToUnixTimeSeconds()));
+        return command;
+    }
+
     public static NpgsqlCommand AddParamTypeName(this NpgsqlCommand command, string value)
     {
         command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.TypeName, value));
@@ -160,6 +191,26 @@ internal static class NpgsqlCommandExtension
     public static NpgsqlCommand AddParamFloorDate(this NpgsqlCommand command, DateTimeOffset value)
     {
         command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.FloorDate, value.ToUnixTimeSeconds()));
+        return command;
+    }
+
+    /// <summary>Optional per-row floor predicate in the load query.</summary>
+    public static NpgsqlCommand AddParamFloorDate(this NpgsqlCommand command, DateTimeOffset? value)
+    {
+        command.Parameters.Add(new NpgsqlParameter(SqlParam.FloorDate, NpgsqlDbType.Bigint)
+        {
+            Value = value is { } date ? date.ToUnixTimeSeconds() : DBNull.Value,
+        });
+        return command;
+    }
+
+    /// <summary>Optional per-row floor predicate in the load query.</summary>
+    public static NpgsqlCommand AddParamFloorId(this NpgsqlCommand command, Guid? value)
+    {
+        command.Parameters.Add(new NpgsqlParameter(SqlParam.FloorId, NpgsqlDbType.Uuid)
+        {
+            Value = value is { } id ? id : DBNull.Value,
+        });
         return command;
     }
 

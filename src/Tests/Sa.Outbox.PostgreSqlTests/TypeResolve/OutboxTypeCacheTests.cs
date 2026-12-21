@@ -1,3 +1,4 @@
+using Npgsql;
 using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.TypeResolve;
 
@@ -191,6 +192,18 @@ public class OutboxTypeCacheTests
 
             return Task.FromResult<IReadOnlyCollection<(long id, string typeName)>>([.. Rows]);
         }
+
+        // Test fake never uses a caller-supplied connection/transaction; the interface has no
+        // default implementations anymore, so these are explicit no-ops that would loudly fail
+        // if anything ever routed through them.
+        public Task<int> InsertAsync(long id, string typeName, NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken)
+            => throw new NotSupportedException("FakeTypeRepository does not support connection-scoped inserts.");
+
+        public Task<IReadOnlyCollection<(long id, string typeName)>> SelectAll(NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken)
+            => throw new NotSupportedException("FakeTypeRepository does not support connection-scoped selects.");
+
+        public Task<string?> SelectNameAsync(long id, NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken)
+            => throw new NotSupportedException("FakeTypeRepository does not support connection-scoped name lookups.");
     }
 
     /// <summary>A repository whose first SELECT blocks until released, honouring the token it is given.</summary>
@@ -216,5 +229,14 @@ public class OutboxTypeCacheTests
 
             return [];
         }
+
+        public Task<int> InsertAsync(long id, string typeName, NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken)
+            => throw new NotSupportedException("BlockingTypeRepository does not support connection-scoped inserts.");
+
+        public Task<IReadOnlyCollection<(long id, string typeName)>> SelectAll(NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken)
+            => throw new NotSupportedException("BlockingTypeRepository does not support connection-scoped selects.");
+
+        public Task<string?> SelectNameAsync(long id, NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken)
+            => throw new NotSupportedException("BlockingTypeRepository does not support connection-scoped name lookups.");
     }
 }

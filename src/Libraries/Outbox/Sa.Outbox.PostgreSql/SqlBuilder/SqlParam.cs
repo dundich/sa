@@ -44,8 +44,10 @@ internal static class SqlParam
     public const string CreatedAt = "@cr_at";
     public const string TaskCreatedAt = "@tsk_at";
     public const string ErrorId = "@err_id";
+    public const string ErrorCreatedAt = "@err_at";
     public const string MsgId = "@msg_id";
     public const string FloorDate = "@flr_date";
+    public const string FloorId = "@flr_id";
 
     // Tracking (IPgOutboxMessageTracker). Read-only projections do not share a parameter collection
     // with the write path, so reusing @p_id/@tnt/@win_from there is safe and keeps the names familiar.

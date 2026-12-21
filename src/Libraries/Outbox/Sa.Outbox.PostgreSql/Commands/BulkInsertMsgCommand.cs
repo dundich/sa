@@ -49,7 +49,8 @@ internal sealed class BulkInsertMsgCommand(
     {
         NpgsqlConnection connection = GetOpenConnection(transaction);
 
-        long typeCode = await hashResolver.GetHashCodeAsync(typeof(TMessage).Name, cancellationToken);
+        long typeCode = await hashResolver.GetHashCodeAsync(
+            typeof(TMessage).Name, connection, transaction, cancellationToken);
 
         await LockPublishPartsAsync(
             [PgAdvisoryKeys.ForPart(batch.PartInfo.TenantId, batch.PartInfo.Part)],

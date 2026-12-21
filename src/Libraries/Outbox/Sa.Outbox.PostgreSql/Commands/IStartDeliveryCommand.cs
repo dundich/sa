@@ -6,5 +6,6 @@ internal interface IStartDeliveryCommand
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
         TimeSpan lockDuration,
         OutboxMessageFilter filter,
+        List<RentFailure> failures,
         CancellationToken cancellationToken);
 }

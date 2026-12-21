@@ -1,5 +1,6 @@
 using Npgsql;
 using Sa.Data.PostgreSql;
+using Sa.Extensions;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.TypeResolve;
@@ -16,27 +17,40 @@ internal sealed class StartDeliveryCommand(
     , NpgsqlOutboxReader outboxReader) : IStartDeliveryCommand
 {
 
-    public async Task<int> ExecuteFill<TMessage>(
+    public Task<int> ExecuteFill<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
         TimeSpan lockDuration,
         OutboxMessageFilter filter,
+        List<RentFailure> failures,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(failures);
 
+        return ExecuteFillCoreAsync(writeBuffer, lockDuration, filter, failures, cancellationToken);
+    }
+
+    private async Task<int> ExecuteFillCoreAsync<TMessage>(
+        Memory<IOutboxContextOperations<TMessage>> writeBuffer,
+        TimeSpan lockDuration,
+        OutboxMessageFilter filter,
+        List<RentFailure> failures,
+        CancellationToken cancellationToken)
+    {
         int batchSize = writeBuffer.Length;
         long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
         var lockOn = filter.NowDate + lockDuration;
+        string fullTypeName = typeof(TMessage).FullName ?? typeof(TMessage).Name;
 
         // Column ordinals are resolved once, on the first row, and read by index afterwards (M3).
-        // The locals live in this invocation's closure and the callback runs synchronously inside
-        // ExecuteReader, so the singleton command instance needs no synchronization. Both halves
-        // of the joined row are captured here: the payload column is read for every message, and
-        // its per-row GetOrdinal was the remaining scan on the delivery path.
+        // A malformed payload must not unwind the whole rent statement: the task has already been
+        // flipped to Processing by the UPDATE CTE. Failed rows are recorded separately and
+        // finalized by the delivery manager after the healthy contexts are handed back.
         NpgsqlOutboxReader.TaskQueueReader.Ordinals ordinals = default;
         NpgsqlOutboxReader.MsgReader.Ordinals msgOrdinals = default;
         bool haveOrdinals = false;
+        int written = 0;
 
-        return await dataSource.ExecuteReaderAsync(sql.SqlLockAndSelect
+        await dataSource.ExecuteReaderAsync(sql.SqlLockAndSelect
             , (reader, i) =>
             {
                 if (!haveOrdinals)
@@ -46,9 +60,53 @@ internal sealed class StartDeliveryCommand(
                     haveOrdinals = true;
                 }
 
-                OutboxDeliveryMessage<TMessage> deliveryMessage =
-                    Read<TMessage>(reader, in ordinals, in msgOrdinals, serializer);
-                writeBuffer.Span[i] = contextFactory.Create<TMessage>(deliveryMessage);
+                // Row identity and raw payload are read before deserialization: a serializer failure
+                // is the poison case, while a malformed database row or a failed column read is an
+                // infrastructure failure and must abort the statement.
+                Guid outboxId = NpgsqlOutboxReader.TaskQueueReader.GetMgsId(reader, in ordinals);
+                long taskId = NpgsqlOutboxReader.TaskQueueReader.GetTaskId(reader, in ordinals);
+                string payloadId = NpgsqlOutboxReader.TaskQueueReader.GetMgsPayloadId(reader, in ordinals);
+                int tenantId = NpgsqlOutboxReader.TaskQueueReader.GetTenantId(reader, in ordinals);
+                string part = NpgsqlOutboxReader.TaskQueueReader.GetMsgPart(reader, in ordinals);
+                int attempt = NpgsqlOutboxReader.TaskQueueReader.GetDeliveryAttempt(reader, in ordinals);
+                Guid traceId = NpgsqlOutboxReader.MsgReader.GetTraceId(reader, in msgOrdinals);
+                byte[] payloadBytes = NpgsqlOutboxReader.MsgReader.GetPayloadBytes(reader, in msgOrdinals);
+
+                TMessage payload;
+                try
+                {
+                    using var stream = new MemoryStream(payloadBytes, writable: false);
+                    payload = serializer.Deserialize<TMessage>(stream)!;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !ex.IsCritical())
+                {
+                    failures.Add(new RentFailure(
+                        OutboxId: outboxId,
+                        TaskId: taskId,
+                        PayloadId: payloadId,
+                        TraceId: traceId,
+                        PayloadType: fullTypeName,
+                        ConsumerGroup: filter.ConsumerGroupId,
+                        TenantId: tenantId,
+                        Part: part,
+                        Attempt: attempt,
+                        Payload: payloadBytes,
+                        Exception: ex));
+                    return;
+                }
+
+                OutboxDeliveryMessage<TMessage> deliveryMessage = Read<TMessage>(
+                    reader,
+                    payload,
+                    in ordinals,
+                    new RentedRow(outboxId, payloadId, tenantId, traceId));
+
+                // The factory is user code, not a deserializer: its failure aborts the rent instead
+                // of producing a poison task. The buffer is published only after Create succeeds so
+                // a returned count can never include an uninitialized slot.
+                IOutboxContextOperations<TMessage> context = contextFactory.Create<TMessage>(deliveryMessage);
+                writeBuffer.Span[written] = context;
+                written++;
             }
             , cmd => cmd
                 .AddParamTenantId(filter.TenantId)
@@ -62,37 +120,36 @@ internal sealed class StartDeliveryCommand(
                 .AddParamLockExpiresOn(lockOn)
 
             , cancellationToken);
+
+        return written;
     }
 
 
     private static OutboxDeliveryMessage<TMessage> Read<TMessage>(
         NpgsqlDataReader reader,
+        TMessage payload,
         in NpgsqlOutboxReader.TaskQueueReader.Ordinals o,
-        in NpgsqlOutboxReader.MsgReader.Ordinals msgOrdinals,
-        IOutboxMessageSerializer serializer)
+        RentedRow row)
     {
-        Guid msgId = NpgsqlOutboxReader.TaskQueueReader.GetMgsId(reader, in o);
-        string payloadId = NpgsqlOutboxReader.TaskQueueReader.GetMgsPayloadId(reader, in o);
-        int tenantId = NpgsqlOutboxReader.TaskQueueReader.GetTenantId(reader, in o);
-
-        TMessage payload = ReadPayload<TMessage>(reader, in msgOrdinals, serializer);
-        OutboxPartInfo outboxPart = ReadOutboxMsgPart(reader, in o, tenantId);
-        OutboxTaskDeliveryInfo deliveryInfo = ReadDeliveryInfo(reader, in o, tenantId);
+        OutboxPartInfo outboxPart = ReadOutboxMsgPart(reader, in o, row.TenantId);
+        OutboxTaskDeliveryInfo deliveryInfo = ReadDeliveryInfo(reader, in o, row.TenantId);
 
         // The rent token is the provider's own row identity: task + delivery attempt. The
         // pipeline hands it back on ReturnDelivery, so this command never has to reconstruct it
         // from the public OutboxId or from DeliveryInfo.
         return new OutboxDeliveryMessage<TMessage>(
-            OutboxId: msgId,
-            PayloadId: payloadId,
+            OutboxId: row.OutboxId,
+            PayloadId: row.PayloadId,
             Payload: payload,
             PartInfo: outboxPart,
             DeliveryInfo: deliveryInfo,
             RentToken: new OutboxRentToken(deliveryInfo.TaskId, deliveryInfo.DeliveryId))
         {
-            TraceId = NpgsqlOutboxReader.MsgReader.GetTraceId(reader, in msgOrdinals),
+            TraceId = row.TraceId,
         };
     }
+
+    private readonly record struct RentedRow(Guid OutboxId, string PayloadId, int TenantId, Guid TraceId);
 
     private static OutboxPartInfo ReadOutboxMsgPart(NpgsqlDataReader reader, in NpgsqlOutboxReader.TaskQueueReader.Ordinals o, int tenantId)
     {
@@ -122,16 +179,6 @@ internal sealed class StartDeliveryCommand(
             , NpgsqlOutboxReader.TaskQueueReader.GetConsumerGroup(reader, in o)
             , NpgsqlOutboxReader.TaskQueueReader.GetTaskCreatedAt(reader, in o)
         );
-    }
-
-    private static TMessage ReadPayload<TMessage>(
-        NpgsqlDataReader reader,
-        in NpgsqlOutboxReader.MsgReader.Ordinals msgOrdinals,
-        IOutboxMessageSerializer serializer)
-    {
-        using Stream stream = NpgsqlOutboxReader.MsgReader.GetMgsPayload(reader, in msgOrdinals);
-        TMessage payload = serializer.Deserialize<TMessage>(stream)!;
-        return payload;
     }
 
     private static DeliveryStatus ReadStatus(NpgsqlDataReader reader, in NpgsqlOutboxReader.TaskQueueReader.Ordinals o)
