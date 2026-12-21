@@ -60,7 +60,7 @@ internal sealed class BulkInsertMsgCommand(
             .BeginBinaryImportAsync(sql.SqlBulkMsgCopy, cancellationToken)
             .ConfigureAwait(false);
 
-        WriteRows(writer, typeCode, batch);
+        await WriteRowsAsync(writer, typeCode, batch, cancellationToken).ConfigureAwait(false);
 
         return await writer.CompleteAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -95,7 +95,7 @@ internal sealed class BulkInsertMsgCommand(
                 keys,
                 async (writer, ct) =>
                 {
-                    WriteRows(writer, typeCode, batch);
+                    await WriteRowsAsync(writer, typeCode, batch, ct).ConfigureAwait(false);
                     return await writer.CompleteAsync(ct);
                 },
                 t)
@@ -167,57 +167,35 @@ internal sealed class BulkInsertMsgCommand(
     ///     ,msg_created_at
     ///     </code>
     /// </summary>
-    private void WriteRows<TMessage>(
+    private async ValueTask WriteRowsAsync<TMessage>(
         NpgsqlBinaryImporter writer,
         long payloadTypeCode,
-        OutboxMessageBatch<TMessage> batch)
+        OutboxMessageBatch<TMessage> batch,
+        CancellationToken cancellationToken)
     {
-        // One pooled stream serves the whole batch (M2): each payload is serialized into it in
-        // place — only Length rewinds, the buffer and capacity are reused — and then written as a
-        // single Bytea value. The old code called streamManager.GetStream() per message, wrapping
-        // every payload in a fresh stream object just to hand it to the Bytea writer.
         using PooledMemoryStream stream = new();
+        OutboxPartInfo part = batch.PartInfo;
+        long createdAt = part.CreatedAt.ToUnixTimeSeconds();
 
-        OutboxPartInfo partInfo = batch.PartInfo;
-
-        foreach (OutboxMessageBatchItem<TMessage> row in batch.Messages.Span)
+        for (int i = 0; i < batch.Messages.Length; i++)
         {
-            WriteRow(writer, payloadTypeCode, row.PayloadId, row.TraceId, row.Payload, partInfo, stream);
+            cancellationToken.ThrowIfCancellationRequested();
+            var row = batch.Messages.Span[i];
+            Guid id = idGenerator.GenId(part.CreatedAt);
+            int length = WritePayload(stream, row.Payload);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await writer.StartRowAsync(cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(id, NpgsqlDbType.Uuid, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(part.TenantId, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(part.Part, NpgsqlDbType.Text, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(row.PayloadId, NpgsqlDbType.Text, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(row.TraceId, NpgsqlDbType.Uuid, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(payloadTypeCode, NpgsqlDbType.Bigint, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(stream, NpgsqlDbType.Bytea, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(length, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(createdAt, NpgsqlDbType.Bigint, cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    private void WriteRow<TMessage>(
-        NpgsqlBinaryImporter writer,
-        long payloadTypeCode,
-        string payloadId,
-        Guid traceId,
-        TMessage payload,
-        OutboxPartInfo partInfo,
-        PooledMemoryStream stream)
-    {
-        Guid id = idGenerator.GenId(partInfo.CreatedAt);
-
-        writer.StartRow();
-
-        // id
-        writer.Write(id, NpgsqlDbType.Uuid);
-        // tenant
-        writer.Write(partInfo.TenantId, NpgsqlDbType.Integer);
-        // part
-        writer.Write(partInfo.Part, NpgsqlDbType.Text);
-        // payload_id
-        writer.Write(payloadId, NpgsqlDbType.Text);
-        // trace_id
-        writer.Write(traceId, NpgsqlDbType.Uuid);
-        // payload_type
-        writer.Write(payloadTypeCode, NpgsqlDbType.Bigint);
-        // payload
-        int streamLength = WritePayload(stream, payload);
-        writer.Write(stream, NpgsqlDbType.Bytea);
-        // payload_size
-        writer.Write(streamLength, NpgsqlDbType.Integer);
-        // created_at
-        writer.Write(partInfo.CreatedAt.ToUnixTimeSeconds(), NpgsqlDbType.Bigint);
     }
 
     private int WritePayload<TMessage>(PooledMemoryStream stream, TMessage? payload)
