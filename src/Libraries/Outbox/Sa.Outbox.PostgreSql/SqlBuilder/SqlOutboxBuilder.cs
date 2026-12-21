@@ -158,7 +158,6 @@ WHERE
   AND {settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
   AND {settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
   AND {settings.TaskQueue.Fields.MsgPayloadType}={SqlParam.TypeId}
-;
 """;
 
 

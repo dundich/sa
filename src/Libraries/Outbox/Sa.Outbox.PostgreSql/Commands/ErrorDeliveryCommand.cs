@@ -12,21 +12,21 @@ internal sealed class ErrorDeliveryCommand(
 
     private readonly SqlCacheSplitter sqlCache = new(len => sqlTemplate.SqlError(len));
 
-    public async Task<IReadOnlyDictionary<Exception, ErrorInfo>> ExecuteAsync(
+    public async Task<IReadOnlyDictionary<long, ErrorInfo>> ExecuteAsync(
         ReadOnlyMemory<IOutboxContext> messages,
         CancellationToken cancellationToken)
     {
         // rows       — one entry per distinct __error$ row, i.e. what actually gets INSERTed.
-        // byException — every message's exception mapped to the row it belongs to, which is the
+        // byTask — each task mapped to the row it belongs to, which is the
         //               contract callers use to fill in task.error_id.
         Dictionary<ErrorKey, ErrorRow> rows = new(messages.Length);
-        Dictionary<Exception, ErrorInfo> byException = new(messages.Length);
+        Dictionary<long, ErrorInfo> byTask = new(messages.Length);
 
-        GroupByException(messages.Span, rows, byException);
+        GroupByException(messages.Span, rows, byTask);
 
         int len = rows.Count;
 
-        if (len == 0) return byException;
+        if (len == 0) return byTask;
 
         ErrorRow[] errorArray = [.. rows.Values];
 
@@ -41,7 +41,7 @@ internal sealed class ErrorDeliveryCommand(
             startIndex += count;
         }
 
-        return byException;
+        return byTask;
     }
 
     private static void Fill(
@@ -86,7 +86,7 @@ internal sealed class ErrorDeliveryCommand(
     }
 
     /// <summary>
-    /// Splits the batch into the distinct <c>__error$</c> rows to log and the per-exception lookup
+    /// Splits the batch into the distinct <c>__error$</c> rows to log and the per-task lookup
     /// callers need to fill in <c>task.error_id</c>.
     /// </summary>
     /// <remarks>
@@ -113,7 +113,7 @@ internal sealed class ErrorDeliveryCommand(
     internal static void GroupByException(
         ReadOnlySpan<IOutboxContext> messages,
         Dictionary<ErrorKey, ErrorRow> rows,
-        Dictionary<Exception, ErrorInfo> byException)
+        Dictionary<long, ErrorInfo> byTask)
     {
         foreach (var message in messages)
         {
@@ -136,7 +136,7 @@ internal sealed class ErrorDeliveryCommand(
             if (!rows.ContainsKey(key))
                 rows[key] = new ErrorRow(message.Exception, errorMessage, info);
 
-            byException[message.Exception] = info;
+            byTask[message.DeliveryInfo.TaskId] = info;
         }
     }
 

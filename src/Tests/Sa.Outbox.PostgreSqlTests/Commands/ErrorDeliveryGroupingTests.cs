@@ -6,7 +6,7 @@ namespace Sa.Outbox.PostgreSqlTests.Commands;
 
 /// <summary>
 /// Covers <see cref="ErrorDeliveryCommand.GroupByException"/> — the split of a delivery batch into
-/// the distinct <c>__error$</c> rows to insert and the per-exception lookup used to fill in
+/// the distinct <c>__error$</c> rows to insert and the per-task lookup used to fill in
 /// <c>task.error_id</c>.
 /// </summary>
 /// <remarks>
@@ -31,7 +31,7 @@ public class ErrorDeliveryGroupingTests
 
         Assert.NotSame(ex1, ex2);
 
-        var (rows, byException) = Group([
+        var (rows, byTask) = Group([
             Context(ex1, DeliveryStatusCode.Error503),
             Context(ex2, DeliveryStatusCode.Error503),
         ]);
@@ -39,8 +39,8 @@ public class ErrorDeliveryGroupingTests
         Assert.Single(rows);
 
         // Both messages still resolve to that one row, so both get task.error_id filled in.
-        Assert.Equal(2, byException.Count);
-        Assert.Equal(byException[ex1], byException[ex2]);
+        Assert.Equal(2, byTask.Count);
+        Assert.Equal(byTask[1], byTask[2]);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public class ErrorDeliveryGroupingTests
         var ex1 = new InvalidOperationException("downstream 503");
         var ex2 = new InvalidOperationException("downstream 503");
 
-        var (rows, byException) = Group([
+        var (rows, byTask) = Group([
             Context(ex1, DeliveryStatusCode.Error503),
             Context(ex2, DeliveryStatusCode.Error503),
         ]);
@@ -57,11 +57,11 @@ public class ErrorDeliveryGroupingTests
         // The id comes from the message, not from object identity, so it is stable across instances
         // and matches what the production hash produces.
         var expected = ErrorIdOf(ex1);
-        Assert.Equal(expected, byException[ex1].ErrorId);
-        Assert.Equal(expected, byException[ex2].ErrorId);
+        Assert.Equal(expected, byTask[1].ErrorId);
+        Assert.Equal(expected, byTask[2].ErrorId);
 
         // …and the single row is keyed by exactly that id plus the day.
-        Assert.Equal(new ErrorDeliveryCommand.ErrorKey(expected, byException[ex1].CreatedAt), rows.Keys.Single());
+        Assert.Equal(new ErrorDeliveryCommand.ErrorKey(expected, byTask[1].CreatedAt), rows.Keys.Single());
     }
 
     [Fact]
@@ -70,13 +70,13 @@ public class ErrorDeliveryGroupingTests
         var ex1 = new InvalidOperationException("downstream 503");
         var ex2 = new InvalidOperationException("downstream 504");
 
-        var (rows, byException) = Group([
+        var (rows, byTask) = Group([
             Context(ex1, DeliveryStatusCode.Error503),
             Context(ex2, DeliveryStatusCode.Error504),
         ]);
 
         Assert.Equal(2, rows.Count);
-        Assert.NotEqual(byException[ex1].ErrorId, byException[ex2].ErrorId);
+        Assert.NotEqual(byTask[1].ErrorId, byTask[2].ErrorId);
     }
 
     [Fact]
@@ -102,14 +102,14 @@ public class ErrorDeliveryGroupingTests
     {
         var same = new DivideByZeroException("divide");
 
-        var (rows, byException) = Group([
+        var (rows, byTask) = Group([
             Context(same, DeliveryStatusCode.Error),
             Context(same, DeliveryStatusCode.Error),
         ]);
 
         Assert.Single(rows);
-        Assert.Single(byException);
-        Assert.Equal(ErrorIdOf(same), byException[same].ErrorId);
+        Assert.Equal(2, byTask.Count);
+        Assert.Equal(ErrorIdOf(same), byTask[1].ErrorId);
     }
 
     // ── the day component of the key ────────────────────────────────────────
@@ -125,14 +125,14 @@ public class ErrorDeliveryGroupingTests
         var day1 = new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
         var day2 = new DateTimeOffset(2026, 3, 2, 10, 0, 0, TimeSpan.Zero);
 
-        var (rows, byException) = Group([
+        var (rows, byTask) = Group([
             Context(ex1, DeliveryStatusCode.Error503, day1),
             Context(ex2, DeliveryStatusCode.Error503, day2),
         ]);
 
         Assert.Equal(2, rows.Count);
-        Assert.Equal(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero), byException[ex1].CreatedAt);
-        Assert.Equal(new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.Zero), byException[ex2].CreatedAt);
+        Assert.Equal(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero), byTask[1].CreatedAt);
+        Assert.Equal(new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.Zero), byTask[2].CreatedAt);
     }
 
     [Fact]
@@ -156,9 +156,9 @@ public class ErrorDeliveryGroupingTests
         var ex = new InvalidOperationException("boom");
         var createdAt = new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
 
-        var (_, byException) = Group([Context(ex, DeliveryStatusCode.Error, createdAt)]);
+        var (_, byTask) = Group([Context(ex, DeliveryStatusCode.Error, createdAt)]);
 
-        Assert.Equal(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero), byException[ex].CreatedAt);
+        Assert.Equal(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero), byTask[1].CreatedAt);
     }
 
     // ── nothing to log ──────────────────────────────────────────────────────
@@ -166,22 +166,22 @@ public class ErrorDeliveryGroupingTests
     [Fact]
     public void GroupByException_NoException_ProducesNothing()
     {
-        var (rows, byException) = Group([
+        var (rows, byTask) = Group([
             Context(exception: null, DeliveryStatusCode.Ok),
             Context(exception: null, DeliveryStatusCode.NoContent),
         ]);
 
         Assert.Empty(rows);
-        Assert.Empty(byException);
+        Assert.Empty(byTask);
     }
 
     [Fact]
     public void GroupByException_EmptyBatch_ProducesNothing()
     {
-        var (rows, byException) = Group([]);
+        var (rows, byTask) = Group([]);
 
         Assert.Empty(rows);
-        Assert.Empty(byException);
+        Assert.Empty(byTask);
     }
 
     [Fact]
@@ -190,14 +190,14 @@ public class ErrorDeliveryGroupingTests
         // A null exception in the middle must not cut the loop short — the error after it still counts.
         var ex = new InvalidOperationException("fail");
 
-        var (rows, byException) = Group([
+        var (rows, byTask) = Group([
             Context(exception: null, DeliveryStatusCode.Ok),
             Context(ex, DeliveryStatusCode.Error),
             Context(exception: null, DeliveryStatusCode.Ok),
         ]);
 
         Assert.Single(rows);
-        Assert.Equal(ErrorIdOf(ex), byException[ex].ErrorId);
+        Assert.Equal(ErrorIdOf(ex), byTask[2].ErrorId);
     }
 
     [Fact]
@@ -208,7 +208,7 @@ public class ErrorDeliveryGroupingTests
         var timeout = new TimeoutException("timeout");
         var io = new InvalidOperationException("wrapped", new TimeoutException("inner"));
 
-        var (rows, byException) = Group([
+        var (rows, byTask) = Group([
             Context(arg, DeliveryStatusCode.Error),
             Context(timeout, DeliveryStatusCode.Error504),
             Context(io, DeliveryStatusCode.Error),
@@ -219,8 +219,8 @@ public class ErrorDeliveryGroupingTests
         Assert.Equal(3, rows.Keys.Distinct().Count());
 
         // Four messages, but the two ArgumentNullException("arg") ones share a row.
-        Assert.Equal(4, byException.Count);
-        Assert.Equal(byException[arg], byException[arg2]);
+        Assert.Equal(4, byTask.Count);
+        Assert.Equal(byTask[1], byTask[4]);
     }
 
     // ── stored metadata ─────────────────────────────────────────────────────
@@ -230,13 +230,13 @@ public class ErrorDeliveryGroupingTests
     {
         var ex = new InvalidOperationException("boom");
 
-        var (rows, byException) = Group([Context(ex, DeliveryStatusCode.Error)]);
+        var (rows, byTask) = Group([Context(ex, DeliveryStatusCode.Error)]);
 
         var row = rows.Values.Single();
         Assert.Same(ex, row.Exception);
         Assert.Equal(nameof(InvalidOperationException), row.Info.TypeName);
         Assert.Equal(ErrorIdOf(ex), row.Info.ErrorId);
-        Assert.Equal(byException[ex], row.Info);
+        Assert.Equal(byTask[1], row.Info);
     }
 
     [Fact]
@@ -291,21 +291,23 @@ public class ErrorDeliveryGroupingTests
 
     private static (
         Dictionary<ErrorDeliveryCommand.ErrorKey, ErrorDeliveryCommand.ErrorRow> Rows,
-        Dictionary<Exception, ErrorInfo> ByException)
+        Dictionary<long, ErrorInfo> ByTask)
         Group(IOutboxContext[] messages)
     {
         Dictionary<ErrorDeliveryCommand.ErrorKey, ErrorDeliveryCommand.ErrorRow> rows = new(messages.Length);
-        Dictionary<Exception, ErrorInfo> byException = new(messages.Length);
+        Dictionary<long, ErrorInfo> byTask = new(messages.Length);
 
-        ErrorDeliveryCommand.GroupByException(messages, rows, byException);
+        ErrorDeliveryCommand.GroupByException(messages, rows, byTask);
 
-        return (rows, byException);
+        return (rows, byTask);
     }
 
     private static long ErrorIdOf(Exception exception)
         => ErrorDeliveryCommand.GetErrorMessageHash(exception);
 
-    private static IOutboxContext Context(
+    private long _nextTaskId;
+
+    private IOutboxContext Context(
         Exception? exception,
         DeliveryStatusCode statusCode,
         DateTimeOffset? createdAt = null)
@@ -317,7 +319,7 @@ public class ErrorDeliveryGroupingTests
             PayloadId: "test-payload",
             PartInfo: new OutboxPartInfo(0, "part", now),
             DeliveryInfo: new OutboxTaskDeliveryInfo(
-                TaskId: 1L,
+                TaskId: ++_nextTaskId,
                 DeliveryId: 1L,
                 Attempt: 1,
                 LastErrorId: 0L,

@@ -17,7 +17,7 @@ internal sealed partial class FinishDeliveryCommand(
 
     public async Task<int> ExecuteAsync<TMessage>(
         ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
-        IReadOnlyDictionary<Exception, ErrorInfo> errors,
+        IReadOnlyDictionary<long, ErrorInfo> errors,
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
@@ -74,7 +74,7 @@ internal sealed partial class FinishDeliveryCommand(
     private static void FillCommandParameters<TMessage>(
         NpgsqlCommand cmd,
         ReadOnlySpan<IOutboxContextOperations<TMessage>> messages,
-        IReadOnlyDictionary<Exception, ErrorInfo> errors,
+        IReadOnlyDictionary<long, ErrorInfo> errors,
         OutboxMessageFilter filter)
     {
         for (int i = 0; i < messages.Length; i++)
@@ -94,14 +94,17 @@ internal sealed partial class FinishDeliveryCommand(
     private static void AddContextParameters(
         NpgsqlCommand cmd,
         IOutboxContext context,
-        IReadOnlyDictionary<Exception, ErrorInfo> errors,
+        IReadOnlyDictionary<long, ErrorInfo> errors,
         int index)
     {
         var result = context.DeliveryResult;
 
-        var message = GetErrorMessage(context.Exception, result.Message, errors);
+        bool persisted = errors.TryGetValue(context.DeliveryInfo.TaskId, out ErrorInfo error);
+        string? message = persisted && string.IsNullOrEmpty(result.Message)
+            ? context.Exception?.Message
+            : result.Message;
         var lockExpiresOn = (result.CreatedAt + context.PostponeDelay).ToUnixTimeSeconds();
-        var errorId = GetErrorId(context.Exception, errors);
+        long? errorId = persisted ? error.ErrorId : null;
 
         cmd
             .AddParamStatusCode(result.Code, index)
@@ -112,22 +115,5 @@ internal sealed partial class FinishDeliveryCommand(
             .AddParamTaskId(context.DeliveryInfo.TaskId, index)
             .AddParamLockExpiresOn(lockExpiresOn, index)
             .AddParamErrorId(errorId, index);
-    }
-
-    private static long? GetErrorId(Exception? exception, IReadOnlyDictionary<Exception, ErrorInfo> errors)
-        => exception != null && errors.TryGetValue(exception, out var errorInfo)
-            ? errorInfo.ErrorId
-            : null;
-
-    private static string? GetErrorMessage(
-        Exception? exception,
-        string? currentMessage,
-        IReadOnlyDictionary<Exception, ErrorInfo> errors)
-    {
-        if (!string.IsNullOrEmpty(currentMessage)) return currentMessage;
-
-        return exception != null && errors.TryGetValue(exception, out _)
-            ? exception.Message
-            : currentMessage;
     }
 }

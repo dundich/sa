@@ -6,6 +6,18 @@ internal interface IStartDeliveryCommand
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
         TimeSpan lockDuration,
         OutboxMessageFilter filter,
-        List<RentFailure> failures,
+        RentState state,
         CancellationToken cancellationToken);
+}
+
+internal sealed class RentState(
+    TimeProvider clock,
+    System.Runtime.CompilerServices.ConditionalWeakTable<IOutboxContext, byte[]>? originals)
+{
+    public TimeProvider Clock { get; } = clock;
+    public List<RentFailure>? Failures { get; private set; }
+
+    public void AddFailure(RentFailure failure) => (Failures ??= []).Add(failure);
+
+    public void Remember(IOutboxContext context, byte[] payload) => originals?.AddOrUpdate(context, payload);
 }

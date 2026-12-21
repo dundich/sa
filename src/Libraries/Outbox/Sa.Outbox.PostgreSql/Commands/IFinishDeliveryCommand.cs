@@ -4,7 +4,7 @@ internal interface IFinishDeliveryCommand
 {
     Task<int> ExecuteAsync<TMessage>(
         ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
-        IReadOnlyDictionary<Exception, ErrorInfo> errors,
+        IReadOnlyDictionary<long, ErrorInfo> errors,
         OutboxMessageFilter filter,
         CancellationToken cancellationToken);
 }

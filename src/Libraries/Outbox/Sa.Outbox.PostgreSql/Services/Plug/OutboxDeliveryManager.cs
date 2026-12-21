@@ -1,12 +1,13 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Sa.Classes;
 using Sa.Extensions;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Commands;
 using Sa.Outbox.PostgreSql.Poison;
-using Sa.Outbox.Serialization;
 using System.Collections.ObjectModel;
+using System.Runtime.CompilerServices;
 
 namespace Sa.Outbox.PostgreSql.Services.Plug;
 
@@ -21,7 +22,10 @@ internal sealed partial class OutboxDeliveryManager(
     , OutboxDeliveryEnvironment environment
 ) : IOutboxDeliveryManager
 {
-    private readonly IOutboxMessageSerializer _serializer = environment.Serializer;
+    private readonly TimeProvider _clock = environment.Clock;
+    // A failed pass may never return its contexts. Weak keys let those payloads die with them.
+    private readonly ConditionalWeakTable<IOutboxContext, byte[]>? _originals =
+        environment.PoisonHandler is NoOpPgOutboxPoisonHandler ? null : new();
     private readonly IPgOutboxPoisonHandler _poisonHandler = environment.PoisonHandler;
     private readonly IFailRentedCommand _failRentedCmd = environment.FailRentedCommand;
     private readonly ILogger _logger = environment.Logger ?? NullLogger<OutboxDeliveryManager>.Instance;
@@ -33,19 +37,38 @@ internal sealed partial class OutboxDeliveryManager(
     {
         var batchSize = writeBuffer.Length;
 
-        if (cancellationToken.IsCancellationRequested || batchSize == 0) return 0;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (batchSize == 0) return 0;
 
         await EnsurePartsAsync(filter, cancellationToken);
 
-        var _ = await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
+        await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
 
         // новых заданий может и не быть... продолжаем обработку старых
-        var failures = new List<RentFailure>();
-        int rented = await startCmd.ExecuteFill(writeBuffer, lockDuration, filter, failures, cancellationToken);
+        var state = new RentState(_clock, _originals);
+        var started = _clock.GetUtcNow();
+        int rented = await startCmd.ExecuteFill(writeBuffer, lockDuration, filter, state, cancellationToken);
+        var interval = TimeSpan.FromMilliseconds(Math.Clamp(lockDuration.TotalMilliseconds / 3, 1, int.MaxValue));
 
-        if (failures.Count > 0)
+        if (state.Failures is { } failures)
         {
+            // The core renewer only starts after RentDelivery returns.
+            await using var renewer = LockRenewer.KeepLocked(interval,
+                token => ExtendDeliveryAsync(lockDuration, filter with { NowDate = _clock.GetUtcNow() }, token),
+                cancellationToken: cancellationToken);
             await HandleRentFailuresAsync(failures, filter, cancellationToken).ConfigureAwait(false);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (rented > 0 && (_clock.GetUtcNow() - started >= interval || state.Failures is not null))
+        {
+            // Slow reads or a blocked handler can outlive a lease. Only count healthy rows,
+            // since failed poison handlers can also leave rows Processing under this transaction.
+            long[] ids = new long[rented];
+            for (int i = 0; i < rented; i++) ids[i] = writeBuffer.Span[i].DeliveryInfo.TaskId;
+            int owned = await extendCmd.ExecuteAsync(lockDuration, filter with { NowDate = _clock.GetUtcNow() },
+                cancellationToken, ids).ConfigureAwait(false);
+            if (owned != rented) return 0;
         }
 
         return rented;
@@ -154,21 +177,30 @@ internal sealed partial class OutboxDeliveryManager(
             ? null
             : await InterceptPoisonHandlersAsync(errs, cancellationToken).ConfigureAwait(false);
 
-        HashSet<DateTimeOffset> errorDays = errorLogs is null
-            ? []
-            : [.. errorLogs.Select(context => context.DeliveryResult.CreatedAt.StartOfDay())];
-
         // Delivery-log and error-log partitions are independent DDL on different tables — run the
         // ensures concurrently instead of awaiting them in sequence (M6).
         Task<int> ensureDelivery = partRepository.EnsureDeliveryPartsAsync(deliveryParts.Values, cancellationToken);
-        Task<int> ensureErrors = partRepository.EnsureErrorPartsAsync(errorDays, cancellationToken);
-        await Task.WhenAll(ensureDelivery, ensureErrors).ConfigureAwait(false);
+        if (errorLogs is { Count: > 0 })
+        {
+            var days = errorLogs.Select(context => context.DeliveryResult.CreatedAt.StartOfDay()).Distinct();
+            await Task.WhenAll(ensureDelivery, partRepository.EnsureErrorPartsAsync(days, cancellationToken)).ConfigureAwait(false);
+        }
+        else
+        {
+            await ensureDelivery.ConfigureAwait(false);
+        }
 
-        IReadOnlyDictionary<Exception, ErrorInfo> errors = errorLogs is not { Count: > 0 }
-            ? ReadOnlyDictionary<Exception, ErrorInfo>.Empty
+        IReadOnlyDictionary<long, ErrorInfo> errors = errorLogs is not { Count: > 0 }
+            ? ReadOnlyDictionary<long, ErrorInfo>.Empty
             : await errorCmd.ExecuteAsync(errorLogs.ToArray(), cancellationToken).ConfigureAwait(false);
 
-        return await finishCmd.ExecuteAsync(messages, errors, filter, cancellationToken).ConfigureAwait(false);
+        int finished = await finishCmd.ExecuteAsync(messages, errors, filter, cancellationToken).ConfigureAwait(false);
+        if (_originals is not null)
+        {
+            foreach (var context in messages.Span) _originals.Remove(context);
+        }
+
+        return finished;
     }
 
     /// <summary>
@@ -176,25 +208,18 @@ internal sealed partial class OutboxDeliveryManager(
     /// finalized and returns only the contexts whose handler chose
     /// <see cref="PgOutboxPoisonAction.Default"/> — those still need the <c>__error$</c> row.
     /// </summary>
-    /// <remarks>
-    /// The payload is re-serialized with the provider serializer, so the handler sees the same bytes
-    /// the message was published with and does not need to know <typeparamref name="TMessage"/>.
-    /// </remarks>
     private async Task<List<IOutboxContextOperations<TMessage>>?> InterceptPoisonHandlersAsync<TMessage>(
         List<IOutboxContextOperations<TMessage>> errs,
         CancellationToken cancellationToken)
     {
+        if (_originals is null) return errs;
+
         List<IOutboxContextOperations<TMessage>>? persist = null;
 
         foreach (IOutboxContextOperations<TMessage> context in errs)
         {
-            ReadOnlyMemory<byte> payload;
-
-            using (var stream = new MemoryStream())
-            {
-                _serializer.Serialize(stream, context.Payload);
-                payload = stream.ToArray();
-            }
+            if (!_originals.TryGetValue(context, out byte[]? payload))
+                throw new InvalidOperationException("The original rented payload is unavailable.");
 
             var message = new PgOutboxPoisonMessage
             {
@@ -279,16 +304,16 @@ internal sealed partial class OutboxDeliveryManager(
 }
 
 /// <summary>
-/// The provider collaborators of one delivery manager: the payload serializer, the permanent-failure
+/// The provider collaborators of one delivery manager: the clock, the permanent-failure
 /// sink, and the optional logger. Bundled so the manager constructor stays inside the analyser's
 /// parameter budget; the logger is the only optional member.
 /// </summary>
-/// <param name="Serializer">Serializer used to hand the raw payload bytes to the poison handler.</param>
+/// <param name="Clock">Clock used for lease deadlines.</param>
 /// <param name="PoisonHandler">Sink consulted before a permanent failure is finalized.</param>
 /// <param name="FailRentedCommand">Command that finalizes a task whose payload could not be materialized.</param>
 /// <param name="Logger">Logger of the manager; <see langword="null"/> keeps logging off for this instance.</param>
 internal sealed record OutboxDeliveryEnvironment(
-    IOutboxMessageSerializer Serializer,
+    TimeProvider Clock,
     IPgOutboxPoisonHandler PoisonHandler,
     IFailRentedCommand FailRentedCommand,
     ILogger<OutboxDeliveryManager>? Logger = null);

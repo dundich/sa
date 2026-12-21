@@ -21,24 +21,23 @@ internal sealed class StartDeliveryCommand(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
         TimeSpan lockDuration,
         OutboxMessageFilter filter,
-        List<RentFailure> failures,
+        RentState state,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(failures);
+        ArgumentNullException.ThrowIfNull(state);
 
-        return ExecuteFillCoreAsync(writeBuffer, lockDuration, filter, failures, cancellationToken);
+        return ExecuteFillCoreAsync(writeBuffer, lockDuration, filter, state, cancellationToken);
     }
 
     private async Task<int> ExecuteFillCoreAsync<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
         TimeSpan lockDuration,
         OutboxMessageFilter filter,
-        List<RentFailure> failures,
+        RentState state,
         CancellationToken cancellationToken)
     {
         int batchSize = writeBuffer.Length;
         long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
-        var lockOn = filter.NowDate + lockDuration;
         string fullTypeName = typeof(TMessage).FullName ?? typeof(TMessage).Name;
 
         // Column ordinals are resolved once, on the first row, and read by index afterwards (M3).
@@ -80,7 +79,7 @@ internal sealed class StartDeliveryCommand(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && !ex.IsCritical())
                 {
-                    failures.Add(new RentFailure(
+                    state.AddFailure(new RentFailure(
                         OutboxId: outboxId,
                         TaskId: taskId,
                         PayloadId: payloadId,
@@ -105,6 +104,7 @@ internal sealed class StartDeliveryCommand(
                 // of producing a poison task. The buffer is published only after Create succeeds so
                 // a returned count can never include an uninitialized slot.
                 IOutboxContextOperations<TMessage> context = contextFactory.Create<TMessage>(deliveryMessage);
+                state.Remember(context, payloadBytes);
                 writeBuffer.Span[written] = context;
                 written++;
             }
@@ -117,7 +117,7 @@ internal sealed class StartDeliveryCommand(
                 .AddParamTypeId(typeCode)
                 .AddParamTransactId(filter.TransactId)
                 .AddParamLimit(batchSize)
-                .AddParamLockExpiresOn(lockOn)
+                .AddParamLockExpiresOn(state.Clock.GetUtcNow() + lockDuration)
 
             , cancellationToken);
 

@@ -17,7 +17,7 @@ public record struct ErrorInfo
 
 internal interface IErrorDeliveryCommand
 {
-    Task<IReadOnlyDictionary<Exception, ErrorInfo>> ExecuteAsync(
+    Task<IReadOnlyDictionary<long, ErrorInfo>> ExecuteAsync(
         ReadOnlyMemory<IOutboxContext> messages,
         CancellationToken cancellationToken);
 }

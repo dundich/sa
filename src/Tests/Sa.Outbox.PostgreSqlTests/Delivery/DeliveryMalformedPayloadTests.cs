@@ -399,20 +399,126 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
         await canceled.CancelAsync();
 
         var buffer = new IOutboxContextOperations<TestMessage>[1];
-        int rented = await provider
-            .GetRequiredService<IOutboxDeliveryManager>()
-            .RentDelivery<TestMessage>(
-                buffer,
-                TimeSpan.FromSeconds(30),
-                TestOutboxHost.Filter(Group, "tx-cancel", now),
-                canceled.Token);
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30),
+                TestOutboxHost.Filter(Group, "tx-cancel", now), canceled.Token));
 
-        Assert.Equal(0, rented);
+        Assert.Equal(canceled.Token, error.CancellationToken);
         Assert.Empty(handler.Messages);
         if (await TableExistsAsync("malformed_cancelled", tables.TaskQueue.TableName))
         {
             Assert.Equal(0, await ScalarAsync<long>(
                 $"SELECT COUNT(*) FROM {tables.GetQualifiedTaskTableName()}"));
+        }
+    }
+
+    [Fact]
+    public async Task SharedException_UsesPerTaskDecisionAndOriginalPayload()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        var handler = new SelectiveHandler();
+        await using var provider = TestOutboxHost.Build(fixture.ConnectionString, "per_task", clock, handler);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        await TestOutboxHost.PublishAsync(provider,
+            [new TestMessage { PayloadId = "default" }, new TestMessage { PayloadId = "handled" }],
+            m => m.PayloadId, TenantId, Part, now.AddMinutes(-2), Ct);
+        byte[] original = """{ "PayloadId": "handled", "Content": "original" }"""u8.ToArray();
+        await CorruptPayloadAsync(tables, "handled", original);
+
+        var filter = TestOutboxHost.Filter(Group, "mixed", now.AddMinutes(-1));
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        var buffer = new IOutboxContextOperations<TestMessage>[2];
+        Assert.Equal(2, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Ct));
+        Assert.Equal(now.AddSeconds(30).ToUnixTimeSeconds(), await ScalarAsync<long>(
+            $"SELECT min({tables.TaskQueue.Fields.TaskLockExpiresOn}) FROM {tables.GetQualifiedTaskTableName()}"));
+
+        var shared = new InvalidOperationException("shared");
+        foreach (var context in buffer)
+        {
+            context.Payload.Content = "changed";
+            context.Fail(shared);
+        }
+        Assert.Equal(2, await manager.ReturnDelivery<TestMessage>(buffer, filter, Ct));
+        Assert.Equal(original, handler.Original);
+        Assert.True((await ReadMalformedTaskAsync(tables, "default")).ErrorId > 0);
+        Assert.Equal(0, (await ReadMalformedTaskAsync(tables, "handled")).ErrorId);
+    }
+
+    private sealed class SelectiveHandler : IPgOutboxPoisonHandler
+    {
+        public byte[]? Original { get; private set; }
+
+        public ValueTask<PgOutboxPoisonAction> HandleAsync(PgOutboxPoisonMessage message, CancellationToken cancellationToken)
+        {
+            if (message.PayloadId != "handled") return ValueTask.FromResult(PgOutboxPoisonAction.Default);
+            Original = message.Payload.ToArray();
+            return ValueTask.FromResult(PgOutboxPoisonAction.Handled);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SlowPoisonHandler_RenewsLeaseAndReturnsOnlyOwnedMessages(bool steal)
+    {
+        var clock = new FixedTimeProvider(DateTimeOffset.UtcNow);
+        var handler = new BlockingHandler();
+        await using var provider = TestOutboxHost.Build(fixture.ConnectionString, steal ? "stolen_handler" : "slow_handler", clock, handler);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        await TestOutboxHost.PublishAsync(provider,
+            [new TestMessage { PayloadId = "bad" }, new TestMessage { PayloadId = "good" }],
+            m => m.PayloadId, TenantId, Part, clock.Now.AddMinutes(-1), Ct);
+        await CorruptPayloadAsync(tables, "bad", "}"u8.ToArray());
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        var buffer = new IOutboxContextOperations<TestMessage>[2];
+        var rent = manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(1),
+            TestOutboxHost.Filter(Group, "slow", clock.Now), Ct);
+        try
+        {
+            await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            clock.Now = clock.Now.AddSeconds(5);
+            long expected = clock.Now.AddSeconds(1).ToUnixTimeSeconds();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            while (await ScalarAsync<long>(
+                $"SELECT min({tables.TaskQueue.Fields.TaskLockExpiresOn}) FROM {tables.GetQualifiedTaskTableName()}") < expected)
+            {
+                await Task.Delay(50, timeout.Token);
+            }
+
+            if (steal)
+            {
+                await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+                await connection.OpenAsync(Ct);
+                await using var command = new NpgsqlCommand($"""
+                    UPDATE {tables.GetQualifiedTaskTableName()}
+                    SET {tables.TaskQueue.Fields.TaskTransactId}='another-worker'
+                    WHERE {tables.TaskQueue.Fields.MsgPayloadId}='good'
+                    """, connection);
+                Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+            }
+        }
+        finally
+        {
+            handler.Release.TrySetResult();
+            await rent;
+        }
+        Assert.Equal(steal ? 0 : 1, await rent);
+        if (!steal) Assert.Equal("good", buffer[0].PayloadId);
+    }
+
+    private sealed class BlockingHandler : IPgOutboxPoisonHandler
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<PgOutboxPoisonAction> HandleAsync(PgOutboxPoisonMessage message, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return PgOutboxPoisonAction.Handled;
         }
     }
 

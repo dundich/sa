@@ -93,7 +93,7 @@ internal static class Setup
                     sp.GetRequiredKeyedService<IOutboxPartRepository>(providerKey),
                     sp.GetRequiredKeyedService<IOutboxTaskLoader>(providerKey),
                     new OutboxDeliveryEnvironment(
-                        sp.GetRequiredKeyedService<Sa.Outbox.Serialization.IOutboxMessageSerializer>(providerKey),
+                        sp.GetService<TimeProvider>() ?? TimeProvider.System,
                         sp.GetKeyedService<IPgOutboxPoisonHandler>(providerKey)
                             ?? sp.GetRequiredService<IPgOutboxPoisonHandler>(),
                         sp.GetRequiredKeyedService<IFailRentedCommand>(providerKey),
