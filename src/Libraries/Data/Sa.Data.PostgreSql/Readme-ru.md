@@ -123,6 +123,8 @@ var billing = serviceProvider.GetRequiredKeyedService<IPgDataSource>("billing");
 
 Именованные опции читаются через `IOptionsMonitor<PgDataSourceOptions>.Get(key)`. Дефолтный data source (ключ `string.Empty`, он же результат вызова без ключа) дополнительно получает безымянный alias, поэтому `GetRequiredService<IPgDataSource>()` и `GetRequiredKeyedService<IPgDataSource>(string.Empty)` возвращают один и тот же инстанс.
 
+В 0.22 `PgDataSourceResolver` сначала ищет `IPgDataSource` и `NpgsqlDataSource` с указанным ключом, затем общие источники в том же порядке. `TryResolve` возвращает `false` при отсутствии источника. Исключения зарегистрированной фабрики передаются вызывающему коду.
+
 Ключ `string.Empty` — это исходный безымянный data source: одноаргументная форма `AddSaPostgreSqlDataSource(configure)` делегирует в `AddSaPostgreSqlDataSource(string.Empty, configure)`, поэтому существующий код не меняется.
 
 ### Валидация

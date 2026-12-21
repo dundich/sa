@@ -131,6 +131,8 @@ var billing = serviceProvider.GetRequiredKeyedService<IPgDataSource>("billing");
 
 Named options are read through `IOptionsMonitor<PgDataSourceOptions>.Get(key)`. The default data source (the `string.Empty` key, also what the keyless call registers) additionally gets an unnamed alias, so `GetRequiredService<IPgDataSource>()` and `GetRequiredKeyedService<IPgDataSource>(string.Empty)` return the same instance.
 
+In 0.22 `PgDataSourceResolver` checks keyed `IPgDataSource` and `NpgsqlDataSource` first, then shared sources in the same order. `TryResolve` returns `false` for a missing source. Exceptions from registered factories propagate to the caller.
+
 The `string.Empty` key is the original unnamed data source: the one-argument `AddSaPostgreSqlDataSource(configure)` delegates to `AddSaPostgreSqlDataSource(string.Empty, configure)`, so existing code is unchanged.
 
 ### Validation

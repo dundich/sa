@@ -13,11 +13,9 @@ namespace Sa.Data.PostgreSql;
 /// <list type="number">
 /// <item>the keyed <see cref="IPgDataSource"/> registered under <c>key</c> (an explicit
 /// <c>AddSaPostgreSqlDataSource(key, ...)</c>, or a chained <c>AddDataSource(...)</c>);</item>
-/// <item>the default (unkeyed) <see cref="IPgDataSource"/> — the shared source every keyed module
-/// falls back to when it does not pin one of its own;</item>
-/// <item>an <see cref="NpgsqlDataSource"/> already registered in the container — the keyed one under
-/// <c>key</c> when present, the unkeyed one otherwise — wrapped into an
-/// <see cref="IPgDataSource"/> that <b>reuses its connection pool</b> and never disposes it.</item>
+/// <item>the keyed <see cref="NpgsqlDataSource"/> under the same key;</item>
+/// <item>the shared <see cref="IPgDataSource"/>;</item>
+/// <item>the shared <see cref="NpgsqlDataSource"/>.</item>
 /// </list>
 /// </para>
 /// <para>
@@ -56,27 +54,7 @@ public static class PgDataSourceResolver
 
         var hasKey = !string.IsNullOrEmpty(key);
 
-        if (hasKey && serviceProvider.GetKeyedService<IPgDataSource>(key) is { } keyed)
-        {
-            return keyed;
-        }
-
-        if (serviceProvider.GetService<IPgDataSource>() is { } shared)
-        {
-            return shared;
-        }
-
-        // No IPgDataSource at all: reuse the application's NpgsqlDataSource, if it registered one.
-        // The same key is tried first (a per-database source), then the shared unkeyed one.
-        NpgsqlDataSource? borrowed = hasKey
-            ? serviceProvider.GetKeyedService<NpgsqlDataSource>(key)
-              ?? serviceProvider.GetService<NpgsqlDataSource>()
-            : serviceProvider.GetService<NpgsqlDataSource>();
-
-        if (borrowed is not null)
-        {
-            return IPgDataSource.Create(borrowed);
-        }
+        if (TryResolve(serviceProvider, key, out IPgDataSource? source)) return source!;
 
         throw new InvalidOperationException(
             "No IPgDataSource is registered" +
@@ -106,18 +84,23 @@ public static class PgDataSourceResolver
     {
         ArgumentNullException.ThrowIfNull(serviceProvider);
 
-        try
+        if (!string.IsNullOrEmpty(key))
         {
-            dataSource = Resolve(serviceProvider, key);
-            return true;
+            dataSource = serviceProvider.GetKeyedService<IPgDataSource>(key);
+            if (dataSource is not null) return true;
+            if (serviceProvider.GetKeyedService<NpgsqlDataSource>(key) is { } keyed)
+            {
+                dataSource = IPgDataSource.Create(keyed);
+                return true;
+            }
         }
-        catch (InvalidOperationException)
+
+        dataSource = serviceProvider.GetService<IPgDataSource>();
+        if (dataSource is null && serviceProvider.GetService<NpgsqlDataSource>() is { } shared)
         {
-            // Resolve throws exactly this when neither an IPgDataSource nor an NpgsqlDataSource is
-            // registered. A failure inside a registered factory is a different type (options
-            // validation, connection-string parsing), so it is not swallowed here.
-            dataSource = null;
-            return false;
+            dataSource = IPgDataSource.Create(shared);
         }
+
+        return dataSource is not null;
     }
 }
