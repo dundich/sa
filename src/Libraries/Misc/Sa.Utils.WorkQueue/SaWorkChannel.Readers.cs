@@ -1,4 +1,5 @@
 
+using Microsoft.Extensions.Logging;
 using System.Threading.Channels;
 
 namespace Sa.Utils.WorkQueue;
@@ -43,8 +44,13 @@ public sealed partial class SaWorkChannel<TInput>
     /// publishes <see cref="Reader.Completion"/> before it is registered — but it is
     /// still what makes the set consistent.
     /// </remarks>
-    private Task[] SnapshotReaderTasks()
-        => [.. _readers.Select(static r => r.Task)];
+    private Task[] SnapshotReaderTasks(Task? cancellation = null)
+    {
+        var tasks = new Task[_readers.Count + (cancellation is null ? 0 : 1)];
+        for (int i = 0; i < _readers.Count; i++) tasks[i] = _readers[i].Task;
+        if (cancellation is not null) tasks[^1] = cancellation;
+        return tasks;
+    }
 
     /// <summary>
     /// Adds <paramref name="count"/> readers to the pool and starts their loops,
@@ -188,7 +194,19 @@ public sealed partial class SaWorkChannel<TInput>
     /// returned task is safe to drop: the registry observes completion through
     /// <see cref="Reader.Completion"/>, not through this task's outcome.
     /// </remarks>
-    private void LaunchReader(Reader reader) => _ = ReaderLoopAsync(reader);
+    private void LaunchReader(Reader reader)
+    {
+        // Keep inline startup for a ready buffer, but never carry the caller's
+        // ExecutionContext into the long-lived asynchronous reader loop.
+        if (ExecutionContext.IsFlowSuppressed())
+        {
+            _ = ReaderLoopAsync(reader);
+            return;
+        }
+
+        using var flow = ExecutionContext.SuppressFlow();
+        _ = ReaderLoopAsync(reader);
+    }
 
     /// <summary>
     /// Selects <paramref name="toCancel"/> live readers to stop, in the configured
@@ -367,7 +385,7 @@ public sealed partial class SaWorkChannel<TInput>
     {
         var keepGoing = true;
 
-        while (keepGoing && !reader.Loop.IsCancellationRequested)
+        while (keepGoing && IsEnabled && !reader.Loop.IsCancellationRequested)
         {
             WorkItem item;
             try
@@ -441,15 +459,15 @@ public sealed partial class SaWorkChannel<TInput>
             return false;
         }
 
-        if (_statusChanged is not null || _logger is not null)
+        if (_statusChanged is not null || _logger?.IsEnabled(LogLevel.Warning) == true)
         {
             var cancelled = ThrowHelper.CallerCancelledException();
             OnStatusChanged(item.Input, SaWorkStatus.Aborted, cancelled);
 
-            if (_logger is not null)
+            if (_logger?.IsEnabled(LogLevel.Warning) == true)
             {
                 SaWorkQueueLogMessages.LogItemAborted(
-                    _logger, _getItemDisplayName(item.Input), cancelled);
+                    _logger, DisplayName(item.Input), cancelled);
             }
         }
 
@@ -501,9 +519,9 @@ public sealed partial class SaWorkChannel<TInput>
 
         // The display name formats the item, so it is only worth building when a
         // logger is actually going to write it.
-        if (_logger is not null)
+        if (_logger?.IsEnabled(LogLevel.Warning) == true)
         {
-            SaWorkQueueLogMessages.LogItemAborted(_logger, _getItemDisplayName(item.Input), ex);
+            SaWorkQueueLogMessages.LogItemAborted(_logger, DisplayName(item.Input), ex);
         }
     }
 
@@ -515,9 +533,9 @@ public sealed partial class SaWorkChannel<TInput>
     {
         OnStatusChanged(item.Input, SaWorkStatus.Cancelled, ex);
 
-        if (_logger is not null)
+        if (_logger?.IsEnabled(LogLevel.Warning) == true)
         {
-            SaWorkQueueLogMessages.LogItemCancelled(_logger, _getItemDisplayName(item.Input), ex);
+            SaWorkQueueLogMessages.LogItemCancelled(_logger, DisplayName(item.Input), ex);
         }
 
         return false;
@@ -534,9 +552,9 @@ public sealed partial class SaWorkChannel<TInput>
         {
             OnStatusChanged(item.Input, SaWorkStatus.Faulted, ex);
 
-            if (_logger is not null)
+            if (_logger?.IsEnabled(LogLevel.Error) == true)
             {
-                SaWorkQueueLogMessages.LogItemExecutionFailed(_logger, _getItemDisplayName(item.Input), ex);
+                SaWorkQueueLogMessages.LogItemExecutionFailed(_logger, DisplayName(item.Input), ex);
             }
 
             errorStrategy = _handleItemFaulted(item.Input, ex);
@@ -545,9 +563,9 @@ public sealed partial class SaWorkChannel<TInput>
         {
             // A throwing error handler must not decide the reader's fate; the
             // conservative default (stop the queue) stays in place.
-            if (_logger is not null)
+            if (_logger?.IsEnabled(LogLevel.Error) == true)
             {
-                SaWorkQueueLogMessages.LogItemHandlerFailed(_logger, _getItemDisplayName(item.Input), callbackEx);
+                SaWorkQueueLogMessages.LogItemHandlerFailed(_logger, DisplayName(item.Input), callbackEx);
             }
         }
 
@@ -567,16 +585,13 @@ public sealed partial class SaWorkChannel<TInput>
     /// </summary>
     private void RemoveReader(Reader reader)
     {
+        Reader? replacement = null;
         bool lostSlot;
         bool lostLastReader;
 
         lock (_readersSync)
         {
             _readers.Remove(reader);
-
-            // The one place a reader leaves the registry. A force-cancel that snapshotted
-            // this reader earlier checks the flag instead of scanning the list.
-            reader.Removed = true;
 
             // An unplanned death — a processor fault under StopReader, or a crash
             // in the loop — really does cost the pool a slot, so the limit drops
@@ -597,13 +612,17 @@ public sealed partial class SaWorkChannel<TInput>
                 _concurrency--;
             }
 
-            // The pool now has nobody to take the buffered items, and the limit says so
-            // too. A waiter parked in WaitForIdleAsync has to learn about it: see
-            // WakeStalledIdleWaiter.
-            lostLastReader = lostSlot && LiveReaderCount == 0;
+            // A resize may have requested a replacement while the retiring reader
+            // still occupied a physical slot. Only now is that slot free.
+            if (IsEnabled && _concurrency > LiveReaderCount)
+            {
+                replacement = RegisterReaderUnderLock();
+            }
+            lostLastReader = lostSlot && _concurrency == 0;
         }
 
         reader.Release();
+        if (replacement is not null) LaunchReader(replacement);
 
         if (lostSlot && IsEnabled)
         {
@@ -634,23 +653,28 @@ public sealed partial class SaWorkChannel<TInput>
         Task[] tasks;
         Reader[] readers;
 
+        bool hadTarget;
         cancelled = 0;
 
         lock (_readersSync)
         {
             readers = [.. _readers];
             tasks = SnapshotReaderTasks();
+            hadTarget = IsEnabled && _concurrency > 0;
+            if (hadTarget) _concurrency = 0;
+            foreach (var reader in readers)
+            {
+                if (!reader.IsLive) continue;
+                reader.Stop = ReaderStop.ForceCancel;
+                cancelled++;
+            }
         }
 
-        foreach (var reader in readers)
+        for (int i = 0; i < readers.Length; i++)
         {
-            if (!TryStopReader(reader))
-            {
-                continue;
-            }
-
-            cancelled++;
-            CancelReaderTokens(reader);
+            // Include callback execution in the wait budget, even for a retiring Soft reader.
+            Task callbacks = CancelReaderTokensAsync(readers[i]);
+            if (!callbacks.IsCompletedSuccessfully) tasks[i] = Task.WhenAll(tasks[i], callbacks);
         }
 
         // Every live reader the pool had is now on its way out, so nothing can take the
@@ -658,7 +682,7 @@ public sealed partial class SaWorkChannel<TInput>
         // there until the count reached zero, which no finishing item can do. Signalling is
         // harmless when a concurrent limit raise re-arms the pool meanwhile: the waiter
         // re-reads PoolState, sees Active, and parks again on a fresh signal.
-        if (cancelled > 0)
+        if (hadTarget)
         {
             WakeStalledIdleWaiter();
         }
@@ -667,73 +691,24 @@ public sealed partial class SaWorkChannel<TInput>
     }
 
     /// <summary>
-    /// Decides a single force-cancel: records the stop reason and releases the slot, both
-    /// under one hold of <c>_readersSync</c>.
+    /// Cancels both loop and work, including a Soft reader finishing its last item.
     /// </summary>
-    /// <returns>
-    /// <see langword="true"/> when this call is the one that stopped the reader, so the
-    /// caller counts it and cancels its tokens. <see langword="false"/> when the reader must
-    /// be left alone.
-    /// </returns>
-    /// <remarks>
-    /// Deciding and recording in one critical section is what makes a force-cancel
-    /// idempotent. A reader already stopped by a limit change, or by a concurrent call, is
-    /// skipped rather than released twice.
-    /// </remarks>
-    private bool TryStopReader(Reader reader)
+    private async Task CancelReaderTokensAsync(Reader reader)
     {
-        lock (_readersSync)
+        try
         {
-            // Gone from the registry means it died on its own — a StopReader fault,
-            // typically — and RemoveReader already gave its slot back. Releasing it
-            // again here would decrement a limit the caller may have re-armed since
-            // the snapshot was taken, which is exactly what the slot accounting is
-            // built to prevent. The flag is what RemoveReader sets under this same
-            // lock, so the answer is a field read rather than a scan of the registry.
-            if (reader.Removed)
-            {
-                return false;
-            }
-
-            if (!reader.IsLive)
-            {
-                return false;
-            }
-
-            if (reader.Loop.IsCancellationRequested)
-            {
-                return false; // shutdown got here first
-            }
-
-            reader.Stop = ReaderStop.ForceCancel;
-
-            if (_concurrency > 0)
-            {
-                _concurrency--;
-            }
-
-            return true;
+            // Soft mode exposes only Work to user callbacks. Stop the loop before
+            // interrupting the item so it cannot pick up another one on cancellation.
+            await reader.Loop.CancelAsync().ConfigureAwait(false);
+            if (reader.Work is { } work) await work.CancelAsync().ConfigureAwait(false);
         }
-    }
-
-    /// <summary>
-    /// Cancels the loop token of a reader <see cref="TryStopReader"/> just stopped,
-    /// and escalates to its work token.
-    /// </summary>
-    private void CancelReaderTokens(Reader reader)
-    {
-        if (!TryCancelTokenSource(reader.Loop))
+        catch (ObjectDisposedException)
         {
-            return; // reaped by RemoveReader between the snapshot and here
+            // The reader left between the snapshot and cancellation.
         }
-
-        // A force-cancel is always hard, even in Soft mode: cancelling the work
-        // token interrupts the item in flight instead of letting it finish.
-        // Hard mode has no work token — the loop token it just cancelled
-        // already owns the item in flight.
-        if (reader.Work is { } work)
+        catch (Exception ex)
         {
-            _ = TryCancelTokenSource(work);
+            SaWorkQueueLogMessages.LogReaderCancellationCallbackFailed(_logger, ex);
         }
     }
 

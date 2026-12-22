@@ -27,7 +27,7 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
     private Func<IServiceProvider, SaWorkQueueOptions<TInput>, SaWorkQueueOptions<TInput>>? _escapeHatch;
 
     /// <summary>Code defaults for the settings half; copied into the options pipeline before binding.</summary>
-    private readonly SaWorkQueueSettings _codeSettings = new();
+    private readonly List<Action<SaWorkQueueSettings>> _codeSettings = [];
 
     /// <summary>Pipeline actions collected via <see cref="Options"/>; replayed by Setup after code defaults and section binding.</summary>
     private readonly List<Action<OptionsBuilder<SaWorkQueueSettings>>> _settingsActions = [];
@@ -36,7 +36,7 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
         => _services = services ?? throw new ArgumentNullException(nameof(services));
 
     /// <summary>Whether any <c>With*</c> settings method was called — a no-op Configure is not registered.</summary>
-    public bool HasCodeSettings { get; private set; }
+    public bool HasCodeSettings => _codeSettings.Count != 0;
 
     /// <summary>Processor factory captured from the <c>UseProcessor</c>/<c>WithProcess</c> calls; <see langword="null"/> when the container's own <see cref="ISaWork{TInput}"/> is the fallback.</summary>
     public Func<IServiceProvider, ISaWork<TInput>>? ProcessorFactory => _processorFactory;
@@ -71,6 +71,10 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
     {
         // TryAdd: a container that already registers the processor keeps its registration
         // (including a decorated or mocked one).
+        if (_services.LastOrDefault(d => !d.IsKeyedService && d.ServiceType == typeof(TProcessor))?.Lifetime == ServiceLifetime.Scoped)
+        {
+            throw new InvalidOperationException($"A singleton queue cannot use scoped processor {typeof(TProcessor).FullName}.");
+        }
         _services.TryAddSingleton<TProcessor>();
         _processorFactory = sp => sp.GetRequiredService<TProcessor>();
         return this;
@@ -88,67 +92,59 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
     public IWorkQueueBuilder<TInput> WithQueueCapacity(int capacity)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
-        _codeSettings.QueueCapacity = capacity;
-        HasCodeSettings = true;
+        _codeSettings.Add(settings => settings.QueueCapacity = capacity);
         return this;
     }
 
     public IWorkQueueBuilder<TInput> WithConcurrencyLimit(int limit)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 0);
-        _codeSettings.ConcurrencyLimit = limit;
-        HasCodeSettings = true;
+        _codeSettings.Add(settings => settings.ConcurrencyLimit = limit);
         return this;
     }
 
     public IWorkQueueBuilder<TInput> WithMaxConcurrency(int limit)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
-        _codeSettings.MaxConcurrency = limit < 1 ? Environment.ProcessorCount : limit;
-        HasCodeSettings = true;
+        _codeSettings.Add(settings => settings.MaxConcurrency = limit < 1 ? Environment.ProcessorCount : limit);
         return this;
     }
 
     public IWorkQueueBuilder<TInput> WithSingleWriter(bool singleWriter)
     {
-        _codeSettings.SingleWriter = singleWriter;
-        HasCodeSettings = true;
+        _codeSettings.Add(settings => settings.SingleWriter = singleWriter);
         return this;
     }
 
     public IWorkQueueBuilder<TInput> WithEnqueueStrategy(SaEnqueueStrategy strategy)
     {
-        _codeSettings.EnqueueStrategy = strategy;
-        HasCodeSettings = true;
+        _codeSettings.Add(settings => settings.EnqueueStrategy = strategy);
         return this;
     }
 
     public IWorkQueueBuilder<TInput> WithProducerCancellation(SaProducerCancellationMode mode)
     {
-        _codeSettings.ProducerCancellation = mode;
-        HasCodeSettings = true;
+        _codeSettings.Add(settings => settings.ProducerCancellation = mode);
         return this;
     }
 
     public IWorkQueueBuilder<TInput> WithReaderCancelMode(SaReaderCancelMode mode)
     {
-        _codeSettings.ReaderCancelMode = mode;
-        HasCodeSettings = true;
+        _codeSettings.Add(settings => settings.ReaderCancelMode = mode);
         return this;
     }
 
     public IWorkQueueBuilder<TInput> WithReaderCancellationOrder(SaReaderCancellationOrder order)
     {
-        _codeSettings.ReaderCancellationOrder = order;
-        HasCodeSettings = true;
+        _codeSettings.Add(settings => settings.ReaderCancellationOrder = order);
         return this;
     }
 
     public IWorkQueueBuilder<TInput> WithShutdownTimeout(TimeSpan timeout)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
-        _codeSettings.ShutdownTimeout = timeout;
-        HasCodeSettings = true;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout, QueueTimeout.Maximum);
+        _codeSettings.Add(settings => settings.ShutdownTimeout = timeout);
         return this;
     }
 
@@ -213,14 +209,6 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
     /// <summary>Called by the options pipeline before <c>BindConfiguration</c>: configuration overwrites what it mentions, the rest keeps these code defaults.</summary>
     public void ApplyCodeSettings(SaWorkQueueSettings target)
     {
-        target.QueueCapacity = _codeSettings.QueueCapacity;
-        target.ConcurrencyLimit = _codeSettings.ConcurrencyLimit;
-        target.MaxConcurrency = _codeSettings.MaxConcurrency;
-        target.SingleWriter = _codeSettings.SingleWriter;
-        target.EnqueueStrategy = _codeSettings.EnqueueStrategy;
-        target.ProducerCancellation = _codeSettings.ProducerCancellation;
-        target.ReaderCancelMode = _codeSettings.ReaderCancelMode;
-        target.ReaderCancellationOrder = _codeSettings.ReaderCancellationOrder;
-        target.ShutdownTimeout = _codeSettings.ShutdownTimeout;
+        foreach (var apply in _codeSettings) apply(target);
     }
 }

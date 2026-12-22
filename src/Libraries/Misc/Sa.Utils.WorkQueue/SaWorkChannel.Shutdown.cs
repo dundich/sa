@@ -76,7 +76,17 @@ public sealed partial class SaWorkChannel<TInput>
     /// something to stop.
     /// </para>
     /// </remarks>
-    public async Task ForceCancelReadersAsync(TimeSpan? timeout = null, CancellationToken ct = default)
+    public Task ForceCancelReadersAsync(TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        if (timeout is { } value && value != Timeout.InfiniteTimeSpan)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero, nameof(timeout));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, QueueTimeout.Maximum, nameof(timeout));
+        }
+        return ForceCancelCoreAsync(timeout, ct);
+    }
+
+    private async Task ForceCancelCoreAsync(TimeSpan? timeout, CancellationToken ct)
     {
         if (!IsEnabled) return;
 
@@ -89,7 +99,7 @@ public sealed partial class SaWorkChannel<TInput>
                 if (timeout is { } t)
                     await Task.WhenAll(tasks).WaitAsync(t, _timeProvider, ct).ConfigureAwait(false);
                 else
-                    await Task.WhenAll(tasks).ConfigureAwait(false);
+                    await Task.WhenAll(tasks).WaitAsync(ct).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -135,7 +145,10 @@ public sealed partial class SaWorkChannel<TInput>
         var hasObserver = _statusChanged is not null;
         var drained = 0;
 
-        while (_queue.Reader.TryRead(out var item))
+        // Force-cancel leaves writers enabled. A callback can immediately retry a
+        // rejected item, so never chase new writes beyond the initial backlog.
+        int budget = reason == SaWorkDrainReason.Shutdown ? int.MaxValue : PendingCount;
+        while (drained < budget && _queue.Reader.TryRead(out var item))
         {
             if (hasObserver)
             {
@@ -165,7 +178,26 @@ public sealed partial class SaWorkChannel<TInput>
             MarkInactive(drained);
         }
 
-        ResetPendingIfAllReadersDone();
+        if (reason == SaWorkDrainReason.Shutdown) ResetPendingIfAllReadersDone();
+    }
+
+    private async Task CancelShutdownAsync()
+    {
+        // Include synchronous token callbacks in the same timeout as reader teardown.
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        Volatile.Write(ref _cancellingThread, Environment.CurrentManagedThreadId);
+        try
+        {
+            _shutdownCts.Cancel();
+        }
+        catch (Exception ex)
+        {
+            SaWorkQueueLogMessages.LogShutdownError(_logger, ex);
+        }
+        finally
+        {
+            Volatile.Write(ref _cancellingThread, 0);
+        }
     }
 
     /// <inheritdoc />
@@ -190,22 +222,12 @@ public sealed partial class SaWorkChannel<TInput>
 
         try
         {
-            try
-            {
-                await _shutdownCts.CancelAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                SaWorkQueueLogMessages.LogShutdownError(_logger, ex);
-            }
-
-            // See the type remarks: closing and draining must happen even if the
-            // cancellation above faulted.
+            Task cancellation = CancelShutdownAsync();
             _queue.Writer.TryComplete();
 
             try
             {
-                await WaitForReadersToCompleteAsync().ConfigureAwait(false);
+                await WaitForReadersToCompleteAsync(cancellation).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -245,20 +267,12 @@ public sealed partial class SaWorkChannel<TInput>
 
         try
         {
-            try
-            {
-                _shutdownCts.Cancel();
-            }
-            catch (Exception ex)
-            {
-                SaWorkQueueLogMessages.LogShutdownError(_logger, ex);
-            }
-
+            Task cancellation = CancelShutdownAsync();
             _queue.Writer.TryComplete();
 
             try
             {
-                WaitForReadersToComplete();
+                WaitForReadersToComplete(cancellation);
             }
             catch (Exception ex)
             {
@@ -282,15 +296,13 @@ public sealed partial class SaWorkChannel<TInput>
     /// and let go rather than holding up shutdown (and therefore
     /// <see cref="DisposeAsync"/>).
     /// </summary>
-    private async Task WaitForReadersToCompleteAsync()
+    private async Task WaitForReadersToCompleteAsync(Task cancellation)
     {
         Task[] tasks;
         lock (_readersSync)
         {
-            tasks = SnapshotReaderTasks();
+            tasks = SnapshotReaderTasks(cancellation);
         }
-
-        if (tasks.Length == 0) return;
 
         try
         {
@@ -307,15 +319,13 @@ public sealed partial class SaWorkChannel<TInput>
     /// Blocking counterpart of <see cref="WaitForReadersToCompleteAsync"/>, used by
     /// <see cref="Shutdown"/>.
     /// </summary>
-    private void WaitForReadersToComplete()
+    private void WaitForReadersToComplete(Task cancellation)
     {
         Task[] tasks;
         lock (_readersSync)
         {
-            tasks = SnapshotReaderTasks();
+            tasks = SnapshotReaderTasks(cancellation);
         }
-
-        if (tasks.Length == 0) return;
 
         if (!WaitAllBounded(tasks, _shutdownTimeout))
         {

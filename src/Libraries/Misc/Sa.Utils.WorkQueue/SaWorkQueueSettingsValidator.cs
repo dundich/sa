@@ -44,7 +44,7 @@ internal sealed class SaWorkQueueSettingsValidator : IValidateOptions<SaWorkQueu
             Fail(ref errors, "SaWorkQueueSettings:MaxConcurrency must be 0 (processor count) or positive.");
         }
 
-        if (options.ShutdownTimeout is { } shutdownTimeout && shutdownTimeout <= TimeSpan.Zero)
+        if (options.ShutdownTimeout is { } shutdownTimeout && !QueueTimeout.IsValid(shutdownTimeout))
         {
             Fail(ref errors, "SaWorkQueueSettings:ShutdownTimeout must be positive.");
         }

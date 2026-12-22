@@ -154,6 +154,7 @@ public sealed record SaWorkQueueOptions<TInput>
     public SaWorkQueueOptions<TInput> WithShutdownTimeout(TimeSpan timeout)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout, QueueTimeout.Maximum);
         return this with { ShutdownTimeout = timeout };
     }
 

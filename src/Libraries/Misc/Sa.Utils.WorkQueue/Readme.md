@@ -441,6 +441,15 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 
 ---
 
+## Memory and lifetime
+
+- `QueueCapacity` bounds buffered entries. Every pending `EnqueueAsync` with `Wait` also retains its input. Await writes as you produce them or bound the number of concurrent producers. Use `TryEnqueue` when the caller can handle a full queue immediately.
+- `Observe` links a cancellable producer token to the reader for each running item. Use `Detached` only if accepted work should survive producer cancellation.
+- A processor can receive a token shared across many items. Dispose registrations at the end of each item with `using var registration = token.Register(...)` to release captured payloads.
+- A retiring reader still occupies a slot until its processor exits. Restoring the limit schedules replacements as slots become available. An inline callback on resume may see the caller's context. Long-lived asynchronous readers do not inherit that context. Pass correlation data explicitly.
+- Register a singleton-safe processor. Resolve scoped dependencies inside a new scope per item. The builder rejects a previously registered scoped concrete processor. Enable DI scope validation for indirect dependencies.
+- Shutdown timeouts must be positive and at most 4,294,967,294 ms. Force-cancel accounts for token callbacks in its wait and limits draining to the original pending count. A status callback runs synchronously and must return promptly.
+
 ## ⚠️ Important Notes
 
 1. **Lifecycle**: registered as `Singleton` only. `AddSaWorkQueue` rejects `Scoped`/`Transient` with `ArgumentOutOfRangeException` — a scoped queue gives every resolution its own reader pool and its own copy of the buffer, which works right up until two scopes enqueue the same work.

@@ -20,15 +20,15 @@ namespace Sa.Utils.WorkQueue;
 /// <see cref="RemoveReader"/>, <see cref="LiveReaderCount"/> and
 /// <see cref="SnapshotReaderTasks"/>.</description></item>
 /// <item><description><c>_pendingSync</c> — the pending-item count and the idle
-/// signal. Written only by <see cref="MarkActive"/>,
-/// <see cref="MarkInactive()"/> and <see cref="ResetPendingIfAllReadersDone"/>.</description></item>
+/// signal. Waiters create the shared signal lazily under the same lock.</description></item>
 /// </list>
 /// <para><b>Slot accounting.</b> A reader holds one slot of the concurrency limit
 /// from the moment it is registered until <see cref="RemoveReader"/> takes it
 /// out. Handing a slot back early is a separate and explicit step: whoever
 /// decides to stop a reader records <see cref="Reader.Stop"/> and releases the
 /// slot in the same critical section, so a reader that is already on its way out
-/// can never take a second slot's worth of accounting down with it.</para>
+/// cannot release its logical slot twice. Its physical slot remains occupied
+/// until the processor exits, even across a pause and resume.</para>
 /// <para><b>Why a reader's loop is started outside the lock.</b> A loop can run to
 /// completion on the thread that started it — the buffer already holds an item and
 /// the processor neither yields nor awaits — and that work reports itself through
@@ -140,18 +140,6 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
         /// other than <see cref="ReaderStop.None"/>.
         /// </summary>
         public ReaderStop Stop { get; set; }
-
-        /// <summary>
-        /// Set by <see cref="RemoveReader"/> when this reader leaves the registry, under the
-        /// same <c>_readersSync</c> that guards the list.
-        /// </summary>
-        /// <remarks>
-        /// A force-cancel works from a snapshot taken before this flag is set, and must not
-        /// release the slot a second time for a reader that died in the meantime. Asking the
-        /// registry with <c>Contains</c> answered the same question, but made the check a
-        /// linear scan per reader — O(n²) with the pool's lock held on every step.
-        /// </remarks>
-        public bool Removed { get; set; }
 
         /// <summary>
         /// Completed by the loop's <c>finally</c> when it ends. Exists from
@@ -299,7 +287,23 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
     private readonly AsyncLocal<int> _shutdownDepth = new();
 
     /// <summary>Whether the current logical flow is already running a shutdown of this queue.</summary>
-    private bool IsShuttingDownHere => _shutdownDepth.Value > 0;
+    private int _cancellingThread;
+
+    // Token callbacks can restore an ExecutionContext captured before shutdown.
+    private bool IsShuttingDownHere => _shutdownDepth.Value > 0
+        || Volatile.Read(ref _cancellingThread) == Environment.CurrentManagedThreadId;
+
+    private string DisplayName(TInput input)
+    {
+        try
+        {
+            return _getItemDisplayName(input);
+        }
+        catch (Exception)
+        {
+            return typeof(TInput).Name;
+        }
+    }
 
     /// <summary>Creates a queue over the given options and starts its reader pool.</summary>
     /// <param name="options">The validated queue configuration.</param>
@@ -338,7 +342,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
                 $"Max concurrency must be 0 (processor count) or positive; use null for the default.");
         }
 
-        if (options.ShutdownTimeout is { } shutdownTimeout && shutdownTimeout <= TimeSpan.Zero)
+        if (options.ShutdownTimeout is { } shutdownTimeout && !QueueTimeout.IsValid(shutdownTimeout))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(options.ShutdownTimeout), shutdownTimeout, "Shutdown timeout must be positive.");
@@ -455,7 +459,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
             {
                 if (_paused) return SaWorkPoolState.Paused;
 
-                return LiveReaderCount > 0 ? SaWorkPoolState.Active : SaWorkPoolState.NoReaders;
+                return _concurrency > 0 ? SaWorkPoolState.Active : SaWorkPoolState.NoReaders;
             }
         }
     }
@@ -541,9 +545,9 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
                 // finished yet is on its way out, and must not trigger a replacement.
                 var delta = newLimit - LiveReaderCount;
 
-                if (delta > 0)
+                if (delta > 0 && _readers.Count < _maxConcurrency)
                 {
-                    toStart = RegisterReadersUnderLock(delta, out started);
+                    toStart = RegisterReadersUnderLock(Math.Min(delta, _maxConcurrency - _readers.Count), out started);
                 }
                 else if (delta < 0)
                 {
@@ -729,9 +733,9 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
         }
         catch (Exception ex)
         {
-            if (_logger is not null)
+            if (_logger?.IsEnabled(LogLevel.Error) == true)
             {
-                SaWorkQueueLogMessages.LogItemHandlerFailed(_logger, _getItemDisplayName(item), ex);
+                SaWorkQueueLogMessages.LogItemHandlerFailed(_logger, DisplayName(item), ex);
             }
         }
     }
