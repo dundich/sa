@@ -51,7 +51,7 @@ public sealed class WorkQueueTryEnqueueTests
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(0)
                 .WithQueueCapacity(2)
-                .WithStatusCallback((item, status, _) => statuses.Add((item, status))));
+                .WithStatusCallback((item, result) => statuses.Add((item, result.Status))));
 
         Assert.True(queue.TryEnqueue(1));
         Assert.True(queue.TryEnqueue(2));
@@ -100,7 +100,7 @@ public sealed class WorkQueueTryEnqueueTests
         await queue.EnqueueAsync(1, TestToken);
         await queue.WaitForIdleAsync(cancellationToken: TestToken);
 
-        queue.Shutdown();
+        await queue.ShutdownAsync();
 
         // TryEnqueue is a plain method: it throws synchronously.
         Assert.Throws<InvalidOperationException>(() => queue.TryEnqueue(2));

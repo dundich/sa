@@ -1,1 +1,47 @@
 #nullable enable
+*REMOVED*Sa.Utils.WorkQueue.IWorkQueueBuilder<TInput>.WithStatusCallback(System.Action<TInput, Sa.Utils.WorkQueue.SaWorkStatus, System.Exception?>! callback) -> Sa.Utils.WorkQueue.IWorkQueueBuilder<TInput>!
+*REMOVED*Sa.Utils.WorkQueue.ISaWorkChannel<TInput>.Shutdown() -> void
+*REMOVED*Sa.Utils.WorkQueue.ISaWorkChannel<TInput>.ForceCancelReaders() -> void
+*REMOVED*Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>.StatusChanged.get -> System.Action<TInput, Sa.Utils.WorkQueue.SaWorkStatus, System.Exception?>?
+*REMOVED*Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>.WithStatusCallback(System.Action<TInput, Sa.Utils.WorkQueue.SaWorkStatus, System.Exception?>! cb) -> Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>!
+*REMOVED*Sa.Utils.WorkQueue.SaWorkChannel<TInput>.ForceCancelReaders() -> void
+*REMOVED*Sa.Utils.WorkQueue.SaWorkChannel<TInput>.Shutdown() -> void
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput>.EnqueueAsync(TInput input, System.Threading.CancellationToken admissionToken, System.Threading.CancellationToken executionToken) -> System.Threading.Tasks.ValueTask<bool>
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput>.EnqueueManyAsync(System.ReadOnlyMemory<TInput> inputs, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput>.MaxPendingWriters.get -> int
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput>.TryEnqueueMany(System.ReadOnlySpan<TInput> inputs) -> int
+Sa.Utils.WorkQueue.IWorkQueueBuilder<TInput>.WithMaxPendingWriters(int limit) -> Sa.Utils.WorkQueue.IWorkQueueBuilder<TInput>!
+Sa.Utils.WorkQueue.IWorkQueueBuilder<TInput>.WithStatusCallback(System.Action<TInput, Sa.Utils.WorkQueue.SaWorkResult>! callback) -> Sa.Utils.WorkQueue.IWorkQueueBuilder<TInput>!
+Sa.Utils.WorkQueue.SaWorkCancelReason
+Sa.Utils.WorkQueue.SaWorkCancelReason.ForceCancel = 4 -> Sa.Utils.WorkQueue.SaWorkCancelReason
+Sa.Utils.WorkQueue.SaWorkCancelReason.None = 0 -> Sa.Utils.WorkQueue.SaWorkCancelReason
+Sa.Utils.WorkQueue.SaWorkCancelReason.Producer = 1 -> Sa.Utils.WorkQueue.SaWorkCancelReason
+Sa.Utils.WorkQueue.SaWorkCancelReason.Reader = 2 -> Sa.Utils.WorkQueue.SaWorkCancelReason
+Sa.Utils.WorkQueue.SaWorkCancelReason.Shutdown = 3 -> Sa.Utils.WorkQueue.SaWorkCancelReason
+Sa.Utils.WorkQueue.SaWorkChannel<TInput>.EnqueueAsync(TInput input, System.Threading.CancellationToken admissionToken, System.Threading.CancellationToken executionToken) -> System.Threading.Tasks.ValueTask<bool>
+Sa.Utils.WorkQueue.SaWorkChannel<TInput>.EnqueueManyAsync(System.ReadOnlyMemory<TInput> inputs, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+Sa.Utils.WorkQueue.SaWorkChannel<TInput>.MaxPendingWriters.get -> int
+Sa.Utils.WorkQueue.SaWorkChannel<TInput>.TryEnqueueMany(System.ReadOnlySpan<TInput> inputs) -> int
+Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>.MaxPendingWriters.get -> int
+Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>.MaxPendingWriters.init -> void
+Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>.StatusChanged.get -> System.Action<TInput, Sa.Utils.WorkQueue.SaWorkResult>?
+Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>.WithMaxPendingWriters(int limit) -> Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>!
+Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>.WithStatusCallback(System.Action<TInput, Sa.Utils.WorkQueue.SaWorkResult>! cb) -> Sa.Utils.WorkQueue.SaWorkQueueOptions<TInput>!
+Sa.Utils.WorkQueue.SaWorkQueueSettings.MaxPendingWriters.get -> int
+Sa.Utils.WorkQueue.SaWorkQueueSettings.MaxPendingWriters.set -> void
+Sa.Utils.WorkQueue.SaWorkResult
+Sa.Utils.WorkQueue.SaWorkResult.CancelReason.get -> Sa.Utils.WorkQueue.SaWorkCancelReason
+Sa.Utils.WorkQueue.SaWorkResult.CancelReason.init -> void
+Sa.Utils.WorkQueue.SaWorkResult.Deconstruct(out Sa.Utils.WorkQueue.SaWorkStatus Status, out Sa.Utils.WorkQueue.SaWorkCancelReason CancelReason, out System.Exception? Error) -> void
+Sa.Utils.WorkQueue.SaWorkResult.Equals(Sa.Utils.WorkQueue.SaWorkResult other) -> bool
+Sa.Utils.WorkQueue.SaWorkResult.Error.get -> System.Exception?
+Sa.Utils.WorkQueue.SaWorkResult.Error.init -> void
+Sa.Utils.WorkQueue.SaWorkResult.SaWorkResult() -> void
+Sa.Utils.WorkQueue.SaWorkResult.SaWorkResult(Sa.Utils.WorkQueue.SaWorkStatus Status, Sa.Utils.WorkQueue.SaWorkCancelReason CancelReason, System.Exception? Error) -> void
+Sa.Utils.WorkQueue.SaWorkResult.Status.get -> Sa.Utils.WorkQueue.SaWorkStatus
+Sa.Utils.WorkQueue.SaWorkResult.Status.init -> void
+override Sa.Utils.WorkQueue.SaWorkResult.GetHashCode() -> int
+static Sa.Utils.WorkQueue.SaWorkResult.operator !=(Sa.Utils.WorkQueue.SaWorkResult left, Sa.Utils.WorkQueue.SaWorkResult right) -> bool
+static Sa.Utils.WorkQueue.SaWorkResult.operator ==(Sa.Utils.WorkQueue.SaWorkResult left, Sa.Utils.WorkQueue.SaWorkResult right) -> bool
+~override Sa.Utils.WorkQueue.SaWorkResult.Equals(object obj) -> bool
+~override Sa.Utils.WorkQueue.SaWorkResult.ToString() -> string

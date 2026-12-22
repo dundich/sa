@@ -56,7 +56,7 @@ public sealed class WorkQueueProducerCancellationTests
         using var queue = new SaWorkChannel<int>(
             Detached(processor)
                 .WithQueueCapacity(4)
-                .WithStatusCallback((_, status, _) => statuses.Add(status)));
+                .WithStatusCallback((_, result) => statuses.Add(result.Status)));
 
         await queue.EnqueueAsync(1, producerCts.Token);
         await processor.Entered.Task.WaitAsync(TestToken);
@@ -156,7 +156,7 @@ public sealed class WorkQueueProducerCancellationTests
             SaWorkQueueOptions.Create<int>(new InfiniteProcessor())
                 .WithProducerCancellation(SaProducerCancellationMode.Detached)
                 .WithConcurrencyLimit(1)
-                .WithStatusCallback((_, status, _) => statuses.Add(status)));
+                .WithStatusCallback((_, result) => statuses.Add(result.Status)));
 
         await queue.EnqueueAsync(1, TestToken);
         await Task.Delay(50, TestToken);
@@ -167,7 +167,7 @@ public sealed class WorkQueueProducerCancellationTests
     }
 
     [Fact]
-    public async Task Observe_IsStillTheDefault_AndAborts()
+    public async Task Observe_ExplicitlyEnabled_Aborts()
     {
         var statuses = new ConcurrentBag<SaWorkStatus>();
         using var producerCts = new CancellationTokenSource();
@@ -175,7 +175,8 @@ public sealed class WorkQueueProducerCancellationTests
         using var queue = new SaWorkChannel<int>(
             SaWorkQueueOptions.Create<int>(new InfiniteProcessor())
                 .WithConcurrencyLimit(1)
-                .WithStatusCallback((_, status, _) => statuses.Add(status)));
+                .WithProducerCancellation(SaProducerCancellationMode.Observe)
+                .WithStatusCallback((_, result) => statuses.Add(result.Status)));
 
         await queue.EnqueueAsync(1, producerCts.Token);
         await Task.Delay(50, TestToken);

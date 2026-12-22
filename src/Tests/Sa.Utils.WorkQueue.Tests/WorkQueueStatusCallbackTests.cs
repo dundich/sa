@@ -70,7 +70,7 @@ public sealed class WorkQueueStatusCallbackTests
         using var queue = new SaWorkChannel<int>(
             SaWorkQueueOptions.Create<int>(static (_, _) => Task.CompletedTask)
                 .WithConcurrencyLimit(0)
-                .WithStatusCallback((_, _, _) => firstReportThread ??= Environment.CurrentManagedThreadId));
+                .WithStatusCallback((_, _) => firstReportThread ??= Environment.CurrentManagedThreadId));
 
         _ = queue.EnqueueAsync(1, TestToken);
         await WaitUntilAsync(() => queue.QueueTasks == 1, TestToken);
@@ -127,7 +127,7 @@ public sealed class WorkQueueStatusCallbackTests
             Volatile.Write(ref _armed, 1);
         }
 
-        public void OnStatus(int input, SaWorkStatus status, Exception? error)
+        public void OnStatus(int input, SaWorkResult result)
         {
             var queue = _queue;
             if (queue is null) return;

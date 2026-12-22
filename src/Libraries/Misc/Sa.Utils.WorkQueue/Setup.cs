@@ -219,6 +219,7 @@ public static class Setup
         {
             Processor = ResolveProcessor(services, builder),
             QueueCapacity = settings.QueueCapacity,
+            MaxPendingWriters = settings.MaxPendingWriters,
             ConcurrencyLimit = settings.ConcurrencyLimit,
             MaxConcurrency = settings.MaxConcurrency,
             SingleWriter = settings.SingleWriter,

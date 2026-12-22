@@ -143,7 +143,7 @@ public class WorkQueueTests
         var processor = new TestWorkThatThrows();
 
         using var queue = new SaWorkChannel<TestModel>(SaWorkQueueOptions.Create<TestModel>(processor)
-            .WithStatusCallback((_, s, e) => changes.Add((s, e))));
+            .WithStatusCallback((_, result) => changes.Add((result.Status, result.Error))));
 
         var model = new TestModel();
 
@@ -170,12 +170,12 @@ public class WorkQueueTests
         var processor = new TestWorkWithDelay(TimeSpan.FromSeconds(5));
 
         using var queue = new SaWorkChannel<TestModel>(SaWorkQueueOptions.Create<TestModel>(processor)
-            .WithStatusCallback((_, s, _) => statuses.Add(s)));
+            .WithStatusCallback((_, result) => statuses.Add(result.Status)));
 
         var model = new TestModel();
 
         // Act
-        await queue.EnqueueAsync(model, cancellationToken: cts.Token);
+        await queue.EnqueueAsync(model, TestToken, cts.Token);
         await cts.CancelAsync();
 
         await queue.WaitForIdleAsync(cancellationToken: TestToken);
@@ -208,8 +208,9 @@ public class WorkQueueTests
             .WithMaxConcurrency(5)
             .WithConcurrencyLimit(5)
             .WithQueueCapacity(5)
-            .WithStatusCallback((m, s, e) =>
+            .WithStatusCallback((m, result) =>
             {
+                var s = result.Status;
                 if (s == SaWorkStatus.Cancelled)
                     errors.Add(s);
             }));
@@ -296,7 +297,7 @@ public class WorkQueueTests
         var processor = new TestWork();
         using var queue = new SaWorkChannel<TestModel>(
             SaWorkQueueOptions.Create<TestModel>(processor)
-                .WithStatusCallback((_, s, _) => statuses.Add(s)));
+                .WithStatusCallback((_, result) => statuses.Add(result.Status)));
 
         var model = new TestModel();
 
@@ -416,7 +417,7 @@ public class WorkQueueTests
         await using var first = new SaWorkChannel<int>(
             SaWorkQueueOptions.Create<int>((_, _) => Task.CompletedTask)
                 .WithConcurrencyLimit(0)
-                .WithStatusCallback((_, _, _) => nested = other.ShutdownAsync()));
+                .WithStatusCallback((_, _) => nested = other.ShutdownAsync()));
 
         // A buffered item makes the shutdown report through the status callback, i.e. run
         // the nested call from inside a shutdown body — the situation the guard keys on.

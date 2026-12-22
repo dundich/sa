@@ -29,6 +29,10 @@ internal sealed class SaWorkQueueSettingsValidator : IValidateOptions<SaWorkQueu
 
         List<string>? errors = null;
 
+        if (options.MaxPendingWriters < 0)
+        {
+            Fail(ref errors, "SaWorkQueueSettings:MaxPendingWriters must be non-negative.");
+        }
         if (options.QueueCapacity is < 1)
         {
             Fail(ref errors, "SaWorkQueueSettings:QueueCapacity must be at least 1.");

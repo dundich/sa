@@ -459,16 +459,10 @@ public sealed partial class SaWorkChannel<TInput>
             return false;
         }
 
-        if (_statusChanged is not null || _logger?.IsEnabled(LogLevel.Warning) == true)
+        OnStatusChanged(item.Input, SaWorkStatus.Aborted, reason: SaWorkCancelReason.Producer);
+        if (_logger?.IsEnabled(LogLevel.Warning) == true)
         {
-            var cancelled = ThrowHelper.CallerCancelledException();
-            OnStatusChanged(item.Input, SaWorkStatus.Aborted, cancelled);
-
-            if (_logger?.IsEnabled(LogLevel.Warning) == true)
-            {
-                SaWorkQueueLogMessages.LogItemAborted(
-                    _logger, DisplayName(item.Input), cancelled);
-            }
+            SaWorkQueueLogMessages.LogItemAborted(_logger, DisplayName(item.Input), ThrowHelper.CallerCancelledException());
         }
 
         MarkInactive();
@@ -515,7 +509,7 @@ public sealed partial class SaWorkChannel<TInput>
     {
         // The exception travels with the status — a callback has no logger of its
         // own, so this is the only place it can learn why the item stopped.
-        OnStatusChanged(item.Input, SaWorkStatus.Aborted, ex);
+        OnStatusChanged(item.Input, SaWorkStatus.Aborted, ex, SaWorkCancelReason.Producer);
 
         // The display name formats the item, so it is only worth building when a
         // logger is actually going to write it.
@@ -531,7 +525,7 @@ public sealed partial class SaWorkChannel<TInput>
     /// </summary>
     private bool ReportItemCancelled(WorkItem item, OperationCanceledException ex)
     {
-        OnStatusChanged(item.Input, SaWorkStatus.Cancelled, ex);
+        OnStatusChanged(item.Input, SaWorkStatus.Cancelled, ex, SaWorkCancelReason.Reader);
 
         if (_logger?.IsEnabled(LogLevel.Warning) == true)
         {
@@ -638,7 +632,7 @@ public sealed partial class SaWorkChannel<TInput>
     /// <summary>
     /// Cancels every live reader and records why, so the slots they hold are
     /// released now rather than when their loops finally unwind. Returns the loop
-    /// tasks of the tracked readers. Shared by <see cref="ForceCancelReaders"/>
+    /// tasks of the tracked readers. Shared by <see cref="ForceCancelReadersAsync"/>
     /// and <see cref="ForceCancelReadersAsync"/>; only callable while the queue
     /// is enabled.
     /// </summary>

@@ -58,7 +58,7 @@ public class SaWorkQueueRecoveryTests
         {
             Processor = processor,
             ConcurrencyLimit = 1,
-            StatusChanged = (item, status, ex) => statuses.Add(status),
+            StatusChanged = (item, result) => statuses.Add(result.Status),
             HandleItemFaulted = (_, __) => SaExecutionErrorStrategy.Continue
         };
         using var queue = new SaWorkChannel<int>(options);
@@ -93,7 +93,7 @@ public class SaWorkQueueRecoveryTests
         {
             Processor = processor,
             ConcurrencyLimit = 2,
-            StatusChanged = (item, status, ex) => statuses.Add(status),
+            StatusChanged = (item, result) => statuses.Add(result.Status),
             HandleItemFaulted = (_, __) => SaExecutionErrorStrategy.StopReader
         };
         using var queue = new SaWorkChannel<int>(options);
@@ -125,7 +125,7 @@ public class SaWorkQueueRecoveryTests
         {
             Processor = processor,
             ConcurrencyLimit = 2,
-            StatusChanged = (item, status, ex) => statuses.Add(status),
+            StatusChanged = (item, result) => statuses.Add(result.Status),
             HandleItemFaulted = (_, __) => SaExecutionErrorStrategy.ShutdownQueue
         };
 

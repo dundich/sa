@@ -20,6 +20,9 @@ public sealed record SaWorkQueueOptions<TInput>
     /// <summary>Buffer capacity; <see langword="null"/> for the channel default.</summary>
     public int? QueueCapacity { get; init; }
 
+    /// <summary>Maximum writes waiting for space per queue. Defaults to 1024. Zero forbids waiting.</summary>
+    public int MaxPendingWriters { get; init; } = SaWorkQueueOptions.DefaultMaxPendingWriters;
+
     /// <summary>Parallel processors; <c>0</c> pauses processing; <see langword="null"/> for automatic.</summary>
     public int? ConcurrencyLimit { get; init; }
 
@@ -42,19 +45,19 @@ public sealed record SaWorkQueueOptions<TInput>
     public Func<TInput, Exception, SaExecutionErrorStrategy>? HandleItemFaulted { get; init; }
 
     /// <summary>Receives every status transition of a work item.</summary>
-    public Action<TInput, SaWorkStatus, Exception?>? StatusChanged { get; init; }
+    public Action<TInput, SaWorkResult>? StatusChanged { get; init; }
 
     /// <summary>Renders an item for diagnostics.</summary>
     public Func<TInput, string>? GetItemDisplayName { get; init; }
 
-    /// <summary>Maximum wait for readers during shutdown or force-cancel; defaults to 30 seconds.</summary>
+    /// <summary>Maximum wait for readers during shutdown or disposal; defaults to 30 seconds.</summary>
     public TimeSpan? ShutdownTimeout { get; init; }
 
     /// <summary>Clock behind every bounded wait inside the queue.</summary>
     public TimeProvider? TimeProvider { get; init; }
 
     /// <summary>How producer cancellation is treated after an item is accepted.</summary>
-    public SaProducerCancellationMode ProducerCancellation { get; init; } = SaProducerCancellationMode.Observe;
+    public SaProducerCancellationMode ProducerCancellation { get; init; } = SaProducerCancellationMode.Detached;
 
     /// <summary>Creates a new options instance with the specified queue capacity.</summary>
     /// <param name="capacity">Must be at least 1.</param>
@@ -62,6 +65,13 @@ public sealed record SaWorkQueueOptions<TInput>
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         return this with { QueueCapacity = capacity };
+    }
+
+    /// <summary>Limits waiting writes per queue. Zero forbids waiting.</summary>
+    public SaWorkQueueOptions<TInput> WithMaxPendingWriters(int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        return this with { MaxPendingWriters = limit };
     }
 
     /// <summary>Sets the concurrency limit (number of parallel processors).</summary>
@@ -93,7 +103,7 @@ public sealed record SaWorkQueueOptions<TInput>
         => this with { SingleWriter = sw };
 
     /// <summary>Registers a callback for status changes of work items.</summary>
-    public SaWorkQueueOptions<TInput> WithStatusCallback(Action<TInput, SaWorkStatus, Exception?> cb)
+    public SaWorkQueueOptions<TInput> WithStatusCallback(Action<TInput, SaWorkResult> cb)
         => this with { StatusChanged = cb };
 
     /// <summary>
@@ -138,7 +148,7 @@ public sealed record SaWorkQueueOptions<TInput>
     /// passed to <c>EnqueueAsync</c>.
     /// </summary>
     /// <param name="mode">
-    /// <see cref="SaProducerCancellationMode.Observe"/> (default) stores the token, so an
+    /// <see cref="SaProducerCancellationMode.Observe"/> stores the token, so an
     /// item can be aborted after acceptance; <see cref="SaProducerCancellationMode.Detached"/>
     /// uses it only for the wait on buffer space and lets the item run to a terminal status.
     /// </param>
@@ -149,7 +159,7 @@ public sealed record SaWorkQueueOptions<TInput>
     public SaWorkQueueOptions<TInput> WithItemDisplayName(Func<TInput, string> toString)
         => this with { GetItemDisplayName = toString };
 
-    /// <summary>Sets the maximum time to wait for readers during synchronous shutdown or force-cancel.</summary>
+    /// <summary>Sets the maximum time to wait for readers during shutdown or disposal.</summary>
     /// <param name="timeout">Must be positive. If not set, defaults to 30 seconds.</param>
     public SaWorkQueueOptions<TInput> WithShutdownTimeout(TimeSpan timeout)
     {
@@ -181,6 +191,8 @@ public sealed record SaWorkQueueOptions<TInput>
 /// <summary>Factory helpers for <see cref="SaWorkQueueOptions{TInput}"/>.</summary>
 public static class SaWorkQueueOptions
 {
+    internal const int DefaultMaxPendingWriters = 1024;
+
     /// <summary>Creates options from a delegate that processes a single item.</summary>
     /// <typeparam name="TInput">The item type.</typeparam>
     /// <param name="process">Async delegate that receives the item and a cancellation token.</param>

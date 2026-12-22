@@ -97,8 +97,9 @@ public sealed class SetupRegistrationTests
         services.AddSaWorkQueue<int>(b => b
             .WithProcess((_, _) => Task.CompletedTask)
             .WithConcurrencyLimit(1)
-            .WithStatusCallback((_, status, _) =>
+            .WithStatusCallback((_, result) =>
             {
+                var status = result.Status;
                 lock (statuses) statuses.Add(status);
                 if (status == SaWorkStatus.Completed) completed.TrySetResult();
             }));
@@ -270,7 +271,7 @@ public sealed class SetupRegistrationTests
         services.AddSaWorkQueue<int>(b => b
             .Options(o => o.Configure(x => x.QueueCapacity = 32))
             .WithProcess((_, _) => Task.CompletedTask)
-            .WithStatusCallback((_, _, _) => { }));
+            .WithStatusCallback((_, _) => { }));
 
         using var provider = services.BuildServiceProvider();
         using var queue = provider.GetRequiredService<ISaWorkChannel<int>>();
@@ -508,8 +509,9 @@ public sealed class SetupRegistrationTests
         services.AddSaWorkQueue<int>(b => b
             .WithConcurrencyLimit(1)
             .WithProcess((_, _) => Task.CompletedTask)
-            .WithStatusCallback((_, status, _) =>
+            .WithStatusCallback((_, result) =>
             {
+                var status = result.Status;
                 lock (statuses) statuses.Add(status);
                 if (status == SaWorkStatus.Completed) gate.Release();
             }));

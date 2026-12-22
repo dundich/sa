@@ -111,13 +111,13 @@ public sealed class WorkQueueRegressionTests
         SaWorkChannel<int> q = null!;
         q = new(Options(async (_, token) =>
         {
-            using var registration = token.Register(() => q.Shutdown());
+            using var registration = token.Register(() => q.Dispose());
             started.SetResult();
             await Task.Delay(Timeout.Infinite, token);
         }));
         Assert.True(q.TryEnqueue(1));
         await started.Task.WaitAsync(Budget, TestToken);
-        var stop = asyncStop ? q.ShutdownAsync() : Task.Run(q.Shutdown, TestToken);
+        var stop = asyncStop ? q.ShutdownAsync() : Task.Run(q.Dispose, TestToken);
         await stop.WaitAsync(Budget, TestToken);
         await q.DisposeAsync();
     }
@@ -147,7 +147,7 @@ public sealed class WorkQueueRegressionTests
         {
             if (asyncStop is { } asyncShutdown)
             {
-                var stop = asyncShutdown ? q.ShutdownAsync() : Task.Run(q.Shutdown, TestToken);
+                var stop = asyncShutdown ? q.ShutdownAsync() : Task.Run(q.Dispose, TestToken);
                 await entered.Task.WaitAsync(Budget, TestToken);
                 await stop.WaitAsync(Budget, TestToken);
             }
@@ -162,6 +162,11 @@ public sealed class WorkQueueRegressionTests
         {
             release.TrySetResult();
         }
+        if (asyncStop == false)
+        {
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => q.WaitForIdleAsync(cancellationToken: TestToken));
+            return;
+        }
         await q.WaitForIdleAsync(cancellationToken: TestToken).WaitAsync(Budget, TestToken);
     }
 
@@ -175,8 +180,9 @@ public sealed class WorkQueueRegressionTests
         {
             started.TrySetResult();
             return Task.Delay(Timeout.Infinite, ct);
-        }).WithStatusCallback((item, status, _) =>
+        }).WithStatusCallback((item, result) =>
         {
+            var status = result.Status;
             if (status == SaWorkStatus.Faulted && ++dropped < 100) queue.TryEnqueue(item);
         }));
         Assert.True(q.TryEnqueue(1));
@@ -237,7 +243,7 @@ public sealed class WorkQueueRegressionTests
             .WithItemDisplayName(_ => throw new InvalidOperationException()), log);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
-        Assert.True(await q.EnqueueAsync(1, cts.Token));
+        Assert.True(await q.EnqueueAsync(1, TestToken, cts.Token));
         await q.WaitForIdleAsync(cancellationToken: TestToken).WaitAsync(Budget, TestToken);
         Assert.True(q.IsEnabled);
     }

@@ -167,7 +167,7 @@ public sealed class WorkQueueEnqueueStrategyTests
                 .WithConcurrencyLimit(0)
                 .WithQueueCapacity(2)
                 .WithEnqueueStrategy(SaEnqueueStrategy.Skip)
-                .WithStatusCallback((item, status, _) => statuses.Add((item, status))));
+                .WithStatusCallback((item, result) => statuses.Add((item, result.Status))));
 
         Assert.True(await queue.EnqueueAsync(1, TestToken));
         Assert.True(await queue.EnqueueAsync(2, TestToken));
@@ -259,7 +259,7 @@ public sealed class WorkQueueEnqueueStrategyTests
         await queue.EnqueueAsync(1, TestToken);
         await queue.WaitForIdleAsync(cancellationToken: TestToken);
 
-        queue.Shutdown();
+        await queue.ShutdownAsync();
 
         // Enqueue is async: the exception is carried by the returned ValueTask,
         // so it must be awaited to be observed.

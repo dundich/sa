@@ -35,6 +35,9 @@ public sealed class SaWorkQueueSettings
     /// <summary>Capacity of the bounded channel. <see langword="null"/> = equals max concurrency; must be at least 1.</summary>
     public int? QueueCapacity { get; set; }
 
+    /// <summary>Maximum writes waiting for space per queue. Defaults to 1024. Zero forbids waiting.</summary>
+    public int MaxPendingWriters { get; set; } = SaWorkQueueOptions.DefaultMaxPendingWriters;
+
     /// <summary>
     /// Number of parallel readers. <c>0</c> pauses processing (no readers);
     /// <see langword="null"/> = automatic (processor count); values above
@@ -56,9 +59,9 @@ public sealed class SaWorkQueueSettings
 
     /// <summary>
     /// Whether an accepted item keeps observing the producer's cancellation token.
-    /// Default: <see cref="SaProducerCancellationMode.Observe"/>.
+    /// Default: <see cref="SaProducerCancellationMode.Detached"/>.
     /// </summary>
-    public SaProducerCancellationMode ProducerCancellation { get; set; } = SaProducerCancellationMode.Observe;
+    public SaProducerCancellationMode ProducerCancellation { get; set; } = SaProducerCancellationMode.Detached;
 
     /// <summary>
     /// How in-flight work is treated when readers are cancelled.
@@ -72,6 +75,6 @@ public sealed class SaWorkQueueSettings
     /// </summary>
     public SaReaderCancellationOrder ReaderCancellationOrder { get; set; } = SaReaderCancellationOrder.Lifo;
 
-    /// <summary>Max wait for readers during shutdown or force-cancel. <see langword="null"/> = 30 seconds; must be positive.</summary>
+    /// <summary>Max wait for readers during shutdown or disposal. <see langword="null"/> = 30 seconds; must be positive.</summary>
     public TimeSpan? ShutdownTimeout { get; set; }
 }

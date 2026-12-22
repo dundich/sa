@@ -25,18 +25,13 @@ public enum SaWorkStatus
     /// Automatic retry MUST NOT be performed.
     /// </summary>
     /// <remarks>
-    /// Produced only while the queue observes the producer's token
-    /// (<see cref="SaProducerCancellationMode.Observe"/>, the default). A queue configured
-    /// with <see cref="SaProducerCancellationMode.Detached"/> never reports it for an
-    /// accepted item: by the time the item is running, its producer token is no longer
-    /// consulted. In <see cref="SaProducerCancellationMode.Observe"/> mode a drain still
-    /// reports it for a buffered item whose token was already cancelled.
+    /// Raised when the explicit execution token or an observed producer token is cancelled.
     /// </remarks>
     Aborted,
     /// <summary>
     /// The item was not accepted into the buffer because it was full
     /// (the <see cref="SaEnqueueStrategy.Skip"/> strategy, or the non-blocking
-    /// <see cref="ISaWorkChannel{TInput}.TryEnqueue"/> / <see cref="ISaWorkChannel{TInput}.EnqueueManyAsync"/>
+    /// <see cref="ISaWorkChannel{TInput}.TryEnqueue"/> / <see cref="ISaWorkChannel{TInput}.EnqueueManyAsync(IEnumerable{TInput}, CancellationToken)"/>
     /// while the buffer was full). The item was never processed.
     /// Automatic retry is permissible.
     /// </summary>

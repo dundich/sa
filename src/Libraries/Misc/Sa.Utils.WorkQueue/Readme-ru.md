@@ -33,7 +33,7 @@
 |-------------|----------|--------|
 | **Ограниченный параллелизм** | Контроль числа одновременно выполняющих задач через `ConcurrencyLimit` | [Параллелизм и масштабирование](#параллелизм-и-масштабирование) |
 | **Динамический параллелизм** | Изменяйте `ConcurrencyLimit` на лету — читатели адаптируются автоматически | [Параллелизм и масштабирование](#параллелизм-и-масштабирование) |
-| **Back-pressure** | `BoundedChannel` — стратегия `Enqueue` при полном буфере: `Wait` (по умолчанию, блокирует) • `Skip` (возвращает `false`) • `Throw` (`SaWorkQueueFullException`); плюс неблокирующий `TryEnqueue` и пакетный `EnqueueMany` | [Стратегии Enqueue](#стратегии-enqueue) |
+| **Back-pressure** | `BoundedChannel` — стратегия `EnqueueAsync` при полном буфере: `Wait` (по умолчанию, блокирует) • `Skip` (возвращает `false`) • `Throw` (`SaWorkQueueFullException`); плюс неблокирующий `TryEnqueue` и пакетный `EnqueueManyAsync` | [Стратегии Enqueue](#стратегии-enqueue) |
 | **Порядок отмены читателей** | `Lifo` • `Fifo` • `RoundRobin` • `Random` — выберите, каких читателей отменять при уменьшении лимита | [Порядок отмены читателей](#порядок-отмены-читателей) |
 | **Режимы отмены** | `Hard` (по умолчанию) или `Soft` — как обрабатывается in-flight работа при удалении читателей | [Режимы отмены читателей](#режимы-отмены-читателей) |
 | **DI-интеграция** | `AddSaWorkQueue<TInput>` с `IWorkQueueBuilder` (процессор + колбэки) и настройками из `appsettings` через `Microsoft.Extensions.Options` | [Быстрый старт](#быстрый-старт) |
@@ -41,7 +41,7 @@
 | **Стратегии ошибок** | Обработка сбоев элемента: `Continue`, `StopReader` или `ShutdownQueue` (по умолчанию) | [Стратегии обработки ошибок](#стратегии-обработки-ошибок) |
 | **Обратные вызовы статусов** | Отслеживайте жизненный цикл: `Running` → `Completed` / `Faulted` / `Cancelled` / `Aborted` / `Skipped` | [Жизненный цикл статусов](#жизненный-цикл-статусов) |
 | **Наблюдаемость пула** | `PoolState` называет причину, по которой не-idle очередь не разгребается: намеренная пауза, потеря всех читателей или остановка — то, что не могут сказать опубликованные числа | [Наблюдаемость пула](#наблюдаемость-пула) |
-| **Аварийная остановка** | `ForceCancelReaders` / `ForceCancelReadersAsync` останавливают пул читателей, не останавливая очередь; буфер отбрасывается, если только ожидание не истекло | [Важные заметки](#-важные-заметки) |
+| **Аварийная остановка** | `ForceCancelReadersAsync` останавливают пул читателей, не останавливая очередь; буфер отбрасывается, если только ожидание не истекло | [Важные заметки](#-важные-заметки) |
 
 ---
 
@@ -67,9 +67,9 @@ builder.Services.AddSaWorkQueue<OrderInput>(
     configure: b => b
         .UseProcessor<OrderWork>()
         .WithReaderCancellationOrder(SaReaderCancellationOrder.RoundRobin)
-        .WithStatusCallback((input, status, ex) =>
+        .WithStatusCallback((input, result) =>
         {
-            // logger.LogDebug("Заказ {Id} → {Status}", input.OrderId, status);
+            // logger.LogDebug("Заказ {Id} → {Status}", input.OrderId, result.Status);
         })
         .FromConfiguration("WorkQueue"));
 ```
@@ -82,8 +82,8 @@ builder.Services.AddSaWorkQueue<OrderInput>(
 b.Configure((sp, opts) =>
 {
     var log = sp.GetRequiredService<ILogger<OrderWork>>();
-    return opts.WithStatusCallback((input, status, _) =>
-        log.LogInformation("Заказ {Id} → {Status}", input.OrderId, status));
+    return opts.WithStatusCallback((input, result) =>
+        log.LogInformation("Заказ {Id} → {Status}", input.OrderId, result.Status));
 })
 ```
 
@@ -94,7 +94,7 @@ public class OrderService(ISaWorkChannel<OrderInput> queue)
 {
     // false только в режиме Skip, когда буфер полон и элемент отброшен
     public async Task<bool> SubmitAsync(OrderInput order, CancellationToken ct)
-        => await queue.Enqueue(order, ct);
+        => await queue.EnqueueAsync(order, ct);
 
     public async Task WaitForCompletionAsync(CancellationToken ct)
         => await queue.WaitForIdleAsync(cancellationToken: ct);
@@ -119,11 +119,12 @@ SaWorkQueueOptions<TInput>.Create(processor)
     .WithReaderCancellationOrder(enum)             // Lifo | Fifo | RoundRobin | Random
     .WithReaderCancelMode(enum)                   // Hard | Soft — in-flight работа при удалении читателя
     .WithEnqueueStrategy(enum)                    // Wait | Skip | Throw — поведение при полном буфере
+    .WithMaxPendingWriters(1024)
     .WithProducerCancellation(enum)               // Observe | Detached — хранить токен продюсера после принятия или нет
-    .WithStatusCallback(Action<TInput, SaWorkStatus, Exception?>)
+    .WithStatusCallback(Action<TInput, SaWorkResult>)
     .WithHandleItemFaulted(Func<TInput, Exception, SaExecutionErrorStrategy>)
     .WithItemDisplayName(Func<TInput, string>)    // Пользовательское имя элемента для логирования
-    .WithShutdownTimeout(TimeSpan)                 // Макс. ожидание читателей при shutdown/force-cancel (по умолч.: 30с)
+    .WithShutdownTimeout(TimeSpan)                 // Макс. ожидание читателей при shutdown/dispose (по умолч.: 30с)
     .WithTimeProvider(TimeProvider)                // Часы для всех ограниченных ожиданий (по умолч.: System; только для тестов)
 ```
 
@@ -160,7 +161,8 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(async (input, ct) => {
     "MaxConcurrency": 16,
     "SingleWriter": false,
     "EnqueueStrategy": "Wait",
-    "ProducerCancellation": "Observe",
+    "ProducerCancellation": "Detached",
+    "MaxPendingWriters": 1024,
     "ReaderCancelMode": "Hard",
     "ReaderCancellationOrder": "RoundRobin",
     "ShutdownTimeout": "00:00:30"
@@ -215,7 +217,7 @@ builder.Services.AddSaWorkQueue<OrderInput>(
 
 ```csharp
 // Конфигурация
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithConcurrencyLimit(4)      // стартовое число читателей
     .WithMaxConcurrency(16)       // потолок для изменения на лету
     .WithQueueCapacity(100);      // размер ограниченного буфера
@@ -228,7 +230,7 @@ queue.ConcurrencyLimit = 4;  // отменить читателей (по нас
 queue.ConcurrencyLimit = 0;  // приостановить обработку; верните положительное значение для возобновления
 ```
 
-Если читатель завершился сам (стратегия ошибок `StopReader`, `ForceCancelReaders`), `ConcurrencyLimit` уменьшается соответственно — верните целевое значение, чтобы восстановить пул.
+Если читатель завершился сам (стратегия ошибок `StopReader`, `ForceCancelReadersAsync`), `ConcurrencyLimit` уменьшается соответственно — верните целевое значение, чтобы восстановить пул.
 
 Поэтому лимит `0` не означает «на паузе» — так же выглядит пул, потерявший всех читателей. Различить их помогает [`PoolState`](#наблюдаемость-пула).
 
@@ -236,7 +238,7 @@ queue.ConcurrencyLimit = 0;  // приостановить обработку; �
 
 ## Наблюдаемость пула
 
-`IsIdle()` отвечает на вопрос *есть ли ожидающая работа*. Он не отвечает на вопрос *почему за ней никто не приходит*, и не отвечает на него ничто другое, что очередь публикует. После `ForceCancelReaders` — или после того, как все читатели погибли от сбоя со стратегией `StopReader` — отменённые читатели освобождают свои слоты, и `ConcurrencyLimit` опускается до `0`: ровно то число, которое оставляет и намеренная пауза. Один и тот же лимит, один и тот же `IsEnabled`, противоположные ситуации: одна — решение, другая — авария, требующая реакции.
+`IsIdle()` отвечает на вопрос *есть ли ожидающая работа*. Он не отвечает на вопрос *почему за ней никто не приходит*, и не отвечает на него ничто другое, что очередь публикует. После `ForceCancelReadersAsync` — или после того, как все читатели погибли от сбоя со стратегией `StopReader` — отменённые читатели освобождают свои слоты, и `ConcurrencyLimit` опускается до `0`: ровно то число, которое оставляет и намеренная пауза. Один и тот же лимит, один и тот же `IsEnabled`, противоположные ситуации: одна — решение, другая — авария, требующая реакции.
 
 `PoolState` называет состояние одним вызовом:
 
@@ -275,7 +277,7 @@ switch (queue.PoolState)
 Определяет, каких читателей отменять при уменьшении `ConcurrencyLimit` на лету (по умолчанию: `Lifo`).
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithReaderCancellationOrder(SaReaderCancellationOrder.RoundRobin);
 ```
 
@@ -293,7 +295,7 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 Управляют судьбой in-flight работы при удалении читателей на лету (уменьшение лимита, или пауза через `ConcurrencyLimit = 0`).
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithReaderCancelMode(SaReaderCancelMode.Soft);
 ```
 
@@ -302,16 +304,16 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 | `Hard` (по умолчанию) | Текущий item немедленно отменяется (`Cancelled`) и теряется | Быстрая остановка, дёшево прерываемая работа |
 | `Soft` | Удаляемый читатель доделывает текущий item (`Completed`) перед выходом; оставшиеся в канале элементы продолжают ждать | Дорогая в прерывании работа (I/O, вызовы сторонних API, длительные вычисления) |
 
-`ForceCancelReaders` / `ForceCancelReadersAsync` и `Shutdown` / `ShutdownAsync` **всегда** прерывают in-flight работу независимо от режима.
+`ForceCancelReadersAsync` и `ShutdownAsync` **всегда** прерывают in-flight работу независимо от режима.
 
 ---
 
 ## Стратегии Enqueue
 
-`Enqueue` возвращает `ValueTask<bool>` и при полном буфере ведёт себя согласно настроенной `SaEnqueueStrategy`:
+`EnqueueAsync` возвращает `ValueTask<bool>` и при полном буфере ведёт себя согласно настроенной `SaEnqueueStrategy`:
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithEnqueueStrategy(SaEnqueueStrategy.Wait);   // Wait | Skip | Throw
 ```
 
@@ -322,7 +324,7 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 | `Throw` | Бросает `SaWorkQueueFullException` (несёт `QueueCapacity`, `QueuedCount` и отображаемое имя элемента) | Производители, которым нужна явная реакция на перегрузку |
 
 ```csharp
-var accepted = await queue.Enqueue(input, ct);
+var accepted = await queue.EnqueueAsync(input, ct);
 if (!accepted)
 {
     // Режим Skip: буфер был полон, элемент отброшен (сообщён как Skipped)
@@ -332,44 +334,42 @@ if (!accepted)
 int free = queue.AvailableCapacity;
 ```
 
-**Остановленная или disposed** очередь всегда бросает исключение (`InvalidOperationException` / `ObjectDisposedException`) независимо от стратегии. Так как `Enqueue` — async-метод, исключение несёт возвращённый `ValueTask` — наблюдайте его через `await`.
+**Остановленная или disposed** очередь всегда бросает исключение (`InvalidOperationException` / `ObjectDisposedException`) независимо от стратегии. Так как `EnqueueAsync` — async-метод, исключение несёт возвращённый `ValueTask` — наблюдайте его через `await`.
 
 `TryEnqueue(input)` — неблокирующая версия, не зависящая от стратегии: всегда выполняет один try-write — `true`, если элемент принят, `false`, если буфер полон (элемент отброшен, не учитывается и сообщается как `Skipped`). Используйте на hot-путях, где вызывающий код не может блокироваться или делать `await`. Остановленная или disposed очередь всё равно бросает исключение — только теперь синхронно.
 
-`EnqueueMany(inputs, ct)` добавляет несколько элементов одним вызовом и возвращает число принятых (`ValueTask<int>`). Каждый элемент ведёт себя согласно настроенной стратегии: `Wait` блокирует до освобождения места, так что в итоге принимаются все элементы; `Skip` бросает элементы, которым не хватило места, сообщая каждый из них как `Skipped`; `Throw` бросает `SaWorkQueueFullException` сразу, как только буфер наполняется, — с `AcceptedCount` и `TotalCount`. Элементы, принятые до сбоя `Throw`, остаются в очереди.
+`EnqueueManyAsync(inputs, ct)` добавляет несколько элементов одним вызовом и возвращает число принятых (`ValueTask<int>`). Каждый элемент ведёт себя согласно настроенной стратегии: `Wait` блокирует до освобождения места, так что в итоге принимаются все элементы; `Skip` бросает элементы, которым не хватило места, сообщая каждый из них как `Skipped`; `Throw` бросает `SaWorkQueueFullException` сразу, как только буфер наполняется, — с `AcceptedCount` и `TotalCount`. Элементы, принятые до сбоя `Throw`, остаются в очереди.
 
 ### Отмена со стороны продюсера
 
-По умолчанию принятый элемент продолжает наблюдать токен, переданный в `Enqueue`:
-отмена во время нахождения в буфере или в работе сообщает `Aborted`, а ридер остаётся в
-пуле. Это стоит линкованного `CancellationTokenSource` на каждый элемент, если токен
-может сработать.
+В версии 0.22 по умолчанию включён `Detached`. Токен в `EnqueueAsync(item, ct)` отменяет ожидание свободного места. После принятия задание продолжит работу, даже если HTTP-запрос завершится. Чтобы вернуть прежнее поведение, укажите `.WithProducerCancellation(SaProducerCancellationMode.Observe)`. Отменяемый токен выполнения требует связанного `CancellationTokenSource` на время обработки.
+
+Для отдельного задания можно явно передать два токена. Этот вызов имеет приоритет над настройкой очереди.
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
-    .WithProducerCancellation(SaProducerCancellationMode.Detached);
+await queue.EnqueueAsync(item, admissionToken: requestToken, executionToken: stoppingToken);
 ```
 
-`Detached` хранит токен только для ожидания места в буфере. Уже отменённый токен
-по-прежнему отклоняет вызов, а отмена продюсера, припаркованного в `WriteAsync`, его
-разблокирует, — но после принятия элемент доходит до терминального статуса. Собственный
-shutdown и force-cancel очереди при этом продолжают отменять работу. Режим нужен, когда
-работа должна пережить область, которая её создала (например, токен HTTP-запроса,
-переданный в фоновую обработку). `EnqueueMany` проверяет токен перед каждым элементом,
-поэтому отмена в середине батча останавливает его после уже принятых элементов.
+### Ограничение ожидания и пакетная запись
 
-`SaProducerCancellationMode.Observe` — режим по умолчанию и единственный, в котором
-отмена продюсером может дать `SaWorkStatus.Aborted`. `TryEnqueue` вообще не несёт токен,
-то есть уже работает как detached.
+`QueueCapacity` ограничивает буфер. `MaxPendingWriters` ограничивает число одновременных записей, ожидающих места в режиме `Wait`. Значение по умолчанию 1024, ноль запрещает ожидание. Если места и свободных слотов ожидания нет, вызов выбрасывает `SaWorkQueueFullException`. Для пакета `AcceptedCount` указывает число уже принятых элементов. При отмене ожидания слот освобождается. Учитывайте размер объектов и массивов, которые удерживает каждый ожидающий вызов.
+
+`TryEnqueueMany(ReadOnlySpan<TInput>)` возвращает длину принятого префикса. Остаток можно повторить, для него нет уведомлений. `EnqueueManyAsync(ReadOnlyMemory<TInput>, ct)` соблюдает стратегию очереди. Сохраняйте память неизменной до завершения вызова. Для ленивых источников остаётся перегрузка с `IEnumerable<TInput>`.
+
+### Переход на 0.22
+
+Замените синхронные методы остановки на `await queue.ShutdownAsync()` и `await queue.ForceCancelReadersAsync(timeout, ct)`. Без таймаута аварийная остановка ждёт завершения читателей без ограничения времени. Синхронный `Dispose()` сохранён для DI.
+
+Обработчик статуса принимает `(input, result)`. У структуры `SaWorkResult` есть поля `Status`, `CancelReason` и `Error`. При очистке буфера причина указывается в `CancelReason`, а `Error` остаётся пустым. Исключения обработчика по-прежнему доступны в `Error`.
 
 ---
 
 ## Стратегии обработки ошибок
 
-Управляют поведением при исключении в `ISaWork<TInput>.Execute`.
+Управляют поведением при исключении в `ISaWork<TInput>.ExecuteAsync`.
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithHandleItemFaulted((input, ex) =>
         ex is OutOfMemoryException
             ? SaExecutionErrorStrategy.ShutdownQueue
@@ -391,10 +391,10 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 Каждый элемент проходит через статусы, которые сообщаются через callback `StatusChanged`:
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
-    .WithStatusCallback((input, status, ex) =>
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
+    .WithStatusCallback((input, result) =>
     {
-        // например: logger.LogDebug("Заказ {Id} → {Status}", input.OrderId, status);
+        // например: logger.LogDebug("Заказ {Id} → {Status}", input.OrderId, result.Status);
     });
 ```
 
@@ -405,7 +405,7 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 | `Faulted` | Произошла необработанная ошибка |
 | `Cancelled` | Отменён системой (shutdown, таймаут) |
 | `Aborted` | Отменён явно токеном вызывающего |
-| `Skipped` | Не принят, так как буфер был полон (стратегия `Skip`, `TryEnqueue` или `EnqueueMany`); элемент не обрабатывался |
+| `Skipped` | Не принят, так как буфер был полон (стратегия `Skip`, `TryEnqueue` или `EnqueueManyAsync`); элемент не обрабатывался |
 
 ---
 
@@ -413,13 +413,11 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 
 | Член | Тип | Описание |
 |------|-----|----------|
-| `Enqueue(input, ct)` | Метод | Добавить задачу; возвращает `false` только в режиме `Skip` при полном буфере |
+| `EnqueueAsync(input, ct)` | Метод | Добавить задачу; возвращает `false` только в режиме `Skip` при полном буфере |
 | `TryEnqueue(input)` | Метод | Неблокирующий enqueue; возвращает `false` при полном буфере (не зависит от стратегии) |
-| `EnqueueMany(inputs, ct)` | Метод | Пакетный enqueue; возвращает число принятых элементов (каждый ведёт себя согласно стратегии) |
+| `EnqueueManyAsync(inputs, ct)` | Метод | Пакетный enqueue; возвращает число принятых элементов (каждый ведёт себя согласно стратегии) |
 | `WaitForIdleAsync(failIfNoProgress, ct)` | Метод | Дождаться завершения всех задач. Немедленный возврат, если **работающая** очередь явно на паузе (`ConcurrencyLimit = 0`) или у неё нет читателей — в обоих состояниях ожидающая работа не может быть обработана. На **остановленную** очередь ожидание навешивается как обычно, даже если её лимит был `0`: shutdown разгребает буфер, и именно это разгребание и ожидается. `failIfNoProgress: true` превращает состояние «без прогресса» в `InvalidOperationException` вместо молчаливого возврата, причём с сообщением, соответствующим причине |
 | `ShutdownAsync()` | Метод | Завершение через отмену: отменяет всех читателей (in-flight работа прерывается, а не доделывается), ожидает читателей с ограничением `ShutdownTimeout`, дренаж остатка буфера как `Faulted` |
-| `Shutdown()` | Метод | Синхронное завершение (блокирует вызвающий поток) |
-| `ForceCancelReaders()` | Метод | Аварийная остановка всех читателей (ограниченное ожидание) |
 | `ForceCancelReadersAsync(timeout, ct)` | Метод | Асинхронная аварийная остановка с опциональным таймаутом |
 | `IsIdle()` | Метод | `true`, если нет ожидающих/активных задач |
 | `PoolState` | Свойство | `Active` / `Paused` / `NoReaders` / `Stopped` — почему не-idle очередь не разгребается; лимит этого сказать не может |
@@ -447,17 +445,17 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 
 1. **Жизненный цикл**: регистрируется только как `Singleton`. `AddSaWorkQueue` отклоняет `Scoped`/`Transient` с `ArgumentOutOfRangeException` — scoped-очередь выдаёт каждому resolve свой пул читателей и свою копию буфера, и это работает ровно до момента, когда два scope ставят одну и ту же задачу.
 2. **Callback `StatusChanged`**: вызывается синхронно, **на потоке ридера** — и для ридера, который нашёл готовую работу, это поток, выставивший `ConcurrencyLimit`, а не поток пула. Лок очереди при этом не удерживается, так что обработчик может обратиться к очереди с другого потока и дождаться ответа. Чего он не должен делать — ждать ридера, который его вызывает: этот ридер заблокирован на обработчике. Избегайте длительных операций внутри. Исключения обработчика логируются, но не распространяются.
-3. **Отмена**: каждый `Enqueue` принимает `CancellationToken`. Элементы различают отмену вызывающей стороной (`Aborted`) и системную отмену (`Cancelled`).
+3. Для отмены принятого задания передайте `executionToken`.
 4. **Потокобезопасность**: все публичные члены потокобезопасны. Изменение `ConcurrencyLimit` на лету корректирует число читателей без потери ожидающих элементов.
-5. **Идемпотентное завершение**: `ShutdownAsync`, `Shutdown`, `Dispose`, `DisposeAsync` безопасны для многократного вызова.
-6. **`ConcurrencyLimit = 0`**: приостанавливает всю обработку (отменяет всех читателей; в `Soft`-режиме текущие items сначала доделываются). Верните положительное значение для возобновления. Пока **работающая** очередь на паузе с ожидающей работой, `WaitForIdleAsync` возвращается немедленно (или бросает `InvalidOperationException` при `failIfNoProgress: true`) — а ожидание, которое уже **стояло на парковке**, освобождается в момент паузы, так что «прийти раньше» не способ зависнуть на пуле, которого больше нет. Это уточнение несёт смысл: очередь, которая была на паузе, а затем **остановлена**, сообщает `Stopped`, и ожидание навешивается на разгребание shutdown вместо этого — разгребанию читатель не нужен, поэтому пауза, переставшая быть причиной, не может быть и ответом. `QueuePaused` говорит об этом сам: он советует поднять `ConcurrencyLimit`, а на остановленной очереди это присваивание ничего не делает. Обратите внимание: аварийная потеря всех читателей (`ForceCancelReaders`, срабатывания `StopReader`) — это **не** пауза, но ожидание там тоже возвращается рано: пустой пул не может опуститься сам; верните `ConcurrencyLimit`, чтобы запустить новых читателей. Ранний возврат логируется как предупреждение, потому что это не тот же ответ, что «простой». Со стороны продюсера: `Enqueue` в режиме `Wait` паркуется при полном буфере — в том числе на паузе. Освобождают его три вещи: положительный `ConcurrencyLimit`, shutdown и собственный токен вызывающего. Это намеренно, а не дефект — парковка и ограничивает продюсера, а отказ от элемента превратил бы паузу в потерю данных. После того как очередь **остановлена или освобождена**, присваивание `ConcurrencyLimit` ничего не делает, а геттер продолжает возвращать лимит, на котором очередь остановлена, — присвоить 4 и прочитать обратно 4 значило бы заявить о четырёх ридерах, которых не будет. Исключения нет: присваивание выражает намерение, а ответ на вопрос «есть ли пул, который можно переразмерить» — `IsEnabled`.
-7. **`ForceCancelReaders` / `ForceCancelReadersAsync`**: аварийная остановка — мгновенно отменяет все reader-задачи. Синхронная версия ожидает до `ShutdownTimeout` (по умолч. 30с) завершения читателей; асинхронная принимает опциональный `TimeSpan? timeout`. Элементы, оставшиеся в буфере, отбрасываются и сообщаются как `Faulted` с причиной «читатели принудительно отменены» (сама очередь остаётся активной — текст не должен утверждать о shutdown, которого не было). После вызова восстановите параллелизм установкой `ConcurrencyLimit = X` для запуска новых читателей.
+5. **Идемпотентное завершение**: `ShutdownAsync`, `Dispose`, `DisposeAsync` безопасны для многократного вызова.
+6. **`ConcurrencyLimit = 0`**: приостанавливает всю обработку (отменяет всех читателей; в `Soft`-режиме текущие items сначала доделываются). Верните положительное значение для возобновления. Пока **работающая** очередь на паузе с ожидающей работой, `WaitForIdleAsync` возвращается немедленно (или бросает `InvalidOperationException` при `failIfNoProgress: true`) — а ожидание, которое уже **стояло на парковке**, освобождается в момент паузы, так что «прийти раньше» не способ зависнуть на пуле, которого больше нет. Это уточнение несёт смысл: очередь, которая была на паузе, а затем **остановлена**, сообщает `Stopped`, и ожидание навешивается на разгребание shutdown вместо этого — разгребанию читатель не нужен, поэтому пауза, переставшая быть причиной, не может быть и ответом. `QueuePaused` говорит об этом сам: он советует поднять `ConcurrencyLimit`, а на остановленной очереди это присваивание ничего не делает. Обратите внимание: аварийная потеря всех читателей (`ForceCancelReadersAsync`, срабатывания `StopReader`) — это **не** пауза, но ожидание там тоже возвращается рано: пустой пул не может опуститься сам; верните `ConcurrencyLimit`, чтобы запустить новых читателей. Ранний возврат логируется как предупреждение, потому что это не тот же ответ, что «простой». Со стороны продюсера: `EnqueueAsync` в режиме `Wait` паркуется при полном буфере — в том числе на паузе. Освобождают его три вещи: положительный `ConcurrencyLimit`, shutdown и собственный токен вызывающего. Это намеренно, а не дефект — парковка и ограничивает продюсера, а отказ от элемента превратил бы паузу в потерю данных. После того как очередь **остановлена или освобождена**, присваивание `ConcurrencyLimit` ничего не делает, а геттер продолжает возвращать лимит, на котором очередь остановлена, — присвоить 4 и прочитать обратно 4 значило бы заявить о четырёх ридерах, которых не будет. Исключения нет: присваивание выражает намерение, а ответ на вопрос «есть ли пул, который можно переразмерить» — `IsEnabled`.
+7. **`ForceCancelReadersAsync`** прерывает читателей. Для возобновления задайте положительный `ConcurrencyLimit`.
    **Буфер отбрасывается только если вызов действительно остановил читателя.** У очереди на паузе (`ConcurrencyLimit = 0`) или у той, чьи читатели уже разматываются, нечего отменять — значит, и нечего выбрасывать: принятые элементы остаются в очереди, `QueueTasks` их считает, а перевосстановленный пул их доделает. Аварийная остановка — утверждение о пуле, а не разрешение опустошить очередь.
    **Одно исключение:** если `ForceCancelReadersAsync` получил `timeout` и он истёк (или отменили `ct`), буфер **сохраняется** — эти элементы никто не отклонял, и перевосстановленный пул может их взять. Пишется предупреждение, исключение перебрасывается (вызывающий узнаёт, что ожидание истекло), а `IsIdle()` остаётся `false` до дренажа буфера. `WaitForIdleAsync`, сдавшийся по этой причине, тоже пишет предупреждение с указанием причины, поэтому он никогда не противоречит `IsIdle()` — включая ожидание, которое уже стояло на парковке к моменту истечения таймаута.
 8. **Источники процессора**: процессор приходит из builder'а — `UseProcessor<TProcessor>()` (регистрируется в контейнере, если отсутствует), `UseProcessor(instance)` или `WithProcess(delegate)` — с фолбэком на зарегистрированный вручную `ISaWork<TInput>`, поэтому «голая» `AddSaWorkQueue<TInput>()` тоже работает. Очередь вовсе без процессора падает на первом resolve с `InvalidOperationException`, называющим оба варианта. Колбэкам, которым нужны сервисы из контейнера, — escape hatch builder'а `Configure((sp, opts) => ...)`; он выполняется на resolve. Захватывайте из него только синглтоны: очередь — синглтон, захваченный scoped-сервис жил бы вечно.
-9. **Возврат `Enqueue`**: `ValueTask<bool>` — `false` только в режиме `Skip` при полном буфере (элемент отброшен и сообщается как `Skipped` через `StatusChanged`). Остановленная/disposed очередь всегда бросает исключение; оно несётся `ValueTask` и раскрывается через `await`.
+9. **Возврат `EnqueueAsync`**: `ValueTask<bool>` — `false` только в режиме `Skip` при полном буфере (элемент отброшен и сообщается как `Skipped` через `StatusChanged`). Остановленная/disposed очередь всегда бросает исключение; оно несётся `ValueTask` и раскрывается через `await`.
 10. **`AvailableCapacity`**: только информационно — свободные слоты буфера. Не влияет на `IsIdle()`.
-11. **Никогда из `Execute`**: не вызывайте `Shutdown`, `ShutdownAsync`, `ForceCancelReaders`, `ForceCancelReadersAsync`, `Dispose`/`DisposeAsync` из реализации `ISaWork<TInput>.Execute`: вызывающий читатель — одна из задач, на которые ждут эти методы, поэтому вызов блокируется на весь `ShutdownTimeout` (по умолч. 30с). Передайте работу фоновой задаче (например, `Task.Run`).
+11. **Никогда из `Execute`**: не вызывайте `ShutdownAsync`, `ForceCancelReadersAsync`, `Dispose`/`DisposeAsync` из реализации `ISaWork<TInput>.ExecuteAsync`: вызывающий читатель — одна из задач, на которые ждут эти методы, поэтому вызов блокируется на весь `ShutdownTimeout` (по умолч. 30с). Передайте работу фоновой задаче (например, `Task.Run`).
 12. **Валидация опций**: первичный конструктор `SaWorkQueueOptions<TInput>` публичен, поэтому его аргументы обходят guard-ы `With*`; конструктор `SaWorkChannel<TInput>` повторно валидирует и бросает `ArgumentOutOfRangeException` до создания канала — `ConcurrencyLimit` ≥ 0, `QueueCapacity` ≥ 1, `MaxConcurrency` ≥ 0, положительный `ShutdownTimeout`, а четыре стратегических enum-а (`EnqueueStrategy`, `ProducerCancellation`, `ReaderCancelMode`, `ReaderCancellationOrder`) должны быть *определёнными* значениями: неопределённое иначе проваливается в default-ветку и молча становится `Skip`, `Hard` или `Lifo`. Те же правила раньше доходят до конфигурации через `SaWorkQueueSettingsValidator` и сообщаются как `OptionsValidationException` — при старте хоста (`ValidateOnStart()`) или на первом resolve очереди — а не как `ArgumentOutOfRangeException`. `MaxConcurrency = 0` и `null` означают одно и то же — «кол-во ядер» (ровно то, что даёт `WithMaxConcurrency(0)`); отрицательное значение ничего не значит и отклоняется. Присваивание отрицательного `ConcurrencyLimit` после создания тоже бросает — молчаливый кламп в 0 дал бы очередь, навсегда приостановленную, но по-прежнему сообщающую `IsEnabled == true`. Клампом, а не ошибкой, обрабатывается только *положительное* значение выше `MaxConcurrency`.
 
 ---

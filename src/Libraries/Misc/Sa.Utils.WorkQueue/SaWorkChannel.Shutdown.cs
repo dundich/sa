@@ -21,61 +21,7 @@ namespace Sa.Utils.WorkQueue;
 /// </remarks>
 public sealed partial class SaWorkChannel<TInput>
 {
-    /// <summary>
-    /// Emergency stop of the pool: cancels every reader, drops the items still in
-    /// the buffer, and leaves the queue itself active. Restore the pool afterwards
-    /// by setting <see cref="ConcurrencyLimit"/>.
-    /// </summary>
-    /// <remarks>
-    /// The buffer is dropped only when this call actually stopped a reader. A pool with
-    /// nothing live to cancel — a paused queue, or one whose readers are already on their
-    /// way out — leaves the buffered items where they are: nothing was interrupted, so
-    /// nothing is discarded on its behalf, and a re-armed pool still has the work to do.
-    /// </remarks>
-    public void ForceCancelReaders()
-    {
-        if (!IsEnabled) return;
-
-        var tasks = CancelAndTrackReaders(out var cancelled);
-
-        if (tasks.Length > 0)
-        {
-            // Bounded wait: a processor that ignores cancellation must not block the
-            // calling thread indefinitely. A timeout is not an error here — the reader
-            // is being abandoned on purpose, and the caller is told by the return value
-            // rather than by an exception.
-            WaitAllBounded(tasks, _shutdownTimeout);
-        }
-
-        if (cancelled > 0)
-        {
-            DrainAndResetIdle(SaWorkDrainReason.ForceCancel);
-        }
-    }
-
-    /// <inheritdoc cref="ForceCancelReaders" />
-    /// <param name="timeout">
-    /// How long to wait for the cancelled readers to unwind. <see langword="null"/>
-    /// waits for as long as they take, which is unbounded by design — use
-    /// <see cref="_shutdownTimeout"/>'s value as a starting point.
-    /// </param>
-    /// <param name="ct">Cancels the wait, not the readers.</param>
-    /// <remarks>
-    /// Only the timeout path keeps the buffer. When an explicit <paramref name="timeout"/>
-    /// elapses — or <paramref name="ct"/> ends the wait — the readers were asked to stop and
-    /// are still unwinding, so the items behind them were never rejected by anybody and a
-    /// pool re-armed afterwards can still take them. Dropping work that nobody asked to drop
-    /// is worse than leaving it waiting, so the buffer is kept and the shortfall is logged
-    /// instead. <see cref="IsIdle"/> stays <see langword="false"/> — truthfully, there is
-    /// work left — and a later <see cref="WaitForIdleAsync"/> that returns without progress
-    /// says so in a log line rather than silently.
-    /// <para>
-    /// On success this drains the buffer exactly like <see cref="ForceCancelReaders"/> —
-    /// but, like it, only when this call actually stopped a reader. A pool with nothing
-    /// live to cancel keeps its items: "stop the pool and throw away what is left" needs
-    /// something to stop.
-    /// </para>
-    /// </remarks>
+    /// <inheritdoc />
     public Task ForceCancelReadersAsync(TimeSpan? timeout = null, CancellationToken ct = default)
     {
         if (timeout is { } value && value != Timeout.InfiniteTimeSpan)
@@ -130,18 +76,8 @@ public sealed partial class SaWorkChannel<TInput>
     /// Empties the channel, reporting a terminal status for every item dropped, and
     /// releases the idle signal if the pool is already gone.
     /// </summary>
-    /// <param name="reason">
-    /// Why the items are being dropped. The status is
-    /// <see cref="SaWorkStatus.Faulted"/> either way — consumers already treat it
-    /// as an error — but the exception text has to match the cause: a force-cancel
-    /// does not shut the queue down, and saying so would be misleading.
-    /// </param>
     private void DrainAndResetIdle(SaWorkDrainReason reason)
     {
-        // The exception built below exists only for the status callback, so a queue
-        // without one would allocate (and throw away) a fault object per dropped
-        // item. The terminal-status contract still holds: there is nobody to report
-        // it to.
         var hasObserver = _statusChanged is not null;
         var drained = 0;
 
@@ -158,14 +94,12 @@ public sealed partial class SaWorkChannel<TInput>
                     // nothing has reported it yet. A reader picking it up would have
                     // reported Aborted, so do the same here and keep the "every
                     // accepted item gets a terminal status" contract.
-                    OnStatusChanged(item.Input, SaWorkStatus.Aborted, ThrowHelper.CallerCancelledException());
+                    OnStatusChanged(item.Input, SaWorkStatus.Aborted, reason: SaWorkCancelReason.Producer);
                 }
                 else
                 {
-                    // A fresh exception per item, so an observer can tell which work
-                    // item was dropped (a shared singleton made them all
-                    // reference-identical).
-                    OnStatusChanged(item.Input, SaWorkStatus.Faulted, ThrowHelper.DroppedException(reason));
+                    OnStatusChanged(item.Input, SaWorkStatus.Faulted, reason: reason == SaWorkDrainReason.Shutdown
+                        ? SaWorkCancelReason.Shutdown : SaWorkCancelReason.ForceCancel);
                 }
             }
 
@@ -248,8 +182,7 @@ public sealed partial class SaWorkChannel<TInput>
         }
     }
 
-    /// <inheritdoc />
-    public void Shutdown()
+    private void Shutdown()
     {
         if (Interlocked.CompareExchange(ref _state, (int)QueueState.Shutdown, (int)QueueState.Active) != (int)QueueState.Active)
         {
@@ -320,7 +253,7 @@ public sealed partial class SaWorkChannel<TInput>
 
     /// <summary>
     /// Blocking counterpart of <see cref="WaitForReadersToCompleteAsync"/>, used by
-    /// <see cref="Shutdown"/>.
+    /// <see cref="ShutdownAsync"/>.
     /// </summary>
     private void WaitForReadersToComplete(Task cancellation)
     {

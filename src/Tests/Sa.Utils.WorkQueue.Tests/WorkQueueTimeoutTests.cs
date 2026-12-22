@@ -50,7 +50,7 @@ public sealed class WorkQueueTimeoutTests
             await queue.EnqueueAsync(1, TestToken);
             await processor.Entered.WaitAsync(TestToken);
 
-            var cancel = Task.Run(() => queue.ForceCancelReaders(), TestToken);
+            var cancel = queue.ForceCancelReadersAsync(TimeSpan.FromSeconds(30), TestToken);
 
             await WaitUntilAsync(() => clock.ArmedCount > 0, TestToken);
 
@@ -61,7 +61,7 @@ public sealed class WorkQueueTimeoutTests
             Assert.False(cancel.IsCompleted);
 
             clock.Advance(TimeSpan.FromSeconds(31));
-            await cancel.WaitAsync(TimeSpan.FromSeconds(30), TestToken);
+            await Assert.ThrowsAsync<TimeoutException>(() => cancel);
 
             // The processor is still inside Execute, so the wait could only have
             // ended by timing out — which is the whole point of the bound.
@@ -164,7 +164,7 @@ public sealed class WorkQueueTimeoutTests
             await queue.EnqueueAsync(1, TestToken);
             await processor.Entered.WaitAsync(TestToken);
 
-            var shutdown = Task.Run(() => queue.Shutdown(), TestToken);
+            var shutdown = Task.Run(() => queue.Dispose(), TestToken);
 
             await WaitUntilAsync(() => clock.ArmedCount > 0, TestToken);
             await Task.Delay(100, TestToken);

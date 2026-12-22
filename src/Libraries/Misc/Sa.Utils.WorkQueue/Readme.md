@@ -40,7 +40,7 @@ dotnet add package Sa.Utils.WorkQueue
 |---------|-------------|---------|
 | **Concurrency limiting** | Control the number of simultaneously executing tasks via `ConcurrencyLimit` | [Concurrency & Scaling](#concurrency--scaling) |
 | **Dynamic scaling** | Change the limit at runtime: `queue.ConcurrencyLimit = newLimit` | [Concurrency & Scaling](#concurrency--scaling) |
-| **Back-pressure** | `BoundedChannel` — `Enqueue` strategy when the buffer is full: `Wait` (default, blocks) • `Skip` (returns `false`) • `Throw` (`SaWorkQueueFullException`); plus non-blocking `TryEnqueue` and batch `EnqueueMany` | [Enqueue Strategies](#enqueue-strategies) |
+| **Back-pressure** | `BoundedChannel` — `EnqueueAsync` strategy when the buffer is full: `Wait` (default, blocks) • `Skip` (returns `false`) • `Throw` (`SaWorkQueueFullException`); plus non-blocking `TryEnqueue` and batch `EnqueueManyAsync` | [Enqueue Strategies](#enqueue-strategies) |
 | **Reader cancellation order** | `Lifo` • `Fifo` • `RoundRobin` • `Random` — choose which readers are cancelled when the limit is decreased | [Reader Cancellation Order](#reader-cancellation-order) |
 | **Cancel modes** | `Hard` (default) or `Soft` — how in-flight work is treated when readers are removed at runtime | [Reader Cancel Modes](#reader-cancel-modes) |
 | **DI integration** | `AddSaWorkQueue<TInput>` with an `IWorkQueueBuilder` (processor + callbacks) and settings bound from `appsettings` via `Microsoft.Extensions.Options` | [Quick Start](#quick-start) |
@@ -48,7 +48,7 @@ dotnet add package Sa.Utils.WorkQueue
 | **Error strategies** | Per-item fault handling: `Continue`, `StopReader`, or `ShutdownQueue` | [Error Strategies](#error-strategies) |
 | **Status callbacks** | Track item lifecycle: `Running` → `Completed` / `Faulted` / `Cancelled` / `Aborted` / `Skipped` | [Status Lifecycle](#status-lifecycle) |
 | **Pool observability** | `PoolState` names why a non-idle queue is not draining — paused on purpose, lost every reader, or stopped — which the published numbers cannot say | [Pool Observability](#pool-observability) |
-| **Emergency stop** | `ForceCancelReaders` / `ForceCancelReadersAsync` stop the reader pool without stopping the queue; the buffer is dropped unless the wait times out | [Important Notes](#-important-notes) |
+| **Emergency stop** | `ForceCancelReadersAsync` stop the reader pool without stopping the queue; the buffer is dropped unless the wait times out | [Important Notes](#-important-notes) |
 
 ---
 
@@ -74,9 +74,9 @@ builder.Services.AddSaWorkQueue<OrderInput>(
     configure: b => b
         .UseProcessor<OrderWork>()
         .WithReaderCancellationOrder(SaReaderCancellationOrder.RoundRobin)
-        .WithStatusCallback((input, status, ex) =>
+        .WithStatusCallback((input, result) =>
         {
-            // logger.LogDebug("Order {Id} → {Status}", input.OrderId, status);
+            // logger.LogDebug("Order {Id} → {Status}", input.OrderId, result.Status);
         })
         .FromConfiguration("WorkQueue"));
 ```
@@ -90,8 +90,8 @@ escape hatch:
 b.Configure((sp, opts) =>
 {
     var log = sp.GetRequiredService<ILogger<OrderWork>>();
-    return opts.WithStatusCallback((input, status, _) =>
-        log.LogInformation("Order {Id} → {Status}", input.OrderId, status));
+    return opts.WithStatusCallback((input, result) =>
+        log.LogInformation("Order {Id} → {Status}", input.OrderId, result.Status));
 })
 ```
 
@@ -102,7 +102,7 @@ public class OrderService(ISaWorkChannel<OrderInput> queue)
 {
     // false only in Skip mode, when the buffer was full and the item was dropped
     public async Task<bool> SubmitAsync(OrderInput order, CancellationToken ct)
-        => await queue.Enqueue(order, ct);
+        => await queue.EnqueueAsync(order, ct);
 
     public async Task WaitForCompletionAsync(CancellationToken ct)
         => await queue.WaitForIdleAsync(cancellationToken: ct);
@@ -127,11 +127,12 @@ SaWorkQueueOptions<TInput>.Create(processor)
     .WithReaderCancellationOrder(enum)             // Lifo | Fifo | RoundRobin | Random
     .WithReaderCancelMode(enum)                   // Hard | Soft — in-flight work on reader removal
     .WithEnqueueStrategy(enum)                    // Wait | Skip | Throw — behaviour when the buffer is full
+    .WithMaxPendingWriters(1024)
     .WithProducerCancellation(enum)               // Observe | Detached — keep or drop the producer's token after acceptance
-    .WithStatusCallback(Action<TInput, SaWorkStatus, Exception?>)
+    .WithStatusCallback(Action<TInput, SaWorkResult>)
     .WithHandleItemFaulted(Func<TInput, Exception, SaExecutionErrorStrategy>)
     .WithItemDisplayName(Func<TInput, string>)    // Custom display name for logging
-    .WithShutdownTimeout(TimeSpan)                 // Max wait for readers on shutdown/force-cancel (default: 30s)
+    .WithShutdownTimeout(TimeSpan)                 // Max wait for readers on shutdown/dispose (default: 30s)
     .WithTimeProvider(TimeProvider)                // Clock for every bounded wait (default: System; tests only)
 ```
 
@@ -168,7 +169,8 @@ standard options pipeline — bind a section with `.FromConfiguration(...)`:
     "MaxConcurrency": 16,
     "SingleWriter": false,
     "EnqueueStrategy": "Wait",
-    "ProducerCancellation": "Observe",
+    "ProducerCancellation": "Detached",
+    "MaxPendingWriters": 1024,
     "ReaderCancelMode": "Hard",
     "ReaderCancellationOrder": "RoundRobin",
     "ShutdownTimeout": "00:00:30"
@@ -224,7 +226,7 @@ The queue runs up to `ConcurrencyLimit` readers concurrently (default: CPU count
 
 ```csharp
 // Configure
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithConcurrencyLimit(4)      // readers to start with
     .WithMaxConcurrency(16)       // ceiling for runtime scaling
     .WithQueueCapacity(100);      // bounded buffer size
@@ -237,7 +239,7 @@ queue.ConcurrencyLimit = 4;  // cancel readers (per the configured cancellation 
 queue.ConcurrencyLimit = 0;  // pause processing; set a positive value to resume
 ```
 
-When a reader terminates on its own (error strategy `StopReader`, `ForceCancelReaders`), `ConcurrencyLimit` decreases accordingly — set it back to the target value to restore the pool.
+When a reader terminates on its own (error strategy `StopReader`, `ForceCancelReadersAsync`), `ConcurrencyLimit` decreases accordingly — set it back to the target value to restore the pool.
 
 A limit of `0` therefore does not say *paused*: it is also what a pool that lost every reader looks like. [`PoolState`](#pool-observability) tells those apart.
 
@@ -245,7 +247,7 @@ A limit of `0` therefore does not say *paused*: it is also what a pool that lost
 
 ## Pool Observability
 
-`IsIdle()` answers *whether* work is pending. It does not answer *why nothing is coming for it*, and neither does anything else the queue publishes. After `ForceCancelReaders` — or after every reader is lost to a `StopReader` fault — the cancelled readers give up their slots and `ConcurrencyLimit` drops to `0`, which is exactly the number a deliberate pause leaves behind. Same limit, same `IsEnabled`, opposite situations: one is a decision, the other is a fault that needs acting on.
+`IsIdle()` answers *whether* work is pending. It does not answer *why nothing is coming for it*, and neither does anything else the queue publishes. After `ForceCancelReadersAsync` — or after every reader is lost to a `StopReader` fault — the cancelled readers give up their slots and `ConcurrencyLimit` drops to `0`, which is exactly the number a deliberate pause leaves behind. Same limit, same `IsEnabled`, opposite situations: one is a decision, the other is a fault that needs acting on.
 
 `PoolState` names the condition in one call:
 
@@ -284,7 +286,7 @@ It is a snapshot, not a value that stays true: pausing a running queue or re-arm
 Determines which readers to cancel when `ConcurrencyLimit` is decreased at runtime (default: `Lifo`).
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithReaderCancellationOrder(SaReaderCancellationOrder.RoundRobin);
 ```
 
@@ -302,7 +304,7 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 Controls how in-flight work is treated when readers are removed at runtime (limit decrease, or pause via `ConcurrencyLimit = 0`).
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithReaderCancelMode(SaReaderCancelMode.Soft);
 ```
 
@@ -311,16 +313,16 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 | `Hard` (default) | The in-flight item is cancelled immediately (`Cancelled`) and dropped | Fast stop, work that is cheap to interrupt |
 | `Soft` | The removed reader finishes its current item (`Completed`) before exiting; items still in the channel stay queued | Expensive-to-interrupt work (I/O, third-party calls, long computations) |
 
-`ForceCancelReaders` / `ForceCancelReadersAsync` and `Shutdown` / `ShutdownAsync` **always** interrupt in-flight work regardless of the mode.
+`ForceCancelReadersAsync` and `ShutdownAsync` **always** interrupt in-flight work regardless of the mode.
 
 ---
 
 ## Enqueue Strategies
 
-`Enqueue` returns `ValueTask<bool>` and behaves according to the configured `SaEnqueueStrategy` when the bounded buffer is full:
+`EnqueueAsync` returns `ValueTask<bool>` and behaves according to the configured `SaEnqueueStrategy` when the bounded buffer is full:
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithEnqueueStrategy(SaEnqueueStrategy.Wait);   // Wait | Skip | Throw
 ```
 
@@ -331,7 +333,7 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 | `Throw` | Throws `SaWorkQueueFullException` (carries `QueueCapacity`, `QueuedCount`, and the item's display name) | Producers that must react explicitly to overload |
 
 ```csharp
-var accepted = await queue.Enqueue(input, ct);
+var accepted = await queue.EnqueueAsync(input, ct);
 if (!accepted)
 {
     // Skip mode: the buffer was full, the item was dropped (reported as Skipped)
@@ -341,43 +343,42 @@ if (!accepted)
 int free = queue.AvailableCapacity;
 ```
 
-A **stopped or disposed** queue always throws (`InvalidOperationException` / `ObjectDisposedException`) regardless of the strategy. Since `Enqueue` is async, the exception is carried by the returned `ValueTask` — observe it with `await`.
+A **stopped or disposed** queue always throws (`InvalidOperationException` / `ObjectDisposedException`) regardless of the strategy. Since `EnqueueAsync` is async, the exception is carried by the returned `ValueTask` — observe it with `await`.
 
 `TryEnqueue(input)` is a non-blocking variant that never honors the strategy: it performs a single try-write — `true` when the item is accepted, `false` when the buffer is full (the item is dropped, not counted, and reported as `Skipped`). Use it on hot paths where the caller cannot block or `await`. A stopped or disposed queue still throws — synchronously this time.
 
-`EnqueueMany(inputs, ct)` adds several items in a single call and returns the number accepted (`ValueTask<int>`). Each item honors the configured strategy: `Wait` blocks until space is available, so all items are eventually accepted; `Skip` drops the items that no longer fit, reporting each of them as `Skipped`; `Throw` throws `SaWorkQueueFullException` as soon as the buffer becomes full, carrying `AcceptedCount` and `TotalCount`. Items accepted before a `Throw` failure remain in the queue.
+`EnqueueManyAsync(inputs, ct)` adds several items in a single call and returns the number accepted (`ValueTask<int>`). Each item honors the configured strategy: `Wait` blocks until space is available, so all items are eventually accepted; `Skip` drops the items that no longer fit, reporting each of them as `Skipped`; `Throw` throws `SaWorkQueueFullException` as soon as the buffer becomes full, carrying `AcceptedCount` and `TotalCount`. Items accepted before a `Throw` failure remain in the queue.
 
 ### Producer cancellation
 
-By default an accepted item keeps observing the token passed to `Enqueue`: cancelling it
-while the item is buffered or in flight reports `Aborted` and leaves the reader in the pool.
-That costs a linked `CancellationTokenSource` per item whenever the token is cancellable.
+In 0.22, `Detached` is the default. The token in `EnqueueAsync(item, ct)` cancels admission. Accepted work survives the end of an HTTP request. To restore the previous behavior, set `.WithProducerCancellation(SaProducerCancellationMode.Observe)`. A cancellable execution token requires a linked `CancellationTokenSource` while the processor runs.
+
+Pass both tokens explicitly to override the queue setting for one item.
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
-    .WithProducerCancellation(SaProducerCancellationMode.Detached);
+await queue.EnqueueAsync(item, admissionToken: requestToken, executionToken: stoppingToken);
 ```
 
-`Detached` keeps the token only for the wait on buffer space. An already-cancelled token
-still rejects the call, and cancelling a producer parked in `WriteAsync` still unblocks it,
-but once accepted the item runs to a terminal status — the queue's own shutdown and
-force-cancel still cancel it. Use this when work must outlive the scope that produced it
-(for example, a request token handed to background processing). `EnqueueMany` checks the
-token before each item, so a cancellation observed mid-batch stops the batch after the
-preceding items were accepted.
+### Pending writers and batches
 
-`SaProducerCancellationMode.Observe` is the default, and the only mode in which producer
-cancellation can produce `SaWorkStatus.Aborted`. `TryEnqueue` carries no token at all and
-is therefore already detached.
+`QueueCapacity` bounds buffered work. `MaxPendingWriters` limits concurrent writes waiting for space under `Wait`. It defaults to 1024. Zero forbids waiting. When both limits are reached, the write throws `SaWorkQueueFullException`. For batches, `AcceptedCount` tells you how many items were accepted. Cancellation releases the waiting slot. Account for the payloads and arrays retained by each pending call.
+
+`TryEnqueueMany(ReadOnlySpan<TInput>)` returns the accepted prefix length. Retry the untouched remainder if needed. No callbacks are raised for that remainder. `EnqueueManyAsync(ReadOnlyMemory<TInput>, ct)` follows the queue strategy. Keep the memory unchanged until completion. Lazy sources can still use the `IEnumerable<TInput>` overload.
+
+### Migrating to 0.22
+
+Replace synchronous stop calls with `await queue.ShutdownAsync()` and `await queue.ForceCancelReadersAsync(timeout, ct)`. An emergency stop without a timeout waits indefinitely for readers. Synchronous `Dispose()` remains available for DI.
+
+Status callbacks now take `(input, result)`. The `SaWorkResult` struct carries `Status`, `CancelReason` and `Error`. Buffer drains set the reason and leave `Error` null. Exceptions from the processor remain available through `Error`.
 
 ---
 
 ## Error Strategies
 
-Controls what happens when `ISaWork<TInput>.Execute` throws.
+Controls what happens when `ISaWork<TInput>.ExecuteAsync` throws.
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
     .WithHandleItemFaulted((input, ex) =>
         ex is OutOfMemoryException
             ? SaExecutionErrorStrategy.ShutdownQueue
@@ -399,10 +400,10 @@ For fault-tolerant pipelines, override the default to `Continue` or `StopReader`
 Each item flows through statuses communicated via the `StatusChanged` callback:
 
 ```csharp
-var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
-    .WithStatusCallback((input, status, ex) =>
+var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
+    .WithStatusCallback((input, result) =>
     {
-        // e.g. logger.LogDebug("Order {Id} → {Status}", input.OrderId, status);
+        // e.g. logger.LogDebug("Order {Id} → {Status}", input.OrderId, result.Status);
     });
 ```
 
@@ -413,7 +414,7 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 | `Faulted` | Unhandled error occurred |
 | `Cancelled` | Cancelled by system (shutdown, timeout) |
 | `Aborted` | Cancelled explicitly by caller's token |
-| `Skipped` | Not accepted because the buffer was full (`Skip` strategy, `TryEnqueue`, or `EnqueueMany`); the item was never processed |
+| `Skipped` | Not accepted because the buffer was full (`Skip` strategy, `TryEnqueue`, or `EnqueueManyAsync`); the item was never processed |
 
 ---
 
@@ -421,13 +422,11 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 
 | Member | Kind | Description |
 |--------|------|-------------|
-| `Enqueue(input, ct)` | Method | Add a task; returns `false` only in `Skip` mode when the buffer is full |
+| `EnqueueAsync(input, ct)` | Method | Add a task; returns `false` only in `Skip` mode when the buffer is full |
 | `TryEnqueue(input)` | Method | Non-blocking enqueue; returns `false` when the buffer is full (strategy-independent) |
-| `EnqueueMany(inputs, ct)` | Method | Batch enqueue; returns the number of items accepted (each item honors the configured strategy) |
+| `EnqueueManyAsync(inputs, ct)` | Method | Batch enqueue; returns the number of items accepted (each item honors the configured strategy) |
 | `WaitForIdleAsync(failIfNoProgress, ct)` | Method | Wait until all tasks complete. Returns immediately when a *running* queue is explicitly paused (`ConcurrencyLimit = 0`) or has no readers — in both states pending work can never drain. A **stopped** queue is waited on normally even if its limit was `0`: the shutdown drains the buffer, and that drain is the thing being waited for. `failIfNoProgress: true` turns a no-progress state into `InvalidOperationException` instead of a silent return, carrying the message that matches the cause |
 | `ShutdownAsync()` | Method | Cancellation shutdown: cancels all readers (in-flight work is interrupted, not finished), waits for readers bounded by `ShutdownTimeout`, drains the rest of the buffer as `Faulted` |
-| `Shutdown()` | Method | Synchronous shutdown (blocks the calling thread) |
-| `ForceCancelReaders()` | Method | Emergency stop of all readers (bounded wait) |
 | `ForceCancelReadersAsync(timeout, ct)` | Method | Async emergency stop with optional timeout |
 | `IsIdle()` | Method | `true` if no pending/active tasks |
 | `PoolState` | Property | `Active` / `Paused` / `NoReaders` / `Stopped` — why a non-idle queue is not draining, which the limit cannot say |
@@ -455,17 +454,17 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 
 1. **Lifecycle**: registered as `Singleton` only. `AddSaWorkQueue` rejects `Scoped`/`Transient` with `ArgumentOutOfRangeException` — a scoped queue gives every resolution its own reader pool and its own copy of the buffer, which works right up until two scopes enqueue the same work.
 2. **`StatusChanged` callback**: invoked synchronously, **on the reader's thread** — and for a reader that finds work already waiting, that is the thread which set `ConcurrencyLimit`, not a pool thread. No queue lock is held while it runs, so a handler may use the queue from another thread and wait for it. What it must not do is wait for the reader that is calling it: that reader is blocked on the handler. Avoid long-running operations inside. Handler exceptions are logged but not propagated.
-3. **Cancellation**: each `Enqueue` accepts a `CancellationToken`. Items distinguish caller-initiated cancellation (`Aborted`) from system cancellation (`Cancelled`).
+3. Pass an `executionToken` to cancel accepted work.
 4. **Thread safety**: all public members are thread-safe. Changing `ConcurrencyLimit` at runtime adjusts reader count without losing queued items.
-5. **Idempotent shutdown**: `ShutdownAsync`, `Shutdown`, `Dispose`, `DisposeAsync` are safe to call multiple times.
-6. **`ConcurrencyLimit = 0`**: pauses all processing (cancels all readers; in `Soft` mode the in-flight items are allowed to finish first). Restore a positive value to resume. While a **running** queue is paused with pending work, `WaitForIdleAsync` returns immediately (or throws `InvalidOperationException` with `failIfNoProgress: true`) — and a wait that was **already parked** is released when the pause happens, so arriving early is not a way to hang on a pool that no longer exists. The qualifier is load-bearing: a queue that was paused and *then* stopped reports `Stopped`, and the wait parks for the shutdown drain instead — that drain needs no reader, so a pause which is no longer the reason cannot be the answer. `QueuePaused` argues the point on its own: it tells the caller to raise `ConcurrencyLimit`, and on a stopped queue that assignment does nothing. Note an emergency loss of all readers (`ForceCancelReaders`, `StopReader` faults) is **not** a pause, but the wait returns early there as well — the empty pool cannot drain on its own; re-arm `ConcurrencyLimit` to restore readers. Either early return is logged as a warning, because it is not the same answer as "idle". On the producer side, `Enqueue` under the `Wait` strategy parks when the buffer is full — including while the queue is paused. Three things release it: a positive `ConcurrencyLimit`, a shutdown, and the caller's own `CancellationToken`. This is deliberate rather than a defect — parking is what bounds the producer, and refusing the item instead would turn a pause into data loss. Once the queue is **stopped or disposed**, assigning `ConcurrencyLimit` does nothing and the getter keeps reporting the limit the queue was stopped at — assigning 4 and reading back 4 would claim four readers that are never coming. Nothing is thrown: the assignment states an intent, and `IsEnabled` is the answer to "is there a pool to resize" for callers that need one to ask.
-7. **`ForceCancelReaders` / `ForceCancelReadersAsync`**: emergency stop — immediately cancels all reader tasks. The sync variant waits up to `ShutdownTimeout` (default 30s) for readers to terminate; the async variant accepts an optional `TimeSpan? timeout`. Items still in the buffer are dropped and reported as `Faulted` with a "readers were force-cancelled" reason (the queue itself stays active — the message must not claim a shutdown that did not happen). After calling, restore concurrency by setting `ConcurrencyLimit = X` to spawn replacement readers.
+5. **Idempotent shutdown**: `ShutdownAsync`, `Dispose`, `DisposeAsync` are safe to call multiple times.
+6. **`ConcurrencyLimit = 0`**: pauses all processing (cancels all readers; in `Soft` mode the in-flight items are allowed to finish first). Restore a positive value to resume. While a **running** queue is paused with pending work, `WaitForIdleAsync` returns immediately (or throws `InvalidOperationException` with `failIfNoProgress: true`) — and a wait that was **already parked** is released when the pause happens, so arriving early is not a way to hang on a pool that no longer exists. The qualifier is load-bearing: a queue that was paused and *then* stopped reports `Stopped`, and the wait parks for the shutdown drain instead — that drain needs no reader, so a pause which is no longer the reason cannot be the answer. `QueuePaused` argues the point on its own: it tells the caller to raise `ConcurrencyLimit`, and on a stopped queue that assignment does nothing. Note an emergency loss of all readers (`ForceCancelReadersAsync`, `StopReader` faults) is **not** a pause, but the wait returns early there as well — the empty pool cannot drain on its own; re-arm `ConcurrencyLimit` to restore readers. Either early return is logged as a warning, because it is not the same answer as "idle". On the producer side, `EnqueueAsync` under the `Wait` strategy parks when the buffer is full — including while the queue is paused. Three things release it: a positive `ConcurrencyLimit`, a shutdown, and the caller's own `CancellationToken`. This is deliberate rather than a defect — parking is what bounds the producer, and refusing the item instead would turn a pause into data loss. Once the queue is **stopped or disposed**, assigning `ConcurrencyLimit` does nothing and the getter keeps reporting the limit the queue was stopped at — assigning 4 and reading back 4 would claim four readers that are never coming. Nothing is thrown: the assignment states an intent, and `IsEnabled` is the answer to "is there a pool to resize" for callers that need one to ask.
+7. **`ForceCancelReadersAsync`** interrupts readers. Set a positive `ConcurrencyLimit` to resume.
    **The buffer is dropped only when the call actually stopped a reader.** A paused queue (`ConcurrencyLimit = 0`), or one whose readers are already unwinding, has nothing to cancel — so it also has nothing to discard: the accepted items stay queued, `QueueTasks` keeps counting them, and a re-armed pool finishes them. An emergency stop is a statement about the pool, not permission to empty the queue.
    **One exception:** if `ForceCancelReadersAsync` is given a `timeout` and it elapses (or its `ct` is cancelled), the buffer is **kept** — nobody rejected those items, and a re-armed pool can still take them. A warning is logged, the exception is rethrown so the caller knows the wait expired, and `IsIdle()` stays `false` until the buffer is drained. A `WaitForIdleAsync` that gives up for this reason also logs a warning naming the cause — including a wait that was already parked when the timeout expired — so it never contradicts `IsIdle()`.
 8. **Processor sources**: the processor comes from the builder — `UseProcessor<TProcessor>()` (registered in the container if absent), `UseProcessor(instance)` or `WithProcess(delegate)` — with a fallback to an `ISaWork<TInput>` you register by hand, so a bare `AddSaWorkQueue<TInput>()` also works. A queue with no processor at all fails the first resolve with an `InvalidOperationException` naming both options. Callbacks that need services from the container go through the builder's `Configure((sp, opts) => ...)` escape hatch, which runs at resolve — capture only singletons there: the queue is a singleton, so a captured scoped service would live forever.
-9. **`Enqueue` return value**: `ValueTask<bool>` — `false` only in `Skip` mode with a full buffer (the item is dropped and reported as `Skipped` via `StatusChanged`). A stopped/disposed queue always throws; the exception is carried by the `ValueTask` and surfaced by `await`.
+9. **`EnqueueAsync` return value**: `ValueTask<bool>` — `false` only in `Skip` mode with a full buffer (the item is dropped and reported as `Skipped` via `StatusChanged`). A stopped/disposed queue always throws; the exception is carried by the `ValueTask` and surfaced by `await`.
 10. **`AvailableCapacity`**: informational only — free slots in the buffer. It does not affect `IsIdle()`.
-11. **Never from inside `Execute`**: do not call `Shutdown`, `ShutdownAsync`, `ForceCancelReaders`, `ForceCancelReadersAsync`, or `Dispose`/`DisposeAsync` from within your `ISaWork<TInput>.Execute` implementation: the calling reader is one of the tasks those methods wait for, so the call blocks for the full `ShutdownTimeout` (30 s by default) before returning. Hand the work off to a background task instead (e.g. `Task.Run`).
+11. **Never from inside `Execute`**: do not call `ShutdownAsync`, `ForceCancelReadersAsync`, or `Dispose`/`DisposeAsync` from within your `ISaWork<TInput>.ExecuteAsync` implementation: the calling reader is one of the tasks those methods wait for, so the call blocks for the full `ShutdownTimeout` (30 s by default) before returning. Hand the work off to a background task instead (e.g. `Task.Run`).
 12. **Options validation**: the `SaWorkQueueOptions<TInput>` primary constructor is public, so its arguments bypass the `With*` guards; the `SaWorkChannel<TInput>` constructor re-validates and throws `ArgumentOutOfRangeException` before creating the channel — `ConcurrencyLimit` ≥ 0, `QueueCapacity` ≥ 1, `MaxConcurrency` ≥ 0, positive `ShutdownTimeout`, and the four strategy enums (`EnqueueStrategy`, `ProducerCancellation`, `ReaderCancelMode`, `ReaderCancellationOrder`) must be *defined* values: an undefined one would otherwise fall through to a default arm and quietly become `Skip`, `Hard` or `Lifo`. The same rules reach configuration earlier through `SaWorkQueueSettingsValidator`, which reports them as an `OptionsValidationException` — at host start (`ValidateOnStart()`) or on the first queue resolve — instead of an `ArgumentOutOfRangeException`. `MaxConcurrency = 0` and `null` both mean "processor count" (the same thing `WithMaxConcurrency(0)` produces); a negative value has no meaning and is rejected. Assigning a negative `ConcurrencyLimit` after construction throws too — a silent clamp to 0 would produce a permanently paused queue that still reports `IsEnabled == true`. Only a *positive* value above `MaxConcurrency` is clamped, not rejected.
 
 ---

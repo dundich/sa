@@ -75,7 +75,7 @@ internal static class Program
 
         long isolated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        await using var paused = new SaWorkChannel<RefPayload>(options.WithConcurrencyLimit(0));
+        await using var paused = new SaWorkChannel<RefPayload>(options.WithConcurrencyLimit(0).WithMaxPendingWriters(count));
         var pending = new ValueTask<bool>[count];
         if (!paused.TryEnqueue(item)) throw new InvalidOperationException();
         before = GC.GetAllocatedBytesForCurrentThread();
@@ -116,12 +116,12 @@ internal static class Program
 
         if (observe)
         {
-            options = options.WithStatusCallback(static (_, _, _) => { });
+            options = options.WithStatusCallback(static (_, _) => { });
         }
 
-        if (detached)
+        if (!detached)
         {
-            options = options.WithProducerCancellation(SaProducerCancellationMode.Detached);
+            options = options.WithProducerCancellation(SaProducerCancellationMode.Observe);
         }
 
         using var queue = new SaWorkChannel<T>(options);
@@ -260,7 +260,7 @@ internal static class Program
 
         if (observe)
         {
-            options = options.WithStatusCallback(static (_, _, _) => { });
+            options = options.WithStatusCallback(static (_, _) => { });
         }
 
         var queue = new SaWorkChannel<int>(options);

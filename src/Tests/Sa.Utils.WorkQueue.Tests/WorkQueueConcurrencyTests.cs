@@ -52,9 +52,9 @@ public sealed class WorkQueueConcurrencyTests : IAsyncLifetime
 
         public void HandleChanges(
             BlockingTaskModel _,
-            SaWorkStatus status,
-            Exception? __)
+            SaWorkResult result)
         {
+            var status = result.Status;
 
             switch (status)
             {
@@ -729,8 +729,9 @@ public sealed class WorkQueueConcurrencyTests : IAsyncLifetime
                 .WithConcurrencyLimit(2)
                 .WithMaxConcurrency(4)
                 .WithShutdownTimeout(TimeSpan.FromSeconds(5))
-                .WithStatusCallback((_, status, _) =>
+                .WithStatusCallback((_, result) =>
                 {
+                    var status = result.Status;
                     if (status == SaWorkStatus.Cancelled) Interlocked.Increment(ref cancelled);
                 }));
 

@@ -15,8 +15,58 @@ namespace Sa.Utils.WorkQueue;
 public sealed partial class SaWorkChannel<TInput>
 {
     /// <inheritdoc />
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0027", Justification = "The separate execution token is required on the longer overload.")]
     public ValueTask<bool> EnqueueAsync(TInput input, CancellationToken cancellationToken = default)
-        => EnqueueCoreAsync(input, 0, 0, cancellationToken);
+        => EnqueueCoreAsync(input, 0, 0, cancellationToken, ItemToken(cancellationToken));
+
+    /// <inheritdoc />
+    public ValueTask<bool> EnqueueAsync(TInput input, CancellationToken admissionToken, CancellationToken executionToken)
+        => EnqueueCoreAsync(input, 0, 0, admissionToken, executionToken);
+
+    /// <inheritdoc />
+    public int TryEnqueueMany(ReadOnlySpan<TInput> inputs)
+    {
+        ThrowIfNotActive();
+        if (inputs.IsEmpty) return 0;
+        lock (_pendingSync) _taskCount = checked(_taskCount + inputs.Length);
+        int accepted = 0;
+        try
+        {
+            while (accepted < inputs.Length && _queue.Writer.TryWrite(new WorkItem(inputs[accepted], default)))
+            {
+                accepted++;
+            }
+            if (accepted == 0) ThrowIfNotActive();
+            return accepted;
+        }
+        finally
+        {
+            MarkInactive(inputs.Length - accepted);
+        }
+    }
+
+    /// <inheritdoc />
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0026", Justification = "OverloadResolutionPriority selects memory for arrays.")]
+    public ValueTask<int> EnqueueManyAsync(ReadOnlyMemory<TInput> inputs, CancellationToken cancellationToken = default)
+    {
+        ThrowIfNotActive();
+        return EnqueueMemoryAsync(inputs, cancellationToken);
+    }
+
+    private async ValueTask<int> EnqueueMemoryAsync(ReadOnlyMemory<TInput> inputs, CancellationToken token)
+    {
+        int accepted = 0;
+        var execution = ItemToken(token);
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            if (await EnqueueCoreAsync(inputs.Span[i], accepted, i + 1, token, execution).ConfigureAwait(false))
+            {
+                accepted++;
+            }
+        }
+        return accepted;
+    }
 
     /// <inheritdoc />
     public ValueTask<int> EnqueueManyAsync(IEnumerable<TInput> inputs, CancellationToken cancellationToken = default)
@@ -28,7 +78,7 @@ public sealed partial class SaWorkChannel<TInput>
     }
 
     /// <summary>
-    /// The batch body, split out of <see cref="EnqueueManyAsync"/> so that the two
+    /// The batch body, split out of <see cref="EnqueueManyAsync(IEnumerable{TInput}, CancellationToken)"/> so that the two
     /// entry guards run synchronously, before the first await.
     /// </summary>
     private async ValueTask<int> EnqueueManyCoreAsync(IEnumerable<TInput> inputs, CancellationToken cancellationToken)
@@ -38,7 +88,7 @@ public sealed partial class SaWorkChannel<TInput>
 
         foreach (var input in inputs)
         {
-            if (await EnqueueCoreAsync(input, accepted, ++attempted, cancellationToken).ConfigureAwait(false))
+            if (await EnqueueCoreAsync(input, accepted, ++attempted, cancellationToken, ItemToken(cancellationToken)).ConfigureAwait(false))
             {
                 accepted++;
             }
@@ -89,11 +139,11 @@ public sealed partial class SaWorkChannel<TInput>
     // The returned ValueTask has one consumer. Recycle the state machine after
     // consumption so sustained backpressure does not allocate a box per write.
     [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
-    private async ValueTask<bool> EnqueueCoreAsync(TInput input, int accepted, int attempted, CancellationToken cancellationToken)
+    private async ValueTask<bool> EnqueueCoreAsync(TInput input, int accepted, int attempted, CancellationToken cancellationToken, CancellationToken executionToken)
     {
         ThrowIfNotActive();
-        ThrowIfDetachedAndCancelled(cancellationToken);
-        var item = new WorkItem(input, ItemToken(cancellationToken));
+        cancellationToken.ThrowIfCancellationRequested();
+        var item = new WorkItem(input, executionToken);
         MarkActive();
         if (_enqueueStrategy != SaEnqueueStrategy.Wait)
         {
@@ -101,6 +151,15 @@ public sealed partial class SaWorkChannel<TInput>
             if (attempted == 0) RejectEnqueue(item);
             else RejectEnqueue(item, accepted, attempted);
             return false;
+        }
+
+        if (_queue.Writer.TryWrite(item)) return true;
+        if (Interlocked.Increment(ref _pendingWriters) > MaxPendingWriters)
+        {
+            Interlocked.Decrement(ref _pendingWriters);
+            MarkInactive();
+            ThrowIfNotActive();
+            throw new SaWorkQueueFullException(_queueCapacity, _queue.Reader.Count, accepted, attempted, MaxPendingWriters);
         }
 
         try
@@ -131,6 +190,10 @@ public sealed partial class SaWorkChannel<TInput>
 
             throw;
         }
+        finally
+        {
+            Interlocked.Decrement(ref _pendingWriters);
+        }
     }
 
     /// <summary>
@@ -142,7 +205,7 @@ public sealed partial class SaWorkChannel<TInput>
     /// <param name="item">The refused item.</param>
     /// <param name="accepted">
     /// How many items a batch had already taken, for the message
-    /// <see cref="EnqueueManyAsync"/> raises. <see langword="null"/> for the
+    /// <see cref="EnqueueManyAsync(IEnumerable{TInput}, CancellationToken)"/> raises. <see langword="null"/> for the
     /// single-item entry points, which name the item instead.
     /// </param>
     /// <param name="attempted">
@@ -188,17 +251,4 @@ public sealed partial class SaWorkChannel<TInput>
     /// </summary>
     private CancellationToken ItemToken(CancellationToken producerToken)
         => _producerCancellation == SaProducerCancellationMode.Observe ? producerToken : default;
-
-    /// <summary>
-    /// In <see cref="SaProducerCancellationMode.Detached"/> mode, rejects an item whose
-    /// token is already cancelled. Once accepted, that token is no longer observed, so
-    /// this is the only point at which it can still prevent the work.
-    /// </summary>
-    private void ThrowIfDetachedAndCancelled(CancellationToken producerToken)
-    {
-        if (_producerCancellation == SaProducerCancellationMode.Detached)
-        {
-            producerToken.ThrowIfCancellationRequested();
-        }
-    }
 }

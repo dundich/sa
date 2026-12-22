@@ -273,7 +273,7 @@ public sealed class WorkQueueForceCancelDrainTests
             await queue.EnqueueAsync(i, TestToken);
         }
 
-        queue.ForceCancelReaders();
+        await queue.ForceCancelReadersAsync(ct: TestToken);
 
         Assert.True(queue.IsEnabled, "a force-cancel never stops the queue");
         Assert.Equal(3, queue.QueueTasks);
@@ -382,8 +382,9 @@ public sealed class WorkQueueForceCancelDrainTests
         private readonly Lock _sync = new();
         private readonly Dictionary<int, SaWorkStatus> _terminal = [];
 
-        public void Record(int input, SaWorkStatus status, Exception? error)
+        public void Record(int input, SaWorkResult result)
         {
+            var status = result.Status;
             if (status is SaWorkStatus.Running) return;
 
             lock (_sync)

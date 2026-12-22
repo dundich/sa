@@ -10,8 +10,9 @@ using var queue = new SaWorkChannel<int>(
         .WithConcurrencyLimit(3)
         .WithMaxConcurrency(8)
         .WithReaderCancellationOrder(SaReaderCancellationOrder.Lifo)
-        .WithStatusCallback((item, status, _) =>
+        .WithStatusCallback((item, result) =>
         {
+            var status = result.Status;
             if (status is SaWorkStatus.Running or SaWorkStatus.Completed)
                 Console.WriteLine($"[{processor.Id}] #{item} -> {status}");
         }));

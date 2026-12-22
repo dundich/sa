@@ -43,6 +43,9 @@ public interface IWorkQueueBuilder<TInput>
     /// <summary>Sets the default channel capacity. Must be at least 1.</summary>
     IWorkQueueBuilder<TInput> WithQueueCapacity(int capacity);
 
+    /// <summary>Limits waiting writes per queue. Zero forbids waiting.</summary>
+    IWorkQueueBuilder<TInput> WithMaxPendingWriters(int limit);
+
     /// <summary>
     /// Sets the default number of parallel readers: <c>0</c> pauses processing,
     /// otherwise must be positive.
@@ -74,7 +77,7 @@ public interface IWorkQueueBuilder<TInput>
     /// <summary>Sets which readers are cancelled when the concurrency limit decreases.</summary>
     IWorkQueueBuilder<TInput> WithReaderCancellationOrder(SaReaderCancellationOrder order);
 
-    /// <summary>Sets the default max wait for readers during shutdown or force-cancel. Must be positive.</summary>
+    /// <summary>Sets the default max wait for readers during shutdown or disposal. Must be positive.</summary>
     IWorkQueueBuilder<TInput> WithShutdownTimeout(TimeSpan timeout);
 
     // ---------- settings: the standard options pipeline ----------
@@ -118,7 +121,7 @@ public interface IWorkQueueBuilder<TInput>
     // ---------- callbacks: not serializable ----------
 
     /// <summary>Registers a callback for status changes of work items.</summary>
-    IWorkQueueBuilder<TInput> WithStatusCallback(Action<TInput, SaWorkStatus, Exception?> callback);
+    IWorkQueueBuilder<TInput> WithStatusCallback(Action<TInput, SaWorkResult> callback);
 
     /// <summary>
     /// Sets the error handling strategy when an item fails. When not set, every failure

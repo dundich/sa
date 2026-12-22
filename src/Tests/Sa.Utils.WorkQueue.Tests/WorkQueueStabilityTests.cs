@@ -182,8 +182,9 @@ public sealed class WorkQueueStabilityTests
         using var queue = new SaWorkChannel<int>(
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(2)
-                .WithStatusCallback((item, status, ex) =>
+                .WithStatusCallback((item, result) =>
                 {
+                    var status = result.Status;
                     if (item == 99 && status == SaWorkStatus.Running)
                     {
                         Interlocked.Increment(ref callbackFailures);
@@ -214,7 +215,7 @@ public sealed class WorkQueueStabilityTests
         await queue.EnqueueAsync(1, TestToken);
 
 #pragma warning disable xUnit1051
-        var shutdownTask = Task.Run(() => queue.Shutdown());
+        var shutdownTask = Task.Run(() => queue.Dispose());
 #pragma warning restore xUnit1051
         var completed = await Task.WhenAny(shutdownTask, Task.Delay(TimeSpan.FromSeconds(5), TestToken));
         Assert.True(completed == shutdownTask, "Sync shutdown should complete within timeout");
@@ -287,7 +288,7 @@ public sealed class WorkQueueStabilityTests
     }
 
     [Fact]
-    public async Task ForceCancelReaders_Sync_CancelsAllReaders()
+    public async Task ForceCancelReaders_CancelsAllReaders()
     {
         var processor = new CountingProcessor();
         using var queue = new SaWorkChannel<int>(
@@ -296,7 +297,7 @@ public sealed class WorkQueueStabilityTests
                 .WithMaxConcurrency(5)
                 .WithShutdownTimeout(TimeSpan.FromSeconds(5)));
 
-        queue.ForceCancelReaders();
+        await queue.ForceCancelReadersAsync(ct: TestToken);
         Assert.Equal(0, queue.ConcurrencyLimit);
 
         queue.ConcurrencyLimit = 3;
@@ -388,7 +389,7 @@ public sealed class WorkQueueStabilityTests
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(1)
                 .WithReaderCancelMode(SaReaderCancelMode.Soft)
-                .WithStatusCallback((item, status, _) => statuses.Add((item, status))));
+                .WithStatusCallback((item, result) => statuses.Add((item, result.Status))));
 
         await queue.EnqueueAsync(1, TestToken);
         await Task.Delay(50, TestToken); // Reader picks up item 1 and blocks on the gate
@@ -422,7 +423,7 @@ public sealed class WorkQueueStabilityTests
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(2)
                 .WithReaderCancelMode(SaReaderCancelMode.Soft)
-                .WithStatusCallback((item, status, _) => statuses.Add((item, status))));
+                .WithStatusCallback((item, result) => statuses.Add((item, result.Status))));
 
         await queue.EnqueueAsync(1, TestToken);
         await queue.EnqueueAsync(2, TestToken);
@@ -458,8 +459,9 @@ public sealed class WorkQueueStabilityTests
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(1)
                 .WithReaderCancelMode(SaReaderCancelMode.Soft)
-                .WithStatusCallback((_, status, _) =>
+                .WithStatusCallback((_, result) =>
                 {
+                    var status = result.Status;
                     if (status == SaWorkStatus.Cancelled)
                         Interlocked.Increment(ref cancelled);
                 }));
@@ -484,8 +486,9 @@ public sealed class WorkQueueStabilityTests
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(2)
                 .WithReaderCancelMode(SaReaderCancelMode.Soft)
-                .WithStatusCallback((_, status, _) =>
+                .WithStatusCallback((_, result) =>
                 {
+                    var status = result.Status;
                     if (status == SaWorkStatus.Cancelled)
                         Interlocked.Increment(ref cancelled);
                 }));

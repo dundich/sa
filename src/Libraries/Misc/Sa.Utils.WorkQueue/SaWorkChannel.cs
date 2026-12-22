@@ -180,7 +180,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
 
     private readonly ILogger? _logger;
     private readonly ISaWork<TInput> _processor;
-    private readonly Action<TInput, SaWorkStatus, Exception?>? _statusChanged;
+    private readonly Action<TInput, SaWorkResult>? _statusChanged;
     private readonly Func<TInput, Exception, SaExecutionErrorStrategy> _handleItemFaulted;
     private readonly Func<TInput, string> _getItemDisplayName;
 
@@ -325,6 +325,8 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
                 nameof(options.ConcurrencyLimit), options.ConcurrencyLimit, "Concurrency limit must be 0 (paused) or positive.");
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxPendingWriters, nameof(options.MaxPendingWriters));
+        MaxPendingWriters = options.MaxPendingWriters;
         if (options.QueueCapacity is < 1)
         {
             throw new ArgumentOutOfRangeException(
@@ -468,6 +470,11 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
     public int MaxConcurrency => _maxConcurrency;
     /// <summary>The buffer capacity configured at construction.</summary>
     public int QueueCapacity => _queueCapacity;
+
+    /// <inheritdoc />
+    public int MaxPendingWriters { get; }
+
+    private int _pendingWriters;
 
     /// <summary>Free slots left in the buffer.</summary>
     public int AvailableCapacity
@@ -711,7 +718,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
     /// Invokes the status callback and swallows anything it throws — a broken
     /// observer must not take down the queue.
     /// </summary>
-    private void OnStatusChanged(TInput item, SaWorkStatus status, Exception? error = null)
+    private void OnStatusChanged(TInput item, SaWorkStatus status, Exception? error = null, SaWorkCancelReason reason = SaWorkCancelReason.None)
     {
         var callback = _statusChanged;
         if (callback is null) return;
@@ -729,7 +736,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
             // setter. A handler that waits for that same reader to finish is waiting
             // on itself. Waiting on any *other* thread is fine. Keep the handler
             // self-contained: log, and return.
-            callback(item, status, error);
+            callback(item, new SaWorkResult(status, reason, error));
         }
         catch (Exception ex)
         {

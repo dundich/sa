@@ -51,11 +51,11 @@ public sealed class WorkQueueDrainTests
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(1)
                 .WithQueueCapacity(2)
-                .WithStatusCallback((item, status, _) => statuses.Add((item, status))));
+                .WithStatusCallback((item, result) => statuses.Add((item, result.Status))));
 
         await queue.EnqueueAsync(1, TestToken);      // picked up by the reader, blocked on the gate
         await Task.Delay(50, TestToken);
-        await queue.EnqueueAsync(2, cts.Token);      // remains in the channel
+        await queue.EnqueueAsync(2, TestToken, cts.Token);      // remains in the channel
         cts.Cancel();                           // the caller aborts the still-queued item
 
         await queue.ShutdownAsync();
@@ -113,17 +113,18 @@ public sealed class WorkQueueDrainTests
     public async Task ForceCancelReaders_DroppedItems_ReportForceCancelNotShutdown()
     {
         var processor = new GateProcessor();
-        var dropped = new ConcurrentDictionary<int, string>();
+        var dropped = new ConcurrentDictionary<int, SaWorkCancelReason>();
 
         using var queue = new SaWorkChannel<int>(
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(1)
                 .WithQueueCapacity(8)
-                .WithStatusCallback((item, status, ex) =>
+                .WithStatusCallback((item, result) =>
                 {
+                    var status = result.Status;
                     if (status == SaWorkStatus.Faulted)
                     {
-                        dropped[item] = ex?.Message ?? "";
+                        dropped[item] = result.CancelReason;
                     }
                 }));
 
@@ -138,14 +139,12 @@ public sealed class WorkQueueDrainTests
 
         // The queue stays Active after an emergency stop, so the dropped items
         // must not be blamed on a shutdown that never happened. The status
-        // stays Faulted (consumers already treat it as an error); only the
-        // exception text must match the cause.
+        // stays Faulted and the result identifies the cause without an exception.
         Assert.True(queue.IsEnabled, "force-cancel must not disable the queue");
         Assert.Equal(4, dropped.Count); // items 2..5
-        foreach (var message in dropped.Values)
+        foreach (var reason in dropped.Values)
         {
-            Assert.Contains("force-cancel", message);
-            Assert.DoesNotContain("shut down", message);
+            Assert.Equal(SaWorkCancelReason.ForceCancel, reason);
         }
 
         // The in-flight item was interrupted by the hard-mode cancel, not
@@ -169,7 +168,7 @@ public sealed class WorkQueueDrainTests
                 .WithConcurrencyLimit(1)
                 .WithQueueCapacity(8)
                 .WithShutdownTimeout(TimeSpan.FromMilliseconds(300))
-                .WithStatusCallback((item, status, _) => statuses[item] = status));
+                .WithStatusCallback((item, result) => statuses[item] = result.Status));
 
         await queue.EnqueueAsync(1, TestToken);
         await Task.Delay(50, TestToken); // item 1 in flight, blocked on the gate

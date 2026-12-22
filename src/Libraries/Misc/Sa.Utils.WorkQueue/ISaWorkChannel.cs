@@ -34,7 +34,7 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// <see cref="IsIdle"/> provokes: work is pending, so why is nothing happening to
     /// it? Without this, a caller can see that it is not idle and has no way to find out
     /// whether the queue was paused by hand, lost every reader to a
-    /// <see cref="ForceCancelReaders"/> or a fault, or has been stopped. Only the second
+    /// <see cref="ForceCancelReadersAsync"/> or a fault, or has been stopped. Only the second
     /// is a fault; the other two are a decision the caller already made and a queue that
     /// is simply gone.
     /// <para>
@@ -93,10 +93,13 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Gets the capacity of the bounded channel.
-    /// When the queue is full, <see cref="EnqueueAsync"/> behaves according to the configured
+    /// When the queue is full, <see cref="EnqueueAsync(TInput, CancellationToken)"/> behaves according to the configured
     /// <see cref="SaEnqueueStrategy"/>.
     /// </summary>
     int QueueCapacity { get; }
+
+    /// <summary>Maximum concurrent writes waiting for space. Excess writes throw SaWorkQueueFullException.</summary>
+    int MaxPendingWriters { get; }
 
     /// <summary>
     /// Gets the number of free slots in the bounded channel buffer.
@@ -125,11 +128,11 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// </summary>
     /// <param name="input">The work item to process.</param>
     /// <param name="cancellationToken">
-    /// Token for caller-initiated cancellation. In the default
+    /// Token for caller-initiated cancellation. In
     /// <see cref="SaProducerCancellationMode.Observe"/> mode it is stored with the item:
     /// cancelling it while the item is buffered or being processed reports
     /// <see cref="SaWorkStatus.Aborted"/> and the reader continues to the next item. In
-    /// <see cref="SaProducerCancellationMode.Detached"/> mode it only cancels the wait for
+    /// <see cref="SaProducerCancellationMode.Detached"/> mode (default) it only cancels the wait for
     /// buffer space — once accepted, the item is no longer abortable by its producer, and
     /// an already-cancelled token rejects the call with <see cref="OperationCanceledException"/>.
     /// </param>
@@ -139,16 +142,17 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// and the buffer is full (the item is dropped and reported as <see cref="SaWorkStatus.Skipped"/>
     /// via the status callback).
     /// </returns>
-    /// <exception cref="SaWorkQueueFullException">If the buffer is full and the strategy is <see cref="SaEnqueueStrategy.Throw"/>.</exception>
+    /// <exception cref="SaWorkQueueFullException">If the pending writer limit is reached or the buffer is full and the strategy is <see cref="SaEnqueueStrategy.Throw"/>.</exception>
     /// <exception cref="InvalidOperationException">If the queue has been shut down.</exception>
     /// <exception cref="ObjectDisposedException">If the queue has been disposed.</exception>
     /// <exception cref="OperationCanceledException">
     /// If <paramref name="cancellationToken"/> is cancelled while waiting for buffer space
     /// (<see cref="SaEnqueueStrategy.Wait"/> only), or was already cancelled when the item
-    /// is offered in <see cref="SaProducerCancellationMode.Detached"/> mode.
+    /// is offered.
     /// </exception>
     /// <remarks>Await the returned ValueTask once. For multiple consumers, call AsTask once
     /// and share the resulting Task. A suspended write can use a pooled completion source.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0027", Justification = "The separate execution token is required on the longer overload.")]
     ValueTask<bool> EnqueueAsync(TInput input, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -177,6 +181,17 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// </remarks>
     bool TryEnqueue(TInput input);
 
+    /// <summary>Offers a prefix without waiting. The remaining items are untouched and receive no callbacks.</summary>
+    int TryEnqueueMany(ReadOnlySpan<TInput> inputs);
+
+    /// <summary>Uses the admission token only for the write and the execution token only after acceptance.</summary>
+    ValueTask<bool> EnqueueAsync(TInput input, CancellationToken admissionToken, CancellationToken executionToken);
+
+    /// <summary>Enqueues a memory range in order. Keep it unchanged until the operation completes.</summary>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0026", Justification = "OverloadResolutionPriority selects memory for arrays.")]
+    ValueTask<int> EnqueueManyAsync(ReadOnlyMemory<TInput> inputs, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Adds multiple work items to the queue in a single call, returning the number of items accepted.
     /// When the bounded buffer is full, each item behaves according to the configured
@@ -194,7 +209,7 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// <see cref="SaProducerCancellationMode.Observe"/> mode all enqueued items share this
     /// token, so cancelling it aborts every not-yet-completed item from this batch
     /// (<see cref="SaWorkStatus.Aborted"/>). In
-    /// <see cref="SaProducerCancellationMode.Detached"/> mode it cancels only the waits for
+    /// <see cref="SaProducerCancellationMode.Detached"/> mode (default) it cancels only the waits for
     /// buffer space, and a cancellation observed between items stops the batch with
     /// <see cref="OperationCanceledException"/> after the preceding items were accepted.
     /// </param>
@@ -203,14 +218,14 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// (equal to the number of enumerated items unless some were dropped by <see cref="SaEnqueueStrategy.Skip"/>
     /// or the call terminated early).
     /// </returns>
-    /// <exception cref="SaWorkQueueFullException">If the buffer is full and the strategy is <see cref="SaEnqueueStrategy.Throw"/>
+    /// <exception cref="SaWorkQueueFullException">If the pending writer limit is reached or the buffer is full and the strategy is <see cref="SaEnqueueStrategy.Throw"/>
     /// (carries <see cref="SaWorkQueueFullException.AcceptedCount"/> and <see cref="SaWorkQueueFullException.TotalCount"/>).</exception>
     /// <exception cref="ArgumentNullException">If <paramref name="inputs"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">If the queue has been shut down.</exception>
     /// <exception cref="ObjectDisposedException">If the queue has been disposed.</exception>
     /// <exception cref="OperationCanceledException">
     /// If <paramref name="cancellationToken"/> is cancelled while waiting for space, or is
-    /// observed cancelled between items in <see cref="SaProducerCancellationMode.Detached"/> mode.
+    /// observed cancelled between items.
     /// </exception>
     ValueTask<int> EnqueueManyAsync(IEnumerable<TInput> inputs, CancellationToken cancellationToken = default);
 
@@ -233,7 +248,7 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// <item><description>the queue is <em>running and paused</em> (<see cref="ConcurrencyLimit"/>
     /// was set to <c>0</c>) with items still queued;</description></item>
     /// <item><description>the queue is running but has <em>no live readers</em> — every reader was
-    /// lost to <see cref="ForceCancelReaders"/> or a
+    /// lost to <see cref="ForceCancelReadersAsync"/> or a
     /// <see cref="SaExecutionErrorStrategy.StopReader"/> fault, and nothing re-armed the pool. The
     /// wait returns here too, because an empty pool cannot make progress. Set
     /// <see cref="ConcurrencyLimit"/> above 0 to spawn replacements.</description></item>
@@ -274,7 +289,7 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// completes the channel, waits for the readers to exit (bounded by the shutdown timeout),
     /// and drains the remaining buffer items (reporting them as <see cref="SaWorkStatus.Faulted"/>,
     /// or <see cref="SaWorkStatus.Aborted"/> when the caller's token was already cancelled).
-    /// Subsequent calls to <see cref="EnqueueAsync"/> will throw <see cref="InvalidOperationException"/>.
+    /// Subsequent calls to <see cref="EnqueueAsync(TInput, CancellationToken)"/> will throw <see cref="InvalidOperationException"/>.
     /// This method is idempotent.
     /// </summary>
     /// <remarks>
@@ -293,41 +308,6 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     Task ShutdownAsync();
 
     /// <summary>
-    /// Synchronously shuts down the queue. Behaves identically to <see cref="ShutdownAsync"/>
-    /// but blocks the calling thread while waiting for the readers to exit
-    /// (bounded by the shutdown timeout, default 30 s).
-    /// This method is idempotent.
-    /// </summary>
-    /// <remarks>
-    /// Never call this from inside <see cref="ISaWork{TInput}.ExecuteAsync"/> — see
-    /// <see cref="ShutdownAsync"/> for why, and use a background task instead.
-    /// A call that finds a shutdown already running blocks until it finishes, exactly as
-    /// <see cref="ShutdownAsync"/> awaits it.
-    /// </remarks>
-    void Shutdown();
-
-    /// <summary>
-    /// Emergency stop: immediately cancels all reader tasks and waits for them to terminate
-    /// (bounded by the shutdown timeout, default 30 s).
-    /// The queue remains active — set <see cref="ConcurrencyLimit"/> to a positive value to spawn replacement readers.
-    /// This method is idempotent.
-    /// </summary>
-    /// <remarks>
-    /// Always interrupts in-flight work (<see cref="SaWorkStatus.Cancelled"/>) even when the queue
-    /// is configured with <see cref="SaReaderCancelMode.Soft"/>.
-    /// Never call this from inside <see cref="ISaWork{TInput}.ExecuteAsync"/>: the calling reader is
-    /// one of the tasks being awaited, so the call blocks for the full
-    /// <see cref="SaWorkQueueOptions{TInput}.ShutdownTimeout"/>. Use a background task instead.
-    /// <para>
-    /// Items still in the buffer are dropped and reported as <see cref="SaWorkStatus.Faulted"/>
-    /// — but only when this call actually stopped a reader. On a paused queue, or on one whose
-    /// readers are already unwinding, there is nothing to cancel and therefore nothing to
-    /// discard: the items stay queued for a re-armed pool.
-    /// </para>
-    /// </remarks>
-    void ForceCancelReaders();
-
-    /// <summary>
     /// Async emergency stop: immediately cancels all reader tasks and awaits their termination.
     /// The queue remains active — set <see cref="ConcurrencyLimit"/> to a positive value to spawn replacement readers.
     /// This method is idempotent.
@@ -343,14 +323,14 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// hopping to a background task: the calling reader is one of the tasks being awaited,
     /// so the await can never complete on its own.
     /// <para>
-    /// Unlike the synchronous <see cref="ForceCancelReaders"/>, this method does <em>not</em> drop
+    /// This method does <em>not</em> drop
     /// the buffer when the wait ends early. A caller-supplied <paramref name="timeout"/> is a
     /// statement about how long the readers should take, not permission to discard queued work:
     /// on <see cref="TimeoutException"/> or cancellation the items still in the buffer are kept,
     /// no reader is picking them up, and a warning is logged saying so. Raise
     /// <see cref="ConcurrencyLimit"/> above 0 to spawn a replacement pool and let them run.
     /// A <em>successful</em> wait, including the overload with no timeout, drains the buffer
-    /// just like the synchronous variant — provided this call actually stopped a reader. A
+    /// provided this call actually stopped a reader. A
     /// paused queue, or one whose readers were already unwinding, keeps its items: with
     /// nothing cancelled, there is nothing to discard on its behalf.
     /// </para>

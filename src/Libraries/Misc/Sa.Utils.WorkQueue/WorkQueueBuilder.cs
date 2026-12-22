@@ -20,7 +20,7 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
     private readonly IServiceCollection _services;
 
     private Func<IServiceProvider, ISaWork<TInput>>? _processorFactory;
-    private Action<TInput, SaWorkStatus, Exception?>? _statusChanged;
+    private Action<TInput, SaWorkResult>? _statusChanged;
     private Func<TInput, Exception, SaExecutionErrorStrategy>? _handleItemFaulted;
     private Func<TInput, string>? _getItemDisplayName;
     private TimeProvider? _timeProvider;
@@ -41,7 +41,7 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
     /// <summary>Processor factory captured from the <c>UseProcessor</c>/<c>WithProcess</c> calls; <see langword="null"/> when the container's own <see cref="ISaWork{TInput}"/> is the fallback.</summary>
     public Func<IServiceProvider, ISaWork<TInput>>? ProcessorFactory => _processorFactory;
 
-    public Action<TInput, SaWorkStatus, Exception?>? StatusChanged => _statusChanged;
+    public Action<TInput, SaWorkResult>? StatusChanged => _statusChanged;
 
     public Func<TInput, Exception, SaExecutionErrorStrategy>? HandleItemFaulted => _handleItemFaulted;
 
@@ -93,6 +93,14 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         _codeSettings.Add(settings => settings.QueueCapacity = capacity);
+        return this;
+    }
+
+    /// <summary>Limits waiting writes per queue. Zero forbids waiting.</summary>
+    public IWorkQueueBuilder<TInput> WithMaxPendingWriters(int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        _codeSettings.Add(settings => settings.MaxPendingWriters = limit);
         return this;
     }
 
@@ -166,7 +174,7 @@ internal sealed class WorkQueueBuilder<TInput> : IWorkQueueBuilder<TInput>
 
     // ---------- callbacks ----------
 
-    public IWorkQueueBuilder<TInput> WithStatusCallback(Action<TInput, SaWorkStatus, Exception?> callback)
+    public IWorkQueueBuilder<TInput> WithStatusCallback(Action<TInput, SaWorkResult> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
         _statusChanged = callback;

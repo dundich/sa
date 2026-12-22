@@ -37,13 +37,14 @@ public sealed class WorkQueueDiagnosticsTests
                 throw new OperationCanceledException("producer gave up", producerCts.Token);
             })
                 .WithConcurrencyLimit(1)
-                .WithStatusCallback((_, status, error) =>
+                .WithStatusCallback((_, result) =>
                 {
+                    var status = result.Status;
                     seen.Add(status);
-                    if (status == SaWorkStatus.Aborted) reported = error;
+                    if (status == SaWorkStatus.Aborted) reported = result.Error;
                 }));
 
-        var enqueued = queue.EnqueueAsync(1, producerCts.Token);
+        var enqueued = queue.EnqueueAsync(1, TestToken, producerCts.Token);
 
         await inProcessor.Task.WaitAsync(TestToken);
         await producerCts.CancelAsync();
@@ -77,9 +78,10 @@ public sealed class WorkQueueDiagnosticsTests
                 await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
             })
                 .WithConcurrencyLimit(1)
-                .WithStatusCallback((_, status, error) =>
+                .WithStatusCallback((_, result) =>
                 {
-                    if (status == SaWorkStatus.Cancelled) reported = error;
+                    var status = result.Status;
+                    if (status == SaWorkStatus.Cancelled) reported = result.Error;
                 }));
 
         await queue.EnqueueAsync(1, TestToken);

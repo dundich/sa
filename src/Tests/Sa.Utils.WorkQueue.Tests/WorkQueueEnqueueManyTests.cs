@@ -97,7 +97,7 @@ public sealed class WorkQueueEnqueueManyTests
                 .WithConcurrencyLimit(0)
                 .WithQueueCapacity(2)
                 .WithEnqueueStrategy(SaEnqueueStrategy.Skip)
-                .WithStatusCallback((item, status, _) => statuses.Add((item, status))));
+                .WithStatusCallback((item, result) => statuses.Add((item, result.Status))));
 
         Assert.Equal(2, await queue.EnqueueManyAsync([1, 2, 3, 4], TestToken));
 
@@ -156,7 +156,7 @@ public sealed class WorkQueueEnqueueManyTests
         using var queue = new SaWorkChannel<int>(
             SaWorkQueueOptions.Create<int>(processor)
                 .WithConcurrencyLimit(0)
-                .WithStatusCallback((item, status, _) => statuses.Add((item, status))));
+                .WithStatusCallback((item, result) => statuses.Add((item, result.Status))));
 
         Assert.Equal(0, await queue.EnqueueManyAsync([], TestToken));
 
@@ -211,7 +211,7 @@ public sealed class WorkQueueEnqueueManyTests
         await queue.EnqueueAsync(1, TestToken);
         await queue.WaitForIdleAsync(cancellationToken: TestToken);
 
-        queue.Shutdown();
+        await queue.ShutdownAsync();
 
         // EnqueueMany is async: the exception is carried by the returned ValueTask.
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
