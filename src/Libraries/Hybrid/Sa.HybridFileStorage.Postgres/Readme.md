@@ -381,7 +381,7 @@ storage.
 | `AddSaPostgreSqlFileStorage(string key, Action<IPostgresFileStorageBuilder>?)` | Register a keyed provider; returns the service collection |
 | `AddSaPostgreSqlFileStorage(string key, PostgresFileStorageOptions)` | Same, from a prepared instance (copied, not retained) |
 | `AddSaPostgreSqlFileStorage(string key, IOptions<PostgresFileStorageOptions>)` | Same, from a ready-made options instance |
-| `AddSaPostgreSqlFileStorageChained(string key, Action<IPostgresFileStorageBuilder>?)` | Same, returns `IPartConfiguration` for `.AddDataSource(...)` |
+| `AddSaPostgreSqlFileStorageChained(string key, Action<IPostgresFileStorageBuilder>?)` | Same, returns `IPartitionBuilder` for `.AddDataSource(...)` |
 
 Registration keys must be unique per collection: a second call with the same key throws
 `InvalidOperationException` — it would collide on the named options instance, the keyed

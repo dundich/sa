@@ -261,10 +261,10 @@ public sealed class PostgresFileStorageKeyedRegistrationTests
         using var provider = services.BuildServiceProvider();
         string moduleKey = PostgresFileStorageRegistrar.ModuleKey("files");
 
-        MigrationScheduleSettings migration =
-            provider.GetRequiredKeyedService<MigrationScheduleSettings>(moduleKey);
-        PartCleanupScheduleSettings cleanup =
-            provider.GetRequiredKeyedService<PartCleanupScheduleSettings>(moduleKey);
+        PartitionMigrationSettings migration =
+            provider.GetRequiredKeyedService<PartitionMigrationSettings>(moduleKey);
+        PartitionCleanupSettings cleanup =
+            provider.GetRequiredKeyedService<PartitionCleanupSettings>(moduleKey);
 
         Assert.True(migration.AsBackgroundJob);
         Assert.Equal(4, migration.ForwardDays);

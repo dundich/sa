@@ -104,8 +104,8 @@ public sealed class OutboxBorrowedDataSourceTests(OutboxBorrowedDataSourceTests.
         Assert.True(total > 0);
 
         // Migration executes DDL through the borrowed pool.
-        IMigrationService migration = ServiceProvider
-            .GetRequiredKeyedService<IMigrationService>(OutboxScope.DefaultKey);
+        IPartitionMigrationService migration = ServiceProvider
+            .GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
         Assert.True(
             await migration.WaitMigrationAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
             "migration did not run through the borrowed NpgsqlDataSource");

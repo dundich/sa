@@ -76,7 +76,7 @@ public interface IPartRepository
     /// <param name="fromDate">The lower-bound date (inclusive).</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A list of <see cref="PartByRangeInfo"/> describing each partition.</returns>
-    Task<List<PartByRangeInfo>> GetPartsFromDate(
+    Task<List<PartByRangeInfo>> GetPartsFromDateAsync(
         string tableName,
         DateTimeOffset fromDate,
         CancellationToken cancellationToken = default);
@@ -88,14 +88,14 @@ public interface IPartRepository
     /// <param name="toDate">The upper-bound date (inclusive).</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A list of <see cref="PartByRangeInfo"/> describing each partition.</returns>
-    Task<List<PartByRangeInfo>> GetPartsToDate(
+    Task<List<PartByRangeInfo>> GetPartsToDateAsync(
         string tableName,
         DateTimeOffset toDate,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Drops all partitions whose <see cref="PartByRangeInfo.FromDate"/> is less than or equal to <paramref name="toDate"/>.
-    /// This is the core primitive used by <see cref="IPartCleanupService"/>.
+    /// Drops all partitions whose exclusive range end is less than or equal to <paramref name="toDate"/>.
+    /// This is the core primitive used by <see cref="IPartitionCleanupService"/>.
     /// </summary>
     /// <param name="tableName">The root table name.</param>
     /// <param name="toDate">Upper-bound date — partitions up to and including this date will be dropped.</param>
@@ -104,7 +104,7 @@ public interface IPartRepository
     Task<int> DropPartsToDateAsync(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Archives all partitions whose <see cref="PartByRangeInfo.FromDate"/> is less than or equal to
+    /// Archives all partitions whose exclusive range end is less than or equal to
     /// <paramref name="toDate"/>: each one is detached from its parent and moved — under the same name —
     /// into <paramref name="archiveSchemaName"/>, and its metadata row is marked as archived instead of
     /// being deleted. Already archived rows are not returned by the underlying query, so a repeated run
@@ -153,7 +153,7 @@ public interface IPartRepository
     /// migration support reports (a declared branch is never pruned, so migration does not fight the
     /// cleanup). A declared branch renamed by <see cref="ITableBuilder.WithLongPartitionName"/> is
     /// recognized through the callback and left alone as well. Opt-in via
-    /// <see cref="PartCleanupScheduleSettings.PruneEmptyListParts"/>.
+    /// <see cref="PartitionCleanupSettings.PruneEmptyListParts"/>.
     /// </remarks>
     /// <param name="tableName">The root table name.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>

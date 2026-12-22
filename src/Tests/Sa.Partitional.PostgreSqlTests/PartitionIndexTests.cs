@@ -38,7 +38,7 @@ public class PartitionIndexTests(PartitionIndexTests.Fixture fixture) : IClassFi
         DateTimeOffset tomorrow = today.AddDays(1);
 
         // Act
-        int i = await Sub.MigrateAsync([today, tomorrow], TestContext.Current.CancellationToken);
+        int i = (await Sub.MigrateAsync([today, tomorrow], TestContext.Current.CancellationToken)).ExecutedBatches;
 
         // Not an exact statement count: that is an implementation detail of the batch split, which
         // the DDL-shape tests already pin. All this needs is a successful migration.

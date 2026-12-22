@@ -93,11 +93,11 @@ public sealed class UseDefaultPartitionTests(UseDefaultPartitionTests.Fixture fi
     /// <summary>Runs a manual migration for <see cref="Day"/>; the DDL is idempotent, so repeated calls are safe.</summary>
     async Task MigrateAsync()
     {
-        IMigrationService migration = fixture.ServiceProvider
-            .GetRequiredKeyedService<IMigrationService>(OutboxScope.DefaultKey);
+        IPartitionMigrationService migration = fixture.ServiceProvider
+            .GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
 
-        int executed = await migration.MigrateAsync([Day], Token);
-        Assert.True(executed >= 0, $"migration reported an incomplete run (executed={executed})");
+        var result = await migration.MigrateAsync([Day], Token);
+        Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
     }
 
     /// <summary>
@@ -243,8 +243,8 @@ public sealed class NoDefaultPartitionTests(NoDefaultPartitionTests.Fixture fixt
     [Fact]
     public async Task WithoutFlag_UnknownTenantInsert_IsRejected_AndNoDefaultPartitionsExist()
     {
-        IMigrationService migration = fixture.ServiceProvider
-            .GetRequiredKeyedService<IMigrationService>(OutboxScope.DefaultKey);
+        IPartitionMigrationService migration = fixture.ServiceProvider
+            .GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
         _ = await migration.MigrateAsync([new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero)], Token);
 
         // No default partition anywhere in the schema.

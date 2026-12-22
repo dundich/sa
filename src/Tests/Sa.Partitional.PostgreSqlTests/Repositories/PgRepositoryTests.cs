@@ -84,7 +84,7 @@ public class PgRepositoryTests(PgRepositoryTests.Fixture fixture) : IClassFixtur
             [1, "some1", "some2"],
             TestContext.Current.CancellationToken);
 
-        IReadOnlyCollection<PartByRangeInfo> list = await fixture.Sub.GetPartsFromDate(
+        IReadOnlyCollection<PartByRangeInfo> list = await fixture.Sub.GetPartsFromDateAsync(
             "test_10",
             timeExpected.AddDays(-3),
             TestContext.Current.CancellationToken);

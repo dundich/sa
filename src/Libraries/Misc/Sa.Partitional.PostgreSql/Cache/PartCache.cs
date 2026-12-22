@@ -13,7 +13,7 @@ internal interface IPartitionRevision
 internal sealed class PartCache(
     IPartRepository repository
     , ISqlBuilder sqlBuilder
-    , PartCacheSettings settings
+    , PartitionCacheSettings settings
     , TimeProvider? timeProvider = null) : IPartCache
 {
     /// <summary>
@@ -42,7 +42,7 @@ internal sealed class PartCache(
     /// date older than the window is <i>never</i> in it: <see cref="InCacheAsync"/> keeps answering "not
     /// there", and <c>EnsureParts</c> re-ran the whole (idempotent) DDL batch on every call. Backdated
     /// writes are exactly the case where that matters, so an ensured partition is remembered here for
-    /// <see cref="PartCacheSettings.CacheTtl"/> - the same staleness the snapshot itself accepts.
+    /// <see cref="PartitionCacheSettings.CacheTtl"/> - the same staleness the snapshot itself accepts.
     /// The entries are dropped by <see cref="RemoveCacheAsync()"/>, which the migration and cleanup jobs
     /// call after they changed partitions behind the cache's back.
     /// </remarks>
@@ -240,7 +240,7 @@ internal sealed class PartCache(
             // CancellationToken.None on purpose: this load is shared by every caller awaiting the
             // entry, so it must not be bound to any single caller's token. Npgsql's command and
             // connection timeouts are what bound it.
-            return await repository.GetPartsFromDate(tableName, from, CancellationToken.None).ConfigureAwait(false);
+            return await repository.GetPartsFromDateAsync(tableName, from, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Npgsql.PostgresException ex) when (PgErrorCodes.IsUndefinedTable(ex))
         {
@@ -253,12 +253,12 @@ internal sealed class PartCache(
     /// </summary>
     /// <remarks>
     /// The snapshot query keeps partitions whose range <i>starts</i> at or after this instant. The
-    /// configured <see cref="PartCacheSettings.CachedFromDate"/> alone is not enough: it defaults to
+    /// configured <see cref="PartitionCacheSettings.CachedFromDate"/> alone is not enough: it defaults to
     /// one day, while the partition currently being written to may have started much earlier — a
     /// monthly partition started on the 1st, a yearly one on 1 January. Such a partition would never
     /// be in the snapshot, so every <c>EnsureParts</c> for it looked like a miss and re-ran the whole
     /// partition DDL. The window is therefore widened to at least one full partition period of the
-    /// table; a daily period equals the default <see cref="PartCacheSettings.CachedFromDate"/>, so
+    /// table; a daily period equals the default <see cref="PartitionCacheSettings.CachedFromDate"/>, so
     /// nothing changes for day-partitioned tables.
     /// </remarks>
     private DateTimeOffset SnapshotFloor(ISqlTableBuilder builder)
@@ -312,7 +312,7 @@ internal sealed class PartCache(
         // The DDL just executed is `CREATE TABLE IF NOT EXISTS` for the leaf plus the cache row, so
         // when it returns the partition exists — re-reading the snapshot could only tell us whether
         // the *cache window* covers the date. It does not for a date older than
-        // `PartCacheSettings.CachedFromDate`: the old second `InCache` therefore returned false for
+        // `PartitionCacheSettings.CachedFromDate`: the old second `InCache` therefore returned false for
         // every backdated write, driving a full DDL pass and a cache flush on each call, forever.
     }
 

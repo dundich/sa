@@ -1,1 +1,3 @@
 #nullable enable
+*REMOVED*static Sa.HybridFileStorage.Postgres.Setup.AddSaPostgreSqlFileStorageChained(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.HybridFileStorage.Postgres.IPostgresFileStorageBuilder!>? configure = null) -> Sa.Partitional.PostgreSql.IPartConfiguration!
+static Sa.HybridFileStorage.Postgres.Setup.AddSaPostgreSqlFileStorageChained(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.HybridFileStorage.Postgres.IPostgresFileStorageBuilder!>? configure = null) -> Sa.Partitional.PostgreSql.IPartitionBuilder!

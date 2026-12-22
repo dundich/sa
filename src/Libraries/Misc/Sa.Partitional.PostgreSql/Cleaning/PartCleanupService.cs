@@ -5,10 +5,10 @@ namespace Sa.Partitional.PostgreSql.Cleaning;
 
 internal sealed partial class PartCleanupService(
     IPartRepository repository
-    , PartCleanupScheduleSettings settings
+    , PartitionCleanupSettings settings
     , ISqlBuilder sqlBuilder
     , ILogger<PartCleanupService> logger
-    , TimeProvider? timeProvider = null) : IPartCleanupService
+    , TimeProvider? timeProvider = null) : IPartitionCleanupService
 {
     public async Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken)
     {

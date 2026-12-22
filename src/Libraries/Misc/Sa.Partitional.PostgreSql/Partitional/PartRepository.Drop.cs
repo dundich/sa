@@ -12,7 +12,7 @@ internal sealed partial class PartRepository
     {
         int droppedCount = 0;
         Exception? firstError = null;
-        List<PartByRangeInfo> list = await GetPartsToDate(tableName, toDate, cancellationToken).ConfigureAwait(false);
+        List<PartByRangeInfo> list = await GetPartsToDateAsync(tableName, toDate, cancellationToken).ConfigureAwait(false);
 
         LogStartingToDrop(tableName, toDate);
 

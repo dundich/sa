@@ -7,18 +7,15 @@ namespace Sa.Partitional.PostgreSql.Migration;
 /// Runs partition migrations under their own deadline, one run at a time.
 /// </summary>
 /// <remarks>
-/// A run that has obtained the lock is driven by <see cref="MigrationScheduleSettings.RunTimeout"/>,
-/// not by the caller's token: the DDL emitted by the migration is idempotent, so finishing a run
-/// is cheaper than restarting it, and a started run must not be cut in half by somebody else's
-/// cancellation. The caller's token is honoured while waiting for the lock.
+/// Caller cancellation interrupts execution independently of the run deadline.
 /// </remarks>
 internal sealed partial class PartMigrationService(
     IPartRepository repository
     , TimeProvider timeProvider
-    , MigrationScheduleSettings settings
+    , PartitionMigrationSettings settings
     // Required, not optional: the [LoggerMessage] methods dereference it, so a null logger
     // turned every call into a NullReferenceException before the migration even started.
-    , ILogger<PartMigrationService> logger) : IMigrationService, IDisposable
+    , ILogger<PartMigrationService> logger) : IPartitionMigrationService, IDisposable
 {
     private readonly SemaphoreSlim _migrationLock = new(1, 1);
 
@@ -57,7 +54,7 @@ internal sealed partial class PartMigrationService(
         // Nothing to release - see the remarks.
     }
 
-    public Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
+    public Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
     {
         // Validation stays on the non-async path so a bad argument reaches the caller as a
         // synchronous throw instead of being captured in the returned task.
@@ -66,7 +63,7 @@ internal sealed partial class PartMigrationService(
         return MigrateCoreAsync(dates, cancellationToken);
     }
 
-    private async Task<int> MigrateCoreAsync(DateTimeOffset[] dates, CancellationToken cancellationToken)
+    private async Task<PartitionMigrationResult> MigrateCoreAsync(DateTimeOffset[] dates, CancellationToken cancellationToken)
     {
         // A manual call is an explicit request, so it waits for the lock without a timeout of its
         // own - and it is serialized against the background job instead of running beside it.
@@ -74,7 +71,7 @@ internal sealed partial class PartMigrationService(
 
         try
         {
-            return await RunAsync(dates, honorCallerToken: true, cancellationToken).ConfigureAwait(false);
+            return await RunAsync(dates, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -82,13 +79,13 @@ internal sealed partial class PartMigrationService(
         }
     }
 
-    public async Task<int> MigrateAsync(CancellationToken cancellationToken = default)
+    public async Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken = default)
     {
         // Bounded wait: a tick that cannot get the lock is skipped, not queued.
         if (!await _migrationLock.WaitAsync(settings.WaitMigrationTimeout, cancellationToken).ConfigureAwait(false))
         {
             LogSkippedBusy(settings.WaitMigrationTimeout);
-            return -1;
+            return new(PartitionMigrationStatus.Busy, 0);
         }
 
         try
@@ -101,9 +98,7 @@ internal sealed partial class PartMigrationService(
                 dates[i] = now.AddDays(i);
             }
 
-            // The background job owns no token of its own: the scheduler's token is the host's,
-            // and a started run has to reach the end.
-            return await RunAsync(dates, honorCallerToken: false, cancellationToken).ConfigureAwait(false);
+            return await RunAsync(dates, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -111,54 +106,28 @@ internal sealed partial class PartMigrationService(
         }
     }
 
-    /// <summary>
-    /// Executes the migration for <paramref name="dates"/> and reports how many statements were run.
-    /// </summary>
-    /// <param name="dates">The dates to ensure partitions for.</param>
-    /// <param name="callerToken">The caller's token.</param>
-    /// <param name="honorCallerToken">
-    /// <see langword="true"/> for a manual call, where the caller explicitly asked for a token;
-    /// <see langword="false"/> for the background job, where the token belongs to the host.
-    /// </param>
-    /// <returns>
-    /// The number of statements executed, or <c>-1</c> when the run did not finish
-    /// (the deadline elapsed or it was cancelled) - never "a negative number of partitions".
-    /// </returns>
-    private async Task<int> RunAsync(
-        DateTimeOffset[] dates
-        , bool honorCallerToken
-        , CancellationToken callerToken)
+    private async Task<PartitionMigrationResult> RunAsync(DateTimeOffset[] dates, CancellationToken callerToken)
     {
-        using var deadlineCts = new CancellationTokenSource(settings.RunTimeout);
-
-        // The repository (and through it user IPartTableMigrationSupport.GetParts code) only ever
-        // sees a token owned by this library. A manual run additionally honours the caller's token,
-        // which needs a second source; it is disposed below rather than by a second `using` on the
-        // same variable, so the deadline source is never disposed twice.
-        using CancellationTokenSource? linkedCts = honorCallerToken
-            ? CancellationTokenSource.CreateLinkedTokenSource(deadlineCts.Token, callerToken)
-            : null;
-
-        CancellationToken runToken = linkedCts?.Token ?? deadlineCts.Token;
-
+        using var deadlineCts = new CancellationTokenSource(settings.RunTimeout, timeProvider);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(deadlineCts.Token, callerToken);
         LogMigrating(dates.Length, settings.RunTimeout);
 
         try
         {
-            int result = await repository.MigrateAsync(dates, runToken).ConfigureAwait(false);
-
+            int result = await repository.MigrateAsync(dates, linkedCts.Token).ConfigureAwait(false);
+            linkedCts.Token.ThrowIfCancellationRequested();
             SignalMigrated();
-
             LogMigrated(result);
-            return result;
+            return new(PartitionMigrationStatus.Completed, result);
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException ex) when (callerToken.IsCancellationRequested)
         {
-            // The source state, not the token carried by the exception: a run that honours the
-            // caller's token is driven by a *linked* source, so Npgsql reports the linked token and
-            // an elapsed deadline would otherwise be logged as "not the deadline".
-            LogNotCompleted(deadlineCts.IsCancellationRequested, ex);
-            return -1;
+            throw new OperationCanceledException(ex.Message, ex, callerToken);
+        }
+        catch (OperationCanceledException ex) when (deadlineCts.IsCancellationRequested)
+        {
+            LogNotCompleted(true, ex);
+            return new(PartitionMigrationStatus.TimedOut, 0);
         }
         catch (Exception ex)
         {
@@ -201,7 +170,7 @@ internal sealed partial class PartMigrationService(
     [LoggerMessage(
         EventId = 603,
         Level = LogLevel.Warning,
-        Message = "Migration did not complete and returned -1. DeadlineElapsed: {DeadlineElapsed}.")]
+        Message = "Migration did not complete. DeadlineElapsed: {DeadlineElapsed}.")]
     partial void LogNotCompleted(bool deadlineElapsed, Exception exception);
 
     [LoggerMessage(
@@ -213,6 +182,6 @@ internal sealed partial class PartMigrationService(
     [LoggerMessage(
         EventId = 605,
         Level = LogLevel.Debug,
-        Message = "Migration skipped: the previous run still holds the lock after {WaitTimeout}, returning -1.")]
+        Message = "Migration skipped: the previous run still holds the lock after {WaitTimeout}.")]
     partial void LogSkippedBusy(TimeSpan waitTimeout);
 }

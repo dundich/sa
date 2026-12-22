@@ -48,9 +48,8 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
                     ;
 
                 });
-            });
-
-            Services.AddSaPartitional((_, builder) =>
+            })
+            .WithTables((_, builder) =>
             {
                 builder.AddSchema("public", schema =>
                 {

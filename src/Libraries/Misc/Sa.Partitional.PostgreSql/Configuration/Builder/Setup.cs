@@ -10,17 +10,17 @@ internal static class Setup
     public static IServiceCollection AddSettings(
         this IServiceCollection services,
         string? key,
-        Action<IServiceProvider, ISettingsBuilder> build)
+        Action<IServiceProvider, IPartitionSettingsBuilder> build)
     {
         if (key is null)
         {
             services.AddSingleton(build);
 
-            services.TryAddSingleton<ISettingsBuilder>(sp =>
+            services.TryAddSingleton<IPartitionSettingsBuilder>(sp =>
             {
                 SettingsBuilder builder = new(GetDefaultSchema(sp));
 
-                var configurators = sp.GetServices<Action<IServiceProvider, ISettingsBuilder>>();
+                var configurators = sp.GetServices<Action<IServiceProvider, IPartitionSettingsBuilder>>();
 
                 foreach (var configure in configurators)
                 {
@@ -32,16 +32,16 @@ internal static class Setup
         }
         else
         {
-            // The delegates accumulate per key: a repeated AddSaPartitional(key, ...) call merges
+            // The delegates accumulate per key: a repeated ConfigureSaPartitional(key, ...) call merges
             // its tables into the module's builder, exactly like the keyless overload does for the
             // default module. A different key never sees these delegates.
             services.AddKeyedSingleton(key, build);
 
-            services.TryAddKeyedSingleton<ISettingsBuilder>(key, (sp, _) =>
+            services.TryAddKeyedSingleton<IPartitionSettingsBuilder>(key, (sp, _) =>
             {
                 SettingsBuilder builder = new(GetDefaultSchema(sp, key));
 
-                var configurators = sp.GetKeyedServices<Action<IServiceProvider, ISettingsBuilder>>(key);
+                var configurators = sp.GetKeyedServices<Action<IServiceProvider, IPartitionSettingsBuilder>>(key);
 
                 foreach (var configure in configurators)
                 {

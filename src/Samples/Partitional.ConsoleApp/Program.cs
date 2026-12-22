@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Partitional.ConsoleApp;
-using Sa.Data.PostgreSql;
 using Sa.Partitional.PostgreSql;
 
 
@@ -16,10 +15,20 @@ var hostBuilder = Host.CreateApplicationBuilder(args);
 hostBuilder.Services
     .AddSingleton<Tester>()
     .AddLogging(c => c.AddConsole())
-    .AddSaPostgreSqlDataSource(builder => builder.Options(ob => ob.Configure(o => o.ConnectionString = connectionString)))
-    .AddSaPartitional((sp, builder) =>
-    {
-        builder.AddSchema("public", schema =>
+    .AddSaPartitional(pg => pg
+        .WithConnectionString(connectionString)
+        .WithMigration(m =>
+        {
+            m.AsBackgroundJob = true;
+            m.ExecutionInterval = TimeSpan.FromHours(2);
+            m.ForwardDays = 2;
+        })
+        .WithCleanup(c =>
+        {
+            c.AsBackgroundJob = true;
+            c.DropPartsAfterRetention = TimeSpan.FromDays(21);
+        })
+        .WithTables((_, tables) => tables.AddSchema("public", schema =>
         {
             // Configure the 'customer' table
             schema.AddTable("customer",
@@ -35,23 +44,7 @@ hostBuilder.Services
             .AddMigrationChildren("RU", "Moscow", "Samara")
             .AddMigrationChildren("USA", "Alabama", "New York")
             .AddMigrationChildren("FR", "Paris", "Lyon", "Bordeaux");
-        });
-
-
-    })
-    // Schedule for creating new partitions
-    .AddPartMigrationSchedule(b => b.Configure((sp, opts) =>
-    {
-        opts.AsBackgroundJob = true;
-        opts.ExecutionInterval = TimeSpan.FromHours(2);
-        opts.ForwardDays = 2;
-    }))
-    // Schedule for removing old partitions
-    .AddPartCleanupSchedule(b => b.Configure((sp, opts) =>
-    {
-        opts.AsBackgroundJob = true;
-        opts.DropPartsAfterRetention = TimeSpan.FromDays(21);
-    }));
+        })));
 
 
 using IHost host = hostBuilder.Build();
@@ -69,7 +62,7 @@ namespace Partitional.ConsoleApp
         public async Task ShouldRunTest(IPartitionManager partition)
         {
             await partition.MigrateAsync();
-            var parts = await repository.GetPartsToDate("customer", DateTime.Now.AddDays(3));
+            var parts = await repository.GetPartsToDateAsync("customer", DateTime.Now.AddDays(3));
 
             if (logger.IsEnabled(LogLevel.Information))
             {

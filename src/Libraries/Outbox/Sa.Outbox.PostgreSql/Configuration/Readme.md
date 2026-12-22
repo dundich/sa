@@ -52,8 +52,8 @@ Storage and polling settings are built and validated separately per key. See the
 | Settings | Consumer | Effect |
 |---|---|---|
 | `PgOutboxTableSettings` | `SqlOutboxBuilder` (all SQL templates) and `Partitional/Setup.cs` | Schema / table / column names are interpolated into every SQL statement; table creation uses `PartByList` (tenant + part / consumer group), `TimestampAs`, and `WithFillFactor` from these settings |
-| `PgOutboxMigrationSettings` | `AddPartMigrationSchedule` → `Sa.Partitional.PostgreSql` migration job | The job `StartImmediate()` + `EveryTime(ExecutionInterval)`; each run ensures daily partitions exist for today .. today + `ForwardDays − 1`; `AsBackgroundJob = false` → job `Disabled()` (still resolvable via `IMigrationService` for manual runs) |
-| `PgOutboxCleanupSettings` | `AddPartCleanupSchedule` → `Sa.Partitional.PostgreSql` cleanup job | The job runs `EveryTime(ExecutionInterval)`; each run drops partitions older than `now − DropPartsAfterRetention` on every outbox table; `AsBackgroundJob = false` → job `Disabled()` (still resolvable via `IPartCleanupService`) |
+| `PgOutboxMigrationSettings` | `AddPartMigrationSchedule` → `Sa.Partitional.PostgreSql` migration job | The job `StartImmediate()` + `EveryTime(ExecutionInterval)`; each run ensures daily partitions exist for today .. today + `ForwardDays − 1`; `AsBackgroundJob = false` → job `Disabled()` (still resolvable via `IPartitionMigrationService` for manual runs) |
+| `PgOutboxCleanupSettings` | `AddPartCleanupSchedule` → `Sa.Partitional.PostgreSql` cleanup job | The job runs `EveryTime(ExecutionInterval)`; each run drops partitions older than `now − DropPartsAfterRetention` on every outbox table; `AsBackgroundJob = false` → job `Disabled()` (still resolvable via `IPartitionCleanupService`) |
 | `PgOutboxConsumeSettings` | `OutboxTaskLoader` | Floors the persisted offset per consumer group — see the `PgOutboxConsumeSettings` section |
 
 ---
@@ -346,7 +346,7 @@ Controls the partition-creation job (daily partitions are created for the time-s
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `AsBackgroundJob` | `bool` | `true` | `true` — the migration job is scheduled: it starts immediately on host startup and then repeats every `ExecutionInterval`. `false` — the job is registered but `Disabled()`; the `IMigrationService` is still resolvable so you can run a migration manually (e.g. `WaitMigrationAsync(...)`) |
+| `AsBackgroundJob` | `bool` | `true` | `true` — the migration job is scheduled: it starts immediately on host startup and then repeats every `ExecutionInterval`. `false` — the job is registered but `Disabled()`; the `IPartitionMigrationService` is still resolvable so you can run a migration manually (e.g. `WaitMigrationAsync(...)`) |
 | `ForwardDays` | `int` | `2` | How far ahead the migration moves: each run ensures partitions exist for today .. today + `ForwardDays − 1` (i.e. `ForwardDays = 2` → today and tomorrow). This is what keeps the partitioning "ahead of the clock" without manual DDL |
 | `ExecutionInterval` | `TimeSpan` | `6 h` + random 1–58 min | Repeat interval of the migration job. The default is not a fixed 6 hours: `6 h + Random.Shared.Next(1, 59) minutes` (roll happens when the settings object is constructed). The jitter de-synchronizes several replicas/instances so they don't all try to migrate in the same instant |
 
@@ -379,7 +379,7 @@ Controls the partition-dropping job: daily partitions older than the retention w
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `AsBackgroundJob` | `bool` | `true` | `true` — the cleanup job runs on schedule. `false` — the job is `Disabled()`; `IPartCleanupService` stays resolvable for manual runs |
+| `AsBackgroundJob` | `bool` | `true` | `true` — the cleanup job runs on schedule. `false` — the job is `Disabled()`; `IPartitionCleanupService` stays resolvable for manual runs |
 | `DropPartsAfterRetention` | `TimeSpan` | `30 days` | Retention window: each run drops partitions whose partition timestamp is older than `now − DropPartsAfterRetention`. E.g. with the default, yesterday's partitions are dropped once they are more than 30 days old |
 | `ExecutionInterval` | `TimeSpan` | `4 h` | Repeat interval of the cleanup job (the property default is a fixed 4 hours, no jitter — jitter is added only by `UseProductionSettings()`) |
 
@@ -730,8 +730,8 @@ services.AddSaOutboxUsingPostgreSql(cfg => cfg
     .WithOutboxSettings((_, settings) =>
     {
         settings.MigrationSettings.AsBackgroundJob = false;  // job is Disabled()
-        // IMigrationService stays resolvable — run migrations manually:
-        // var migration = host.Services.GetRequiredKeyedService<IMigrationService>(OutboxScope.DefaultKey);
+        // IPartitionMigrationService stays resolvable — run migrations manually:
+        // var migration = host.Services.GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
         // await migration.WaitMigrationAsync(TimeSpan.FromSeconds(30), ct);
     })
 );

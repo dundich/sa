@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sa.Partitional.PostgreSql.Cache;
 using Sa.Partitional.PostgreSql.Configuration;
-using Sa.Partitional.PostgreSql.Repositories;
 
 namespace Sa.Partitional.PostgreSql;
 
@@ -11,48 +10,49 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public static class Setup
 {
+    private sealed class ModuleMarker;
+
+    /// <summary>Registers the default module with table declarations.</summary>
+    public static IPartitionBuilder AddSaPartitional(this IServiceCollection services,
+        Action<IServiceProvider, IPartitionSettingsBuilder> configure)
+        => services.AddSaPartitional(configure, null);
+
+    /// <summary>Registers a named module with table declarations.</summary>
+    public static IPartitionBuilder AddSaPartitional(this IServiceCollection services, string key,
+        Action<IServiceProvider, IPartitionSettingsBuilder> configure)
+        => services.AddSaPartitional(key, configure, null);
+
+    internal static bool Registered(IServiceCollection services, string? key)
+        => services.Any(d => d.ServiceType == typeof(ModuleMarker) && Equals(d.ServiceKey, key));
+
+    private static void ReserveModuleKey(IServiceCollection services, string? key)
+    {
+        if (Registered(services, key))
+        {
+            throw new InvalidOperationException($"Partition module '{key ?? "default"}' already exists. Use ConfigureSaPartitional to extend it.");
+        }
+
+        services.AddKeyedSingleton(key, new ModuleMarker());
+    }
+
     /// <summary>
     /// Registers all Sa.Partitional.PostgreSql services (partition manager, cache, migration schedule, cleanup schedule, and data source) into the <see cref="IServiceCollection"/>.
     /// </summary>
     /// <param name="services">The service collection to add services to.</param>
-    /// <param name="configure">An action to configure partitioned tables via <see cref="ISettingsBuilder"/>.</param>
+    /// <param name="configure">An action to configure partitioned tables via <see cref="IPartitionSettingsBuilder"/>.</param>
     /// <param name="asBackgroundJob">
     /// Optionally forces both migration and cleanup to run as background jobs (<c>true</c>) or disables them (<c>false</c>).
     /// When <c>null</c>, each component uses its own default.
     /// </param>
-    /// <returns>An <see cref="IPartConfiguration"/> for chained configuration of optional components.</returns>
-    public static IPartConfiguration AddSaPartitional(this IServiceCollection services,
-        Action<IServiceProvider, ISettingsBuilder> configure,
-        bool? asBackgroundJob = null)
+    /// <returns>An <see cref="IPartitionBuilder"/> for chained configuration of optional components.</returns>
+    public static IPartitionBuilder AddSaPartitional(this IServiceCollection services,
+        Action<IServiceProvider, IPartitionSettingsBuilder> configure,
+        bool? asBackgroundJob)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
 
-        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
-        services.TryAddSingleton<IPartitionManager, PartitionManager>();
-
-        return new PartConfiguration(services)
-            // defaults
-            .AddDataSource()
-            .AddPartTables(configure)
-            .AddPartCache()
-            .AddPartMigrationSchedule(b =>
-            {
-                // "null" means "keep the section value / component default"; an explicit true/false
-                // is applied as a code setting, so it beats configuration.
-                if (asBackgroundJob is { } flag)
-                {
-                    b.Configure((_, settings) => settings.AsBackgroundJob = flag);
-                }
-            })
-            .AddPartCleanupSchedule(b =>
-            {
-                if (asBackgroundJob is { } flag)
-                {
-                    b.Configure((_, settings) => settings.AsBackgroundJob = flag);
-                }
-            })
-            ;
+        return Register(services, null, configure, asBackgroundJob);
     }
 
     /// <summary>
@@ -61,20 +61,20 @@ public static class Setup
     /// <param name="services">The service collection to add services to.</param>
     /// <param name="key">
     /// The unique module key. Every service of the module is registered keyed under it —
-    /// <see cref="IPartitionManager"/>, <see cref="IPartRepository"/>, <see cref="IMigrationService"/>,
-    /// <see cref="IPartCleanupService"/>, the <see cref="ISettingsBuilder"/> / <see cref="ISqlBuilder"/>
-    /// and the settings (<see cref="PartCacheSettings"/>, <see cref="MigrationScheduleSettings"/>,
-    /// <see cref="PartCleanupScheduleSettings"/>) — plus its own named schedule with the migration and
+    /// <see cref="IPartitionManager"/>, <see cref="IPartRepository"/>, <see cref="IPartitionMigrationService"/>,
+    /// <see cref="IPartitionCleanupService"/>, the <see cref="IPartitionSettingsBuilder"/> / <see cref="ISqlBuilder"/>
+    /// and the settings (<see cref="PartitionCacheSettings"/>, <see cref="PartitionMigrationSettings"/>,
+    /// <see cref="PartitionCleanupSettings"/>) — plus its own named schedule with the migration and
     /// cleanup background jobs. Resolve them with
     /// <c>sp.GetRequiredKeyedService&lt;IPartitionManager&gt;(key)</c>. Must be unique per registration,
     /// non-empty, and not <see cref="Sa.Schedule.Setup.DefaultName"/>.
     /// </param>
-    /// <param name="configure">An action to configure partitioned tables via <see cref="ISettingsBuilder"/> — scoped to this module only; repeated calls with the same key merge.</param>
+    /// <param name="configure">An action to configure partitioned tables via <see cref="IPartitionSettingsBuilder"/> — scoped to this module only; use ConfigureSaPartitional to extend it.</param>
     /// <param name="asBackgroundJob">
     /// Optionally forces both migration and cleanup to run as background jobs (<c>true</c>) or disables them (<c>false</c>).
     /// When <c>null</c>, each component uses its own default.
     /// </param>
-    /// <returns>An <see cref="IPartConfiguration"/> for chained configuration of optional components (also scoped to this module).</returns>
+    /// <returns>An <see cref="IPartitionBuilder"/> for chained configuration of optional components (also scoped to this module).</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="configure"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="key"/> is empty, whitespace, or the reserved <see cref="Sa.Schedule.Setup.DefaultName"/>.</exception>
     /// <remarks>
@@ -85,10 +85,10 @@ public static class Setup
     /// (the <c>AddDataSource(...)</c> call), and the shared <b>default</b> data source otherwise —
     /// so several modules can partition tables inside the same database.
     /// </remarks>
-    public static IPartConfiguration AddSaPartitional(this IServiceCollection services,
+    public static IPartitionBuilder AddSaPartitional(this IServiceCollection services,
         string key,
-        Action<IServiceProvider, ISettingsBuilder> configure,
-        bool? asBackgroundJob = null)
+        Action<IServiceProvider, IPartitionSettingsBuilder> configure,
+        bool? asBackgroundJob)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
@@ -102,37 +102,37 @@ public static class Setup
                 nameof(key));
         }
 
-        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
-        services.TryAddKeyedSingleton<IPartitionManager>(key, (sp, _) => new PartitionManager(
-            sp.GetRequiredKeyedService<IPartCache>(key),
-            sp.GetRequiredKeyedService<IMigrationService>(key)));
+        return Register(services, key, configure, asBackgroundJob);
+    }
 
-        // The module owns no data source of its own here. Its repository resolves a named data
-        // source registered under the module key when one exists, and the shared default data
-        // source otherwise (see PgDataSourceResolver). Pin a named one with the chained
-        // AddDataSource(...) call.
-        services.AddPartRepository(key);
+    private static IPartitionBuilder Register(IServiceCollection services, string? key,
+        Action<IServiceProvider, IPartitionSettingsBuilder> configure, bool? asBackgroundJob)
+    {
+        ReserveModuleKey(services, key);
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        if (key is null)
+        {
+            services.TryAddSingleton<IPartitionManager, PartitionManager>();
+        }
+        else
+        {
+            services.TryAddKeyedSingleton<IPartitionManager>(key, (sp, _) => new PartitionManager(
+                sp.GetRequiredKeyedService<IPartCache>(key),
+                sp.GetRequiredKeyedService<IPartitionMigrationService>(key),
+                sp.GetRequiredKeyedService<IPartitionCleanupService>(key)));
+        }
 
         return new PartConfiguration(services, key)
-            // defaults
+            .AddDataSource()
             .AddPartTables(configure)
             .AddPartCache()
             .AddPartMigrationSchedule(b =>
             {
-                // "null" means "keep the section value / component default"; an explicit true/false
-                // is applied as a code setting, so it beats configuration.
-                if (asBackgroundJob is { } flag)
-                {
-                    b.Configure((_, settings) => settings.AsBackgroundJob = flag);
-                }
+                if (asBackgroundJob is { } flag) b.Configure((_, settings) => settings.AsBackgroundJob = flag);
             })
             .AddPartCleanupSchedule(b =>
             {
-                if (asBackgroundJob is { } flag)
-                {
-                    b.Configure((_, settings) => settings.AsBackgroundJob = flag);
-                }
-            })
-            ;
+                if (asBackgroundJob is { } flag) b.Configure((_, settings) => settings.AsBackgroundJob = flag);
+            });
     }
 }

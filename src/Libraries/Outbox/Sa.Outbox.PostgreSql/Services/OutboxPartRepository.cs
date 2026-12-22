@@ -40,9 +40,6 @@ internal sealed class OutboxPartRepository(
         return i;
     }
 
-    public Task<int> MigrateAsync() => partManager.MigrateAsync(CancellationToken.None);
-
-
     private async Task<int> EnsurePartsAsync(
         string databaseTableName,
         string partitionKeyNames,

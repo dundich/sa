@@ -73,11 +73,11 @@ public sealed class MsgCursorIndexTests(MsgCursorIndexTests.Fixture fixture)
 
     async Task MigrateAsync(DateTimeOffset day)
     {
-        IMigrationService migration = fixture.ServiceProvider
-            .GetRequiredKeyedService<IMigrationService>(OutboxScope.DefaultKey);
+        IPartitionMigrationService migration = fixture.ServiceProvider
+            .GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
 
-        int executed = await migration.MigrateAsync([day], Token);
-        Assert.True(executed >= 0, $"migration reported an incomplete run (executed={executed})");
+        var result = await migration.MigrateAsync([day], Token);
+        Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
     }
 
     /// <summary>

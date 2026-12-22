@@ -5,30 +5,29 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public interface IPartitionManager
 {
-    /// <summary>
-    /// Migrates the existing partitions in the database.
-    /// This method may be used to reorganize or update partitions based on the current state of the data.
-    /// </summary>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>
-    /// The number of DDL statements executed (the DDL is <c>IF NOT EXISTS</c>, so this is not the
-    /// number of partitions created), or <c>-1</c> when the run did not complete — see
-    /// <see cref="IMigrationService.MigrateAsync(CancellationToken)"/>. Callers must treat <c>-1</c> as
-    /// "not completed", never as a negative count.
-    /// </returns>
-    Task<int> MigrateAsync(CancellationToken cancellationToken = default);
+    /// <summary>Ensures the configured window. Returns Busy if the lock wait expires.
+    /// Caller cancellation interrupts both the wait and execution.</summary>
+    Task<PartitionMigrationResult> MigrateAsync() => MigrateAsync(CancellationToken.None);
 
-    /// <summary>
-    /// Migrates partitions for specific dates.
-    /// This method allows for targeted migration of partitions based on the provided date range.
-    /// </summary>
-    /// <param name="dates">An array of dates for which partitions should be migrated.</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>
-    /// The number of DDL statements executed, or <c>-1</c> when the run did not complete — see
-    /// <see cref="IMigrationService.MigrateAsync(DateTimeOffset[], CancellationToken)"/>.
-    /// </returns>
-    Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
+    /// <summary>Runs the configured policy with caller cancellation.</summary>
+    Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken);
+
+    /// <summary>Waits for the lock and ensures explicit dates. Caller cancellation interrupts
+    /// both the wait and execution. RunTimeout limits execution only.</summary>
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
+
+
+    /// <summary>Waits for the first successful migration. Returns false on timeout.</summary>
+    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
+
+    /// <summary>Applies the configured retention policy.</summary>
+    Task<int> CleanAsync() => CleanAsync(CancellationToken.None);
+
+    /// <summary>Runs the configured policy with caller cancellation.</summary>
+    Task<int> CleanAsync(CancellationToken cancellationToken);
+
+    /// <summary>Retires partitions ending at or before the cutoff.</summary>
+    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ensures that the specified partition exists for a given table and date, creating it when it is

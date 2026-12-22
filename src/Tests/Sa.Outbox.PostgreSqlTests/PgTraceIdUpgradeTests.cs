@@ -87,11 +87,11 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
 
     private async Task MigrateAsync()
     {
-        IMigrationService migration = fixture.ServiceProvider
-            .GetRequiredKeyedService<IMigrationService>(OutboxScope.DefaultKey);
+        IPartitionMigrationService migration = fixture.ServiceProvider
+            .GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
 
-        int executed = await migration.MigrateAsync([Day], Token);
-        Assert.True(executed >= 0, $"migration reported an incomplete run (executed={executed})");
+        var result = await migration.MigrateAsync([Day], Token);
+        Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
     }
 
     /// <summary>Drops the column from the root; PostgreSQL recurses into every partition.</summary>

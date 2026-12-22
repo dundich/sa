@@ -358,7 +358,7 @@ opts.ExpireDays = 365 * 3;  // удалять партиции старше 3 л
 | `AddSaPostgreSqlFileStorage(string key, Action<IPostgresFileStorageBuilder>?)` | Регистрация keyed-провайдера; возвращает `IServiceCollection` |
 | `AddSaPostgreSqlFileStorage(string key, PostgresFileStorageOptions)` | То же из готового экземпляра (копируется, не удерживается) |
 | `AddSaPostgreSqlFileStorage(string key, IOptions<PostgresFileStorageOptions>)` | То же из готового options-экземпляра |
-| `AddSaPostgreSqlFileStorageChained(string key, Action<IPostgresFileStorageBuilder>?)` | То же, возвращает `IPartConfiguration` для `.AddDataSource(...)` |
+| `AddSaPostgreSqlFileStorageChained(string key, Action<IPostgresFileStorageBuilder>?)` | То же, возвращает `IPartitionBuilder` для `.AddDataSource(...)` |
 
 Ключи регистрации уникальны в рамках коллекции: повторный вызов с тем же ключом бросает
 `InvalidOperationException` — он столкнулся бы на именованном options-экземпляре, на

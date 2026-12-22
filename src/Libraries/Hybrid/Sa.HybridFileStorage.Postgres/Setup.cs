@@ -68,12 +68,12 @@ public static class Setup
 
     /// <summary>
     /// Registers a keyed PostgreSQL file storage provider using the standard options pipeline.
-    /// Returns an <see cref="IPartConfiguration"/> for chaining DataSource configuration.
+    /// Returns an <see cref="IPartitionBuilder"/> for chaining DataSource configuration.
     /// </summary>
     /// <param name="services">The service collection to add the services to.</param>
     /// <param name="key">The registration key; must be non-empty and unique per collection.</param>
     /// <param name="configure">The configuration channel: section and pipeline actions in one delegate.</param>
-    /// <returns>An <see cref="IPartConfiguration"/> for chaining DataSource configuration (scoped to this registration).</returns>
+    /// <returns>An <see cref="IPartitionBuilder"/> for chaining DataSource configuration (scoped to this registration).</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="key"/> is null, empty or whitespace.</exception>
     /// <exception cref="InvalidOperationException">Thrown when a storage with the same <paramref name="key"/> is already registered.</exception>
@@ -82,7 +82,7 @@ public static class Setup
     /// <c>AddDataSource(...)</c> pins a data source named under this registration without affecting the
     /// default data source or any other storage.
     /// </remarks>
-    public static IPartConfiguration AddSaPostgreSqlFileStorageChained(
+    public static IPartitionBuilder AddSaPostgreSqlFileStorageChained(
         this IServiceCollection services,
         string key,
         Action<IPostgresFileStorageBuilder>? configure = null)

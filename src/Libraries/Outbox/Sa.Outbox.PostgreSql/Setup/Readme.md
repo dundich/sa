@@ -421,7 +421,7 @@ By default migration and cleanup run as background jobs via `Sa.Schedule`. You c
 
 ```csharp
 // The outbox migration service lives in the outbox's own DI scope ("outbox").
-var migrationService = host.Services.GetRequiredKeyedService<IMigrationService>(OutboxScope.DefaultKey);
+var migrationService = host.Services.GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
 bool ok = await migrationService.WaitMigrationAsync(TimeSpan.FromSeconds(30), ct);
 
 // Or check current state

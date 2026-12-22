@@ -15,7 +15,7 @@ namespace Sa.Partitional.PostgreSqlTests;
 /// <remarks>
 /// No database is started: the data-source tests only build the <c>IPgDataSource</c> (creating one
 /// opens no connection) and read its search path, which is what the module propagates into
-/// <see cref="ISettingsBuilder.DefaultSchema"/>. PostgreSQL-backed scenarios live in the
+/// <see cref="IPartitionSettingsBuilder.DefaultSchema"/>. PostgreSQL-backed scenarios live in the
 /// integration tests that use Testcontainers.
 /// </remarks>
 public sealed class KeyedRegistrationTests
@@ -38,7 +38,7 @@ public sealed class KeyedRegistrationTests
         return services;
     }
 
-    static IPartConfiguration AddKeyedModule(
+    static IPartitionBuilder AddKeyedModule(
         IServiceCollection services,
         string key,
         string tableName,
@@ -65,14 +65,14 @@ public sealed class KeyedRegistrationTests
             sp.GetRequiredKeyedService<IPartRepository>("one"),
             sp.GetRequiredKeyedService<IPartRepository>("two"));
         Assert.NotSame(
-            sp.GetRequiredKeyedService<IMigrationService>("one"),
-            sp.GetRequiredKeyedService<IMigrationService>("two"));
+            sp.GetRequiredKeyedService<IPartitionMigrationService>("one"),
+            sp.GetRequiredKeyedService<IPartitionMigrationService>("two"));
         Assert.NotSame(
-            sp.GetRequiredKeyedService<IPartCleanupService>("one"),
-            sp.GetRequiredKeyedService<IPartCleanupService>("two"));
+            sp.GetRequiredKeyedService<IPartitionCleanupService>("one"),
+            sp.GetRequiredKeyedService<IPartitionCleanupService>("two"));
 
-        ITableSettingsStorage one = sp.GetRequiredKeyedService<ISettingsBuilder>("one").Build();
-        ITableSettingsStorage two = sp.GetRequiredKeyedService<ISettingsBuilder>("two").Build();
+        ITableSettingsStorage one = sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").Build();
+        ITableSettingsStorage two = sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("two").Build();
 
         Assert.Single(one.Tables);
         Assert.Single(two.Tables);
@@ -97,26 +97,26 @@ public sealed class KeyedRegistrationTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        MigrationScheduleSettings migOne = sp.GetRequiredKeyedService<MigrationScheduleSettings>("one");
-        MigrationScheduleSettings migTwo = sp.GetRequiredKeyedService<MigrationScheduleSettings>("two");
+        PartitionMigrationSettings migOne = sp.GetRequiredKeyedService<PartitionMigrationSettings>("one");
+        PartitionMigrationSettings migTwo = sp.GetRequiredKeyedService<PartitionMigrationSettings>("two");
         Assert.NotSame(migOne, migTwo);
         Assert.Equal(7, migOne.ForwardDays);
         Assert.Equal(1, migTwo.ForwardDays);
 
-        PartCleanupScheduleSettings cleanOne = sp.GetRequiredKeyedService<PartCleanupScheduleSettings>("one");
-        PartCleanupScheduleSettings cleanTwo = sp.GetRequiredKeyedService<PartCleanupScheduleSettings>("two");
+        PartitionCleanupSettings cleanOne = sp.GetRequiredKeyedService<PartitionCleanupSettings>("one");
+        PartitionCleanupSettings cleanTwo = sp.GetRequiredKeyedService<PartitionCleanupSettings>("two");
         Assert.NotSame(cleanOne, cleanTwo);
         Assert.Equal(TimeSpan.FromDays(14), cleanOne.DropPartsAfterRetention);
         Assert.Equal(TimeSpan.FromDays(60), cleanTwo.DropPartsAfterRetention);
 
-        PartCacheSettings cacheOne = sp.GetRequiredKeyedService<PartCacheSettings>("one");
-        PartCacheSettings cacheTwo = sp.GetRequiredKeyedService<PartCacheSettings>("two");
+        PartitionCacheSettings cacheOne = sp.GetRequiredKeyedService<PartitionCacheSettings>("one");
+        PartitionCacheSettings cacheTwo = sp.GetRequiredKeyedService<PartitionCacheSettings>("two");
         Assert.NotSame(cacheOne, cacheTwo);
         Assert.Equal(TimeSpan.FromMinutes(1), cacheOne.CacheTtl);
         Assert.Equal(TimeSpan.FromMinutes(9), cacheTwo.CacheTtl);
 
         // the default (unkeyed) module was never registered
-        Assert.Null(sp.GetService<MigrationScheduleSettings>());
+        Assert.Null(sp.GetService<PartitionMigrationSettings>());
         Assert.Null(sp.GetService<IPartitionManager>());
     }
 
@@ -150,18 +150,52 @@ public sealed class KeyedRegistrationTests
             two.GetJobSettings().Select(j => j.Properties.JobName).Order(StringComparer.Ordinal));
     }
 
-    // ---------- repeated same-key registration merges settings but not jobs ----------
+    [Fact]
+    public void Builder_ConfiguresNamedModuleAndRejectsMissingOrDuplicateModules()
+    {
+        var services = CreateServices();
+        Assert.Throws<InvalidOperationException>(() => services.ConfigureSaPartitional("missing", _ => { }));
+        services.AddSaPartitional("sales", pg => pg
+            .WithConnectionString(WithSearchPath("sales"))
+            .WithCache(c => c.MaxEnsuredEntries = 16)
+            .WithMigration(m => m.ForwardDays = 4)
+            .WithCleanup(c => c.PruneEmptyListParts = true)
+            .WithTables((_, tables) => tables.AddSchema(schema => schema.AddTable("orders", "id bigint").PartByRange(PgPartBy.Day))));
+        services.AddSaPartitional(_ => { });
+        Assert.Throws<InvalidOperationException>(() => services.AddSaPartitional(_ => { }));
+        services.ConfigureSaPartitional(pg => pg.WithCache(c => c.MaxEnsuredEntries = 8));
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal(8, provider.GetRequiredService<PartitionCacheSettings>().MaxEnsuredEntries);
+        Assert.Equal(16, provider.GetRequiredKeyedService<PartitionCacheSettings>("sales").MaxEnsuredEntries);
+        Assert.Equal(4, provider.GetRequiredKeyedService<PartitionMigrationSettings>("sales").ForwardDays);
+        Assert.True(provider.GetRequiredKeyedService<PartitionCleanupSettings>("sales").PruneEmptyListParts);
+        Assert.Equal("sales.orders", Assert.Single(provider.GetRequiredKeyedService<IPartitionSettingsBuilder>("sales").Build().Tables).FullName);
+    }
 
     [Fact]
-    public void Register_SameKeyTwice_MergesTablesAndRegistersJobsOnce()
+    public void InvalidModesAndCacheLimitAreRejected()
+    {
+        Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(
+            () => new PartitionCleanupSettings { CleanupMode = (PartCleanupMode)42 }.Validate());
+        Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(
+            () => new PartitionCleanupSettings { ArchiveCollisionMode = (ArchiveCollisionMode)42 }.Validate());
+        Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(
+            () => new PartitionCacheSettings { MaxEnsuredEntries = 0 }.Validate());
+    }
+
+    [Fact]
+    public void Register_SameKeyTwice_RequiresExplicitConfiguration()
     {
         ServiceCollection services = CreateServices();
         AddKeyedModule(services, "one", "t_a", asBackgroundJob: true);
-        AddKeyedModule(services, "one", "t_b", asBackgroundJob: true);
+        Assert.Throws<InvalidOperationException>(() => AddKeyedModule(services, "one", "t_b"));
+        services.ConfigureSaPartitional("one", module => module.WithTables((_, builder) => builder.AddSchema(schema => schema
+            .AddTable("t_b", "id bigint NOT NULL", "created_at bigint NOT NULL")
+            .PartByRange(PgPartBy.Day))));
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        ITableSettingsStorage settings = sp.GetRequiredKeyedService<ISettingsBuilder>("one").Build();
+        ITableSettingsStorage settings = sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").Build();
         Assert.Equal(2, settings.Tables.Count);
         Assert.Contains(settings.Tables, t => t.FullName == "public.t_a");
         Assert.Contains(settings.Tables, t => t.FullName == "public.t_b");
@@ -185,8 +219,8 @@ public sealed class KeyedRegistrationTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        Assert.Single(sp.GetRequiredService<ISettingsBuilder>().Build().Tables);
-        Assert.Single(sp.GetRequiredKeyedService<ISettingsBuilder>("one").Build().Tables);
+        Assert.Single(sp.GetRequiredService<IPartitionSettingsBuilder>().Build().Tables);
+        Assert.Single(sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").Build().Tables);
 
         Assert.NotNull(sp.GetRequiredService<IPartitionManager>());
         Assert.NotNull(sp.GetRequiredKeyedService<IPartitionManager>("one"));
@@ -207,8 +241,8 @@ public sealed class KeyedRegistrationTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        Assert.Equal("tenant1", sp.GetRequiredKeyedService<ISettingsBuilder>("one").DefaultSchema);
-        Assert.Equal("tenant1.t_one", sp.GetRequiredKeyedService<ISettingsBuilder>("one").Build().Tables.Single().FullName);
+        Assert.Equal("tenant1", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").DefaultSchema);
+        Assert.Equal("tenant1.t_one", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").Build().Tables.Single().FullName);
     }
 
     [Fact]
@@ -223,7 +257,7 @@ public sealed class KeyedRegistrationTests
         using ServiceProvider sp = services.BuildServiceProvider();
 
         // PostgreSQL folds an unquoted identifier, so the effective schema is lowercase.
-        Assert.Equal("myschema", sp.GetRequiredKeyedService<ISettingsBuilder>("one").DefaultSchema);
+        Assert.Equal("myschema", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").DefaultSchema);
     }
 
     [Fact]
@@ -240,8 +274,8 @@ public sealed class KeyedRegistrationTests
         Assert.Same(sp.GetRequiredService<IPgDataSource>(), PgDataSourceResolver.Resolve(sp, "one"));
 
         // the module's builder derives its default schema from the default data source
-        Assert.Equal("def_schema", sp.GetRequiredKeyedService<ISettingsBuilder>("one").DefaultSchema);
-        Assert.Equal("def_schema.t_one", sp.GetRequiredKeyedService<ISettingsBuilder>("one").Build().Tables.Single().FullName);
+        Assert.Equal("def_schema", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").DefaultSchema);
+        Assert.Equal("def_schema.t_one", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").Build().Tables.Single().FullName);
 
         // the repository resolves through the default data source (no named one exists)
         Assert.NotNull(sp.GetRequiredKeyedService<IPartRepository>("one"));
@@ -264,8 +298,8 @@ public sealed class KeyedRegistrationTests
             PgDataSourceResolver.Resolve(sp, "one"));
         Assert.Equal("mod_one", sp.GetRequiredKeyedService<IPgDataSource>("one").GetSearchPath());
 
-        Assert.Equal("mod_one", sp.GetRequiredKeyedService<ISettingsBuilder>("one").DefaultSchema);
-        Assert.Equal("mod_one.t_one", sp.GetRequiredKeyedService<ISettingsBuilder>("one").Build().Tables.Single().FullName);
+        Assert.Equal("mod_one", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").DefaultSchema);
+        Assert.Equal("mod_one.t_one", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").Build().Tables.Single().FullName);
     }
 
     [Fact]
@@ -284,8 +318,8 @@ public sealed class KeyedRegistrationTests
         Assert.Same(shared, PgDataSourceResolver.Resolve(sp, "one"));
         Assert.Same(shared, PgDataSourceResolver.Resolve(sp, "two"));
 
-        Assert.Equal("shared", sp.GetRequiredKeyedService<ISettingsBuilder>("one").DefaultSchema);
-        Assert.Equal("shared", sp.GetRequiredKeyedService<ISettingsBuilder>("two").DefaultSchema);
+        Assert.Equal("shared", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("one").DefaultSchema);
+        Assert.Equal("shared", sp.GetRequiredKeyedService<IPartitionSettingsBuilder>("two").DefaultSchema);
     }
 
     [Fact]
@@ -304,7 +338,7 @@ public sealed class KeyedRegistrationTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        Assert.Equal("public", sp.GetRequiredService<ISettingsBuilder>().DefaultSchema);
+        Assert.Equal("public", sp.GetRequiredService<IPartitionSettingsBuilder>().DefaultSchema);
     }
 
     // ---------- key validation ----------
@@ -342,6 +376,6 @@ public sealed class KeyedRegistrationTests
     {
         ServiceCollection services = CreateServices();
         Assert.Throws<ArgumentNullException>(() =>
-            services.AddSaPartitional("one", (Action<IServiceProvider, ISettingsBuilder>)null!));
+            services.AddSaPartitional("one", (Action<IServiceProvider, IPartitionSettingsBuilder>)null!));
     }
 }

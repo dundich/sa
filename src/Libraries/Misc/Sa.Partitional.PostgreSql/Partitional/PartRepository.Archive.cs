@@ -41,7 +41,7 @@ internal sealed partial class PartRepository
 
         EnsureArchiveSchemaIsSeparate(tableSettings, archiveSchemaName);
 
-        List<PartByRangeInfo> list = await GetPartsToDate(tableName, toDate, cancellationToken).ConfigureAwait(false);
+        List<PartByRangeInfo> list = await GetPartsToDateAsync(tableName, toDate, cancellationToken).ConfigureAwait(false);
 
         LogStartingToArchive(tableName, toDate, archiveSchemaName);
 

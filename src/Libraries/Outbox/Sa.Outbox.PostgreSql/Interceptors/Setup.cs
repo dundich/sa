@@ -9,9 +9,9 @@ internal static class Setup
     public static IServiceCollection AddOutboxJobInterceptors(this IServiceCollection services, string scopeKey)
     {
         // The migration state the interceptor guards on lives in the outbox's keyed partitional
-        // module, so resolve that module's IMigrationService.
+        // module, so resolve that module's IPartitionMigrationService.
         services.TryAddSingleton<IOutboxDeliveryJobInterceptor>(sp =>
-            new DeliveryJobInterceptor(sp.GetRequiredKeyedService<IMigrationService>(scopeKey)));
+            new DeliveryJobInterceptor(sp.GetRequiredKeyedService<IPartitionMigrationService>(scopeKey)));
 
         return services;
     }

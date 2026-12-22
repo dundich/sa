@@ -1,7 +1,7 @@
 namespace Sa.Partitional.PostgreSql;
 
 /// <summary>
-/// How the cleanup job retires partitions older than <see cref="PartCleanupScheduleSettings.DropPartsAfterRetention"/>.
+/// How the cleanup job retires partitions older than <see cref="PartitionCleanupSettings.DropPartsAfterRetention"/>.
 /// </summary>
 /// <remarks>
 /// Deliberately a plain <c>enum</c> rather than an <c>Enumeration&lt;T&gt;</c> record (like
@@ -19,7 +19,7 @@ public enum PartCleanupMode
 
     /// <summary>
     /// Detach the expired partitions and move them — under the same name — into the archive schema
-    /// (<see cref="PartCleanupScheduleSettings.ArchiveSchemaName"/>), keeping the data and marking the
+    /// (<see cref="PartitionCleanupSettings.ArchiveSchemaName"/>), keeping the data and marking the
     /// metadata row as archived instead of deleting it.
     /// </summary>
     Archive = 1,

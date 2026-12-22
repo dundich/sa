@@ -15,7 +15,7 @@ internal static class Setup
         else
         {
             services.TryAddKeyedSingleton<ISqlBuilderFactory>(key, (sp, _)
-                => new SqlBuilderFactory(sp.GetRequiredKeyedService<ISettingsBuilder>(key)));
+                => new SqlBuilderFactory(sp.GetRequiredKeyedService<IPartitionSettingsBuilder>(key)));
 
             services.TryAddKeyedSingleton<ISqlBuilder>(key, (sp, _)
                 => sp.GetRequiredKeyedService<ISqlBuilderFactory>(key).Create());

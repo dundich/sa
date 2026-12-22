@@ -6,7 +6,7 @@ namespace Sa.Partitional.PostgreSqlTests.Cleaning;
 
 public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : IClassFixture<PartCleanupArchiveTests.Fixture>
 {
-    public class Fixture : PgDataSourceFixture<IPartCleanupService>
+    public class Fixture : PgDataSourceFixture<IPartitionCleanupService>
     {
         public Fixture()
         {
@@ -35,7 +35,7 @@ public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : 
         }
     }
 
-    private IPartCleanupService Sub => fixture.Sub;
+    private IPartitionCleanupService Sub => fixture.Sub;
 
     private IPartRepository GetPartRep() => fixture.ServiceProvider.GetRequiredService<IPartRepository>();
 
@@ -56,7 +56,7 @@ public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : 
         await GetPartRep().MigrateAsync([date], CancellationToken.None);
 
         // ensure cache has parts
-        await GetPartRep().GetPartsToDate("cleanup_archive", DateTimeOffset.UtcNow.AddDays(10), CancellationToken.None);
+        await GetPartRep().GetPartsToDateAsync("cleanup_archive", DateTimeOffset.UtcNow.AddDays(10), CancellationToken.None);
 
         return date;
     }
@@ -66,7 +66,7 @@ public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : 
     {
         DateTimeOffset migrated = await MigrateTest();
 
-        List<PartByRangeInfo> partsBefore = await GetPartRep().GetPartsFromDate("cleanup_archive", DateTimeOffset.UtcNow.AddDays(-100), TestContext.Current.CancellationToken);
+        List<PartByRangeInfo> partsBefore = await GetPartRep().GetPartsFromDateAsync("cleanup_archive", DateTimeOffset.UtcNow.AddDays(-100), TestContext.Current.CancellationToken);
         Assert.NotEmpty(partsBefore);
         int totalBefore = partsBefore.Count;
 
@@ -86,5 +86,5 @@ public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : 
     }
 
     private Task<List<PartByRangeInfo>> GetPartsFromDateNow()
-        => GetPartRep().GetPartsFromDate("cleanup_archive", DateTimeOffset.UtcNow);
+        => GetPartRep().GetPartsFromDateAsync("cleanup_archive", DateTimeOffset.UtcNow);
 }

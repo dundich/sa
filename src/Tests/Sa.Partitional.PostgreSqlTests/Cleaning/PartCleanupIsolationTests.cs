@@ -17,7 +17,7 @@ public class PartCleanupIsolationTests
 
         PartCleanupService service = new(
             repository,
-            new PartCleanupScheduleSettings(),
+            new PartitionCleanupSettings(),
             new FakeSqlBuilder("public.bad", "public.good"),
             NullLogger<PartCleanupService>.Instance);
 
@@ -32,7 +32,7 @@ public class PartCleanupIsolationTests
     public async Task InvalidMode_NeverFallsBackToDrop()
     {
         FakeRepository repository = new(failing: null);
-        PartCleanupService service = new(repository, new PartCleanupScheduleSettings { CleanupMode = (PartCleanupMode)42 },
+        PartCleanupService service = new(repository, new PartitionCleanupSettings { CleanupMode = (PartCleanupMode)42 },
             new FakeSqlBuilder("public.good"), NullLogger<PartCleanupService>.Instance);
         await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(
             () => service.CleanAsync(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken));
@@ -46,7 +46,7 @@ public class PartCleanupIsolationTests
 
         PartCleanupService service = new(
             repository,
-            new PartCleanupScheduleSettings(),
+            new PartitionCleanupSettings(),
             new FakeSqlBuilder("public.a", "public.b"),
             NullLogger<PartCleanupService>.Instance);
 
@@ -77,10 +77,10 @@ public class PartCleanupIsolationTests
         public Task<int> MigrateAsync(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<List<PartByRangeInfo>> GetPartsFromDate(string tableName, DateTimeOffset fromDate, CancellationToken cancellationToken = default)
+        public Task<List<PartByRangeInfo>> GetPartsFromDateAsync(string tableName, DateTimeOffset fromDate, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<List<PartByRangeInfo>> GetPartsToDate(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
+        public Task<List<PartByRangeInfo>> GetPartsToDateAsync(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         public Task<int> ArchivePartsToDateAsync(string tableName, DateTimeOffset toDate, string archiveSchemaName, CancellationToken cancellationToken = default)

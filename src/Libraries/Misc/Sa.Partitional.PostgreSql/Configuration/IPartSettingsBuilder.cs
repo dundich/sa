@@ -8,13 +8,13 @@ namespace Sa.Partitional.PostgreSql;
 /// (<see cref="Configure"/> / <see cref="Options"/>) — in one registration delegate.
 /// </summary>
 /// <typeparam name="TSettings">
-/// The settings type, e.g. <see cref="MigrationScheduleSettings"/>. Served as a named options
+/// The settings type, e.g. <see cref="PartitionMigrationSettings"/>. Served as a named options
 /// instance — one per module, so several keyed modules never see each other's values.
 /// </typeparam>
 /// <remarks>
-/// Both configuring intents live here, so <see cref="IPartConfiguration.AddPartCache"/>,
-/// <see cref="IPartConfiguration.AddPartMigrationSchedule"/> and
-/// <see cref="IPartConfiguration.AddPartCleanupSchedule"/> take a single <c>configure</c> parameter.
+/// Both configuring intents live here, so <see cref="IPartitionBuilder.AddPartCache"/>,
+/// <see cref="IPartitionBuilder.AddPartMigrationSchedule"/> and
+/// <see cref="IPartitionBuilder.AddPartCleanupSchedule"/> take a single <c>configure</c> parameter.
 /// The pipeline runs in a fixed order: the section binding (raw values) → the code
 /// <see cref="Configure"/> delegates → the <see cref="Options"/> actions → validation. Configuration
 /// is the baseline, code beats it, and <see cref="Options"/> is the escape hatch that has the final

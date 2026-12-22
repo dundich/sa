@@ -105,7 +105,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         await Rep.MigrateAsync([Day], Ct);
 
         Assert.True(await Exists($"public.\"repair_live__{Suffix}\""));
-        Assert.Single(await Rep.GetPartsFromDate("repair_live", Day.AddDays(-1), Ct));
+        Assert.Single(await Rep.GetPartsFromDateAsync("repair_live", Day.AddDays(-1), Ct));
 
         // The archived copy still holds the same name, so archiving the re-created leaf would fail
         // with duplicate_table *after* the detach. The pass leaves it attached instead.
@@ -146,7 +146,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
             $"INSERT INTO public.repair_rename (id, created_at) VALUES (2, {Day.ToUnixTimeSeconds()});", Ct);
 
         Assert.True(await Exists($"public.\"repair_rename__{Suffix}\""));
-        Assert.Single(await Rep.GetPartsFromDate("repair_rename", Day.AddDays(-1), Ct));
+        Assert.Single(await Rep.GetPartsFromDateAsync("repair_rename", Day.AddDays(-1), Ct));
 
         Assert.Equal(1, await Rep.ArchivePartsToDateAsync(
             "repair_rename", cutoff, ArchiveSchema, ArchiveCollisionMode.RenameExisting, Ct));
@@ -178,7 +178,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         // "transient" is empty and not declared; "kept" is declared (migration would recreate it);
         // "busy" holds a row.
         Assert.Equal(1, pruned);
-        Assert.DoesNotContain(await Rep.GetPartsFromDate("repair_prune", Day, Ct),
+        Assert.DoesNotContain(await Rep.GetPartsFromDateAsync("repair_prune", Day, Ct),
             part => part.Id.Contains("transient", StringComparison.Ordinal));
         Assert.True(await Exists("public.\"repair_prune__kept\""));
         Assert.False(await Exists("public.\"repair_prune__transient\""));
@@ -270,7 +270,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         // Rejected before any DDL: the live partition is still attached and still in the cache.
         Assert.True(await Exists($"public.\"repair_live__{Suffix}\""));
         Assert.True(await Attached($"public.\"repair_live__{Suffix}\""));
-        Assert.Single(await Rep.GetPartsFromDate("repair_live", Day.AddDays(-1), Ct));
+        Assert.Single(await Rep.GetPartsFromDateAsync("repair_live", Day.AddDays(-1), Ct));
     }
 
     [Fact]

@@ -103,7 +103,7 @@ public class IdentifierEscapingTests
 
         // The partitional schedule validates every named instance at host start, whatever
         // AsBackgroundJob says; the old values (0 days, zero interval) failed that check.
-        new MigrationScheduleSettings
+        new PartitionMigrationSettings
         {
             AsBackgroundJob = outbox.AsBackgroundJob,
             ForwardDays = outbox.ForwardDays,
@@ -116,7 +116,7 @@ public class IdentifierEscapingTests
     {
         PgOutboxCleanupSettings outbox = new PgOutboxCleanupSettings().UseTestSettings();
 
-        new PartCleanupScheduleSettings
+        new PartitionCleanupSettings
         {
             AsBackgroundJob = outbox.AsBackgroundJob,
             DropPartsAfterRetention = outbox.DropPartsAfterRetention,

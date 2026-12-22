@@ -484,7 +484,7 @@ Order the migration pass against the rollout, depending on the setting:
   gets a constant default, so PostgreSQL does not rewrite the table), but a short startup window
   remains.
 - `MigrationSettings.AsBackgroundJob = false`: the job is disabled and the application owns the
-  migration — call `IMigrationService.MigrateAsync` during deployment, before the new binaries serve
+  migration — call `IPartitionMigrationService.MigrateAsync` during deployment, before the new binaries serve
   traffic.
 
 Old (0.21) binaries against the upgraded schema are safe: the `COPY` column list does not name the

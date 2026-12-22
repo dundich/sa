@@ -2,18 +2,18 @@ using Sa.Partitional.PostgreSql.Settings;
 
 namespace Sa.Partitional.PostgreSql.Configuration.Builder;
 
-internal sealed class SettingsBuilder(string? searchPath) : ISettingsBuilder
+internal sealed class SettingsBuilder(string? searchPath) : IPartitionSettingsBuilder
 {
     private readonly Dictionary<string, ISchemaBuilder> _schemas = [];
 
     public string DefaultSchema { get; } = searchPath ?? "public";
 
-    public ISettingsBuilder AddSchema(Action<ISchemaBuilder> schemaBuilder)
+    public IPartitionSettingsBuilder AddSchema(Action<ISchemaBuilder> schemaBuilder)
     {
         return AddSchema(DefaultSchema, schemaBuilder);
     }
 
-    public ISettingsBuilder AddSchema(string schemaName, Action<ISchemaBuilder> schemaBuilder)
+    public IPartitionSettingsBuilder AddSchema(string schemaName, Action<ISchemaBuilder> schemaBuilder)
     {
         ArgumentNullException.ThrowIfNull(schemaBuilder);
         ArgumentException.ThrowIfNullOrWhiteSpace(schemaName);

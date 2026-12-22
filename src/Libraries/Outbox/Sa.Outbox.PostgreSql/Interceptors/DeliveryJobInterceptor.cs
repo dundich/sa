@@ -3,7 +3,7 @@ using Sa.Schedule;
 
 namespace Sa.Outbox.PostgreSql.Interceptors;
 
-internal sealed class DeliveryJobInterceptor(IMigrationService migrationService) : IOutboxDeliveryJobInterceptor
+internal sealed class DeliveryJobInterceptor(IPartitionMigrationService migrationService) : IOutboxDeliveryJobInterceptor
 {
     public async Task OnHandleAsync(
         IJobContext context,

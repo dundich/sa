@@ -50,7 +50,7 @@ public class PartitionManagerTests(PartitionManagerTests.Fixture fixture)
     public async Task MigrateTest()
     {
         // Act
-        int i = await Sub.MigrateAsync(TestContext.Current.CancellationToken);
+        int i = (await Sub.MigrateAsync(TestContext.Current.CancellationToken)).ExecutedBatches;
         Assert.True(i > 0);
     }
 
@@ -63,7 +63,7 @@ public class PartitionManagerTests(PartitionManagerTests.Fixture fixture)
         DateTimeOffset tomorrow = today.AddDays(1);
 
         // Act
-        int i = await Sub.MigrateAsync([today, tomorrow], TestContext.Current.CancellationToken);
+        int i = (await Sub.MigrateAsync([today, tomorrow], TestContext.Current.CancellationToken)).ExecutedBatches;
 
         Assert.NotEqual(0, i);
 

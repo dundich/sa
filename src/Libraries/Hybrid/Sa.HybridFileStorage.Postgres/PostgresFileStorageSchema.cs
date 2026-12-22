@@ -10,11 +10,11 @@ namespace Sa.HybridFileStorage.Postgres;
 /// </summary>
 /// <remarks>
 /// The two consumers used to disagree by accident: the DDL registration ran inside the lazy
-/// <c>ISettingsBuilder</c> factory and *assigned* <c>SchemaName</c> onto the shared options
+/// <c>IPartitionSettingsBuilder</c> factory and *assigned* <c>SchemaName</c> onto the shared options
 /// instance, while <see cref="PostgresFileStorage"/> read that same field from a field
 /// initializer at construction. That only worked because <c>IPartitionManager</c> happens to
 /// be resolved before the storage is constructed (arguments are evaluated left to right) and
-/// because the partition graph reaches <c>ISettingsBuilder</c>. Resolving the value through a
+/// because the partition graph reaches <c>IPartitionSettingsBuilder</c>. Resolving the value through a
 /// dedicated service removes both the shared mutation and the ordering dependency.
 /// </remarks>
 internal sealed class PostgresFileStorageSchema

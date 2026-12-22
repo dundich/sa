@@ -4,6 +4,30 @@
 
 Библиотека декларативного партиционирования таблиц PostgreSQL для .NET 10 — поддерживает **range** (день / месяц / год) и **list** партиционирование с автоматической миграцией, планировщиком очистки и in-memory кэшированием.
 
+## Регистрация модуля в 0.22
+
+Вызывайте `AddSaPartitional` один раз для каждого ключа, включая модуль без ключа. Для расширения используйте `ConfigureSaPartitional`. Повторная регистрация и попытка настроить отсутствующий модуль вызывают `InvalidOperationException`.
+
+```csharp
+services.AddSaPartitional("sales", pg => pg
+    .WithConnectionString(connectionString)
+    .WithCache(c => c.MaxEnsuredEntries = 4096)
+    .WithMigration(m => { m.AsBackgroundJob = true; m.ForwardDays = 3; })
+    .WithCleanup(c =>
+    {
+        c.AsBackgroundJob = true;
+        c.DropPartsAfterRetention = TimeSpan.FromDays(30);
+        c.CleanupMode = PartCleanupMode.Archive;
+        c.ArchiveSchemaName = "archive";
+    })
+    .WithTables((_, tables) => tables.AddSchema(schema =>
+        schema.AddTable("orders", "id bigint NOT NULL").PartByRange(PgPartBy.Day))));
+
+services.ConfigureSaPartitional("sales", pg => pg.WithCache(c => c.CacheTtl = TimeSpan.FromMinutes(5)));
+```
+
+Для именованного модуля DI сначала проверяет `IPgDataSource` и `NpgsqlDataSource` с его ключом, затем общие источники в том же порядке. Ошибки фабрики передаются вызывающему коду.
+
 ---
 
 ## Содержание
@@ -25,9 +49,9 @@
   - [Адоптация существующей обычной таблицы](#адоптация-существующей-обычной-таблицы)
 - [Настройка — конвейер options](#настройка--конвейер-options)
 - [Настройки через код — полный перечень](#настройки-через-код--полный-перечень)
-  - [PartCacheSettings — кэш метаданных партиций](#partcachesettings--кэш-метаданных-партиций)
-  - [MigrationScheduleSettings — авто-миграция (пре-создание)](#migrationschedulesettings--авто-миграция-пре-создание)
-  - [PartCleanupScheduleSettings — авто-очистка](#partcleanupschedulesettings--авто-очистка)
+  - [PartitionCacheSettings — кэш метаданных партиций](#partcachesettings--кэш-метаданных-партиций)
+  - [PartitionMigrationSettings — авто-миграция (пре-создание)](#migrationschedulesettings--авто-миграция-пре-создание)
+  - [PartitionCleanupSettings — авто-очистка](#partcleanupschedulesettings--авто-очистка)
 - [Поддерживаемые стратегии](#поддерживаемые-стратегии)
   - [Типы range-ключа](#типы-range-ключа)
 - [Fluent Builder API](#fluent-builder-api)
@@ -35,8 +59,8 @@
   - [Методы ITableBuilder — в действии](#методы-itablebuilder--в-действии)
 - [Ключевые типы](#ключевые-типы)
   - [IPartitionManager](#ipartitionmanager)
-  - [IMigrationService](#imigrationservice)
-  - [IPartCleanupService](#ipartcleanupservice)
+  - [IPartitionMigrationService](#imigrationservice)
+  - [IPartitionCleanupService](#ipartcleanupservice)
   - [PgPartBy](#pgpartby)
 - [Соглашения об именовании](#соглашения-об-именовании)
   - [Как уложить идентификаторы в 63 байта](#как-уложить-идентификаторы-в-63-байта)
@@ -52,10 +76,10 @@
 
 ### Управление партициями
 
-- **Авто-миграция** — фоновая задача заранее создаёт будущые партии, чтобы INSERT не пропускался на CREATE. [`MigrationScheduleSettings`](#migration), [`IMigrationService`](#api-migration)
-- **Защита от промахов.** «Промах» — INSERT в партицию, которой ещё нет: либо ошибка вставки, либо (с `WithDefaultPartition()`) попадание в catch-all. Миграция создаёт партиции заранее — на несколько дней/месяцев вперёд (`ForwardDays`), поэтому трафик не застывает «в пустоту». [`MigrationScheduleSettings`](#migration)
-- **Авто-очистка** — выводит старые партии из оборота: [`Drop`](#cleanup-mode-drop) (удаление) или [`Archive`](#cleanup-mode-archive) (перемещение в архивную схему). [`PartCleanupScheduleSettings`](#cleanup), [`IPartCleanupService`](#api-cleanup)
-- **In-memory кэш** метаданных партий — проверка не ходит в базу при каждой операции. [`PartCacheSettings`](#partcache)
+- **Авто-миграция** — фоновая задача заранее создаёт будущые партии, чтобы INSERT не пропускался на CREATE. [`PartitionMigrationSettings`](#migration), [`IPartitionMigrationService`](#api-migration)
+- **Защита от промахов.** «Промах» — INSERT в партицию, которой ещё нет: либо ошибка вставки, либо (с `WithDefaultPartition()`) попадание в catch-all. Миграция создаёт партиции заранее — на несколько дней/месяцев вперёд (`ForwardDays`), поэтому трафик не застывает «в пустоту». [`PartitionMigrationSettings`](#migration)
+- **Авто-очистка** — выводит старые партии из оборота: [`Drop`](#cleanup-mode-drop) (удаление) или [`Archive`](#cleanup-mode-archive) (перемещение в архивную схему). [`PartitionCleanupSettings`](#cleanup), [`IPartitionCleanupService`](#api-cleanup)
+- **In-memory кэш** метаданных партий — проверка не ходит в базу при каждой операции. [`PartitionCacheSettings`](#partcache)
 - **Программный контроль** — [`IPartitionManager`](#api-manager): `MigrateAsync`, `EnsurePartsAsync`, ручное управление окном.
 - **Адоптация существующей таблицы** — [`AdoptTable`](#адоптация-существующей-обычной-таблицы) один раз конвертирует обычную таблицу с данными и дальше управляет её партициями.
 
@@ -83,12 +107,12 @@
 ### Настройки
 
 - Привязка к [`конфигурации`](#настройка--конвейер-options) или [`коду`](#настройки-через-код--полный-перечень) — единый конвейер `Microsoft.Extensions.Options` по одному именованному экземпляру на модуль.
-- Все три тип настроек: [`PartCacheSettings`](#partcache), [`MigrationScheduleSettings`](#migration), [`PartCleanupScheduleSettings`](#cleanup).
+- Все три тип настроек: [`PartitionCacheSettings`](#partcache), [`PartitionMigrationSettings`](#migration), [`PartitionCleanupSettings`](#cleanup).
 
 ### Общая информация
 
 - **Весь расчёт в UTC** — имени партий, границы диапазонов, окно кэша не зависят от часового места хоста. [`Особенности поведения`](#особенности-поведения)
-- **Согласованность кэша**, повторы транзентных ошибок и серизация DDL описаны в [`Особенности поведения`](#особенности-поведения).
+- Ручная и фоновая очистка и миграция сбрасывают локальный кеш даже после частичного изменения таблиц. Другие процессы могут видеть старые данные до истечения `CacheTtl`.
 - Форматы имени партий — в [`Соглашениях об именовании`](#соглашения-об-именовании).
 
 ---
@@ -286,8 +310,8 @@ services.AddSaPartitional((sp, builder) =>
 
 ## Настройка — конвейер options
 
-Три типа скалярных настроек — `PartCacheSettings`, `MigrationScheduleSettings`,
-`PartCleanupScheduleSettings` — обслуживаются стандартным конвейером
+Три типа скалярных настроек — `PartitionCacheSettings`, `PartitionMigrationSettings`,
+`PartitionCleanupSettings` — обслуживаются стандартным конвейером
 `Microsoft.Extensions.Options`, по **одному именованному экземпляру на модуль** (имя — ключ модуля,
 для keyless — безымянный экземпляр). Каждый метод `AddPart*` принимает один callback, собирающий
 три вида намерений:
@@ -337,13 +361,14 @@ services.AddSaPartitional("outbox", ...)
 
 Ниже перечислены все свойства трёх типов настроек с комментариями и значениями по умолчанию.
 
-### <a name="partcache"></a>PartCacheSettings — кэш метаданных партиций
+### <a name="partcache"></a>PartitionCacheSettings — кэш метаданных партиций
 
 In-memory кэш, чтобы не ходить в кэш-таблицу при каждой проверке.
 
 | Свойство | По умолчанию | Описание |
 |----------|-------------|----------|
 | [`CachedFromDate`](#partcache) | `1 день` | Окно перезагрузки: партиции, чей диапазон начинается раньше `now − CachedFromDate`, выпадают из снимка. Достаточно для захвата текущей партиции, в которую идёт запись. |
+| `MaxEnsuredEntries` | `4096` | Лимит ключей на модуль. Первыми вытесняются самые старые. |
 | [`CacheTtl`](#partcache) | `5 мин` | Сколько загруженный снимок остаётся пригодным. Дедлайн проверяется на чтении, поэтому кэш не держит фоновых таймеров. |
 
 ```csharp
@@ -354,17 +379,17 @@ In-memory кэш, чтобы не ходить в кэш-таблицу при �
 }))
 ```
 
-### <a name="migration"></a>MigrationScheduleSettings — авто-миграция (пре-создание)
+### <a name="migration"></a>PartitionMigrationSettings — авто-миграция (пре-создание)
 
 Фоновая задача, которая заранее создаёт будущие партиции, чтобы INSERT не блокировался на создании таблицы.
 
 | Свойство | По умолчанию | Описание |
 |----------|-------------|----------|
 | [`ForwardDays`](#migration) | `2 дня` | Сколько календарных дней создавать на каждом тике, начиная с сегодняшнего. Установите `3` для уверенности, что завтрашний трафик не столкнётся с отсутствующей партицией. Допустимо от 1 до 3660 (опечатка иначе попросит десятки тысяч таблиц). |
-| [`AsBackgroundJob`](#migration) | `false` | Запускать как hosted service (`true`) или только вручную через [`IMigrationService`](#api-migration)? |
+| [`AsBackgroundJob`](#migration) | `false` | Запускать как hosted service (`true`) или только вручную через [`IPartitionMigrationService`](#api-migration)? |
 | [`MigrationJobName`](#migration) | `"Migration job"` | Имя задачи в логах и планировщике. При наличии нескольких модулей рекомендуется уточнить: `"Migration job [outbox]"`. |
 | [`ExecutionInterval`](#migration) | `~4 ч ± джиттер` | Интервал между тиками миграционной задачи. Джиттер до 59 минут предотвращает thundering-herd при рестарте нескольких инстансов. |
-| [`WaitMigrationTimeout`](#migration) | `3 сек` | Сколько ждать мьютекс миграции. Если занято — тик пропускается (возврат `-1`), следующий тик попробует снова. Не ставит в очередь. |
+| [`WaitMigrationTimeout`](#migration) | `3 сек` | Сколько ждать мьютекс миграции. Если занято — тик пропускается (возврат `Busy`), следующий тик попробует снова. Не ставит в очередь. |
 | [`RunTimeout`](#migration) | `10 сек` | Лимит времени одного прогона, считая с момента получения мьютекса. Стоит держать меньше `HostOptions.ShutdownTimeout` (30 с по умолчанию). DDL идемпотентен, поэтому прерванный прогон безопасно добьётся следующий тик. |
 
 ```csharp
@@ -379,7 +404,7 @@ In-memory кэш, чтобы не ходить в кэш-таблицу при �
 }))
 ```
 
-### <a name="cleanup"></a>PartCleanupScheduleSettings — авто-очистка
+### <a name="cleanup"></a>PartitionCleanupSettings — авто-очистка
 
 Фоновая задача, которая выводит старые партиции из оборота.
 
@@ -390,7 +415,7 @@ In-memory кэш, чтобы не ходить в кэш-таблицу при �
 | [`ArchiveSchemaName`](#cleanup) | `"archive"` | Схема, куда перемещаются партиции при `CleanupMode = Archive`. Игнорируется при `Drop`. Таблицы сохраняют имя — коллизии имён в рамках одной схемы приведут к ошибке. |
 | [`ArchiveCollisionMode`](#cleanup) | `Fail` | Что делать, если имя в архивной схеме уже занято: `Fail` оставляет рабочую партицию присоединённой и пишет в лог, `RenameExisting` переименовывает старую архивную копию в `{name}{sep}prev$N` и архивирует новую под каноническим именем. |
 | [`PruneEmptyListParts`](#cleanup) | `false` | Дополнительно удалять list-партиции, всё поддерево которых пусто (и значение не объявлено миграцией). |
-| [`AsBackgroundJob`](#cleanup) | `false` | Запускать как hosted service или только вручную через [`IPartCleanupService`](#api-cleanup)? |
+| [`AsBackgroundJob`](#cleanup) | `false` | Запускать как hosted service или только вручную через [`IPartitionCleanupService`](#api-cleanup)? |
 | [`ExecutionInterval`](#cleanup) | `~4 ч ± джиттер` | Интервал между тиками очистки. |
 | [`InitialDelay`](#cleanup) | `1 мин` | Задержка перед первым запуском после старта приложения. Позволяет дождаться завершения миграции и первичного заполнения данных. |
 
@@ -592,9 +617,14 @@ schema.AddTable("events",
 ```csharp
 public interface IPartitionManager
 {
-    Task<int> MigrateAsync(CancellationToken ct = default);
-    Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
+    Task<PartitionMigrationResult> MigrateAsync();
+    Task<PartitionMigrationResult> MigrateAsync(CancellationToken ct);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
     Task EnsurePartsAsync(string tableName, DateTimeOffset periodStart, StrOrNum[] partValues, CancellationToken ct = default);
+    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);
+    Task<int> CleanAsync();
+    Task<int> CleanAsync(CancellationToken ct);
+    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
 }
 ```
 
@@ -602,36 +632,38 @@ public interface IPartitionManager
 - [`MigrateAsync(dates[])`](#api-manager) — предварительное создание только для конкретных дат
 - [`EnsurePartsAsync()`](#api-manager) — гарантировать существование конкретной партиции (создаёт при необходимости). Завершается, когда партиция существует, а ошибки сообщает исключением; `bool` больше не возвращается, потому что промах кэша — не ошибка
 
-### <a name="api-migration"></a>IMigrationService
+### <a name="api-migration"></a>IPartitionMigrationService
 
 Сервис, стоящий за `IPartitionManager`; его можно получить напрямую, чтобы дождаться уже идущего прогона:
 
 ```csharp
-public interface IMigrationService
+public interface IPartitionMigrationService
 {
     CancellationToken OnMigrated { get; }
-    Task<int> MigrateAsync(CancellationToken ct = default);
-    Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
-    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);  // true = завершено, таймаут/отмена = false
+    Task<PartitionMigrationResult> MigrateAsync();
+    Task<PartitionMigrationResult> MigrateAsync(CancellationToken ct);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
+    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);  // true = завершено, таймаут = false
 }
 ```
 
-- **Одновременно идёт один прогон.** `MigrateAsync()` ждёт миграционный семафор не дольше `WaitMigrationTimeout` и затем *пропускает* тик (возвращает `-1`), а не ставит его в очередь. `MigrateAsync(dates)` — явный запрос, поэтому он ждёт сколько угодно и ещё учитывает токен вызывающего.
-- **`-1` означает «не завершено»** — истёк дедлайн или пришла отмена, а не «отрицательное число партиций». Сгенерированный DDL идемпотентен, поэтому следующий прогон доберёт остаток.
-- **Уже начатый фоновый прогон** ограничен `RunTimeout` и не прерывается токеном вызывающего: DDL идемпотентен, поэтому довести до конца дешевле, чем начинать заново.
+Миграция по расписанию и вызов `MigrateAsync()` возвращают `Busy`, если истекло время ожидания блокировки. Вызов с датами ждёт до получения блокировки или отмены.
+При `Completed` поле `ExecutedBatches` содержит число выполненных пакетов DDL. При `TimedOut` часть изменений уже могла попасть в БД.
+Отмена вызывающим кодом приводит к `OperationCanceledException` и при ожидании, и при выполнении.
+
 - `OnMigrated` — **одноразовый** сигнал: после первой завершённой миграции он остаётся сработавшим, то есть отвечает на вопрос «миграция завершалась когда-нибудь», а не «идёт ли она сейчас».
 
-### <a name="api-cleanup"></a>IPartCleanupService
+### <a name="api-cleanup"></a>IPartitionCleanupService
 
 ```csharp
-public interface IPartCleanupService
+public interface IPartitionCleanupService
 {
-    Task<int> CleanAsync(CancellationToken ct = default);          // старше DropPartsAfterRetention
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
+    Task<int> CleanAsync(CancellationToken ct);          // старше DropPartsAfterRetention
+    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct);
 }
 ```
 
-[`CleanAsync`](#api-cleanup) убирает партиции по `PartCleanupScheduleSettings.CleanupMode`: `Drop` удаляет их, `Archive` отсоединяет и переносит в `ArchiveSchemaName` (PostgreSQL 13+). В обоих случаях **in-memory кэш не сбрасывается** — вызов вне фоновой задачи оставляет устаревший снимок на срок до `PartCacheSettings.CacheTtl`. Если тот же процесс должен сразу увидеть изменение, полагайтесь на фоновую задачу.
+Очистка затрагивает диапазоны с `to_date <= cutoff`. Режим `Drop` удаляет партиции, `Archive` переносит их в `ArchiveSchemaName`. Если у непосредственного родителя есть DEFAULT, обычный DETACH требует блокировки ACCESS EXCLUSIVE на родителе. В остальных случаях используется DETACH CONCURRENTLY.
 
 ### PgPartBy
 
@@ -725,7 +757,7 @@ schema.AddTable("orders", /* ... */)
 ## Особенности поведения
 
 - **Везде UTC.** Имена партиций, границы диапазонов и окно кэша считаются по календарю UTC, поэтому два хоста в разных часовых поясах создадут одну и ту же партицию для одного и того же момента времени.
-- **Согласованность кэша.** Фоновые задачи сбрасывают весь снапшот после каждого прогона (безусловно — частичный прогон тоже мог создать партиции). Ручные `MigrateAsync(dates)` и `CleanAsync(...)` этого не делают; `EnsurePartsAsync` инвалидирует запись своей таблицы и запоминает обеспеченные партиции на `CacheTtl`, поэтому backdated-запись вне окна снапшота не гоняет (идемпотентный) DDL на каждом вызове. Сброс фоновых задач очищает и эту память.
+- `EnsurePartsAsync` хранит до `MaxEnsuredEntries` ключей в течение `CacheTtl`, включая записи за пределами окна снимка.
 - **Повторы и сериализация.** И чтение, и запись в репозитории идут через стратегию повторов `Sa.Data.PostgreSql`, поэтому транзиентная ошибка БД не доходит до вызывающего. DDL дополнительно сериализуется **в рамках модуля** (свой `IPartRepository` на модуль): внутри модуля две партиции не создаются одновременно, а два модуля на одном источнике друг с другом не сериализуются — их имена партиций не пересекаются, а общий `CREATE SCHEMA IF NOT EXISTS` и DDL кэш-таблицы идемпотентны. Исключение — adoption: он выполняется в собственной транзакции под advisory-lock PostgreSQL и **не** идёт через стратегию повторов, поэтому транзиентный сбой там валит этот прогон миграции.
 - **Ошибки фоновых задач.** Подавляется только ожидаемое завершение (отмена / таймаут). Реальная ошибка одной таблицы логируется (миграция — `EventId 104`, очистка — `EventId 207`), и прогон продолжает остальные таблицы, поэтому одна сломанная таблица не блокирует соседние; в конце прогон всё равно считается неуспешным, повторяется и **останавливает саму задачу**, а не приложение.
 - **Fill factor.** Применяется только к детям date-range. Если `WithFillFactor` не вызывался, клауза не добавляется и PostgreSQL применяет своё значение по умолчанию (100).
@@ -747,8 +779,8 @@ schema.AddTable("orders", /* ... */)
 ┌─────────────────────┐
 │  IPartitionManager  │  ← Публичная точка входа
 ├─────────────────────┤
-│  IMigrationService  │  ← Пре-создание будущих партиций
-│  IPartCleanupService│  ← Удаление старых партиций
+│  IPartitionMigrationService  │  ← Пре-создание будущих партиций
+│  IPartitionCleanupService│  ← Удаление старых партиций
 ├─────────────────────┤
 │  IPartRepository    │  ← Выполнение DDL (CREATE/DROP PARTITION)
 │  ISqlBuilder        │  ← Генерация SQL-шаблонов

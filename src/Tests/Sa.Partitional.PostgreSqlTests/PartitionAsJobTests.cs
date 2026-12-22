@@ -61,7 +61,7 @@ public class PartitionAsJobTests(PartitionAsJobTests.Fixture fixture)
         // The job runs on the scheduler's thread: wait for the partitions it creates instead of
         // sleeping for a hard-coded 800 ms (which flakes on a loaded machine).
         await AwaitHelper.UntilTrueAsync(
-            async () => (await Sub.GetPartsFromDate("customer", StartOfDay(DateTimeOffset.Now), ct)).Count > 0,
+            async () => (await Sub.GetPartsFromDateAsync("customer", StartOfDay(DateTimeOffset.Now), ct)).Count > 0,
             TimeSpan.FromSeconds(30),
             ct);
     }

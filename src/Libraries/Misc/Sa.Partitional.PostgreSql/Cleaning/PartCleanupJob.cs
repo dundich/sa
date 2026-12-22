@@ -3,7 +3,7 @@ using Sa.Schedule;
 
 namespace Sa.Partitional.PostgreSql.Cleaning;
 
-internal sealed class PartCleanupJob(IPartCleanupService cleaningService, IPartCache cache) : IJob
+internal sealed class PartCleanupJob(IPartitionCleanupService cleaningService, IPartCache cache) : IJob
 {
     public async Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken)
     {

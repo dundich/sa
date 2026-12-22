@@ -124,7 +124,7 @@ public class SqlSmokeTests(SqlSmokeTests.Fixture fixture) : IClassFixture<SqlSmo
 
         // The cache row was written under the same identifier the DDL created, so the part list is
         // readable and the DROP below can find it again.
-        List<PartByRangeInfo> cached = await Parts.GetPartsFromDate("sm\"oke", Day.AddDays(-1), ct);
+        List<PartByRangeInfo> cached = await Parts.GetPartsFromDateAsync("sm\"oke", Day.AddDays(-1), ct);
         Assert.Contains(cached, p => p.Id.Contains("sm\"\"oke__v__", StringComparison.Ordinal));
     }
 
@@ -148,7 +148,7 @@ public class SqlSmokeTests(SqlSmokeTests.Fixture fixture) : IClassFixture<SqlSmo
         Assert.False(await Exists(quotedLeaf, ct), "the partition survived its DROP");
 
         // The cache row went with it, so a later pass cannot try to drop the table again.
-        List<PartByRangeInfo> cached = await Parts.GetPartsFromDate("sm\"oke", oldDay.AddDays(-1), ct);
+        List<PartByRangeInfo> cached = await Parts.GetPartsFromDateAsync("sm\"oke", oldDay.AddDays(-1), ct);
         Assert.DoesNotContain(cached, p => p.Id.Contains("drop-me", StringComparison.Ordinal));
     }
 

@@ -196,7 +196,7 @@ internal sealed partial class PartRepository(
         return i;
     }
 
-    public async Task<List<PartByRangeInfo>> GetPartsFromDate(
+    public async Task<List<PartByRangeInfo>> GetPartsFromDateAsync(
         string tableName,
         DateTimeOffset fromDate,
         CancellationToken cancellationToken = default)
@@ -211,19 +211,19 @@ internal sealed partial class PartRepository(
             cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<List<PartByRangeInfo>> GetPartsToDate(
+    public async Task<List<PartByRangeInfo>> GetPartsToDateAsync(
         string tableName,
         DateTimeOffset toDate,
         CancellationToken cancellationToken = default)
     {
         string sql = sqlBuilder.SelectPartsToDateSql(tableName);
 
-        // Deliberately NOT truncated to the start of the day, unlike GetPartsFromDate. `to_date` in
+        // Deliberately NOT truncated to the start of the day, unlike GetPartsFromDateAsync. `to_date` in
         // the cache is the exclusive end of a partition range, and the predicate is `to_date <=
         // @to_date`: truncating the cutoff would let a retention run drop the partition that contains
         // the cutoff instant itself.
         //
-        // Same retry policy as GetPartsFromDate: both are the same read of the same cache table, and
+        // Same retry policy as GetPartsFromDateAsync: both are the same read of the same cache table, and
         // a cleanup that gives up on one transient connection failure would silently skip a batch of
         // partitions to drop.
         return await GetPartsWithRetry(

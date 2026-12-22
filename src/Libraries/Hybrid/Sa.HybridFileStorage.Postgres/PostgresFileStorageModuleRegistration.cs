@@ -13,7 +13,7 @@ namespace Sa.HybridFileStorage.Postgres;
 /// </remarks>
 internal static class PostgresFileStorageModuleRegistration
 {
-    public static IPartConfiguration Register(
+    public static IPartitionBuilder Register(
         IServiceCollection services,
         string key,
         string moduleKey,
@@ -28,7 +28,7 @@ internal static class PostgresFileStorageModuleRegistration
         // The keyed partitional module: one table declaration, one migration schedule and one
         // cleanup schedule — the storage's own retention. The data source is the module's named
         // one when the chain configures it (AddDataSource), the shared default one otherwise.
-        IPartConfiguration partConfig = services.AddSaPartitional(moduleKey, (sp, partBuilder) =>
+        IPartitionBuilder partConfig = services.AddSaPartitional(moduleKey, (sp, partBuilder) =>
         {
             PostgresFileStorageOptions options = readOptions(sp);
             string schema = sp.GetRequiredKeyedService<PostgresFileStorageSchema>(key).Value;

@@ -19,7 +19,7 @@ public class PartCacheFaultTests
 
     private static readonly StrOrNum[] PartValues = [1, "some"];
 
-    private static readonly PartCacheSettings Settings = new();
+    private static readonly PartitionCacheSettings Settings = new();
 
     // Cached window start: (FixedNow - CachedFromDate).StartOfDay()
     private static readonly DateTimeOffset ExpectedFrom = (FixedNow - Settings.CachedFromDate).StartOfDay();
@@ -329,7 +329,7 @@ public class PartCacheFaultTests
     }
 
     /// <summary>
-    /// Clock the test can move forward, so the lazy <see cref="PartCacheSettings.CacheTtl"/>
+    /// Clock the test can move forward, so the lazy <see cref="PartitionCacheSettings.CacheTtl"/>
     /// deadline can be crossed on demand.
     /// </summary>
     private sealed class MutableTimeProvider(DateTimeOffset initialUtcNow) : TimeProvider
@@ -350,12 +350,12 @@ internal sealed class FakePartRepository : IPartRepository
 
     public int CreatePartCalls { get; private set; }
 
-    /// <summary>The <c>fromDate</c> captured from the last <see cref="GetPartsFromDate"/> call.</summary>
+    /// <summary>The <c>fromDate</c> captured from the last <see cref="GetPartsFromDateAsync"/> call.</summary>
     public DateTimeOffset? LastFrom { get; private set; }
 
     public void EnqueueGetParts(Func<CancellationToken, Task<List<PartByRangeInfo>>> behavior) => _getPartsFromDateBehaviors.Enqueue(behavior);
 
-    public async Task<List<PartByRangeInfo>> GetPartsFromDate(string tableName, DateTimeOffset fromDate, CancellationToken cancellationToken = default)
+    public async Task<List<PartByRangeInfo>> GetPartsFromDateAsync(string tableName, DateTimeOffset fromDate, CancellationToken cancellationToken = default)
     {
         GetPartsFromDateCalls++;
         LastFrom = fromDate;
@@ -374,7 +374,7 @@ internal sealed class FakePartRepository : IPartRepository
     public Task<int> MigrateAsync(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve, CancellationToken cancellationToken = default)
         => Task.FromResult(0);
 
-    public Task<List<PartByRangeInfo>> GetPartsToDate(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
+    public Task<List<PartByRangeInfo>> GetPartsToDateAsync(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
         => Task.FromResult(new List<PartByRangeInfo>());
 
     public Task<int> DropPartsToDateAsync(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)

@@ -10,7 +10,7 @@ namespace Sa.Partitional.PostgreSql;
 /// module): section binding → code delegates → validation. Mutable POCO with scalar values only, so
 /// it binds straight from <c>appsettings.json</c> and stays Native AOT friendly.
 /// </remarks>
-public sealed class PartCacheSettings
+public sealed class PartitionCacheSettings
 {
     /// <summary>
     /// Gets or sets the look-back window applied when reloading partition metadata. A reload keeps
@@ -58,13 +58,13 @@ public sealed class PartCacheSettings
         if (CacheTtl <= TimeSpan.Zero)
         {
             throw new ValidationException(
-                $"PartCacheSettings:CacheTtl must be positive, but was '{CacheTtl}'.");
+                $"PartitionCacheSettings:CacheTtl must be positive, but was '{CacheTtl}'.");
         }
 
         if (CachedFromDate < TimeSpan.Zero)
         {
             throw new ValidationException(
-                $"PartCacheSettings:CachedFromDate must not be negative, but was '{CachedFromDate}'.");
+                $"PartitionCacheSettings:CachedFromDate must not be negative, but was '{CachedFromDate}'.");
         }
     }
 }

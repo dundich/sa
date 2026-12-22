@@ -14,7 +14,7 @@ internal static class Setup
     public static IServiceCollection AddMigration(
         this IServiceCollection services,
         string? key = null,
-        Action<IPartSettingsBuilder<MigrationScheduleSettings>>? configure = null)
+        Action<IPartSettingsBuilder<PartitionMigrationSettings>>? configure = null)
     {
         string name = PartOptions.Name(key);
 
@@ -24,22 +24,22 @@ internal static class Setup
         PartOptions.Configure(services, name, BindFromConfiguration, configure);
 
         services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IValidateOptions<MigrationScheduleSettings>, MigrationScheduleSettingsValidator>());
+            ServiceDescriptor.Singleton<IValidateOptions<PartitionMigrationSettings>, MigrationScheduleSettingsValidator>());
 
         if (key is null)
         {
-            services.TryAddSingleton(sp => sp.GetRequiredService<IOptions<MigrationScheduleSettings>>().Value);
-            services.TryAddSingleton<IMigrationService, PartMigrationService>();
+            services.TryAddSingleton(sp => sp.GetRequiredService<IOptions<PartitionMigrationSettings>>().Value);
+            services.TryAddSingleton<IPartitionMigrationService, PartMigrationService>();
         }
         else
         {
             services.TryAddKeyedSingleton(key, (sp, _) =>
-                sp.GetRequiredService<IOptionsMonitor<MigrationScheduleSettings>>().Get(key));
+                sp.GetRequiredService<IOptionsMonitor<PartitionMigrationSettings>>().Get(key));
 
-            services.TryAddKeyedSingleton<IMigrationService>(key, (sp, _) => new PartMigrationService(
+            services.TryAddKeyedSingleton<IPartitionMigrationService>(key, (sp, _) => new PartMigrationService(
                 sp.GetRequiredKeyedService<IPartRepository>(key),
                 sp.GetRequiredService<TimeProvider>(),
-                sp.GetRequiredKeyedService<MigrationScheduleSettings>(key),
+                sp.GetRequiredKeyedService<PartitionMigrationSettings>(key),
                 sp.GetRequiredService<ILogger<PartMigrationService>>()));
         }
 
@@ -49,12 +49,12 @@ internal static class Setup
     }
 
     /// <summary>
-    /// Concrete binder for <see cref="MigrationScheduleSettings"/>, called by the module's
+    /// Concrete binder for <see cref="PartitionMigrationSettings"/>, called by the module's
     /// configurator. The call site names the settings type, which is what lets the configuration
     /// source generator bake the binding logic under Native AOT.
     /// </summary>
     private static void BindFromConfiguration(
-        MigrationScheduleSettings options, IConfiguration configuration, string sectionPath)
+        PartitionMigrationSettings options, IConfiguration configuration, string sectionPath)
         => configuration.GetSection(sectionPath).Bind(options);
 
     private static void RegisterScheduleJob(IServiceCollection services, string? key)
@@ -65,9 +65,9 @@ internal static class Setup
                 .UseHostedService()
                 .AddJob<MigrationJob>((sp, builder) =>
                 {
-                    var migrationSettings = sp.GetRequiredService<MigrationScheduleSettings>();
+                    var migrationSettings = sp.GetRequiredService<PartitionMigrationSettings>();
 
-                    builder.WithName(migrationSettings.MigrationJobName ?? MigrationJobConstance.MigrationDefaultJobName);
+                    builder.WithName(migrationSettings.MigrationJobName ?? PartitionJobDefaults.MigrationDefaultJobName);
 
                     builder
                         .StartImmediate()
@@ -89,14 +89,14 @@ internal static class Setup
                         builder.Disabled();
                     }
 
-                }, MigrationJobConstance.MigrationJobId)
+                }, PartitionJobDefaults.MigrationJobId)
             );
             return;
         }
 
         // Keyed module: identical job wiring, but the job lives in the module's own named
         // schedule and carries a module-derived id/name. Registered only on the first call per
-        // key: a repeated AddSaPartitional(key, ...) call merges the settings but must not add
+        // key: a repeated ConfigureSaPartitional(key, ...) call merges the settings but must not add
         // a second migration job (both would run and both would fight over the same lock).
         Guid jobId = JobKeys.MigrationJobId(key);
 
@@ -112,16 +112,16 @@ internal static class Setup
         // MigrationJob resolves this module's keyed services. Registered before AddSaSchedule:
         // its internal TryAddKeyedScoped<MigrationJob>(jobId) then sees this registration and
         // leaves it in place instead of replacing it with a bare DI resolve (which would look
-        // for an unkeyed IMigrationService/IPartCache and fail).
+        // for an unkeyed IPartitionMigrationService/IPartCache and fail).
         services.AddKeyedScoped(jobId, (sp, _) => new MigrationJob(
-            sp.GetRequiredKeyedService<IMigrationService>(key),
+            sp.GetRequiredKeyedService<IPartitionMigrationService>(key),
             sp.GetRequiredKeyedService<IPartCache>(key)));
 
         services.AddSaSchedule(key, b => b
             .UseHostedService()
             .AddJob<MigrationJob>((sp, builder) =>
             {
-                var migrationSettings = sp.GetRequiredKeyedService<MigrationScheduleSettings>(key);
+                var migrationSettings = sp.GetRequiredKeyedService<PartitionMigrationSettings>(key);
 
                 builder.WithName(migrationSettings.MigrationJobName ?? JobKeys.MigrationJobName(key));
 
@@ -146,7 +146,7 @@ internal static class Setup
 
 /// <summary>
 /// Per-key sentinel guarding the migration job registration of a keyed module: a repeated
-/// <c>AddSaPartitional(key, ...)</c> call must merge settings but not duplicate the job.
+/// <c>ConfigureSaPartitional(key, ...)</c> call must merge settings but not duplicate the job.
 /// </summary>
 internal sealed class MigrationScheduleMarker
 {

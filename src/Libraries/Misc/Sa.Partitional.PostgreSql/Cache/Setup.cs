@@ -11,7 +11,7 @@ internal static class Setup
     public static IServiceCollection AddPartCache(
         this IServiceCollection services,
         string? key = null,
-        Action<IPartSettingsBuilder<PartCacheSettings>>? configure = null)
+        Action<IPartSettingsBuilder<PartitionCacheSettings>>? configure = null)
     {
         string name = PartOptions.Name(key);
 
@@ -22,25 +22,25 @@ internal static class Setup
         PartOptions.Configure(services, name, BindFromConfiguration, configure);
 
         services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IValidateOptions<PartCacheSettings>, PartCacheSettingsValidator>());
+            ServiceDescriptor.Singleton<IValidateOptions<PartitionCacheSettings>, PartCacheSettingsValidator>());
 
         // The concrete settings the services and tests consume, materialised from the named options
-        // instance. TryAdd: a repeated AddSaPartitional(...) call must not replace the instance an
+        // instance. TryAdd: a repeated ConfigureSaPartitional(...) call must not replace the instance an
         // already constructed PartCache captured in its constructor.
         if (key is null)
         {
-            services.TryAddSingleton(sp => sp.GetRequiredService<IOptions<PartCacheSettings>>().Value);
+            services.TryAddSingleton(sp => sp.GetRequiredService<IOptions<PartitionCacheSettings>>().Value);
             services.TryAddSingleton<IPartCache, PartCache>();
         }
         else
         {
             services.TryAddKeyedSingleton(key, (sp, _) =>
-                sp.GetRequiredService<IOptionsMonitor<PartCacheSettings>>().Get(key));
+                sp.GetRequiredService<IOptionsMonitor<PartitionCacheSettings>>().Get(key));
 
             services.TryAddKeyedSingleton<IPartCache>(key, (sp, _) => new PartCache(
                 sp.GetRequiredKeyedService<IPartRepository>(key),
                 sp.GetRequiredKeyedService<ISqlBuilder>(key),
-                sp.GetRequiredKeyedService<PartCacheSettings>(key),
+                sp.GetRequiredKeyedService<PartitionCacheSettings>(key),
                 sp.GetService<TimeProvider>()));
         }
 
@@ -48,11 +48,11 @@ internal static class Setup
     }
 
     /// <summary>
-    /// Concrete binder for <see cref="PartCacheSettings"/>, called by the module's configurator. The
+    /// Concrete binder for <see cref="PartitionCacheSettings"/>, called by the module's configurator. The
     /// call site names the settings type, which is what lets the configuration source generator bake
     /// the binding logic under Native AOT.
     /// </summary>
     private static void BindFromConfiguration(
-        PartCacheSettings options, IConfiguration configuration, string sectionPath)
+        PartitionCacheSettings options, IConfiguration configuration, string sectionPath)
         => configuration.GetSection(sectionPath).Bind(options);
 }

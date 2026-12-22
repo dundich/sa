@@ -7,7 +7,7 @@ namespace Sa.Partitional.PostgreSqlTests.Configuration;
 public class ConfigurationPartTests(ConfigurationPartTests.Fixture fixture)
     : IClassFixture<ConfigurationPartTests.Fixture>
 {
-    public class Fixture : SaFixture<ISettingsBuilder>
+    public class Fixture : SaFixture<IPartitionSettingsBuilder>
     {
         public Fixture()
         {
@@ -32,9 +32,8 @@ public class ConfigurationPartTests(ConfigurationPartTests.Fixture fixture)
                     .PartByList("name")
                     ;
 
-            }));
-
-            Services.AddSaPartitional((_, builder) => builder.AddSchema(schema =>
+            }))
+            .WithTables((_, builder) => builder.AddSchema(schema =>
             {
                 schema
                     .AddTable("test_3",
@@ -48,7 +47,7 @@ public class ConfigurationPartTests(ConfigurationPartTests.Fixture fixture)
     [Fact]
     public void PartitionalPostgreSql_SettingsBuiling()
     {
-        ISettingsBuilder builder = fixture.Sub;
+        IPartitionSettingsBuilder builder = fixture.Sub;
         ITableSettingsStorage settings = builder.Build();
         Assert.Equal(3, settings.Tables.Count);
     }
@@ -56,7 +55,7 @@ public class ConfigurationPartTests(ConfigurationPartTests.Fixture fixture)
     [Fact]
     public void PartitionalPostgreSql_CheckIdName_Test()
     {
-        ISettingsBuilder builder = fixture.Sub;
+        IPartitionSettingsBuilder builder = fixture.Sub;
         ITableSettingsStorage storage = builder.Build();
         ITableSettings? settings = storage.Tables.FirstOrDefault(c => c.FullName == "public.test_1");
         Assert.NotNull(settings);

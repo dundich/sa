@@ -4,7 +4,7 @@ namespace Sa.Partitional.PostgreSql;
 /// Represents a service interface for cleaning up Outbox message parts.
 /// This interface defines methods for performing cleanup operations on message parts.
 /// </summary>
-public interface IPartCleanupService
+public interface IPartitionCleanupService
 {
     /// <summary>
     /// Asynchronously cleans up Outbox message parts.
@@ -12,15 +12,11 @@ public interface IPartCleanupService
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Dropping partitions behind the cache's back does not invalidate the cached partition metadata,
-    /// so a call made outside the background job leaves a stale snapshot in place until it expires
-    /// (see <see cref="PartCacheSettings.CacheTtl"/>). Prefer the scheduled job, or run
-    /// <c>IPartitionManager.Migrate</c> and the cleanup from the same place, when the same
-    /// process is expected to see the change right away.
+    /// The built-in repository invalidates local cache entries after maintenance.
     /// </para>
     /// <para>
     /// The count includes the list-level partitions dropped by
-    /// <see cref="PartCleanupScheduleSettings.PruneEmptyListParts"/> when it is enabled.
+    /// <see cref="PartitionCleanupSettings.PruneEmptyListParts"/> when it is enabled.
     /// </para>
     /// </remarks>
     /// <param name="cancellationToken">A cancellation token to signal the operation's cancellation.</param>

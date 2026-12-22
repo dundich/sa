@@ -65,7 +65,7 @@ public static class PgOutboxCleanupSettingsExtensions
     /// </summary>
     /// <remarks>
     /// The job stays disabled, but the interval still has to be positive:
-    /// <c>PartCleanupScheduleSettings.Validate()</c> runs at host start for every named instance
+    /// <c>PartitionCleanupSettings.Validate()</c> runs at host start for every named instance
     /// regardless of <see cref="PgOutboxCleanupSettings.AsBackgroundJob"/>, and this used to set
     /// <c>ExecutionInterval</c> to zero, which failed validation on startup.
     /// </remarks>

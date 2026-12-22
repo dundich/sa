@@ -26,7 +26,7 @@ public class PgOutboxPartitionNameBudgetTests
 
         using ServiceProvider provider = services.BuildServiceProvider();
 
-        ITableSettingsStorage storage = provider.GetRequiredService<ISettingsBuilder>().Build();
+        ITableSettingsStorage storage = provider.GetRequiredService<IPartitionSettingsBuilder>().Build();
         ITableSettings settings = Assert.Single(storage.Tables);
 
         Assert.Equal(PgOutboxTableSettings.Defaults.SqlPartSeparator, settings.SqlPartSeparator);

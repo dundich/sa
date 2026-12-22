@@ -26,50 +26,65 @@
   └───────────┘ └────────────┘ └──────────────┘
 ```
 
+## Upgrading from 0.21
+
+| Previous contract | 0.22 contract |
+|---|---|
+| `IPartConfiguration` | `IPartitionBuilder` |
+| `ISettingsBuilder` | `IPartitionSettingsBuilder` |
+| `IMigrationService` / `IPartCleanupService` | `IPartitionMigrationService` / `IPartitionCleanupService` |
+| `PartCacheSettings` | `PartitionCacheSettings` |
+| `MigrationScheduleSettings` / `PartCleanupScheduleSettings` | `PartitionMigrationSettings` / `PartitionCleanupSettings` |
+| `MigrationJobConstance` | `PartitionJobDefaults` |
+| `GetPartsFromDate` / `GetPartsToDate` | `GetPartsFromDateAsync` / `GetPartsToDateAsync` |
+| Integer migration result on the manager and migration service | Check `PartitionMigrationResult.Status` before using `ExecutedBatches`. The low-level repository still returns an integer. |
+
 ## Registration
 
-```csharp
-// Keyless — the default module (one data source, one schedule).
-public static IPartConfiguration AddSaPartitional(
-    this IServiceCollection services,
-    Action<IServiceProvider, ISettingsBuilder> configure,
-    bool? asBackgroundJob = null);
+Register each module once. Calling `AddSaPartitional` twice for the same key or configuring a missing module throws `InvalidOperationException`.
 
-// Keyed — an independent module; every service of the module lives under `key`.
-public static IPartConfiguration AddSaPartitional(
-    this IServiceCollection services,
-    string key,
-    Action<IServiceProvider, ISettingsBuilder> configure,
-    bool? asBackgroundJob = null);
+```csharp
+services.AddSaPartitional(pg => pg.WithConnectionString(connectionString));
+services.ConfigureSaPartitional(pg => pg.WithCache(c => c.MaxEnsuredEntries = 2048));
+
+services.AddSaPartitional("sales", pg => pg
+    .WithMigration(m => m.ForwardDays = 3)
+    .WithCleanup(c => c.DropPartsAfterRetention = TimeSpan.FromDays(30))
+    .WithTables((_, tables) => tables.AddSchema(schema =>
+        schema.AddTable("orders", "id bigint NOT NULL").PartByRange(PgPartBy.Day))));
+services.ConfigureSaPartitional("sales", pg => pg.WithMigration(m => m.AsBackgroundJob = true));
 ```
+
+The two-argument table callback `(sp, tables) => …` remains available with or without a key.
+Its additional `bool? asBackgroundJob` overload controls both jobs together.
 
 | Aspect | Keyless | Keyed |
 |---|---|---|
-| Services | unkeyed | keyed under `key`: `IPartitionManager`, `IPartRepository`, `IMigrationService`, `IPartCleanupService`, `ISettingsBuilder`, `ISqlBuilder`, `IPartCache`, settings |
+| Services | unkeyed | keyed under `key`: `IPartitionManager`, `IPartRepository`, `IPartitionMigrationService`, `IPartitionCleanupService`, `IPartitionSettingsBuilder`, `ISqlBuilder`, `IPartCache`, settings |
 | Schedule | default (unkeyed) schedule | named schedule `key` (`sp.GetRequiredKeyedService<IScheduler>(key)`) |
 | Job ids / names | fixed | derived from `key` (`Migration job [key]`, `Cleanup job [key]`) |
-| Data source | always registers the default one; `.AddDataSource(cfg)` configures it | named DS under `key` when configured via `.AddDataSource(cfg)`, else the default DS |
-| Repeated calls | tables merge (jobs re-registered — pre-existing) | tables and settings merge; jobs registered once (per-key marker) |
-| `AddDataSource()` in the chain | called internally (bare) | **not** called internally |
+| Data source | always registers the default one; `.AddDataSource(cfg)` configures it | keyed `IPgDataSource`, keyed `NpgsqlDataSource`, then shared sources in that order |
+| Extend a registration | `ConfigureSaPartitional(configure)` | `ConfigureSaPartitional(key, configure)` |
+| `AddDataSource()` without a callback | registers the default source and repository | registers the repository without creating a named source |
 
 `key` must be non-empty and must not be `Sa.Schedule.Setup.DefaultName` (`"default"`), otherwise
 `AddSaPartitional` throws `ArgumentException`.
 
 ## Settings Configuration
 
-`IPartConfiguration` exposes one method per scalar settings type; each takes a builder callback:
+`IPartitionBuilder` exposes one method per scalar settings type; each takes a builder callback:
 
 ```csharp
-public interface IPartConfiguration
+public interface IPartitionBuilder
 {
-    IPartConfiguration AddPartCache(
-        Action<IPartSettingsBuilder<PartCacheSettings>>? configure = null);
+    IPartitionBuilder AddPartCache(
+        Action<IPartSettingsBuilder<PartitionCacheSettings>>? configure = null);
 
-    IPartConfiguration AddPartMigrationSchedule(
-        Action<IPartSettingsBuilder<MigrationScheduleSettings>>? configure = null);
+    IPartitionBuilder AddPartMigrationSchedule(
+        Action<IPartSettingsBuilder<PartitionMigrationSettings>>? configure = null);
 
-    IPartConfiguration AddPartCleanupSchedule(
-        Action<IPartSettingsBuilder<PartCleanupScheduleSettings>>? configure = null);
+    IPartitionBuilder AddPartCleanupSchedule(
+        Action<IPartSettingsBuilder<PartitionCleanupSettings>>? configure = null);
 }
 
 public interface IPartSettingsBuilder<TSettings> where TSettings : class
@@ -163,10 +178,11 @@ Entry point for programmatic partition management. Registered as singleton via D
 public interface IPartitionManager
 {
     /// <summary>Create any missing partitions across all configured tables.</summary>
-    Task<int> MigrateAsync(CancellationToken cancellationToken = default);
+    Task<PartitionMigrationResult> MigrateAsync();
+    Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken);
 
     /// <summary>Create partitions only for the specified dates.</summary>
-    Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ensure a specific partition exists; create it if absent.
@@ -179,11 +195,16 @@ public interface IPartitionManager
         DateTimeOffset periodStart,
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default);
+    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);
+    Task<int> CleanAsync();
+    Task<int> CleanAsync(CancellationToken ct);
+    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
 }
 ```
 
-`-1` from either `MigrateAsync` overload means "not completed" (deadline elapsed or cancelled), never
-a negative partition count — the generated DDL is idempotent, so the next run finishes the remainder.
+A window migration returns `Busy` when the lock wait expires. Explicit dates wait for the lock until cancellation.
+`Completed` reports the number of idempotent DDL batches in `ExecutedBatches`. On `TimedOut` some batches may already have committed.
+Caller cancellation throws `OperationCanceledException` during both waiting and execution.
 
 **Usage:**
 
@@ -224,22 +245,22 @@ public interface IPartRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>Retrieves all range partitions starting from <paramref name="fromDate"/>.</summary>
-    Task<List<PartByRangeInfo>> GetPartsFromDate(
+    Task<List<PartByRangeInfo>> GetPartsFromDateAsync(
         string tableName, DateTimeOffset fromDate,
         CancellationToken cancellationToken = default);
 
     /// <summary>Retrieves all range partitions up to and including <paramref name="toDate"/>.</summary>
-    Task<List<PartByRangeInfo>> GetPartsToDate(
+    Task<List<PartByRangeInfo>> GetPartsToDateAsync(
         string tableName, DateTimeOffset toDate,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Drops all partitions whose FromDate ≤ <paramref name="toDate"/>.</summary>
+    /// <summary>Drops all partitions whose exclusive range end ≤ <paramref name="toDate"/>.</summary>
     Task<int> DropPartsToDateAsync(
         string tableName, DateTimeOffset toDate,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Detaches every partition whose FromDate ≤ <paramref name="toDate"/> and moves it, under the
+    /// Detaches every partition whose exclusive range end ≤ <paramref name="toDate"/> and moves it, under the
     /// same name, into <paramref name="archiveSchemaName"/> (created when missing). Its cache row is
     /// marked archived instead of being deleted, so a repeated run is a no-op. PostgreSQL 13+.
     /// A name the archive already holds is left in place and logged.
@@ -260,7 +281,7 @@ public interface IPartRepository
 
     /// <summary>
     /// Drops list-level partitions whose whole subtree is empty and whose value the table's migration
-    /// support does not declare. Opt-in via PartCleanupScheduleSettings.PruneEmptyListParts.
+    /// support does not declare. Opt-in via PartitionCleanupSettings.PruneEmptyListParts.
     /// A branch renamed by WithLongPartitionName is recognised and left alone.
     /// </summary>
     Task<int> PruneEmptyListPartsAsync(
@@ -268,27 +289,27 @@ public interface IPartRepository
 }
 ```
 
-### `IMigrationService`
+### `IPartitionMigrationService`
 
 Automated pre-creation of future partitions. Runs on schedule or manually.
 
 ```csharp
-public interface IMigrationService
+public interface IPartitionMigrationService
 {
     /// <summary>Triggered after a successful migration cycle completes (one-shot).</summary>
     CancellationToken OnMigrated { get; }
 
     /// <summary>Migrates all tables for the configured forward-days window.</summary>
-    Task<int> MigrateAsync(CancellationToken cancellationToken = default);
+    Task<PartitionMigrationResult> MigrateAsync();
+    Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken);
 
     /// <summary>Migrates only for the specified dates.</summary>
-    Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Waits asynchronously (up to <paramref name="timeout"/>) for an in-flight migration to
     /// complete. Returns <c>true</c> immediately when a migration has already completed - the signal
-    /// is one-shot, so it answers "has a migration ever completed". A timeout or a cancelled
-    /// <paramref name="cancellationToken"/> returns <c>false</c> rather than throwing.
+    /// is one-shot, so it answers "has a migration ever completed". Timeout returns false. Cancellation throws.
     /// </summary>
     Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
 }
@@ -298,33 +319,30 @@ public interface IMigrationService
 disposed), so a waiter that is still around during shutdown gets `false` instead of
 `ObjectDisposedException`.
 
-### `IPartCleanupService`
+### `IPartitionCleanupService`
 
 Automatic removal of old partitions past the retention window.
 
 ```csharp
-public interface IPartCleanupService
+public interface IPartitionCleanupService
 {
     /// <summary>Drops partitions older than the configured retention period.</summary>
     Task<int> CleanAsync(CancellationToken cancellationToken);
 
-    /// <summary>Drops all partitions with FromDate ≤ <paramref name="toDate"/>.</summary>
+    /// <summary>Drops all partitions with exclusive range end ≤ <paramref name="toDate"/>.</summary>
     Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken);
 }
 ```
 
-`CleanAsync` follows `PartCleanupScheduleSettings.CleanupMode`: `Drop` deletes the partitions,
-`Archive` detaches them and moves them into `PartCleanupScheduleSettings.ArchiveSchemaName` (see
-`IPartRepository.ArchivePartsToDateAsync`). Either way the in-memory partition cache is **not**
-invalidated by a manual call, so the change becomes visible only after
-`PartCacheSettings.CacheTtl` - prefer the scheduled job when the same process must see it
-immediately.
+`CleanAsync` follows `PartitionCleanupSettings.CleanupMode`: `Drop` deletes the partitions,
+`Archive` detaches them and moves them into `PartitionCleanupSettings.ArchiveSchemaName` (see
+`IPartRepository.ArchivePartsToDateAsync`). Manual and scheduled maintenance invalidate the local cache even after partial changes. Other processes can retain old entries for up to `CacheTtl`.
 
 ## Internal Components
 
 | Component | File | Role |
 |---|---|---|
-| `PartitionManager` | `PartitionManager.cs` | Orchestrates cache + migration for `IPartitionManager` |
+| `PartitionManager` | `PartitionManager.cs` | Orchestrates cache, cleanup and migration for `IPartitionManager` |
 | `PartCache` | `Cache/PartCache.cs` | In-memory cache of partition metadata per table |
 | `PartMigrationService` | `Migration/PartMigrationService.cs` | Scheduled migration executor with dedup guard |
 | `PartCleanupService` | `Cleaning/PartCleanupService.cs` | Drops old partitions based on retention settings |

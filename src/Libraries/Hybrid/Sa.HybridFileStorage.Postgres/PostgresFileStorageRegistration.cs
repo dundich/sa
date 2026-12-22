@@ -13,7 +13,7 @@ internal sealed class PostgresFileStorageRegistration(
     string key,
     string moduleKey,
     string optionsName,
-    IPartConfiguration configuration)
+    IPartitionBuilder configuration)
 {
     /// <summary>The registration key the storage and its keyed services are registered under.</summary>
     public string Key { get; } = key ?? throw new ArgumentNullException(nameof(key));
@@ -30,5 +30,5 @@ internal sealed class PostgresFileStorageRegistration(
     /// <summary>
     /// Gets the partition configuration produced by the registration (its keyed partitional module).
     /// </summary>
-    public IPartConfiguration Configuration { get; } = configuration ?? throw new ArgumentNullException(nameof(configuration));
+    public IPartitionBuilder Configuration { get; } = configuration ?? throw new ArgumentNullException(nameof(configuration));
 }

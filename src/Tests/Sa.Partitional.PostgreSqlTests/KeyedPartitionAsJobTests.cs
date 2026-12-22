@@ -57,7 +57,7 @@ public class KeyedPartitionAsJobTests(KeyedPartitionAsJobTests.Fixture fixture)
         // Wait for the job's effect instead of sleeping for a hard-coded 800 ms: the keyed module's
         // scheduler runs on its own thread and must be observed, not assumed.
         await AwaitHelper.UntilTrueAsync(
-            async () => (await repository.GetPartsFromDate("keyed_customer", StartOfDay(DateTimeOffset.Now), ct)).Count > 0,
+            async () => (await repository.GetPartsFromDateAsync("keyed_customer", StartOfDay(DateTimeOffset.Now), ct)).Count > 0,
             TimeSpan.FromSeconds(30),
             ct);
     }

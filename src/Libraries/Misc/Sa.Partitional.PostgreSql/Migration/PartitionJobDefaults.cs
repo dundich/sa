@@ -3,7 +3,7 @@ namespace Sa.Partitional.PostgreSql.Migration;
 /// <summary>
 /// Constants used by the migration background job (identifier and default name).
 /// </summary>
-public static class MigrationJobConstance
+public static class PartitionJobDefaults
 {
     /// <summary>
     /// The unique <see cref="Guid"/> assigned to the built-in migration background job.

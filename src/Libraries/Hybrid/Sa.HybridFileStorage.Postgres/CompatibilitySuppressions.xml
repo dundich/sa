@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
+<!-- In 0.22 AddSaPostgreSqlFileStorageChained returns the renamed IPartitionBuilder. -->
+<Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.HybridFileStorage.Postgres.Setup.AddSaPostgreSqlFileStorageChained(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.String,System.Action{Sa.HybridFileStorage.Postgres.IPostgresFileStorageBuilder})</Target>
+    <Left>lib/net10.0/Sa.HybridFileStorage.Postgres.dll</Left>
+    <Right>lib/net10.0/Sa.HybridFileStorage.Postgres.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+</Suppressions>

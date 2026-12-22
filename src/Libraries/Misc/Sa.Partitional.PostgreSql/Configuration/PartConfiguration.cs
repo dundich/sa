@@ -9,10 +9,10 @@ using Sa.Partitional.PostgreSql.SqlBuilder;
 
 namespace Sa.Partitional.PostgreSql.Configuration;
 
-internal sealed class PartConfiguration(IServiceCollection services, string? key = null) : IPartConfiguration
+internal sealed class PartConfiguration(IServiceCollection services, string? key = null) : IPartitionBuilder
 {
 
-    public IPartConfiguration AddPartTables(Action<IServiceProvider, ISettingsBuilder> configure)
+    public IPartitionBuilder AddPartTables(Action<IServiceProvider, IPartitionSettingsBuilder> configure)
     {
         services
             .AddSettings(key, configure)
@@ -22,7 +22,7 @@ internal sealed class PartConfiguration(IServiceCollection services, string? key
         return this;
     }
 
-    public IPartConfiguration AddDataSource(Action<IDataSourceBuilder>? configure = null)
+    public IPartitionBuilder AddDataSource(Action<IDataSourceBuilder>? configure = null)
     {
         if (key is null)
         {
@@ -32,29 +32,28 @@ internal sealed class PartConfiguration(IServiceCollection services, string? key
         {
             // A configuring call: this module pins its own named data source under the module key.
             // Without it the module falls back to the shared default data source (PgDataSourceResolver),
-            // so several keyed modules can partition tables inside the same database. The keyed
-            // chain of AddSaPartitional does not call this method by itself.
+            // so several keyed modules can partition tables inside the same database.
             services.AddSaPostgreSqlDataSource(key, configure);
         }
 
-        // inner (idempotent: the keyed AddSaPartitional chain already registered it)
+        // The repository resolves the shared source when a named module does not pin one.
         services.AddPartRepository(key);
         return this;
     }
 
-    public IPartConfiguration AddPartCache(Action<IPartSettingsBuilder<PartCacheSettings>>? configure = null)
+    public IPartitionBuilder AddPartCache(Action<IPartSettingsBuilder<PartitionCacheSettings>>? configure = null)
     {
         services.AddPartCache(key, configure);
         return this;
     }
 
-    public IPartConfiguration AddPartMigrationSchedule(Action<IPartSettingsBuilder<MigrationScheduleSettings>>? configure = null)
+    public IPartitionBuilder AddPartMigrationSchedule(Action<IPartSettingsBuilder<PartitionMigrationSettings>>? configure = null)
     {
         services.AddMigration(key, configure);
         return this;
     }
 
-    public IPartConfiguration AddPartCleanupSchedule(Action<IPartSettingsBuilder<PartCleanupScheduleSettings>>? configure = null)
+    public IPartitionBuilder AddPartCleanupSchedule(Action<IPartSettingsBuilder<PartitionCleanupSettings>>? configure = null)
     {
         services.AddPartCleaning(key, configure);
         return this;

@@ -63,7 +63,7 @@ public static class PgOutboxMigrationSettingsExtensions
     /// Configures migration for testing purposes: the job stays disabled, so nothing runs on its own.
     /// </summary>
     /// <remarks>
-    /// The values still have to be <i>valid</i>: <c>MigrationScheduleSettings.Validate()</c> runs at
+    /// The values still have to be <i>valid</i>: <c>PartitionMigrationSettings.Validate()</c> runs at
     /// host start for every named instance regardless of <see cref="PgOutboxMigrationSettings.AsBackgroundJob"/>,
     /// and it rejects <c>ForwardDays = 0</c> (an empty date window creates no partition at all) and a
     /// non-positive <c>ExecutionInterval</c>. This used to set both to zero and therefore failed

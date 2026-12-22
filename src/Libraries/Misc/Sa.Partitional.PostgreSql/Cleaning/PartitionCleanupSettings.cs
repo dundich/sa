@@ -12,7 +12,7 @@ namespace Sa.Partitional.PostgreSql;
 /// module): section binding → code delegates → validation. Mutable POCO with scalar values only, so
 /// it binds straight from <c>appsettings.json</c> and stays Native AOT friendly.
 /// </remarks>
-public sealed class PartCleanupScheduleSettings
+public sealed class PartitionCleanupSettings
 {
     /// <summary>
     /// Gets or sets a value indicating whether the cleanup should be executed as a background job.
@@ -110,7 +110,7 @@ public sealed class PartCleanupScheduleSettings
         if (DropPartsAfterRetention < TimeSpan.Zero)
         {
             throw new ValidationException(
-                $"PartCleanupScheduleSettings:DropPartsAfterRetention must not be negative, but was '{DropPartsAfterRetention}'.");
+                $"PartitionCleanupSettings:DropPartsAfterRetention must not be negative, but was '{DropPartsAfterRetention}'.");
         }
 
         if (CleanupMode == PartCleanupMode.Archive)
@@ -118,7 +118,7 @@ public sealed class PartCleanupScheduleSettings
             if (string.IsNullOrWhiteSpace(ArchiveSchemaName))
             {
                 throw new ValidationException(
-                    $"PartCleanupScheduleSettings:ArchiveSchemaName must not be blank when CleanupMode is '{nameof(PartCleanupMode.Archive)}'.");
+                    $"PartitionCleanupSettings:ArchiveSchemaName must not be blank when CleanupMode is '{nameof(PartCleanupMode.Archive)}'.");
             }
 
             // The archive schema becomes an identifier in `ALTER TABLE … SET SCHEMA`, and PostgreSQL
@@ -127,7 +127,7 @@ public sealed class PartCleanupScheduleSettings
             if (System.Text.Encoding.UTF8.GetByteCount(ArchiveSchemaName) > 63)
             {
                 throw new ValidationException(
-                    "PartCleanupScheduleSettings:ArchiveSchemaName must not exceed PostgreSQL's 63-byte "
+                    "PartitionCleanupSettings:ArchiveSchemaName must not exceed PostgreSQL's 63-byte "
                     + $"identifier limit, but '{ArchiveSchemaName}' is "
                     + $"{System.Text.Encoding.UTF8.GetByteCount(ArchiveSchemaName)} bytes.");
             }
@@ -136,13 +136,13 @@ public sealed class PartCleanupScheduleSettings
         if (ExecutionInterval <= TimeSpan.Zero)
         {
             throw new ValidationException(
-                $"PartCleanupScheduleSettings:ExecutionInterval must be positive, but was '{ExecutionInterval}'.");
+                $"PartitionCleanupSettings:ExecutionInterval must be positive, but was '{ExecutionInterval}'.");
         }
 
         if (InitialDelay < TimeSpan.Zero)
         {
             throw new ValidationException(
-                $"PartCleanupScheduleSettings:InitialDelay must not be negative, but was '{InitialDelay}'.");
+                $"PartitionCleanupSettings:InitialDelay must not be negative, but was '{InitialDelay}'.");
         }
     }
 }

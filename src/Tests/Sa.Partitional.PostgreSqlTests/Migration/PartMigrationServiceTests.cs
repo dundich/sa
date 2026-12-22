@@ -36,10 +36,10 @@ public class PartMigrationServiceTests
         public Task<int> CreatePartAsync(string tableName, DateTimeOffset date, StrOrNum[] partValues, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<List<PartByRangeInfo>> GetPartsFromDate(string tableName, DateTimeOffset fromDate, CancellationToken cancellationToken = default)
+        public Task<List<PartByRangeInfo>> GetPartsFromDateAsync(string tableName, DateTimeOffset fromDate, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<List<PartByRangeInfo>> GetPartsToDate(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
+        public Task<List<PartByRangeInfo>> GetPartsToDateAsync(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         public Task<int> DropPartsToDateAsync(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
@@ -63,7 +63,7 @@ public class PartMigrationServiceTests
         => new(
             repository,
             TimeProvider.System,
-            new MigrationScheduleSettings
+            new PartitionMigrationSettings
             {
                 ForwardDays = 1,
                 RunTimeout = runTimeout ?? TimeSpan.FromSeconds(10),
@@ -77,13 +77,13 @@ public class PartMigrationServiceTests
         FakeRepository repository = new();
         using PartMigrationService service = Create(repository);
 
-        int result = await service.MigrateAsync(TestContext.Current.CancellationToken);
+        PartitionMigrationResult result = await service.MigrateAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, result);
+        Assert.Equal(new PartitionMigrationResult(PartitionMigrationStatus.Completed, 1), result);
         Assert.True(service.OnMigrated.IsCancellationRequested);
 
         // Already migrated, so waiting is a no-op.
-        IMigrationService sut = service;
+        IPartitionMigrationService sut = service;
         Assert.True(await sut.WaitMigrationAsync(TimeSpan.Zero, TestContext.Current.CancellationToken));
     }
 
@@ -101,24 +101,24 @@ public class PartMigrationServiceTests
     }
 
     [Fact]
-    public async Task Migrate_IsNotInterruptedByTheCallersToken_OnceTheLockIsTaken()
+    public async Task Migrate_PropagatesCallerCancellationDuringWindowMigration()
     {
-        FakeRepository repository = new();
+        FakeRepository repository = new()
+        {
+            OnMigrate = async ct => { await Task.Delay(Timeout.InfiniteTimeSpan, ct); return 1; }
+        };
         using PartMigrationService service = Create(repository);
         using CancellationTokenSource callerCts = new();
-
-        Task<int> run = service.MigrateAsync(callerCts.Token);
-
-        // Wait until the run is really under way, then cancel the caller: the DDL is idempotent,
-        // so a started run has to reach the end instead of dying half-way.
+        var run = service.MigrateAsync(callerCts.Token);
         await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         await callerCts.CancelAsync();
-
-        Assert.Equal(1, await run);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        Assert.Equal(callerCts.Token, error.CancellationToken);
+        Assert.False(service.OnMigrated.IsCancellationRequested);
     }
 
     [Fact]
-    public async Task Migrate_ReturnsMinusOne_WhenTheOwnDeadlineElapses()
+    public async Task Migrate_ReturnsTimedOut_WhenTheOwnDeadlineElapses()
     {
         FakeRepository repository = new()
         {
@@ -131,7 +131,7 @@ public class PartMigrationServiceTests
 
         using PartMigrationService service = Create(repository, runTimeout: TimeSpan.FromMilliseconds(200));
 
-        Assert.Equal(-1, await service.MigrateAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(PartitionMigrationStatus.TimedOut, (await service.MigrateAsync(TestContext.Current.CancellationToken)).Status);
         Assert.False(service.OnMigrated.IsCancellationRequested);
     }
 
@@ -151,15 +151,15 @@ public class PartMigrationServiceTests
 
         using PartMigrationService service = Create(repository);
 
-        Task<int> first = service.MigrateAsync(TestContext.Current.CancellationToken);
+        Task<PartitionMigrationResult> first = service.MigrateAsync(TestContext.Current.CancellationToken);
         await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // The second tick is skipped, not queued behind the first one.
-        Assert.Equal(-1, await service.MigrateAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(PartitionMigrationStatus.Busy, (await service.MigrateAsync(TestContext.Current.CancellationToken)).Status);
 
         gate.SetResult();
 
-        Assert.Equal(1, await first);
+        Assert.Equal(1, (await first).ExecutedBatches);
     }
 
     [Fact]
@@ -178,15 +178,27 @@ public class PartMigrationServiceTests
 
         using PartMigrationService service = Create(repository);
 
-        Task<int> manual = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
+        Task<PartitionMigrationResult> manual = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
         await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // The manual overload used to bypass the lock entirely and run beside the background job.
-        Assert.Equal(-1, await service.MigrateAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(PartitionMigrationStatus.Busy, (await service.MigrateAsync(TestContext.Current.CancellationToken)).Status);
 
         gate.SetResult();
 
-        Assert.Equal(1, await manual);
+        Assert.Equal(1, (await manual).ExecutedBatches);
+    }
+
+    [Fact]
+    public async Task WaitMigration_PropagatesCallerCancellation()
+    {
+        using PartMigrationService service = Create(new FakeRepository());
+        IPartitionMigrationService sut = service;
+        using var caller = new CancellationTokenSource();
+        var wait = sut.WaitMigrationAsync(Timeout.InfiniteTimeSpan, caller.Token);
+        await caller.CancelAsync();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
+        Assert.Equal(caller.Token, error.CancellationToken);
     }
 
     [Fact]
@@ -195,7 +207,7 @@ public class PartMigrationServiceTests
         FakeRepository repository = new();
         using PartMigrationService service = Create(repository);
 
-        IMigrationService sut = service;
+        IPartitionMigrationService sut = service;
 
         bool completed = await sut.WaitMigrationAsync(
             TimeSpan.FromMilliseconds(100),
@@ -210,7 +222,7 @@ public class PartMigrationServiceTests
         FakeRepository repository = new();
         using PartMigrationService service = Create(repository);
 
-        IMigrationService sut = service;
+        IPartitionMigrationService sut = service;
 
         Task<bool> waiting = sut.WaitMigrationAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
@@ -271,13 +283,13 @@ public class PartMigrationServiceTests
         // The manual overload runs on a *linked* token, so the exception Npgsql raises carries that
         // linked token rather than the deadline's - comparing tokens reported the elapsed deadline
         // as "not the deadline", hiding the real cause in the log.
-        Assert.Equal(-1, await service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken));
+        Assert.Equal(PartitionMigrationStatus.TimedOut, (await service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken)).Status);
 
         Assert.Contains(logger.Messages, m => m.Contains("DeadlineElapsed: True", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Migrate_WhenTheCallerCancels_LogsTheDeadlineAsNotElapsed()
+    public async Task Migrate_WhenTheCallerCancels_PropagatesTheCallerToken()
     {
         FakeRepository repository = new()
         {
@@ -292,10 +304,9 @@ public class PartMigrationServiceTests
         using PartMigrationService service = Create(repository, logger: logger);
         using CancellationTokenSource callerCts = new(TimeSpan.FromMilliseconds(200));
 
-        Assert.Equal(-1, await service.MigrateAsync([DateTimeOffset.UnixEpoch], callerCts.Token));
-
-        // The opposite direction: the run gave up on the caller's request, not on its own deadline.
-        Assert.Contains(logger.Messages, m => m.Contains("DeadlineElapsed: False", StringComparison.Ordinal));
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.MigrateAsync([DateTimeOffset.UnixEpoch], callerCts.Token));
+        Assert.Equal(callerCts.Token, error.CancellationToken);
     }
 
     [Fact]
@@ -314,7 +325,7 @@ public class PartMigrationServiceTests
 
         PartMigrationService service = Create(repository);
 
-        Task<int> run = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
+        Task<PartitionMigrationResult> run = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
         await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // The host disposes the service on its way out while a run still holds the lock - the normal
@@ -325,7 +336,7 @@ public class PartMigrationServiceTests
 
         // Signalling the completion and releasing the lock must not turn a run that actually finished
         // into a reported failure.
-        Assert.Equal(1, await run);
+        Assert.Equal(1, (await run).ExecutedBatches);
     }
 
     [Fact]
@@ -344,20 +355,20 @@ public class PartMigrationServiceTests
 
         PartMigrationService service = Create(repository);
 
-        Task<int> first = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
+        Task<PartitionMigrationResult> first = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
         await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // A second explicit call queues on the migration lock (WaitAsync registers the waiter before
         // returning, so it is queued by the time Dispose runs below).
-        Task<int> second = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
+        Task<PartitionMigrationResult> second = service.MigrateAsync([DateTimeOffset.UnixEpoch], TestContext.Current.CancellationToken);
 
         // Disposing the semaphore used to fail this queued caller with ObjectDisposedException.
         service.Dispose();
 
         gate.SetResult();
 
-        Assert.Equal(1, await first);
-        Assert.Equal(1, await second);
+        Assert.Equal(1, (await first).ExecutedBatches);
+        Assert.Equal(1, (await second).ExecutedBatches);
     }
 
     [Fact]
@@ -365,7 +376,7 @@ public class PartMigrationServiceTests
     {
         FakeRepository repository = new();
         PartMigrationService service = Create(repository);
-        IMigrationService sut = service;
+        IPartitionMigrationService sut = service;
 
         service.Dispose();
 

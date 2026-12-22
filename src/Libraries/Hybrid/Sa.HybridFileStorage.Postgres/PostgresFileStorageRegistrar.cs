@@ -30,7 +30,7 @@ internal static class PostgresFileStorageRegistrar
     /// Performs the shared registration logic for all <c>AddSaPostgreSqlFileStorage</c>
     /// overloads.
     /// </summary>
-    public static IPartConfiguration Register(
+    public static IPartitionBuilder Register(
         IServiceCollection services,
         string key,
         Action<IPostgresFileStorageBuilder>? configure,
@@ -71,7 +71,7 @@ internal static class PostgresFileStorageRegistrar
         Func<IServiceProvider, PostgresFileStorageOptions> readOptions =
             PostgresFileStorageOptionsPipeline.Register(services, optionsName, builder, instance);
 
-        IPartConfiguration partConfig = PostgresFileStorageModuleRegistration.Register(
+        IPartitionBuilder partConfig = PostgresFileStorageModuleRegistration.Register(
             services,
             key,
             moduleKey,

@@ -2,7 +2,7 @@
 namespace Sa.Partitional.PostgreSql;
 
 /// <summary>
-/// Immutable snapshot of all schemas and tables produced by <see cref="ISettingsBuilder.Build"/>.
+/// Immutable snapshot of all schemas and tables produced by <see cref="IPartitionSettingsBuilder.Build"/>.
 /// </summary>
 public interface ITableSettingsStorage
 {

@@ -52,8 +52,8 @@
 | Настройки | Потребитель | Эффект |
 |---|---|---|
 | `PgOutboxTableSettings` | `SqlOutboxBuilder` (все SQL-шаблоны) и `Partitional/Setup.cs` | Имена схемы / таблиц / колонок подставляются во все SQL-выражения; создание таблиц использует `PartByList` (tenant + part / consumer group), `TimestampAs` и `WithFillFactor` из этих настроек |
-| `PgOutboxMigrationSettings` | `AddPartMigrationSchedule` → migration job из `Sa.Partitional.PostgreSql` | Job `StartImmediate()` + `EveryTime(ExecutionInterval)`; за один прогон гарантирует существование дневных партиций на сегодня .. сегодня + `ForwardDays − 1`; `AsBackgroundJob = false` → job `Disabled()` (остаётся резолвимым через `IMigrationService` для ручного запуска) |
-| `PgOutboxCleanupSettings` | `AddPartCleanupSchedule` → cleanup job из `Sa.Partitional.PostgreSql` | Job выполняется `EveryTime(ExecutionInterval)`; за один прогон дропает партиции старше `now − DropPartsAfterRetention` по всем таблицам outbox; `AsBackgroundJob = false` → job `Disabled()` (остаётся резолвимым через `IPartCleanupService`) |
+| `PgOutboxMigrationSettings` | `AddPartMigrationSchedule` → migration job из `Sa.Partitional.PostgreSql` | Job `StartImmediate()` + `EveryTime(ExecutionInterval)`; за один прогон гарантирует существование дневных партиций на сегодня .. сегодня + `ForwardDays − 1`; `AsBackgroundJob = false` → job `Disabled()` (остаётся резолвимым через `IPartitionMigrationService` для ручного запуска) |
+| `PgOutboxCleanupSettings` | `AddPartCleanupSchedule` → cleanup job из `Sa.Partitional.PostgreSql` | Job выполняется `EveryTime(ExecutionInterval)`; за один прогон дропает партиции старше `now − DropPartsAfterRetention` по всем таблицам outbox; `AsBackgroundJob = false` → job `Disabled()` (остаётся резолвимым через `IPartitionCleanupService`) |
 | `PgOutboxConsumeSettings` | `OutboxTaskLoader` | Нижняя граница сохранённого offset по группе консьюмеров — см. секцию `PgOutboxConsumeSettings` |
 
 ---
@@ -346,7 +346,7 @@ settings.TableSettings.Message.Fields =
 
 | Свойство | Тип | По умолчанию | Описание |
 |---|---|---|---|
-| `AsBackgroundJob` | `bool` | `true` | `true` — job миграции расписан: стартует сразу при запуске host'а, затем повторяется каждые `ExecutionInterval`. `false` — job зарегистрирован, но `Disabled()`; `IMigrationService` по-прежнему резолвится, так что миграцию можно запустить вручную (например, `WaitMigrationAsync(...)`) |
+| `AsBackgroundJob` | `bool` | `true` | `true` — job миграции расписан: стартует сразу при запуске host'а, затем повторяется каждые `ExecutionInterval`. `false` — job зарегистрирован, но `Disabled()`; `IPartitionMigrationService` по-прежнему резолвится, так что миграцию можно запустить вручную (например, `WaitMigrationAsync(...)`) |
 | `ForwardDays` | `int` | `2` | Насколько вперёд двигается миграция: за один прогон гарантируется существование партиций на сегодня .. сегодня + `ForwardDays − 1` (т.е. `ForwardDays = 2` → сегодня и завтра). Это и «подтягивает» партиционирование вперёд по времени без ручного DDL |
 | `ExecutionInterval` | `TimeSpan` | `6 ч` + случайные 1–58 мин | Интервал повтора job-а миграции. Значение по умолчанию — не фиксированные 6 часов: `6 ч + Random.Shared.Next(1, 59) минут` (рандом генерируется при создании объекта настроек). Jitter рассинхронизирует несколько реплик/инстансов, чтобы они не пытались мигрировать в один и тот же момент |
 
@@ -379,7 +379,7 @@ settings.MigrationSettings.ForwardDays = 3;
 
 | Свойство | Тип | По умолчанию | Описание |
 |---|---|---|---|
-| `AsBackgroundJob` | `bool` | `true` | `true` — cleanup job работает по расписанию. `false` — job `Disabled()`; `IPartCleanupService` по-прежнему резолвится для ручного запуска |
+| `AsBackgroundJob` | `bool` | `true` | `true` — cleanup job работает по расписанию. `false` — job `Disabled()`; `IPartitionCleanupService` по-прежнему резолвится для ручного запуска |
 | `DropPartsAfterRetention` | `TimeSpan` | `30 дней` | Окно retention: за один прогон дропаются партиции, чей timestamp-партиционирования старше `now − DropPartsAfterRetention`. Например, с дефолтом вчерашние партиции дропаются, когда им исполнится более 30 дней |
 | `ExecutionInterval` | `TimeSpan` | `4 ч` | Интервал повтора cleanup job (свойство по умолчанию — ровно 4 часа, без jitter; jitter добавляет только `UseProductionSettings()`) |
 
@@ -730,8 +730,8 @@ services.AddSaOutboxUsingPostgreSql(cfg => cfg
     .WithOutboxSettings((_, settings) =>
     {
         settings.MigrationSettings.AsBackgroundJob = false;  // job будет Disabled()
-        // IMigrationService по-прежнему резолвится — миграцию можно запускать вручную:
-        // var migration = host.Services.GetRequiredKeyedService<IMigrationService>(OutboxScope.DefaultKey);
+        // IPartitionMigrationService по-прежнему резолвится — миграцию можно запускать вручную:
+        // var migration = host.Services.GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
         // await migration.WaitMigrationAsync(TimeSpan.FromSeconds(30), ct);
     })
 );

@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 namespace Sa.Partitional.PostgreSql.Cache;
 
 /// <summary>
-/// Validates <see cref="PartCacheSettings"/> for the options pipeline. Registered once by type, so
+/// Validates <see cref="PartitionCacheSettings"/> for the options pipeline. Registered once by type, so
 /// it runs for every named instance (the default module and every keyed module).
 /// </summary>
 /// <remarks>
@@ -13,9 +13,9 @@ namespace Sa.Partitional.PostgreSql.Cache;
 /// <see cref="OptionsValidationException"/> at host start — and the same check also runs when the
 /// options are first read.
 /// </remarks>
-internal sealed class PartCacheSettingsValidator : IValidateOptions<PartCacheSettings>
+internal sealed class PartCacheSettingsValidator : IValidateOptions<PartitionCacheSettings>
 {
-    public ValidateOptionsResult Validate(string? name, PartCacheSettings options)
+    public ValidateOptionsResult Validate(string? name, PartitionCacheSettings options)
     {
         if (options is null)
         {

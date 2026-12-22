@@ -209,23 +209,22 @@ non-blank `MigrationJobName` when it is set.
 `FromConfiguration` requires an `IConfiguration` in DI (any host provides it); a missing section
 simply leaves the class defaults and the code settings in place.
 
-### Migration Schedule (`MigrationScheduleSettings`)
+### Migration Schedule (`PartitionMigrationSettings`)
 
 | Property | Default | Description |
 |---|---|---|
 | `ForwardDays` | `2` | How many calendar days to pre-create on each run, starting with today (1..3660) |
 | `AsBackgroundJob` | `false` | Run as a hosted background service |
 | `ExecutionInterval` | `4h + jitter` | Interval between runs (adds 0–59 min random jitter) |
-| `WaitMigrationTimeout` | `3s` | Max wait for the migration lock; a tick that misses it is skipped and returns `-1` |
+| `WaitMigrationTimeout` | `3s` | Max wait for the migration lock; a tick that misses it is skipped and returns `Busy` |
 | `RunTimeout` | `10s` | Deadline of a single run, counted from the moment it took the lock |
 | `MigrationJobName` | `"Migration job"` | Display name in the job scheduler |
 
-One run at a time, and `-1` means "not completed" — deadline elapsed or cancelled, not "a negative number of
-partitions". A started background run is bounded by `RunTimeout` and is not interrupted by the caller's token:
-the generated DDL is idempotent, so finishing is cheaper than restarting. `MigrateAsync(dates)` is an explicit
-request, so it waits for the lock as long as it takes and does honour the caller's token.
+A window migration returns `Busy` when the lock wait expires. Explicit dates wait for the lock until cancellation.
+`Completed` reports the number of idempotent DDL batches in `ExecutedBatches`. On `TimedOut` some batches may already have committed.
+Caller cancellation throws `OperationCanceledException` during both waiting and execution.
 
-### Cleanup Schedule (`PartCleanupScheduleSettings`)
+### Cleanup Schedule (`PartitionCleanupSettings`)
 
 | Property | Default | Description |
 |---|---|---|
@@ -238,7 +237,7 @@ request, so it waits for the lock as long as it takes and does honour the caller
 | `ExecutionInterval` | `4h + jitter` | Interval between cleanup runs |
 | `InitialDelay` | `1 min` | Delay before first execution |
 
-### Cache Settings (`PartCacheSettings`)
+### Cache Settings (`PartitionCacheSettings`)
 
 | Property | Default | Description |
 |---|---|---|
@@ -249,8 +248,7 @@ The cache avoids repeated catalog queries — the metadata comes from the cache 
 readers share a single load, a failing load is evicted so the next call re-queries instead of replaying the
 failure, and the cache is invalidated automatically when a partition is created at runtime via `EnsurePartsAsync`.
 
-The background jobs drop the whole snapshot after every run. A manual `IMigrationService.MigrateAsync(dates)` or
-`IPartCleanupService.CleanAsync(...)` call does **not** — the process keeps the old view for up to `CacheTtl`.
+Manual and scheduled maintenance invalidate the local cache even after partial changes. Other processes can retain old entries for up to `CacheTtl`.
 
 ---
 
@@ -626,12 +624,11 @@ builder.Services.AddSaPartitional("audit", (sp, builder) =>
 
 ```csharp
 var outbox      = sp.GetRequiredKeyedService<IPartitionManager>("outbox");
-var audit       = sp.GetRequiredKeyedService<IMigrationService>("audit");
+var audit       = sp.GetRequiredKeyedService<IPartitionMigrationService>("audit");
 var outboxSched = sp.GetRequiredKeyedService<IScheduler>("outbox");
 ```
 
-- Repeated calls with the **same key** merge tables and settings but keep a single migration and a
-  single cleanup job per module.
+- Use `ConfigureSaPartitional(key, ...)` to extend a registered module. Duplicate registrations throw.
 - The key must be non-empty and not `"default"` (`Sa.Schedule.Setup.DefaultName`).
 - **Data source:** a module resolves a **named** data source registered under its key
   (`.AddDataSource(...)` on the chain, or `services.AddSaPostgreSqlDataSource(key, ...)`), and

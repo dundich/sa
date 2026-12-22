@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 namespace Sa.Partitional.PostgreSql.Cleaning;
 
 /// <summary>
-/// Validates <see cref="PartCleanupScheduleSettings"/> for the options pipeline. Registered once by
+/// Validates <see cref="PartitionCleanupSettings"/> for the options pipeline. Registered once by
 /// type, so it runs for every named instance (the default module and every keyed module).
 /// </summary>
 /// <remarks>
@@ -13,9 +13,9 @@ namespace Sa.Partitional.PostgreSql.Cleaning;
 /// <see cref="OptionsValidationException"/> at host start — and the same check also runs when the
 /// options are first read.
 /// </remarks>
-internal sealed class PartCleanupScheduleSettingsValidator : IValidateOptions<PartCleanupScheduleSettings>
+internal sealed class PartCleanupScheduleSettingsValidator : IValidateOptions<PartitionCleanupSettings>
 {
-    public ValidateOptionsResult Validate(string? name, PartCleanupScheduleSettings options)
+    public ValidateOptionsResult Validate(string? name, PartitionCleanupSettings options)
     {
         if (options is null)
         {

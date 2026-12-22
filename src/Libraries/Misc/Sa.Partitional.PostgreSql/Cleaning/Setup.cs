@@ -16,7 +16,7 @@ internal static class Setup
     public static IServiceCollection AddPartCleaning(
         this IServiceCollection services,
         string? key = null,
-        Action<IPartSettingsBuilder<PartCleanupScheduleSettings>>? configure = null)
+        Action<IPartSettingsBuilder<PartitionCleanupSettings>>? configure = null)
     {
         string name = PartOptions.Name(key);
 
@@ -25,21 +25,21 @@ internal static class Setup
         PartOptions.Configure(services, name, BindFromConfiguration, configure);
 
         services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IValidateOptions<PartCleanupScheduleSettings>, PartCleanupScheduleSettingsValidator>());
+            ServiceDescriptor.Singleton<IValidateOptions<PartitionCleanupSettings>, PartCleanupScheduleSettingsValidator>());
 
         if (key is null)
         {
-            services.TryAddSingleton(sp => sp.GetRequiredService<IOptions<PartCleanupScheduleSettings>>().Value);
-            services.TryAddSingleton<IPartCleanupService, PartCleanupService>();
+            services.TryAddSingleton(sp => sp.GetRequiredService<IOptions<PartitionCleanupSettings>>().Value);
+            services.TryAddSingleton<IPartitionCleanupService, PartCleanupService>();
         }
         else
         {
             services.TryAddKeyedSingleton(key, (sp, _) =>
-                sp.GetRequiredService<IOptionsMonitor<PartCleanupScheduleSettings>>().Get(key));
+                sp.GetRequiredService<IOptionsMonitor<PartitionCleanupSettings>>().Get(key));
 
-            services.TryAddKeyedSingleton<IPartCleanupService>(key, (sp, _) => new PartCleanupService(
+            services.TryAddKeyedSingleton<IPartitionCleanupService>(key, (sp, _) => new PartCleanupService(
                 sp.GetRequiredKeyedService<IPartRepository>(key),
-                sp.GetRequiredKeyedService<PartCleanupScheduleSettings>(key),
+                sp.GetRequiredKeyedService<PartitionCleanupSettings>(key),
                 sp.GetRequiredKeyedService<ISqlBuilder>(key),
                 sp.GetRequiredService<ILogger<PartCleanupService>>(),
                 sp.GetService<TimeProvider>()));
@@ -51,12 +51,12 @@ internal static class Setup
     }
 
     /// <summary>
-    /// Concrete binder for <see cref="PartCleanupScheduleSettings"/>, called by the module's
+    /// Concrete binder for <see cref="PartitionCleanupSettings"/>, called by the module's
     /// configurator. The call site names the settings type, which is what lets the configuration
     /// source generator bake the binding logic under Native AOT.
     /// </summary>
     private static void BindFromConfiguration(
-        PartCleanupScheduleSettings options, IConfiguration configuration, string sectionPath)
+        PartitionCleanupSettings options, IConfiguration configuration, string sectionPath)
         => configuration.GetSection(sectionPath).Bind(options);
 
     private static void RegisterScheduleJob(IServiceCollection services, string? key)
@@ -69,7 +69,7 @@ internal static class Setup
                 {
                     builder.WithName("Cleanup job");
 
-                    var settings = sp.GetRequiredService<PartCleanupScheduleSettings>();
+                    var settings = sp.GetRequiredService<PartitionCleanupSettings>();
 
                     builder
                         .WithInitialDelay(settings.InitialDelay)
@@ -106,7 +106,7 @@ internal static class Setup
         if (already) return;
 
         services.AddKeyedScoped(jobId, (sp, _) => new PartCleanupJob(
-            sp.GetRequiredKeyedService<IPartCleanupService>(key),
+            sp.GetRequiredKeyedService<IPartitionCleanupService>(key),
             sp.GetRequiredKeyedService<IPartCache>(key)));
 
         services.AddSaSchedule(key, b => b
@@ -115,7 +115,7 @@ internal static class Setup
             {
                 builder.WithName(JobKeys.CleanupJobName(key));
 
-                var settings = sp.GetRequiredKeyedService<PartCleanupScheduleSettings>(key);
+                var settings = sp.GetRequiredKeyedService<PartitionCleanupSettings>(key);
 
                 builder
                     .WithInitialDelay(settings.InitialDelay)
@@ -137,7 +137,7 @@ internal static class Setup
 
 /// <summary>
 /// Per-key sentinel guarding the cleanup job registration of a keyed module: a repeated
-/// <c>AddSaPartitional(key, ...)</c> call must merge settings but not duplicate the job.
+/// <c>ConfigureSaPartitional(key, ...)</c> call must merge settings but not duplicate the job.
 /// </summary>
 internal sealed class PartCleanupScheduleMarker
 {

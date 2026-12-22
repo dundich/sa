@@ -10,6 +10,30 @@ Declarative PostgreSQL table partitioning library for .NET 10 — supports **ran
 dotnet add package Sa.Partitional.PostgreSql
 ```
 
+## Module registration in 0.22
+
+Call `AddSaPartitional` once per key, including the default module. Use `ConfigureSaPartitional` to extend it. Duplicate registration and configuring a missing module throw `InvalidOperationException`.
+
+```csharp
+services.AddSaPartitional("sales", pg => pg
+    .WithConnectionString(connectionString)
+    .WithCache(c => c.MaxEnsuredEntries = 4096)
+    .WithMigration(m => { m.AsBackgroundJob = true; m.ForwardDays = 3; })
+    .WithCleanup(c =>
+    {
+        c.AsBackgroundJob = true;
+        c.DropPartsAfterRetention = TimeSpan.FromDays(30);
+        c.CleanupMode = PartCleanupMode.Archive;
+        c.ArchiveSchemaName = "archive";
+    })
+    .WithTables((_, tables) => tables.AddSchema(schema =>
+        schema.AddTable("orders", "id bigint NOT NULL").PartByRange(PgPartBy.Day))));
+
+services.ConfigureSaPartitional("sales", pg => pg.WithCache(c => c.CacheTtl = TimeSpan.FromMinutes(5)));
+```
+
+Named modules look up keyed `IPgDataSource` and `NpgsqlDataSource` first, then shared sources in the same order. Factory errors propagate to the caller.
+
 ---
 
 ## Contents
@@ -32,9 +56,9 @@ dotnet add package Sa.Partitional.PostgreSql
   - [Adopting an existing plain table](#adopting-an-existing-plain-table)
 - [Configuration — the Options Pipeline](#configuration--the-options-pipeline)
 - [Settings in Code — Full Reference](#settings-in-code--full-reference)
-  - [PartCacheSettings — Partition Metadata Cache](#partcachesettings--partition-metadata-cache)
-  - [MigrationScheduleSettings — Auto-Migration (Pre-Creation)](#migrationschedulesettings--auto-migration-pre-creation)
-  - [PartCleanupScheduleSettings — Auto-Cleanup](#partcleanupschedulesettings--auto-cleanup)
+  - [PartitionCacheSettings — Partition Metadata Cache](#partcachesettings--partition-metadata-cache)
+  - [PartitionMigrationSettings — Auto-Migration (Pre-Creation)](#migrationschedulesettings--auto-migration-pre-creation)
+  - [PartitionCleanupSettings — Auto-Cleanup](#partcleanupschedulesettings--auto-cleanup)
 - [Supported Strategies](#supported-strategies)
   - [Range key types](#range-key-types)
 - [Fluent Builder API](#fluent-builder-api)
@@ -42,8 +66,8 @@ dotnet add package Sa.Partitional.PostgreSql
   - [ITableBuilder — methods in action](#itablebuilder--methods-in-action)
 - [Key Types](#key-types)
   - [IPartitionManager](#ipartitionmanager)
-  - [IMigrationService](#imigrationservice)
-  - [IPartCleanupService](#ipartcleanupservice)
+  - [IPartitionMigrationService](#imigrationservice)
+  - [IPartitionCleanupService](#ipartcleanupservice)
   - [PgPartBy](#pgpartby)
   - [StrOrNum](#strornum)
 - [Naming Conventions](#naming-conventions)
@@ -60,10 +84,10 @@ The library gathers everything needed for partitioning into three setting types,
 
 ### Partition management
 
-- **Auto-migration** — a background job pre-creates future partitions so INSERT does not stall on CREATE. [`MigrationScheduleSettings`](#migration), [`IMigrationService`](#api-migration)
-- **Guard against gaps.** A *gap* is an INSERT into a partition that does not yet exist — either the insert fails, or (with [`WithDefaultPartition()`](#fluent-builder-api)) it lands in the catch-all. Migration creates partitions ahead of time — for several days/months forward (`ForwardDays`) — so traffic never falls into a void. [`MigrationScheduleSettings`](#migration)
-- **Auto-cleanup** — moves old partitions out of circulation: [`Drop`](#cleanup-mode-drop) (delete) or [`Archive`](#cleanup-mode-archive) (move into an archive schema), with an opt-in prune of empty list branches. [`PartCleanupScheduleSettings`](#cleanup), [`IPartCleanupService`](#api-cleanup)
-- **In-memory cache** of partition metadata — a lookup never hits the database. [`PartCacheSettings`](#partcache)
+- **Auto-migration** — a background job pre-creates future partitions so INSERT does not stall on CREATE. [`PartitionMigrationSettings`](#migration), [`IPartitionMigrationService`](#api-migration)
+- **Guard against gaps.** A *gap* is an INSERT into a partition that does not yet exist — either the insert fails, or (with [`WithDefaultPartition()`](#fluent-builder-api)) it lands in the catch-all. Migration creates partitions ahead of time — for several days/months forward (`ForwardDays`) — so traffic never falls into a void. [`PartitionMigrationSettings`](#migration)
+- **Auto-cleanup** — moves old partitions out of circulation: [`Drop`](#cleanup-mode-drop) (delete) or [`Archive`](#cleanup-mode-archive) (move into an archive schema), with an opt-in prune of empty list branches. [`PartitionCleanupSettings`](#cleanup), [`IPartitionCleanupService`](#api-cleanup)
+- **In-memory cache** of partition metadata — a lookup never hits the database. [`PartitionCacheSettings`](#partcache)
 - **Programmatic control** — [`IPartitionManager`](#api-manager): `MigrateAsync`, `EnsurePartsAsync`, manual window control.
 - **Adoption of an existing table** — [`AdoptTable`](#adopting-an-existing-plain-table) converts a plain table with data once and continues managing its partitions.
 
@@ -91,12 +115,12 @@ The library gathers everything needed for partitioning into three setting types,
 ### Settings
 
 - Bind to [`configuration`](#configuration--the-options-pipeline) or [`code`](#settings-in-code--full-reference) through one pipeline (`Microsoft.Extensions.Options`), one named instance per module.
-- All three setting types: [`PartCacheSettings`](#partcache), [`MigrationScheduleSettings`](#migration), [`PartCleanupScheduleSettings`](#cleanup).
+- All three setting types: [`PartitionCacheSettings`](#partcache), [`PartitionMigrationSettings`](#migration), [`PartitionCleanupSettings`](#cleanup).
 
 ### General
 
 - **Everything computes in UTC** — partition names, range boundaries, and cache windows do not depend on the host time zone. [`Behaviour notes`](#behaviour-notes)
-- **Cache consistency, transient-retry, and DDL serialization** are described in [`Behaviour notes`](#behaviour-notes).
+- Manual and scheduled maintenance invalidate the local cache even after partial changes. Other processes can retain old entries for up to `CacheTtl`.
 - Partition name formats — in [`Naming conventions`](#naming-conventions).
 
 ---
@@ -294,8 +318,8 @@ archive/drop overloads) keep working as usual.
 
 ## Configuration — the Options Pipeline
 
-The three scalar settings types — `PartCacheSettings`, `MigrationScheduleSettings`,
-`PartCleanupScheduleSettings` — are served by the standard `Microsoft.Extensions.Options`
+The three scalar settings types — `PartitionCacheSettings`, `PartitionMigrationSettings`,
+`PartitionCleanupSettings` — are served by the standard `Microsoft.Extensions.Options`
 pipeline, one **named instance per module** (the module key, or the unnamed instance for the
 keyless module). Each `AddPart*` method takes one callback that collects three kinds of intent:
 
@@ -343,13 +367,14 @@ services.AddSaPartitional("outbox", ...)
 
 Below is every property of all three settings types, with comments and defaults.
 
-### <a name="partcache"></a>PartCacheSettings — Partition Metadata Cache
+### <a name="partcache"></a>PartitionCacheSettings — Partition Metadata Cache
 
 In-memory cache so reads do not hit the cache table on every check.
 
 | Property | Default | Description |
 |----------|---------|-------------|
 | [`CachedFromDate`](#partcache) | `1 day` | Look-back window of a reload: partitions whose range starts before `now − CachedFromDate` are dropped from the snapshot. Sufficient to still capture the partition currently being written to. |
+| `MaxEnsuredEntries` | `4096` | Maximum ensured keys per module. Oldest keys are evicted first. |
 | [`CacheTtl`](#partcache) | `5 min` | How long a loaded snapshot stays usable. The deadline is checked on the read path, so the cache owns no timer. |
 
 ```csharp
@@ -360,17 +385,17 @@ In-memory cache so reads do not hit the cache table on every check.
 }))
 ```
 
-### <a name="migration"></a>MigrationScheduleSettings — Auto-Migration (Pre-Creation)
+### <a name="migration"></a>PartitionMigrationSettings — Auto-Migration (Pre-Creation)
 
 Background job that pre-creates future partitions so inserts are not blocked waiting for table creation.
 
 | Property | Default | Description |
 |----------|---------|-------------|
 | [`ForwardDays`](#migration) | `2 days` | How many calendar days to pre-create on each tick, starting with today. Set to `3` to be safe that tomorrow's traffic finds no missing partition. Must be between 1 and 3660 (a typo there would ask for tens of thousands of tables). |
-| [`AsBackgroundJob`](#migration) | `false` | Run as a hosted service (`true`) or only manually via [`IMigrationService`](#api-migration)? |
+| [`AsBackgroundJob`](#migration) | `false` | Run as a hosted service (`true`) or only manually via [`IPartitionMigrationService`](#api-migration)? |
 | [`MigrationJobName`](#migration) | `"Migration job"` | Job name in logs and the scheduler. When multiple modules exist, qualify it: `"Migration job [outbox]"`. |
 | [`ExecutionInterval`](#migration) | `~4h ± jitter` | Interval between migration ticks. Jitter up to 59 minutes prevents thundering-herd when several instances restart simultaneously. |
-| [`WaitMigrationTimeout`](#migration) | `3 sec` | How long to wait for the migration lock. If contended — the tick skips (returns `-1`), the next tick tries again. Does not queue. |
+| [`WaitMigrationTimeout`](#migration) | `3 sec` | How long to wait for the migration lock. If contended — the tick skips (returns `Busy`), the next tick tries again. Does not queue. |
 | [`RunTimeout`](#migration) | `10 sec` | Time budget for a single run, counted from acquiring the lock. Should stay below `HostOptions.ShutdownTimeout` (30 s by default). DDL is idempotent, so an interrupted run is safely finished by the next tick. |
 
 ```csharp
@@ -385,7 +410,7 @@ Background job that pre-creates future partitions so inserts are not blocked wai
 }))
 ```
 
-### <a name="cleanup"></a>PartCleanupScheduleSettings — Auto-Cleanup
+### <a name="cleanup"></a>PartitionCleanupSettings — Auto-Cleanup
 
 Background job that retires old partitions.
 
@@ -396,7 +421,7 @@ Background job that retires old partitions.
 | [`ArchiveSchemaName`](#cleanup) | `"archive"` | Schema where partitions are moved when `CleanupMode = Archive`. Ignored in `Drop` mode. Tables keep their name — name collisions within the same schema cause errors. |
 | [`ArchiveCollisionMode`](#cleanup) | `Fail` | What to do when the archive schema already holds that name: [`Fail`](#cleanup-mode-archive) leaves the live partition in place and logs the clash, `RenameExisting` moves the older archived copy to `{name}{sep}prev$N` and archives the new one under the canonical name. |
 | [`PruneEmptyListParts`](#cleanup) | `false` | Also drop list-level partitions whose whole subtree holds no rows (and whose value is not declared by the migration). |
-| [`AsBackgroundJob`](#cleanup) | `false` | Run as hosted service or only manually via [`IPartCleanupService`](#api-cleanup)? |
+| [`AsBackgroundJob`](#cleanup) | `false` | Run as hosted service or only manually via [`IPartitionCleanupService`](#api-cleanup)? |
 | [`ExecutionInterval`](#cleanup) | `~4h ± jitter` | Interval between cleanup ticks. |
 | [`InitialDelay`](#cleanup) | `1 min` | Delay before the first run after application start. Allows migration and initial data population to complete. |
 
@@ -618,9 +643,14 @@ Main entry point for programmatic partition management:
 ```csharp
 public interface IPartitionManager
 {
-    Task<int> MigrateAsync(CancellationToken ct = default);
-    Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
+    Task<PartitionMigrationResult> MigrateAsync();
+    Task<PartitionMigrationResult> MigrateAsync(CancellationToken ct);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
     Task EnsurePartsAsync(string tableName, DateTimeOffset periodStart, StrOrNum[] partValues, CancellationToken ct = default);
+    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);
+    Task<int> CleanAsync();
+    Task<int> CleanAsync(CancellationToken ct);
+    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
 }
 ```
 
@@ -629,39 +659,38 @@ public interface IPartitionManager
 - [`EnsurePartsAsync()`](#api-manager) — guarantee a specific partition exists (creates it if missing). It completes when the
   partition exists and reports failures as exceptions; it does **not** return a bool, because a cache miss is not a failure
 
-### <a name="api-migration"></a>IMigrationService
+### <a name="api-migration"></a>IPartitionMigrationService
 
-The service behind `IPartitionManager`; resolve directly to wait for an in-flight run:
+Resolve this service directly for the one-shot `OnMigrated` signal.
 
 ```csharp
-public interface IMigrationService
+public interface IPartitionMigrationService
 {
     CancellationToken OnMigrated { get; }
-    Task<int> MigrateAsync(CancellationToken ct = default);
-    Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
-    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);  // true = completed, timeout/cancel = false
+    Task<PartitionMigrationResult> MigrateAsync();
+    Task<PartitionMigrationResult> MigrateAsync(CancellationToken ct);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
+    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);  // true = completed, timeout = false
 }
 ```
 
-- **One run at a time.** `MigrateAsync()` waits for the migration lock at most `WaitMigrationTimeout` and then *skips* the tick (returns `-1`) instead of queueing. `MigrateAsync(dates)` is an explicit request, so it waits indefinitely and also honours the caller's token.
-- **`-1` means "not completed"** — deadline elapsed or cancelled, not "a negative number of partitions". Generated DDL is idempotent, so the next run finishes the remainder.
-- A **started background run** is bounded by `RunTimeout` and is not interrupted by the caller's token: DDL is idempotent, so finishing is cheaper than restarting.
+A window migration returns `Busy` when the lock wait expires. Explicit dates wait for the lock until cancellation.
+`Completed` reports the number of idempotent DDL batches in `ExecutedBatches`. On `TimedOut` some batches may already have committed.
+Caller cancellation throws `OperationCanceledException` during both waiting and execution.
+
 - `OnMigrated` is a **one-shot** signal — once a migration completes it stays triggered, answering "has a migration ever completed", not "is one running now".
 
-### <a name="api-cleanup"></a>IPartCleanupService
+### <a name="api-cleanup"></a>IPartitionCleanupService
 
 ```csharp
-public interface IPartCleanupService
+public interface IPartitionCleanupService
 {
-    Task<int> CleanAsync(CancellationToken ct = default);          // older than DropPartsAfterRetention
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
+    Task<int> CleanAsync(CancellationToken ct);          // older than DropPartsAfterRetention
+    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct);
 }
 ```
 
-[`CleanAsync`](#api-cleanup) retires partitions according to `PartCleanupScheduleSettings.CleanupMode` — `Drop` deletes them,
-`Archive` detaches them and moves them into `ArchiveSchemaName` (PostgreSQL 13+). Either way it does so **without
-invalidating the in-memory cache** — a call outside the background job leaves a stale snapshot for up to
-`PartCacheSettings.CacheTtl`. Rely on the scheduled job when the same process must see the change immediately.
+Cleanup retires ranges with `to_date <= cutoff`. Drop deletes them and Archive moves them into `ArchiveSchemaName`. A parent with a DEFAULT partition requires ordinary DETACH with an ACCESS EXCLUSIVE lock on the parent. Other parents use DETACH CONCURRENTLY.
 
 ### PgPartBy
 
@@ -781,11 +810,11 @@ schema.AddTable("orders", /* ... */)
 ## Behaviour Notes
 
 - **UTC everywhere.** Partition names, range boundaries and cache windows are computed from the UTC calendar, so two hosts in different time zones create the same partition for the same instant.
-- **Cache consistency.** Background jobs drop the whole snapshot after every run (unconditionally — a partial run could have created partitions too). A manual `MigrateAsync(dates)` or `CleanAsync(...)` call does not; `EnsurePartsAsync` invalidates the entry of its own table and remembers the partitions it ensured for `CacheTtl`, so a backdated write outside the snapshot window does not re-run the (idempotent) DDL on every call. The jobs' flush drops that memory as well.
+- `EnsurePartsAsync` remembers up to `MaxEnsuredEntries` keys for `CacheTtl`, including backdated writes outside the snapshot window.
 - **Retries and serialization.** Both the read and write path of the repository go through the retry strategy of `Sa.Data.PostgreSql`, so a transient database failure does not reach the caller. DDL is additionally serialized **per module** (one `IPartRepository` per module): inside a module two partitions are never created concurrently, while two modules that share one data source are not serialized against each other — their partition names never overlap, so the only shared object is the `CREATE SCHEMA IF NOT EXISTS` / cache DDL, which is idempotent. The adoption pass is the exception: it runs inside its own transaction under a PostgreSQL advisory lock and does **not** go through the retry strategy, a transient failure there fails that migration run.
 - **Job error handling.** Only the expected stop (cancellation / timeout) is suppressed. A real failure of one table is logged (migration `EventId 104`, cleanup `EventId 207`) and the run continues with the remaining tables, so one broken table does not starve the others; the run as a whole then fails, is retried, and aborts *that* job — not the application.
 - **Fill factor.** Applied to date-range children only. When `WithFillFactor` was never called the clause is omitted and PostgreSQL applies its own default (100).
-- **Logging.** Services log through `ILogger<T>` using structured `[LoggerMessage]` events; a failed or unfinished migration is logged and reported as `-1` instead of throwing out of a scheduler tick.
+- Migration logs distinguish lock contention, deadline expiry and database errors.
 
 ---
 
@@ -804,8 +833,8 @@ schema.AddTable("orders", /* ... */)
 ┌─────────────────────┐
 │  IPartitionManager  │  ← Public entry point
 ├─────────────────────┤
-│  IMigrationService  │  ← Pre-create future partitions
-│  IPartCleanupService│  ← Drop old partitions
+│  IPartitionMigrationService  │  ← Pre-create future partitions
+│  IPartitionCleanupService│  ← Drop old partitions
 ├─────────────────────┤
 │  IPartRepository    │  ← DDL execution (CREATE/DROP PARTITION)
 │  ISqlBuilder        │  ← SQL template generation

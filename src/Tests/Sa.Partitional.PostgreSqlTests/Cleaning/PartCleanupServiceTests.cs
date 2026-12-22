@@ -7,7 +7,7 @@ namespace Sa.Partitional.PostgreSqlTests.Cleaning;
 public class PartCleanupServiceTests(PartCleanupServiceTests.Fixture fixture) : IClassFixture<PartCleanupServiceTests.Fixture>
 {
 
-    public class Fixture : PgDataSourceFixture<IPartCleanupService>
+    public class Fixture : PgDataSourceFixture<IPartitionCleanupService>
     {
         public Fixture()
         {
@@ -35,16 +35,33 @@ public class PartCleanupServiceTests(PartCleanupServiceTests.Fixture fixture) : 
     }
 
 
-    private IPartCleanupService Sub => fixture.Sub;
+    private IPartitionCleanupService Sub => fixture.Sub;
 
     private Task<List<PartByRangeInfo>> GetParts()
-        => GetPartRep().GetPartsFromDate("test_70", DateTimeOffset.Now);
+        => GetPartRep().GetPartsFromDateAsync("test_70", DateTimeOffset.Now);
 
     private IPartRepository GetPartRep() => fixture.ServiceProvider.GetRequiredService<IPartRepository>();
 
     private async Task MigrateTest()
     {
         await GetPartRep().MigrateAsync([DateTimeOffset.Now], CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Manager_ManualCleanupInvalidatesBackdatedMarkers()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var manager = fixture.ServiceProvider.GetRequiredService<IPartitionManager>();
+        var day = DateTimeOffset.UtcNow.AddDays(-60);
+        var result = await manager.MigrateAsync([day], token);
+        Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
+        Assert.True(await manager.WaitMigrationAsync(TimeSpan.Zero, token));
+        await manager.EnsurePartsAsync("test_70", day, [1, "London"], token);
+        Assert.True(await manager.CleanAsync(token) > 0);
+        Assert.Empty(await GetPartRep().GetPartsToDateAsync("test_70", day.AddDays(1), token));
+        await manager.EnsurePartsAsync("test_70", day, [1, "London"], token);
+        Assert.Single(await GetPartRep().GetPartsToDateAsync("test_70", day.AddDays(1), token));
+        Assert.Equal(1, await manager.CleanAsync(day.AddDays(1), token));
     }
 
     [Fact]
@@ -74,7 +91,7 @@ public class PartCleanupServiceTests(PartCleanupServiceTests.Fixture fixture) : 
     /// <summary>The branches the fixture's single table declares through AddMigration.</summary>
     private async Task<StrOrNum[][]> DeclaredBranches()
         => await fixture.ServiceProvider
-            .GetRequiredService<ISettingsBuilder>()
+            .GetRequiredService<IPartitionSettingsBuilder>()
             .Build()
             .Tables
             .Single()

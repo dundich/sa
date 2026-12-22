@@ -10,8 +10,8 @@ namespace Sa.Partitional.PostgreSqlTests;
 
 /// <summary>
 /// The <c>Microsoft.Extensions.Options</c> pipeline behind the scalar settings
-/// (<see cref="PartCacheSettings"/>, <see cref="MigrationScheduleSettings"/>,
-/// <see cref="PartCleanupScheduleSettings"/>): <c>FromConfiguration</c> binds a section, the code
+/// (<see cref="PartitionCacheSettings"/>, <see cref="PartitionMigrationSettings"/>,
+/// <see cref="PartitionCleanupSettings"/>): <c>FromConfiguration</c> binds a section, the code
 /// <c>Configure</c> delegates beat it, the <c>Options(...)</c> escape hatch beats both, validation
 /// fails fast, and the order is fixed no matter how the registration calls are split across the
 /// fluent chain.
@@ -43,7 +43,7 @@ public sealed class OptionsBindingTests
         => services.AddSaPostgreSqlDataSource(
             o => o.Options(ob => ob.Configure(x => x.ConnectionString = ValidConnectionString)));
 
-    private static IPartConfiguration AddModule(IServiceCollection services, bool? asBackgroundJob = null)
+    private static IPartitionBuilder AddModule(IServiceCollection services, bool? asBackgroundJob = null)
     {
         AddDefaultDataSource(services);
 
@@ -52,7 +52,7 @@ public sealed class OptionsBindingTests
             .PartByRange(PgPartBy.Day)), asBackgroundJob);
     }
 
-    private static IPartConfiguration AddKeyedModule(IServiceCollection services, string key)
+    private static IPartitionBuilder AddKeyedModule(IServiceCollection services, string key)
         => services.AddSaPartitional(key, (_, builder) => builder.AddSchema(schema => schema
             .AddTable("t_part", "id bigint NOT NULL", "created_at bigint NOT NULL")
             .PartByRange(PgPartBy.Day)));
@@ -67,16 +67,16 @@ public sealed class OptionsBindingTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        PartCacheSettings cache = sp.GetRequiredService<PartCacheSettings>();
+        PartitionCacheSettings cache = sp.GetRequiredService<PartitionCacheSettings>();
         Assert.Equal(TimeSpan.FromMinutes(5), cache.CacheTtl);
         Assert.Equal(TimeSpan.FromDays(1), cache.CachedFromDate);
 
-        MigrationScheduleSettings migration = sp.GetRequiredService<MigrationScheduleSettings>();
+        PartitionMigrationSettings migration = sp.GetRequiredService<PartitionMigrationSettings>();
         Assert.Equal(2, migration.ForwardDays);
         Assert.Equal(TimeSpan.FromSeconds(3), migration.WaitMigrationTimeout);
         Assert.Equal(TimeSpan.FromSeconds(10), migration.RunTimeout);
 
-        PartCleanupScheduleSettings cleanup = sp.GetRequiredService<PartCleanupScheduleSettings>();
+        PartitionCleanupSettings cleanup = sp.GetRequiredService<PartitionCleanupSettings>();
         Assert.Equal(TimeSpan.FromDays(30), cleanup.DropPartsAfterRetention);
         Assert.Equal(TimeSpan.FromMinutes(1), cleanup.InitialDelay);
         Assert.Equal(PartCleanupMode.Drop, cleanup.CleanupMode);
@@ -96,7 +96,7 @@ public sealed class OptionsBindingTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        PartCleanupScheduleSettings cleanup = sp.GetRequiredService<PartCleanupScheduleSettings>();
+        PartitionCleanupSettings cleanup = sp.GetRequiredService<PartitionCleanupSettings>();
         Assert.Equal(PartCleanupMode.Archive, cleanup.CleanupMode);
         Assert.Equal("cold_storage", cleanup.ArchiveSchemaName);
     }
@@ -121,12 +121,12 @@ public sealed class OptionsBindingTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        Assert.Equal(TimeSpan.FromMinutes(10), sp.GetRequiredService<PartCacheSettings>().CacheTtl);
-        Assert.Equal(TimeSpan.FromDays(2), sp.GetRequiredService<PartCacheSettings>().CachedFromDate);
-        Assert.Equal(5, sp.GetRequiredService<MigrationScheduleSettings>().ForwardDays);
-        Assert.Equal(TimeSpan.FromSeconds(20), sp.GetRequiredService<MigrationScheduleSettings>().RunTimeout);
-        Assert.Equal(TimeSpan.FromDays(10), sp.GetRequiredService<PartCleanupScheduleSettings>().DropPartsAfterRetention);
-        Assert.Equal(TimeSpan.FromMinutes(5), sp.GetRequiredService<PartCleanupScheduleSettings>().InitialDelay);
+        Assert.Equal(TimeSpan.FromMinutes(10), sp.GetRequiredService<PartitionCacheSettings>().CacheTtl);
+        Assert.Equal(TimeSpan.FromDays(2), sp.GetRequiredService<PartitionCacheSettings>().CachedFromDate);
+        Assert.Equal(5, sp.GetRequiredService<PartitionMigrationSettings>().ForwardDays);
+        Assert.Equal(TimeSpan.FromSeconds(20), sp.GetRequiredService<PartitionMigrationSettings>().RunTimeout);
+        Assert.Equal(TimeSpan.FromDays(10), sp.GetRequiredService<PartitionCleanupSettings>().DropPartsAfterRetention);
+        Assert.Equal(TimeSpan.FromMinutes(5), sp.GetRequiredService<PartitionCleanupSettings>().InitialDelay);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class OptionsBindingTests
         AddModule(services);
 
         using ServiceProvider sp = services.BuildServiceProvider();
-        Assert.Equal(TimeSpan.FromMinutes(5), sp.GetRequiredService<PartCacheSettings>().CacheTtl);
+        Assert.Equal(TimeSpan.FromMinutes(5), sp.GetRequiredService<PartitionCacheSettings>().CacheTtl);
     }
 
     // ---------- precedence ----------
@@ -159,7 +159,7 @@ public sealed class OptionsBindingTests
             .Configure((_, s) => s.CacheTtl = TimeSpan.FromMinutes(1)));
 
         using ServiceProvider sp = services.BuildServiceProvider();
-        Assert.Equal(TimeSpan.FromMinutes(1), sp.GetRequiredService<PartCacheSettings>().CacheTtl);
+        Assert.Equal(TimeSpan.FromMinutes(1), sp.GetRequiredService<PartitionCacheSettings>().CacheTtl);
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed class OptionsBindingTests
             .Options(ob => ob.Configure(s => s.CacheTtl = TimeSpan.FromMinutes(20))));
 
         using ServiceProvider sp = services.BuildServiceProvider();
-        Assert.Equal(TimeSpan.FromMinutes(20), sp.GetRequiredService<PartCacheSettings>().CacheTtl);
+        Assert.Equal(TimeSpan.FromMinutes(20), sp.GetRequiredService<PartitionCacheSettings>().CacheTtl);
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class OptionsBindingTests
             .FromConfiguration("SectionB"));
 
         using ServiceProvider sp = services.BuildServiceProvider();
-        Assert.Equal(TimeSpan.FromMinutes(9), sp.GetRequiredService<PartCacheSettings>().CacheTtl);
+        Assert.Equal(TimeSpan.FromMinutes(9), sp.GetRequiredService<PartitionCacheSettings>().CacheTtl);
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed class OptionsBindingTests
             ["Partitional:Cache:CacheTtl"] = "00:30:00",
         });
 
-        IPartConfiguration module = AddModule(services);
+        IPartitionBuilder module = AddModule(services);
 
         // The section is registered by one chained call, the code setting by a later one: the fixed
         // pipeline order still lets the code setting win.
@@ -212,7 +212,7 @@ public sealed class OptionsBindingTests
         module.AddPartCache(b => b.Configure((_, s) => s.CacheTtl = TimeSpan.FromMinutes(1)));
 
         using ServiceProvider sp = services.BuildServiceProvider();
-        Assert.Equal(TimeSpan.FromMinutes(1), sp.GetRequiredService<PartCacheSettings>().CacheTtl);
+        Assert.Equal(TimeSpan.FromMinutes(1), sp.GetRequiredService<PartitionCacheSettings>().CacheTtl);
     }
 
     [Fact]
@@ -226,16 +226,16 @@ public sealed class OptionsBindingTests
         });
 
         // The framework records the explicit argument before the caller chains FromConfiguration.
-        IPartConfiguration module = AddModule(services, asBackgroundJob: false);
+        IPartitionBuilder module = AddModule(services, asBackgroundJob: false);
         module.AddPartMigrationSchedule(b => b.FromConfiguration("Partitional:Migration"));
         module.AddPartCleanupSchedule(b => b.FromConfiguration("Partitional:Cleanup"));
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        MigrationScheduleSettings migration = sp.GetRequiredService<MigrationScheduleSettings>();
+        PartitionMigrationSettings migration = sp.GetRequiredService<PartitionMigrationSettings>();
         Assert.False(migration.AsBackgroundJob);   // the explicit argument wins
         Assert.Equal(4, migration.ForwardDays);    // the section still fills the keys code left alone
-        Assert.False(sp.GetRequiredService<PartCleanupScheduleSettings>().AsBackgroundJob);
+        Assert.False(sp.GetRequiredService<PartitionCleanupSettings>().AsBackgroundJob);
     }
 
     // ---------- validation ----------
@@ -249,7 +249,7 @@ public sealed class OptionsBindingTests
         using ServiceProvider sp = services.BuildServiceProvider();
 
         OptionsValidationException ex = Assert.Throws<OptionsValidationException>(
-            () => sp.GetRequiredService<MigrationScheduleSettings>());
+            () => sp.GetRequiredService<PartitionMigrationSettings>());
         Assert.Contains("ForwardDays", ex.Message, StringComparison.Ordinal);
     }
 
@@ -262,7 +262,7 @@ public sealed class OptionsBindingTests
         using ServiceProvider sp = services.BuildServiceProvider();
 
         OptionsValidationException ex = Assert.Throws<OptionsValidationException>(
-            () => sp.GetRequiredService<MigrationScheduleSettings>());
+            () => sp.GetRequiredService<PartitionMigrationSettings>());
         Assert.Contains("ForwardDays", ex.Message, StringComparison.Ordinal);
     }
 
@@ -296,7 +296,7 @@ public sealed class OptionsBindingTests
         using ServiceProvider sp = services.BuildServiceProvider();
 
         OptionsValidationException ex = Assert.Throws<OptionsValidationException>(
-            () => sp.GetRequiredService<PartCleanupScheduleSettings>());
+            () => sp.GetRequiredService<PartitionCleanupSettings>());
         Assert.Contains("ArchiveSchemaName", ex.Message, StringComparison.Ordinal);
     }
 
@@ -313,7 +313,7 @@ public sealed class OptionsBindingTests
         using ServiceProvider sp = services.BuildServiceProvider();
 
         // Drop mode ignores the archive schema, so a blank value must not fail validation.
-        PartCleanupScheduleSettings cleanup = sp.GetRequiredService<PartCleanupScheduleSettings>();
+        PartitionCleanupSettings cleanup = sp.GetRequiredService<PartitionCleanupSettings>();
         Assert.Equal(PartCleanupMode.Drop, cleanup.CleanupMode);
     }
 
@@ -326,7 +326,7 @@ public sealed class OptionsBindingTests
         using ServiceProvider sp = services.BuildServiceProvider();
 
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
-            () => sp.GetRequiredService<PartCacheSettings>());
+            () => sp.GetRequiredService<PartitionCacheSettings>());
         Assert.Contains("IConfiguration", ex.Message, StringComparison.Ordinal);
     }
 
@@ -355,12 +355,12 @@ public sealed class OptionsBindingTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
-        Assert.Equal(TimeSpan.FromMinutes(1), sp.GetRequiredKeyedService<PartCacheSettings>("one").CacheTtl);
-        Assert.Equal(TimeSpan.FromMinutes(9), sp.GetRequiredKeyedService<PartCacheSettings>("two").CacheTtl);
-        Assert.Equal(3, sp.GetRequiredKeyedService<MigrationScheduleSettings>("one").ForwardDays);
-        Assert.Equal(8, sp.GetRequiredKeyedService<MigrationScheduleSettings>("two").ForwardDays);
+        Assert.Equal(TimeSpan.FromMinutes(1), sp.GetRequiredKeyedService<PartitionCacheSettings>("one").CacheTtl);
+        Assert.Equal(TimeSpan.FromMinutes(9), sp.GetRequiredKeyedService<PartitionCacheSettings>("two").CacheTtl);
+        Assert.Equal(3, sp.GetRequiredKeyedService<PartitionMigrationSettings>("one").ForwardDays);
+        Assert.Equal(8, sp.GetRequiredKeyedService<PartitionMigrationSettings>("two").ForwardDays);
 
         // the keyless module was never registered
-        Assert.Null(sp.GetService<PartCacheSettings>());
+        Assert.Null(sp.GetService<PartitionCacheSettings>());
     }
 }

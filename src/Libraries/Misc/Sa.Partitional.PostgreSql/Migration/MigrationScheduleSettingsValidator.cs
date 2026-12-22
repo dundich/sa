@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 namespace Sa.Partitional.PostgreSql.Migration;
 
 /// <summary>
-/// Validates <see cref="MigrationScheduleSettings"/> for the options pipeline. Registered once by
+/// Validates <see cref="PartitionMigrationSettings"/> for the options pipeline. Registered once by
 /// type, so it runs for every named instance (the default module and every keyed module).
 /// </summary>
 /// <remarks>
@@ -13,9 +13,9 @@ namespace Sa.Partitional.PostgreSql.Migration;
 /// <see cref="OptionsValidationException"/> at host start — and the same check also runs when the
 /// options are first read.
 /// </remarks>
-internal sealed class MigrationScheduleSettingsValidator : IValidateOptions<MigrationScheduleSettings>
+internal sealed class MigrationScheduleSettingsValidator : IValidateOptions<PartitionMigrationSettings>
 {
-    public ValidateOptionsResult Validate(string? name, MigrationScheduleSettings options)
+    public ValidateOptionsResult Validate(string? name, PartitionMigrationSettings options)
     {
         if (options is null)
         {

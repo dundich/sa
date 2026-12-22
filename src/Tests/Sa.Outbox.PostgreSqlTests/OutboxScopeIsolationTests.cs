@@ -56,7 +56,7 @@ public sealed class OutboxScopeIsolationTests
         return services;
     }
 
-    static IPartConfiguration AddAppDefaultModule(IServiceCollection services)
+    static IPartitionBuilder AddAppDefaultModule(IServiceCollection services)
         => services.AddSaPartitional(
             (_, builder) => builder.AddSchema(schema => schema
                 .AddTable("app_table", "id bigint NOT NULL", "created_at bigint NOT NULL")
@@ -75,7 +75,7 @@ public sealed class OutboxScopeIsolationTests
         // … and the application's default one was never touched
         Assert.Null(sp.GetService<IScheduler>());
         Assert.Null(sp.GetService<IPartitionManager>());
-        Assert.Null(sp.GetService<MigrationScheduleSettings>());
+        Assert.Null(sp.GetService<PartitionMigrationSettings>());
     }
 
     [Fact]
@@ -99,10 +99,10 @@ public sealed class OutboxScopeIsolationTests
 
         // Table registries are independent.
         ITableSettingsStorage outboxTables = sp
-            .GetRequiredKeyedService<ISettingsBuilder>(OutboxScope.DefaultKey)
+            .GetRequiredKeyedService<IPartitionSettingsBuilder>(OutboxScope.DefaultKey)
             .Build();
         ITableSettingsStorage appTables = sp
-            .GetRequiredService<ISettingsBuilder>()
+            .GetRequiredService<IPartitionSettingsBuilder>()
             .Build();
 
         Assert.DoesNotContain(

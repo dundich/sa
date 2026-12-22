@@ -11,7 +11,7 @@ namespace Sa.Partitional.PostgreSql;
 /// module): section binding → code delegates → validation. Mutable POCO with scalar values only, so
 /// it binds straight from <c>appsettings.json</c> and stays Native AOT friendly.
 /// </remarks>
-public sealed class MigrationScheduleSettings
+public sealed class PartitionMigrationSettings
 {
     /// <summary>
     /// Upper bound of <see cref="ForwardDays"/>: ten years of daily partitions. It exists to turn a
@@ -28,7 +28,7 @@ public sealed class MigrationScheduleSettings
 
     /// <summary>
     /// Gets or sets whether the migration should run as a hosted background service (<c>true</c>)
-    /// or only be triggered manually via <see cref="IMigrationService"/>.
+    /// or only be triggered manually via <see cref="IPartitionMigrationService"/>.
     /// Default is <c>false</c>.
     /// </summary>
     public bool AsBackgroundJob { get; set; }
@@ -48,7 +48,7 @@ public sealed class MigrationScheduleSettings
 
     /// <summary>
     /// Gets or sets the maximum time to wait for the migration lock before the run is reported as
-    /// "not completed" (result <c>-1</c>). The next tick tries again.
+    /// <c>Busy</c>. The next tick tries again.
     /// Default is 3 seconds.
     /// </summary>
     public TimeSpan WaitMigrationTimeout { get; set; } = TimeSpan.FromSeconds(3);
@@ -58,12 +58,7 @@ public sealed class MigrationScheduleSettings
     /// obtained the migration lock.
     /// </summary>
     /// <remarks>
-    /// The run is driven by its own token, not by the caller's: a started run is not interrupted by
-    /// the host shutting down, because the generated DDL is idempotent and finishing is cheaper than
-    /// restarting. Keep this value below the host shutdown timeout
-    /// (<c>HostOptions.ShutdownTimeout</c>, 30 s by default) so the run always ends before the
-    /// scheduler gives up draining it.
-    /// Default is 10 seconds.
+    /// Caller cancellation interrupts execution independently of the run deadline.
     /// </remarks>
     public TimeSpan RunTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
@@ -84,13 +79,13 @@ public sealed class MigrationScheduleSettings
         if (ForwardDays < 1)
         {
             throw new ValidationException(
-                $"MigrationScheduleSettings:ForwardDays must be at least 1, but was '{ForwardDays}'.");
+                $"PartitionMigrationSettings:ForwardDays must be at least 1, but was '{ForwardDays}'.");
         }
 
         if (ForwardDays > MaxForwardDays)
         {
             throw new ValidationException(
-                $"MigrationScheduleSettings:ForwardDays must not exceed {MaxForwardDays} (ten years of "
+                $"PartitionMigrationSettings:ForwardDays must not exceed {MaxForwardDays} (ten years of "
                 + $"daily partitions), but was '{ForwardDays}'. Every tick pre-creates that many "
                 + "partitions per table and per list value, so a typo here is an accidental mass-DDL.");
         }
@@ -98,25 +93,25 @@ public sealed class MigrationScheduleSettings
         if (ExecutionInterval <= TimeSpan.Zero)
         {
             throw new ValidationException(
-                $"MigrationScheduleSettings:ExecutionInterval must be positive, but was '{ExecutionInterval}'.");
+                $"PartitionMigrationSettings:ExecutionInterval must be positive, but was '{ExecutionInterval}'.");
         }
 
         if (WaitMigrationTimeout < TimeSpan.Zero)
         {
             throw new ValidationException(
-                $"MigrationScheduleSettings:WaitMigrationTimeout must not be negative, but was '{WaitMigrationTimeout}'.");
+                $"PartitionMigrationSettings:WaitMigrationTimeout must not be negative, but was '{WaitMigrationTimeout}'.");
         }
 
         if (RunTimeout <= TimeSpan.Zero)
         {
             throw new ValidationException(
-                $"MigrationScheduleSettings:RunTimeout must be positive, but was '{RunTimeout}'.");
+                $"PartitionMigrationSettings:RunTimeout must be positive, but was '{RunTimeout}'.");
         }
 
         if (MigrationJobName is { } jobName && string.IsNullOrWhiteSpace(jobName))
         {
             throw new ValidationException(
-                "MigrationScheduleSettings:MigrationJobName must not be blank when it is set.");
+                "PartitionMigrationSettings:MigrationJobName must not be blank when it is set.");
         }
     }
 }
