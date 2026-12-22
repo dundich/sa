@@ -54,6 +54,44 @@ internal static class Program
 
         await RunDrain("drain/no-observer", observe: false, items: 20_000, batches: 5);
         await RunDrain("drain/observer", observe: true, items: 20_000, batches: 5);
+
+        await MeasureProducerAllocations(512, report: false);
+        await MeasureProducerAllocations(20_000, report: true);
+    }
+
+    // Only the producer thread is measured here. No await inside either sampling interval.
+    private static async Task MeasureProducerAllocations(int count, bool report)
+    {
+        var item = new RefPayload(1);
+        var options = SaWorkQueueOptions.Create<RefPayload>(new SyncProcessor<RefPayload>())
+            .WithMaxConcurrency(1).WithQueueCapacity(1);
+        await using var queue = new SaWorkChannel<RefPayload>(options);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < count; i++)
+        {
+            if (!queue.TryEnqueue(item)) throw new InvalidOperationException();
+            while (!queue.IsIdle()) Thread.SpinWait(15);
+        }
+
+        long isolated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        await using var paused = new SaWorkChannel<RefPayload>(options.WithConcurrencyLimit(0));
+        var pending = new ValueTask<bool>[count];
+        if (!paused.TryEnqueue(item)) throw new InvalidOperationException();
+        before = GC.GetAllocatedBytesForCurrentThread();
+#pragma warning disable CA2012 // Keep all writes pending during measurement, then await each exactly once below.
+        for (int i = 0; i < count; i++) pending[i] = paused.EnqueueAsync(item);
+#pragma warning restore CA2012
+        long blocked = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        paused.ConcurrencyLimit = 1;
+        foreach (var write in pending) await write;
+        await paused.WaitForIdleAsync();
+        if (report)
+        {
+            Console.WriteLine(FormattableString.Invariant($"Producer only, isolated TryEnqueue: {(double)isolated / count:F1} B/op"));
+            Console.WriteLine(FormattableString.Invariant($"Producer only, blocked EnqueueAsync: {(double)blocked / count:F1} B/op"));
+        }
     }
 
     private static async Task RunEnqueue<T>(

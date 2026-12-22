@@ -245,11 +245,9 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
     private int _taskCount;
 
     /// <summary>
-    /// Completed when <see cref="_taskCount"/> reaches zero. Replaced by
-    /// <see cref="MarkActive"/> as the count goes back up, so a waiter that is
-    /// still parked cannot miss the next idle transition.
+    /// Allocated only for a waiter. Detached under the counter lock before signalling.
     /// </summary>
-    private TaskCompletionSource _idleTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource? _idleTcs;
 
     /// <summary>
     /// Underlying int of <see cref="QueueState"/>. Written only through
@@ -616,23 +614,11 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
     }
 
     /// <summary>
-    /// Records an accepted item. The first one replaces the idle signal, so a
-    /// caller already parked in <c>WaitForIdleAsync</c> cannot miss the transition.
+    /// Includes pending writers so a fast reader cannot finish before accounting starts.
     /// </summary>
     private void MarkActive()
     {
-        TaskCompletionSource? previous = null;
-
-        lock (_pendingSync)
-        {
-            if (_taskCount++ == 0)
-            {
-                previous = _idleTcs;
-                _idleTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            }
-        }
-
-        previous?.TrySetResult();
+        lock (_pendingSync) _taskCount++;
     }
 
     /// <summary>
@@ -662,6 +648,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
                 if (_taskCount == 0)
                 {
                     idle = _idleTcs;
+                    _idleTcs = null;
                 }
             }
         }
@@ -709,7 +696,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
             if (_taskCount > 0)
             {
                 previous = _idleTcs;
-                _idleTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _idleTcs = null;
             }
         }
 

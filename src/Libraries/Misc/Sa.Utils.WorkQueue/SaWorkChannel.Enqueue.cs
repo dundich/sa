@@ -8,35 +8,15 @@ namespace Sa.Utils.WorkQueue;
 /// Every path raises the pending count with <see cref="MarkActive"/> <em>before</em>
 /// attempting the write, because a refusal is not known until the write is tried.
 /// The count therefore always has exactly one matching
-/// <see cref="RejectEnqueue"/> or <see cref="EnqueueWaiting"/> on the failure
+/// <see cref="RejectEnqueue"/> or <see cref="EnqueueCoreAsync"/> on the failure
 /// branch — that pairing is what keeps <see cref="SaWorkChannel{TInput}.IsIdle"/>
 /// honest.
 /// </remarks>
 public sealed partial class SaWorkChannel<TInput>
 {
     /// <inheritdoc />
-    public async ValueTask<bool> EnqueueAsync(TInput input, CancellationToken cancellationToken = default)
-    {
-        ThrowIfNotActive();
-        ThrowIfDetachedAndCancelled(cancellationToken);
-
-        var item = new WorkItem(input, ItemToken(cancellationToken));
-
-        if (_enqueueStrategy != SaEnqueueStrategy.Wait)
-        {
-            MarkActive();
-
-            if (_queue.Writer.TryWrite(item))
-            {
-                return true;
-            }
-
-            RejectEnqueue(item);
-            return false;
-        }
-
-        return await EnqueueWaiting(item, cancellationToken).ConfigureAwait(false);
-    }
+    public ValueTask<bool> EnqueueAsync(TInput input, CancellationToken cancellationToken = default)
+        => EnqueueCoreAsync(input, 0, 0, cancellationToken);
 
     /// <inheritdoc />
     public ValueTask<int> EnqueueManyAsync(IEnumerable<TInput> inputs, CancellationToken cancellationToken = default)
@@ -58,35 +38,10 @@ public sealed partial class SaWorkChannel<TInput>
 
         foreach (var input in inputs)
         {
-            // Detached mode rejects an already-cancelled item before acceptance, so a
-            // cancellation that arrives mid-batch stops the batch instead of being
-            // silently ignored for every remaining item.
-            ThrowIfDetachedAndCancelled(cancellationToken);
-
-            attempted++;
-            var item = new WorkItem(input, ItemToken(cancellationToken));
-
-            if (_enqueueStrategy == SaEnqueueStrategy.Wait)
-            {
-                // Handles its own accounting and rethrows on failure, so the only
-                // way to get here is success.
-                if (await EnqueueWaiting(item, cancellationToken).ConfigureAwait(false))
-                {
-                    accepted++;
-                }
-
-                continue;
-            }
-
-            MarkActive();
-
-            if (_queue.Writer.TryWrite(item))
+            if (await EnqueueCoreAsync(input, accepted, ++attempted, cancellationToken).ConfigureAwait(false))
             {
                 accepted++;
-                continue;
             }
-
-            RejectEnqueue(item, accepted, attempted);
         }
 
         return accepted;
@@ -123,8 +78,7 @@ public sealed partial class SaWorkChannel<TInput>
     }
 
     /// <summary>
-    /// The blocking write, used when the queue is configured with
-    /// <see cref="SaEnqueueStrategy.Wait"/>.
+    /// One state machine for the channel write. A zero attempt denotes a single offer.
     /// </summary>
     /// <remarks>
     /// A producer parked here is released by three things, and only three: the
@@ -132,9 +86,19 @@ public sealed partial class SaWorkChannel<TInput>
     /// <see cref="ConcurrencyLimit"/>), <c>Shutdown</c> completing the writer,
     /// and the caller's own token.
     /// </remarks>
-    private async ValueTask<bool> EnqueueWaiting(WorkItem item, CancellationToken cancellationToken)
+    private async ValueTask<bool> EnqueueCoreAsync(TInput input, int accepted, int attempted, CancellationToken cancellationToken)
     {
+        ThrowIfNotActive();
+        ThrowIfDetachedAndCancelled(cancellationToken);
+        var item = new WorkItem(input, ItemToken(cancellationToken));
         MarkActive();
+        if (_enqueueStrategy != SaEnqueueStrategy.Wait)
+        {
+            if (_queue.Writer.TryWrite(item)) return true;
+            if (attempted == 0) RejectEnqueue(item);
+            else RejectEnqueue(item, accepted, attempted);
+            return false;
+        }
 
         try
         {

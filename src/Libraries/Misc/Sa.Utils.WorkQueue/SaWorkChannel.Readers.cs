@@ -199,30 +199,33 @@ public sealed partial class SaWorkChannel<TInput>
     /// </summary>
     private Reader[] MarkReadersToCancelUnderLock(int toCancel)
     {
-        var live = new List<Reader>();
-        foreach (var reader in _readers)
-        {
-            if (reader.IsLive) live.Add(reader);
-        }
-
-        if (live.Count == 0) return [];
-
-        toCancel = Math.Min(toCancel, live.Count);
-        var indices = SelectRemovalIndices(live.Count, toCancel);
         var selected = new Reader[toCancel];
-
-        for (var i = 0; i < indices.Length; i++)
+        if (_cancellationOrder is SaReaderCancellationOrder.Fifo or SaReaderCancellationOrder.Lifo)
         {
-            var reader = live[indices[i]];
-
-            // Recording the decision and releasing the slot happen together under
-            // the hold that read the limit: LiveReaderCount stops counting this
-            // reader immediately, and its teardown must not release the slot again.
-            reader.Stop = ReaderStop.LimitDecrease;
-            selected[i] = reader;
+            SelectOrderedReaders(selected);
+        }
+        else
+        {
+            var live = _readers.FindAll(static reader => reader.IsLive);
+            var indices = _cancellationOrder == SaReaderCancellationOrder.Random
+                ? RandomIndices(live.Count, toCancel)
+                : RoundRobinIndices(live.Count, toCancel);
+            for (int i = 0; i < selected.Length; i++) selected[i] = live[indices[i]];
         }
 
+        foreach (var reader in selected) reader.Stop = ReaderStop.LimitDecrease;
         return selected;
+    }
+
+    private void SelectOrderedReaders(Reader[] selected)
+    {
+        // The caller already counted the live readers under this same lock.
+        int step = _cancellationOrder == SaReaderCancellationOrder.Fifo ? 1 : -1;
+        int index = step == 1 ? 0 : _readers.Count - 1;
+        for (int i = 0; i < selected.Length; index += step)
+        {
+            if (_readers[index].IsLive) selected[i++] = _readers[index];
+        }
     }
 
     /// <summary>Cancels readers selected by a limit decrease, outside the pool lock.</summary>
@@ -262,20 +265,6 @@ public sealed partial class SaWorkChannel<TInput>
         }
     }
 
-    /// <summary>
-    /// Which of <paramref name="total"/> readers to stop, as indices into the
-    /// list of live readers.
-    /// </summary>
-    private int[] SelectRemovalIndices(int total, int toCancel)
-        => _cancellationOrder switch
-        {
-            SaReaderCancellationOrder.Lifo => [.. Enumerable.Range(total - toCancel, toCancel)],
-            SaReaderCancellationOrder.Fifo => [.. Enumerable.Range(0, toCancel)],
-            SaReaderCancellationOrder.RoundRobin => RoundRobinIndices(total, toCancel),
-            SaReaderCancellationOrder.Random => RandomIndices(total, toCancel),
-            _ => [.. Enumerable.Range(total - toCancel, toCancel)]
-        };
-
     private int[] RoundRobinIndices(int totalCount, int toCancel)
     {
         var start = (_lastRemovedIndex + 1) % totalCount;
@@ -292,8 +281,8 @@ public sealed partial class SaWorkChannel<TInput>
     private static int[] RandomIndices(int totalCount, int toCancel)
     {
         // Partial Fisher-Yates: the swap source must be able to address any of
-        // the `totalCount` live readers, so the buffer is full-sized and only the
-        // first `toCancel` positions are returned. O(totalCount) time and space,
+        // the `totalCount` live readers, so the caller reads only the first
+        // `toCancel` positions of the full buffer. O(totalCount) time and space,
         // with a guaranteed-distinct, uniform result. Rejection sampling (draw
         // until distinct) would degrade toward O(n^2) when toCancel approaches
         // totalCount.
@@ -310,7 +299,7 @@ public sealed partial class SaWorkChannel<TInput>
             (buffer[i], buffer[j]) = (buffer[j], buffer[i]);
         }
 
-        return buffer[..toCancel];
+        return buffer;
     }
 
     /// <summary>
@@ -795,7 +784,7 @@ public sealed partial class SaWorkChannel<TInput>
             {
                 if (_taskCount == 0) return;
                 pending = _taskCount;
-                idle = _idleTcs;
+                idle = _idleTcs ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
 
             // The reason comes from PoolState rather than from checks repeated here,
@@ -819,7 +808,14 @@ public sealed partial class SaWorkChannel<TInput>
             // work cannot start, but the drain does not need a reader, and telling
             // the caller "paused, no progress possible" while a drain is running
             // would be the same wrong answer in a worse place.
-            await ParkUntilIdleSignalAsync(idle, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await idle.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException("Idle wait was cancelled by the user.", ex, cancellationToken);
+            }
         }
     }
 
@@ -840,30 +836,6 @@ public sealed partial class SaWorkChannel<TInput>
         }
 
         SaWorkQueueLogMessages.LogIdleWaitGaveUp(_logger, pending, state);
-    }
-
-    /// <summary>
-    /// Parks until the idle signal fires or the caller cancels.
-    /// </summary>
-    /// <remarks>
-    /// Only the caller's token is a real cancellation here; anything else is the idle
-    /// signal firing, so it returns and lets the caller loop and re-check.
-    /// </remarks>
-    private static async Task ParkUntilIdleSignalAsync(
-        TaskCompletionSource idle,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await idle.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException ex)
-        {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                throw new OperationCanceledException("Idle wait was cancelled by the user.", ex, cancellationToken);
-            }
-        }
     }
 
     /// <summary>
@@ -891,6 +863,7 @@ public sealed partial class SaWorkChannel<TInput>
             {
                 _taskCount = 0;
                 idle = _idleTcs;
+                _idleTcs = null;
             }
         }
 
