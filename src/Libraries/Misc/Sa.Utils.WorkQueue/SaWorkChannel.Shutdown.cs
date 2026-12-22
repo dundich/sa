@@ -183,8 +183,11 @@ public sealed partial class SaWorkChannel<TInput>
 
     private async Task CancelShutdownAsync()
     {
-        // Include synchronous token callbacks in the same timeout as reader teardown.
-        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        // With no readers there are no processor callbacks, and no new reader
+        // can register after shutdown. Avoid a thread pool hop on a paused queue.
+        bool hasReaders;
+        lock (_readersSync) hasReaders = _readers.Count != 0;
+        if (hasReaders) await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         Volatile.Write(ref _cancellingThread, Environment.CurrentManagedThreadId);
         try
         {

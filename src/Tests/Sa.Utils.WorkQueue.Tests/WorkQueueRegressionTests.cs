@@ -11,6 +11,29 @@ public sealed class WorkQueueRegressionTests
     private static SaWorkQueueOptions<int> Options(Func<int, CancellationToken, Task> process)
         => SaWorkQueueOptions.Create<int>(process).WithQueueCapacity(16).WithMaxConcurrency(1);
 
+    [Fact]
+    public async Task RepeatedPendingWrites_ShareConvertedTaskAndRecoverFromCancellation()
+    {
+        await using var q = new SaWorkChannel<int>(Options((_, _) => Task.CompletedTask)
+            .WithConcurrencyLimit(0).WithQueueCapacity(1));
+        Assert.True(q.TryEnqueue(0));
+        for (int i = 0; i < 32; i++)
+        {
+            using var caller = new CancellationTokenSource();
+            var write = q.EnqueueAsync(i, caller.Token).AsTask();
+            await caller.CancelAsync();
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => write);
+            Assert.Equal(caller.Token, error.CancellationToken);
+        }
+
+        var shared = q.EnqueueAsync(42, TestToken).AsTask();
+        q.ConcurrencyLimit = 1;
+        Assert.True(await shared.WaitAsync(Budget, TestToken));
+        Assert.True(await shared);
+        await q.WaitForIdleAsync(cancellationToken: TestToken).WaitAsync(Budget, TestToken);
+        Assert.Equal(0, q.QueueTasks);
+    }
+
     [Theory]
     [InlineData(SaReaderCancelMode.Hard)]
     [InlineData(SaReaderCancelMode.Soft)]

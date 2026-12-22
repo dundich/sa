@@ -86,6 +86,9 @@ public sealed partial class SaWorkChannel<TInput>
     /// <see cref="ConcurrencyLimit"/>), <c>Shutdown</c> completing the writer,
     /// and the caller's own token.
     /// </remarks>
+    // The returned ValueTask has one consumer. Recycle the state machine after
+    // consumption so sustained backpressure does not allocate a box per write.
+    [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
     private async ValueTask<bool> EnqueueCoreAsync(TInput input, int accepted, int attempted, CancellationToken cancellationToken)
     {
         ThrowIfNotActive();

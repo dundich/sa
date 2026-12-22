@@ -147,6 +147,8 @@ public interface ISaWorkChannel<TInput> : IDisposable, IAsyncDisposable
     /// (<see cref="SaEnqueueStrategy.Wait"/> only), or was already cancelled when the item
     /// is offered in <see cref="SaProducerCancellationMode.Detached"/> mode.
     /// </exception>
+    /// <remarks>Await the returned ValueTask once. For multiple consumers, call AsTask once
+    /// and share the resulting Task. A suspended write can use a pooled completion source.</remarks>
     ValueTask<bool> EnqueueAsync(TInput input, CancellationToken cancellationToken = default);
 
     /// <summary>

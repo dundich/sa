@@ -443,6 +443,7 @@ var opts = SaWorkQueueOptions<OrderInput>.Create(processor)
 
 ## Memory and lifetime
 
+- Await each `EnqueueAsync` result exactly once. Pending writes can reuse a pooled source after consumption. To share the result, call `.AsTask()` once and share that task.
 - `QueueCapacity` bounds buffered entries. Every pending `EnqueueAsync` with `Wait` also retains its input. Await writes as you produce them or bound the number of concurrent producers. Use `TryEnqueue` when the caller can handle a full queue immediately.
 - `Observe` links a cancellable producer token to the reader for each running item. Use `Detached` only if accepted work should survive producer cancellation.
 - A processor can receive a token shared across many items. Dispose registrations at the end of each item with `using var registration = token.Register(...)` to release captured payloads.
