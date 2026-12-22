@@ -12,6 +12,8 @@ internal sealed partial class PartCleanupService(
 {
     public async Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        settings.ValidateModes();
         bool archive = settings.CleanupMode == PartCleanupMode.Archive;
 
         int count = 0;

@@ -5,6 +5,11 @@ using System.Collections.Concurrent;
 
 namespace Sa.Partitional.PostgreSql.Cache;
 
+internal interface IPartitionRevision
+{
+    long Revision { get; }
+}
+
 internal sealed class PartCache(
     IPartRepository repository
     , ISqlBuilder sqlBuilder
@@ -43,8 +48,24 @@ internal sealed class PartCache(
     /// </remarks>
     private readonly ConcurrentDictionary<EnsuredKey, DateTimeOffset> _ensured = new();
 
-    /// <summary>Above this many markers, expired ones are swept on the next insert.</summary>
-    private const int EnsuredPruneThreshold = 4096;
+    private readonly Lock _gate = new();
+    private readonly Queue<EnsuredKey> _order = new();
+    private long _revision;
+    private long _generation;
+
+    // Each committed maintenance operation can retire leaves even if a later operation fails.
+    private void Refresh()
+    {
+        if (repository is not IPartitionRevision source || source.Revision == Volatile.Read(ref _revision)) return;
+
+        lock (_gate)
+        {
+            long current = source.Revision;
+            if (current == _revision) return;
+            Clear();
+            Volatile.Write(ref _revision, current);
+        }
+    }
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -54,6 +75,8 @@ internal sealed class PartCache(
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        Refresh();
         // Resolve the builder once: this path runs for every EnsureParts call.
         ISqlTableBuilder? builder = sqlBuilder[tableName];
         if (builder is null) return false;
@@ -119,7 +142,7 @@ internal sealed class PartCache(
         }
 
         // Expired, faulted or cancelled: drop it so the next read starts from a clean slate.
-        if (_cache.TryRemove(key, out CacheEntry? stale)) Discard(stale);
+        if (entry is not null && _cache.TryRemove(new KeyValuePair<string, CacheEntry>(key, entry))) Discard(entry);
 
         CacheEntry fresh = new(
             new Lazy<Task<List<PartByRangeInfo>>>(
@@ -264,21 +287,19 @@ internal sealed class PartCache(
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        Refresh();
+        long generation = Volatile.Read(ref _generation);
         ISqlTableBuilder? builder = sqlBuilder[tableName];
         DateTimeOffset now = _timeProvider.GetUtcNow();
 
         EnsuredKey ensuredKey = EnsuredKeyOf(tableName, builder, date, partValues);
 
-        if (_ensured.TryGetValue(ensuredKey, out DateTimeOffset expiresAt))
-        {
-            if (expiresAt > now) return;
-
-            _ensured.TryRemove(ensuredKey, out _);
-        }
+        if (_ensured.TryGetValue(ensuredKey, out DateTimeOffset expiresAt) && expiresAt > now) return;
 
         if (await InCacheAsync(tableName, date, partValues, cancellationToken).ConfigureAwait(false))
         {
-            Remember(ensuredKey, now);
+            Remember(ensuredKey, now, generation);
             return;
         }
 
@@ -286,7 +307,7 @@ internal sealed class PartCache(
 
         await RemoveCacheAsync(tableName, cancellationToken).ConfigureAwait(false);
 
-        Remember(ensuredKey, now);
+        Remember(ensuredKey, now, generation);
 
         // The DDL just executed is `CREATE TABLE IF NOT EXISTS` for the leaf plus the cache row, so
         // when it returns the partition exists — re-reading the snapshot could only tell us whether
@@ -313,15 +334,17 @@ internal sealed class PartCache(
             SqlTemplate.StrOrNumsToFmtString(partValues));
     }
 
-    private void Remember(EnsuredKey key, DateTimeOffset now)
+    private void Remember(EnsuredKey key, DateTimeOffset now, long generation)
     {
-        _ensured[key] = now + settings.CacheTtl;
-
-        if (_ensured.Count <= EnsuredPruneThreshold) return;
-
-        foreach (KeyValuePair<EnsuredKey, DateTimeOffset> item in _ensured)
+        lock (_gate)
         {
-            if (item.Value <= now) _ensured.TryRemove(item);
+            if (generation != _generation) return;
+            if (!_ensured.ContainsKey(key))
+            {
+                if (_order.Count >= settings.MaxEnsuredEntries) _ensured.TryRemove(_order.Dequeue(), out _);
+                _order.Enqueue(key);
+            }
+            _ensured[key] = now + settings.CacheTtl;
         }
     }
 
@@ -338,14 +361,20 @@ internal sealed class PartCache(
     /// </summary>
     public Task RemoveCacheAsync()
     {
+        lock (_gate) Clear();
+        return Task.CompletedTask;
+    }
+
+    private void Clear()
+    {
+        Interlocked.Increment(ref _generation);
         foreach (KeyValuePair<string, CacheEntry> item in _cache)
         {
             if (_cache.TryRemove(item)) Discard(item.Value);
         }
 
         _ensured.Clear();
-
-        return Task.CompletedTask;
+        _order.Clear();
     }
 
     /// <summary>

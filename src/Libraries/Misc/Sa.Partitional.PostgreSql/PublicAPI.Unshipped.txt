@@ -163,3 +163,5 @@ virtual Sa.Classes.Section<T>.<Clone>$() -> Sa.Classes.Section<T>!
 virtual Sa.Classes.Section<T>.EqualityContract.get -> System.Type!
 virtual Sa.Classes.Section<T>.Equals(Sa.Classes.Section<T>? other) -> bool
 virtual Sa.Classes.Section<T>.PrintMembers(System.Text.StringBuilder! builder) -> bool
+Sa.Partitional.PostgreSql.PartCacheSettings.MaxEnsuredEntries.get -> int
+Sa.Partitional.PostgreSql.PartCacheSettings.MaxEnsuredEntries.set -> void

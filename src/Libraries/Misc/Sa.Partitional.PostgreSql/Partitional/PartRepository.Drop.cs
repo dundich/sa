@@ -112,7 +112,7 @@ internal sealed partial class PartRepository
         {
             if (!IsPruneCandidate(settings, part, namePrefix, declared, declaredValues)) continue;
 
-            if (await TryDropEmptyPartAsync(part, cancellationToken).ConfigureAwait(false)) pruned++;
+            if (await TryDropEmptyPartAsync(settings, part, cancellationToken).ConfigureAwait(false)) pruned++;
         }
 
         if (pruned > 0)
@@ -163,7 +163,7 @@ internal sealed partial class PartRepository
     /// Drops <paramref name="part"/> when its subtree holds no rows.
     /// </summary>
     /// <returns><see langword="true"/> when the partition was dropped by this call.</returns>
-    private async Task<bool> TryDropEmptyPartAsync(ListPartition part, CancellationToken cancellationToken)
+    private async Task<bool> TryDropEmptyPartAsync(ITableSettings settings, ListPartition part, CancellationToken cancellationToken)
     {
         string qualified = SqlTemplate.QualifiedName(part.SchemaName, part.BareName);
 
@@ -176,7 +176,7 @@ internal sealed partial class PartRepository
             // A fresh transaction per attempt: a retry after a transport failure must not reuse the
             // lock or the snapshot of the failed attempt.
             return await PgRetryStrategy.ExecuteWithRetry(
-                async t => await TryDropEmptyPartCoreAsync(qualified, t).ConfigureAwait(false),
+                async t => await TryDropEmptyPartCoreAsync(settings, qualified, t).ConfigureAwait(false),
                 next: CanRetryByError,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
@@ -197,7 +197,7 @@ internal sealed partial class PartRepository
     /// granted) and deleted together with the table. Without it, a row that arrived in that window
     /// was silently lost.
     /// </remarks>
-    private async Task<bool> TryDropEmptyPartCoreAsync(string qualifiedName, CancellationToken cancellationToken)
+    private async Task<bool> TryDropEmptyPartCoreAsync(ITableSettings settings, string qualifiedName, CancellationToken cancellationToken)
     {
         try
         {
@@ -216,9 +216,12 @@ internal sealed partial class PartRepository
             }
 
             await ExecuteInTransactionAsync(
+                tx, settings.DeleteSubtreeMetadataSql(qualifiedName), cancellationToken).ConfigureAwait(false);
+            await ExecuteInTransactionAsync(
                 tx, SqlTemplate.DropTableSql(qualifiedName), cancellationToken).ConfigureAwait(false);
 
             await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+            Interlocked.Increment(ref _revision);
 
             return true;
         }

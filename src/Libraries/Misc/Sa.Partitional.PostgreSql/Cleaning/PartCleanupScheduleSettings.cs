@@ -88,6 +88,12 @@ public sealed class PartCleanupScheduleSettings
     /// </remarks>
     public bool PruneEmptyListParts { get; set; }
 
+    internal void ValidateModes()
+    {
+        if (!Enum.IsDefined(CleanupMode)) throw new ValidationException($"Invalid CleanupMode: {CleanupMode}.");
+        if (!Enum.IsDefined(ArchiveCollisionMode)) throw new ValidationException($"Invalid ArchiveCollisionMode: {ArchiveCollisionMode}.");
+    }
+
     /// <summary>
     /// Validates the current settings and throws a <see cref="ValidationException"/> for the first
     /// unusable value. Called by <c>PartCleanupScheduleSettingsValidator</c> after the pipeline has
@@ -100,6 +106,7 @@ public sealed class PartCleanupScheduleSettings
     /// </remarks>
     public void Validate()
     {
+        ValidateModes();
         if (DropPartsAfterRetention < TimeSpan.Zero)
         {
             throw new ValidationException(

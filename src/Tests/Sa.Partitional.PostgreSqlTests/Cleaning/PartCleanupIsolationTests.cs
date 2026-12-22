@@ -29,6 +29,17 @@ public class PartCleanupIsolationTests
     }
 
     [Fact]
+    public async Task InvalidMode_NeverFallsBackToDrop()
+    {
+        FakeRepository repository = new(failing: null);
+        PartCleanupService service = new(repository, new PartCleanupScheduleSettings { CleanupMode = (PartCleanupMode)42 },
+            new FakeSqlBuilder("public.good"), NullLogger<PartCleanupService>.Instance);
+        await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(
+            () => service.CleanAsync(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken));
+        Assert.Empty(repository.Dropped);
+    }
+
+    [Fact]
     public async Task AllTablesHealthy_ReturnsTheSummedCount()
     {
         FakeRepository repository = new(failing: null);

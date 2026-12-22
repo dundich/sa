@@ -642,6 +642,10 @@ SELECT
     SELECT 1 FROM pg_inherits
     WHERE inhrelid = to_regclass({QuoteLiteral(sourceQualifiedName)})
       AND inhparent = to_regclass({QuoteLiteral(parentQualifiedName)})
+  ),
+  EXISTS (
+    SELECT 1 FROM pg_partitioned_table
+    WHERE partrelid = to_regclass({QuoteLiteral(parentQualifiedName)}) AND partdefid <> 0
   );
 """;
     }
@@ -724,13 +728,30 @@ WHERE i.indrelid = to_regclass(@table);
     internal static string DropTableSql(string qualifiedName)
         => $"DROP TABLE {qualifiedName};\n";
 
+    // Resolve descendants while the locked subtree still exists, including renamed leaves.
+    internal static string DeleteSubtreeMetadataSql(this ITableSettings settings, string qualifiedName)
+        => $"""
+WITH RECURSIVE subtree(oid) AS (
+    SELECT to_regclass({QuoteLiteral(qualifiedName)})::oid
+    UNION ALL
+    SELECT i.inhrelid FROM pg_inherits i JOIN subtree s ON s.oid = i.inhparent
+)
+DELETE FROM {settings.GetCacheByRangeTableName()} m
+WHERE m.root = {QuoteLiteral(settings.FullName)} AND NOT m.archived
+  AND m.id IN (
+    SELECT '"' || replace(n.nspname, '"', '""') || '"."' || replace(c.relname, '"', '""') || '"'
+    FROM subtree s JOIN pg_class c ON c.oid = s.oid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+  );
+""";
+
     /// <summary>
-    /// Detaches a partition from its parent using <c>CONCURRENTLY</c> (reduced locking). Must be
+    /// Uses ordinary DETACH when the parent has a default partition. Concurrent detach must be
     /// executed as a <b>single</b> statement: PostgreSQL forbids
     /// <c>DETACH PARTITION CONCURRENTLY</c> inside a transaction block.
     /// </summary>
-    public static string DetachPartSql(this ITableSettings settings, StrOrNum[] partValues, string qualifiedPartName)
-        => $"ALTER TABLE {settings.GetQualifiedTableName(partValues.AsSpan())} DETACH PARTITION {RequoteStoredQualifiedName(qualifiedPartName)} CONCURRENTLY;\n";
+    public static string DetachPartSql(this ITableSettings settings, StrOrNum[] partValues, string qualifiedPartName, bool hasDefault = false)
+        => $"ALTER TABLE {settings.GetQualifiedTableName(partValues.AsSpan())} DETACH PARTITION {RequoteStoredQualifiedName(qualifiedPartName)}{(hasDefault ? string.Empty : " CONCURRENTLY")};\n";
 
     /// <summary>
     /// Completes a <c>DETACH PARTITION CONCURRENTLY</c> that an earlier run left pending (the

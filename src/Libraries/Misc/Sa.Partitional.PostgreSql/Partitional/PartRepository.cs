@@ -27,7 +27,7 @@ internal sealed partial class PartRepository(
     IPartTableAdopter adopter,
     // Required, not optional: the [LoggerMessage] methods dereference it, so a null logger
     // turned the first drop/migrate into a NullReferenceException.
-    ILogger<PartRepository> logger) : IPartRepository
+    ILogger<PartRepository> logger) : IPartRepository, Cache.IPartitionRevision
 {
 
     /// <summary>
@@ -56,7 +56,13 @@ internal sealed partial class PartRepository(
     /// </summary>
     private const string ObjectInUseSqlState = "55006";
 
-    public async Task<int> ExecuteDDLAsync(string sql, CancellationToken cancellationToken)
+    public Task<int> ExecuteDDLAsync(string sql, CancellationToken cancellationToken)
+        => ExecuteCoreAsync(sql, true, cancellationToken);
+
+    private long _revision;
+    long Cache.IPartitionRevision.Revision => Volatile.Read(ref _revision);
+
+    private async Task<int> ExecuteCoreAsync(string sql, bool invalidate, CancellationToken cancellationToken)
     {
         await _migrationSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -67,6 +73,7 @@ internal sealed partial class PartRepository(
         }
         finally
         {
+            if (invalidate) Interlocked.Increment(ref _revision);
             _migrationSemaphore.Release();
         }
     }
@@ -85,7 +92,7 @@ internal sealed partial class PartRepository(
 
         string sql = builder.CreateSql(periodStart, partValues);
 
-        return await ExecuteDDLAsync(sql, cancellationToken).ConfigureAwait(false);
+        return await ExecuteCoreAsync(sql, false, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<int> MigrateAsync(
@@ -119,6 +126,7 @@ internal sealed partial class PartRepository(
             return await resolve(table).ConfigureAwait(false);
         }).ConfigureAwait(false))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (batch.Error is { } resolutionError)
             {
                 // Resolving the values of this table (including the adoption step) failed. The other

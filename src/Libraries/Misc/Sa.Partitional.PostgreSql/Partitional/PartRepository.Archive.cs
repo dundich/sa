@@ -178,7 +178,7 @@ internal sealed partial class PartRepository
         {
             try
             {
-                await ExecuteDDLAsync(settings.DetachPartSql(part.PartValues.ToArray(), part.Id), cancellationToken).ConfigureAwait(false);
+                await ExecuteDDLAsync(settings.DetachPartSql(part.PartValues.ToArray(), part.Id, location.HasDefault), cancellationToken).ConfigureAwait(false);
             }
             catch (PostgresException ex) when (ex.SqlState == ObjectInUseSqlState)
             {
@@ -299,7 +299,7 @@ internal sealed partial class PartRepository
         List<PartLocation> rows = await PgRetryStrategy.ExecuteWithRetry(
             async t => await dataSource.ExecuteReaderListAsync(
                 sql,
-                static reader => new PartLocation(reader.GetBoolean(0), reader.GetBoolean(1), reader.GetBoolean(2)),
+                static reader => new PartLocation(reader.GetBoolean(0), reader.GetBoolean(1), reader.GetBoolean(2), reader.GetBoolean(3)),
                 t).ConfigureAwait(false),
             next: CanRetryByError,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -322,7 +322,8 @@ internal sealed partial class PartRepository
     /// <param name="InSource">The table still exists in its original (source) schema.</param>
     /// <param name="InArchive">The table already exists in the archive schema.</param>
     /// <param name="Attached">The table is still attached to its parent.</param>
-    private readonly record struct PartLocation(bool InSource, bool InArchive, bool Attached);
+    /// <param name="HasDefault">The immediate parent has a default partition.</param>
+    private readonly record struct PartLocation(bool InSource, bool InArchive, bool Attached, bool HasDefault);
 
     /// <summary>
     /// One intermediate list level of a root table, as read from the catalog.

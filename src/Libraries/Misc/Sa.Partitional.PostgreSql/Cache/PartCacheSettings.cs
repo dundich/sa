@@ -38,6 +38,9 @@ public sealed class PartCacheSettings
     /// </summary>
     public TimeSpan CacheTtl { get; set; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>Maximum number of recently ensured partition keys retained per module.</summary>
+    public int MaxEnsuredEntries { get; set; } = 4096;
+
     /// <summary>
     /// Validates the current settings and throws a <see cref="ValidationException"/> for the first
     /// unusable value. Called by <c>PartCacheSettingsValidator</c> after the pipeline has bound and
@@ -50,6 +53,8 @@ public sealed class PartCacheSettings
     /// </remarks>
     public void Validate()
     {
+        if (MaxEnsuredEntries <= 0) throw new ValidationException("MaxEnsuredEntries must be positive.");
+
         if (CacheTtl <= TimeSpan.Zero)
         {
             throw new ValidationException(

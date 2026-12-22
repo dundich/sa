@@ -27,6 +27,24 @@ public class PartCacheFaultTests
     private static PostgresException PgError(string sqlState) => new("simulated", "ERROR", "ERROR", sqlState);
 
     [Fact]
+    public async Task EnsureCache_EvictsOldestMarkerAndHonorsCancellationOnHit()
+    {
+        FakePartRepository repository = new();
+        for (int i = 0; i < 3; i++) repository.EnqueueGetParts(_ => Task.FromResult(new List<PartByRangeInfo>()));
+        PartCache cache = new(repository, new FakeSqlBuilder(), new() { MaxEnsuredEntries = 1 }, new FixedTimeProvider(FixedNow));
+        foreach (int day in new[] { -30, -31, -30 })
+        {
+            await cache.EnsureCacheAsync(Table, FixedNow.AddDays(day), PartValues, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(3, repository.CreatePartCalls);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => cache.EnsureCacheAsync(Table, FixedNow.AddDays(-30), PartValues, cts.Token));
+    }
+
+    [Fact]
     public async Task InCache_TransientError_RecoversOnNextCall()
     {
         FakePartRepository repository = new();

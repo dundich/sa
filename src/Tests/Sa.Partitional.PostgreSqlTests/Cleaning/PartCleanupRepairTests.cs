@@ -31,7 +31,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
                 builder.AddSchema(schema =>
                 {
                     schema.AddTable("repair_live", "id INT NOT NULL")
-                        .PartByRange(PgPartBy.Day);
+                        .PartByRange(PgPartBy.Day).WithDefaultPartition();
 
                     schema.AddTable("repair_ghost", "id INT NOT NULL")
                         .PartByRange(PgPartBy.Day);
@@ -178,8 +178,13 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         // "transient" is empty and not declared; "kept" is declared (migration would recreate it);
         // "busy" holds a row.
         Assert.Equal(1, pruned);
+        Assert.DoesNotContain(await Rep.GetPartsFromDate("repair_prune", Day, Ct),
+            part => part.Id.Contains("transient", StringComparison.Ordinal));
         Assert.True(await Exists("public.\"repair_prune__kept\""));
         Assert.False(await Exists("public.\"repair_prune__transient\""));
+        await Manager.EnsurePartsAsync("repair_prune", Day, ["transient"], Ct);
+        await fixture.DataSource.ExecuteNonQueryAsync(
+            $"INSERT INTO public.repair_prune (id, tenant, created_at) VALUES (4, 'transient', {Day.ToUnixTimeSeconds()});", Ct);
         Assert.True(await Exists("public.\"repair_prune__busy\""));
     }
 

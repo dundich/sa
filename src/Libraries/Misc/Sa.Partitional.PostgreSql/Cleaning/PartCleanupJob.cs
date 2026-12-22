@@ -7,10 +7,14 @@ internal sealed class PartCleanupJob(IPartCleanupService cleaningService, IPartC
 {
     public async Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken)
     {
-        await cleaningService.CleanAsync(cancellationToken).ConfigureAwait(false);
-
-        // Dropped partitions are still listed in the snapshot, which would keep InCache
-        // reporting them as present. Unconditional for the same reason as MigrationJob.
-        await cache.RemoveCacheAsync().ConfigureAwait(false);
+        try
+        {
+            await cleaningService.CleanAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Earlier batches can commit before a later table fails or the caller cancels.
+            await cache.RemoveCacheAsync().ConfigureAwait(false);
+        }
     }
 }
