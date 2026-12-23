@@ -37,6 +37,37 @@ groups.AddConsumer<OrderCreated>("email")
 
 The handler returns a `ValueTask`. For a service returning `Task`, use `async` and `await` as shown. A service returning `ValueTask` can return its result directly.
 
+## Defer a message or stop retries
+
+Use `RunWithContext` for decisions based on the tenant, attempt count or payload. The second argument is an `IDeliveryContext`. It can be followed by up to four injected services. Without services the signature is `(order, ctx, ct)`.
+
+```csharp
+groups.AddConsumer<OrderCreated>("email")
+    .RunWithContext<IEmailSender>(async (order, ctx, sender, ct) =>
+    {
+        if (string.IsNullOrWhiteSpace(order.Id))
+        {
+            ctx.Aborted("Missing order ID");
+            return;
+        }
+
+        await sender.SendAsync(order.Id, ct);
+    });
+```
+
+| Action | Outcome |
+|---|---|
+| Complete successfully | Automatic acknowledgement |
+| `ctx.Postpone(TimeSpan.FromMinutes(5))` | Defer without consuming an attempt |
+| `ctx.Retry(TimeSpan.FromSeconds(30))` | Retry and count the attempt |
+| `ctx.Warn(ex)` | Recoverable failure subject to the attempt limit |
+| `ctx.Fail(ex)` | Permanent failure without a retry |
+| `ctx.Aborted("reason")` | Intentionally skip the message |
+
+Return after selecting an outcome. A later ordinary exception preserves that decision. Host cancellation interrupts delivery, so the outcome might not be persisted.
+
+Read `TenantId`, `OutboxId`, `PayloadId`, `TraceId` and `Attempt` (the number of prior attempts) during the invocation only. For batches use `Run` and each item's context.
+
 ## One call per batch
 
 ```csharp
@@ -52,4 +83,4 @@ Here `SendBatchAsync` accepts `ReadOnlyMemory<IOutboxContextOperations<OrderCrea
 
 - Without service parameters the handler runs without a new scope. With services Outbox creates one scope per invocation and disposes it after completion, including failure or cancellation.
 - A group shares its delegate. Avoid capturing mutable state across concurrent calls or capturing scoped services.
-- Call `Run` exactly once before leaving `WithDeliveries`. The built-in .NET container checks service registrations when group settings are built. It resolves instances during delivery.
+- Call `Run` or `RunWithContext` exactly once before leaving `WithDeliveries`. The built-in .NET container checks service registrations when group settings are built. It resolves instances during delivery.

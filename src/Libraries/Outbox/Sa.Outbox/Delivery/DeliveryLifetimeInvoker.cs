@@ -12,10 +12,10 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
     IDeliveryBackoffStrategy? backoffStrategy = null) : IDeliveryLifetimeInvoker
 {
 
-    // Keyed by (message type, consumer group) rather than by group alone: a group id is only unique
+    // Keyed by closed consumer contract and group rather than by group alone: a group id is only unique
     // per message type, so keying by group alone would hand a second TMessage the first one's
     // consumer instance and fail the cast below with InvalidCastException inside the delivery path.
-    private readonly ConcurrentDictionary<(Type MessageType, string ProviderKey, string ConsumerGroupId), IConsumer> _singletonConsumers = new();
+    private readonly ConcurrentDictionary<(Type Contract, string ProviderKey, string ConsumerGroupId), IConsumer> _singletonConsumers = new();
 
     // Method to process messages using a consumer in scope
     public Task ConsumeInScope<TMessage>(
@@ -37,9 +37,9 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
         ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
         CancellationToken cancellationToken)
     {
-        var singleton = asSingleton
-            ? serviceProvider.GetRequiredKeyedService<IConsumer<TMessage>>(key)
-            : null;
+        var consumer = asSingleton ? ResolveSingle<TMessage>(key) : null;
+        var contextual = consumer as ContextConsumer<TMessage>;
+        var singleton = consumer as IConsumer<TMessage>;
 
         for (int i = 0; i < messages.Length; i++)
         {
@@ -50,17 +50,29 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
                 : null;
             try
             {
-                if (singleton is null)
-                    await ConsumeScoped(key, message.Payload, cancellationToken).ConfigureAwait(false);
-                else
+                if (contextual is not null)
+                    await contextual.ConsumeAsync(message, cancellationToken).ConfigureAwait(false);
+                else if (singleton is not null)
                     await singleton.ConsumeAsync(message.Payload, cancellationToken).ConfigureAwait(false);
+                else
+                    await ConsumeScoped(key, message.Payload, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ex.IsCritical() &&
                 !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
             {
-                DeliveryOutcomePolicy.Retry(message, ex, backoffStrategy ?? ExponentialDeliveryBackoffStrategy.Shared);
+                if (message.DeliveryResult.Code.IsPending())
+                    DeliveryOutcomePolicy.Retry(message, ex, backoffStrategy ?? ExponentialDeliveryBackoffStrategy.Shared);
             }
         }
+    }
+
+    private IConsumer ResolveSingle<TMessage>(object key)
+    {
+        var group = (OutboxGroupKey)key;
+        return _singletonConsumers.GetOrAdd((typeof(IConsumer<TMessage>), group.ProviderKey, group.GroupId),
+            static (_, state) => (IConsumer?)state.Provider.GetKeyedService<ContextConsumer<TMessage>>(state.Key)
+                ?? state.Provider.GetRequiredKeyedService<IConsumer<TMessage>>(state.Key),
+            (Provider: serviceProvider, Key: key));
     }
 
     private async ValueTask ConsumeScoped<TMessage>(object key, TMessage payload, CancellationToken cancellationToken)
@@ -124,7 +136,7 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
 
     private IBatchConsumer<TMessage> GetOrCreateSingletonConsumer<TMessage>(OutboxConsumerSettings settings)
     {
-        var key = (typeof(TMessage), settings.ProviderKey, settings.ConsumerGroupId);
+        var key = (typeof(IBatchConsumer<TMessage>), settings.ProviderKey, settings.ConsumerGroupId);
 
         return (IBatchConsumer<TMessage>)_singletonConsumers.GetOrAdd(
             key,

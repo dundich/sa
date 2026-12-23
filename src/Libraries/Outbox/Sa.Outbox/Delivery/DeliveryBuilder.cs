@@ -26,7 +26,17 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
         return new ConsumerHandlerBuilder<TInput>((handler, configure) =>
         {
             // The keyed adapter is shared. Only its invocation owns a dependency scope.
-            register(services, key, handler);
+            if (handler.WithContext)
+            {
+                if (!single)
+                    throw new InvalidOperationException("RunWithContext requires AddConsumer. Batch handlers already receive message contexts via Run.");
+                services.AddKeyedSingleton<ContextConsumer<TInput>>(key, (sp, _) => new ContextConsumer<TInput>(sp, handler));
+            }
+            else
+            {
+                register(services, key, handler);
+            }
+
             services.ScheduleDelivery<TMessage>(key, single, true, configure, jobId, configurationKey);
             _pendingHandlers.Remove(groupId);
             return this;
@@ -36,7 +46,7 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
     internal void ValidateHandlers()
     {
         if (_pendingHandlers is { Count: > 0 })
-            throw new InvalidOperationException($"Missing Run() for consumer group(s) in '{scopeKey}': {string.Join(", ", _pendingHandlers)}.");
+            throw new InvalidOperationException($"Missing Run() or RunWithContext() for consumer group(s) in '{scopeKey}': {string.Join(", ", _pendingHandlers)}.");
     }
 
     public IDeliveryBuilder AddConsumer<

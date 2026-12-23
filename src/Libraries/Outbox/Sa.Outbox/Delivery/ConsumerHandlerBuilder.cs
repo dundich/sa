@@ -2,10 +2,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Sa.Outbox.Delivery;
 
-/// <summary>Configures a payload or batch handler. Call Run exactly once to register it.</summary>
+/// <summary>Configures a payload or batch handler. Call Run or RunWithContext exactly once to register it.</summary>
 /// <remarks>Delegates may run concurrently. Resolve scoped services via handler parameters
 /// instead of capturing them. Each call with service parameters gets its own async scope.</remarks>
-public sealed class ConsumerHandlerBuilder<TInput>
+public sealed partial class ConsumerHandlerBuilder<TInput>
 {
     private readonly Func<ConsumerHandler<TInput>, Action<IServiceProvider, OutboxConsumerSettingsBuilder>?, IDeliveryBuilder> _register;
     private Action<IServiceProvider, OutboxConsumerSettingsBuilder>? _configure;
@@ -43,15 +43,16 @@ public sealed class ConsumerHandlerBuilder<TInput>
     private void EnsureOpen()
     {
         if (_completed)
-            throw new InvalidOperationException("Run() already completed this consumer registration.");
+            throw new InvalidOperationException("A handler already completed this consumer registration.");
     }
 
-    private IDeliveryBuilder Complete(Func<IServiceProvider, TInput, CancellationToken, ValueTask> invoke, params Type[] dependencies)
+    private IDeliveryBuilder Complete(bool withContext,
+        Func<IServiceProvider, TInput, IDeliveryContext?, CancellationToken, ValueTask> invoke, params Type[] dependencies)
     {
         EnsureOpen();
         bool scoped = dependencies.Length != 0;
         var configure = _configure;
-        var result = _register(new ConsumerHandler<TInput>(invoke, scoped), scoped ? ValidateAndConfigure : configure);
+        var result = _register(new ConsumerHandler<TInput>(invoke, scoped, withContext), scoped ? ValidateAndConfigure : configure);
         _completed = true;
         return result;
 
@@ -75,7 +76,7 @@ public sealed class ConsumerHandlerBuilder<TInput>
     public IDeliveryBuilder Run(Func<TInput, CancellationToken, ValueTask> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete((_, input, ct) => handler(input, ct));
+        return Complete(false, (_, input, _, ct) => handler(input, ct));
     }
 
     /// <summary>Register a handler with dependencies resolved from a fresh DI scope.</summary>
@@ -83,7 +84,7 @@ public sealed class ConsumerHandlerBuilder<TInput>
         where T1 : notnull
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete((sp, input, ct) => handler(input,
+        return Complete(false, (sp, input, _, ct) => handler(input,
             sp.GetRequiredService<T1>(),
             ct), typeof(T1));
     }
@@ -94,7 +95,7 @@ public sealed class ConsumerHandlerBuilder<TInput>
         where T2 : notnull
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete((sp, input, ct) => handler(input,
+        return Complete(false, (sp, input, _, ct) => handler(input,
             sp.GetRequiredService<T1>(),
             sp.GetRequiredService<T2>(),
             ct), typeof(T1), typeof(T2));
@@ -107,7 +108,7 @@ public sealed class ConsumerHandlerBuilder<TInput>
         where T3 : notnull
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete((sp, input, ct) => handler(input,
+        return Complete(false, (sp, input, _, ct) => handler(input,
             sp.GetRequiredService<T1>(),
             sp.GetRequiredService<T2>(),
             sp.GetRequiredService<T3>(),
@@ -122,7 +123,7 @@ public sealed class ConsumerHandlerBuilder<TInput>
         where T4 : notnull
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete((sp, input, ct) => handler(input,
+        return Complete(false, (sp, input, _, ct) => handler(input,
             sp.GetRequiredService<T1>(),
             sp.GetRequiredService<T2>(),
             sp.GetRequiredService<T3>(),

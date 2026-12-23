@@ -166,3 +166,19 @@ Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run<T1>(System.Func<TInput, T1
 Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run<T1, T2>(System.Func<TInput, T1, T2, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
 Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run<T1, T2, T3>(System.Func<TInput, T1, T2, T3, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
 Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run<T1, T2, T3, T4>(System.Func<TInput, T1, T2, T3, T4, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.IDeliveryContext
+Sa.Outbox.Delivery.IDeliveryContext.TenantId.get -> int
+Sa.Outbox.Delivery.IDeliveryContext.Attempt.get -> int
+Sa.Outbox.Delivery.IDeliveryContext.PayloadId.get -> string!
+Sa.Outbox.Delivery.IDeliveryContext.OutboxId.get -> System.Guid
+Sa.Outbox.Delivery.IDeliveryContext.TraceId.get -> System.Guid
+Sa.Outbox.Delivery.IDeliveryContext.Aborted(string? message = null) -> void
+Sa.Outbox.Delivery.IDeliveryContext.Postpone(System.TimeSpan postpone, string? message = null) -> void
+Sa.Outbox.Delivery.IDeliveryContext.Retry(System.TimeSpan postpone, string? message = null) -> void
+Sa.Outbox.Delivery.IDeliveryContext.Warn(System.Exception! exception, string? message = null, System.TimeSpan? postpone = null) -> void
+Sa.Outbox.Delivery.IDeliveryContext.Fail(System.Exception! exception, string? message = null) -> void
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext(System.Func<TInput, Sa.Outbox.Delivery.IDeliveryContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext<T1>(System.Func<TInput, Sa.Outbox.Delivery.IDeliveryContext!, T1, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext<T1, T2>(System.Func<TInput, Sa.Outbox.Delivery.IDeliveryContext!, T1, T2, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext<T1, T2, T3>(System.Func<TInput, Sa.Outbox.Delivery.IDeliveryContext!, T1, T2, T3, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext<T1, T2, T3, T4>(System.Func<TInput, Sa.Outbox.Delivery.IDeliveryContext!, T1, T2, T3, T4, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!

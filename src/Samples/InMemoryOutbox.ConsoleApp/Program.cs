@@ -30,9 +30,9 @@ IHost host = Host.CreateDefaultBuilder()
                     .WithInterval(TimeSpan.FromMilliseconds(200))
                     .WithMaxBatchSize(16)
                     .StartImmediately()
-                    .Run<ILogger<SomeMessage>, DeliverySignal>(static (message, logger, signal, ct) =>
+                    .RunWithContext<ILogger<SomeMessage>, DeliverySignal>(static (message, ctx, logger, signal, ct) =>
                     {
-                        SampleLog.MessageConsumed(logger, message.PayloadId, message.Message);
+                        SampleLog.MessageConsumed(logger, ctx.TenantId, ctx.PayloadId, message.Message);
                         signal.Report(1);
                         return ValueTask.CompletedTask;
                     })))
@@ -108,7 +108,7 @@ namespace InMemoryOutbox
 internal static partial class SampleLog
 {
     [LoggerMessage(EventId = 1, Level = LogLevel.Information,
-        Message = "{PayloadId} — {Message}")]
+        Message = "Tenant {TenantId} / {PayloadId} — {Message}")]
     public static partial void MessageConsumed(
-        ILogger logger, string payloadId, string message);
+        ILogger logger, int tenantId, string payloadId, string message);
 }

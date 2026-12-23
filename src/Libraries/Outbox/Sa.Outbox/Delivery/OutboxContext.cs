@@ -6,7 +6,7 @@ namespace Sa.Outbox.Delivery;
 
 
 [DebuggerDisplay("#{PayloadId}")]
-internal sealed class OutboxContext<TMessage> : IOutboxContextOperations<TMessage>
+internal sealed class OutboxContext<TMessage> : IOutboxContextOperations<TMessage>, IDeliveryContext
 {
     private OutboxDeliveryMessage<TMessage> _delivery = default!;
     private TimeProvider _timeProvider = TimeProvider.System;
@@ -45,6 +45,8 @@ internal sealed class OutboxContext<TMessage> : IOutboxContextOperations<TMessag
         Exception = null;
     }
 
+    public int TenantId => _delivery.PartInfo.TenantId;
+    public int Attempt => _delivery.DeliveryInfo.Attempt;
     public Guid OutboxId => _delivery.OutboxId;
     public string PayloadId => _delivery.PayloadId;
     public Guid TraceId => _delivery.TraceId;

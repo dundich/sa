@@ -5,7 +5,7 @@ namespace Sa.Outbox.Delivery;
 /// <summary>Registers typed delegate handlers without runtime signature discovery.</summary>
 public static class ConsumerHandlerExtensions
 {
-    /// <summary>Handle one payload per call. Complete the registration with Run inside WithDeliveries.</summary>
+    /// <summary>Handle one payload per call. Complete the registration with Run or RunWithContext inside WithDeliveries.</summary>
     public static ConsumerHandlerBuilder<TMessage> AddConsumer<TMessage>(
         this IDeliveryBuilder builder, string consumerGroupId, Guid? jobId = null, string? configurationKey = null)
         => GetBuilder(builder).BeginHandler<TMessage, TMessage>(consumerGroupId, true, jobId, configurationKey,
@@ -30,7 +30,7 @@ public static class ConsumerHandlerExtensions
     private sealed class Single<T>(IServiceProvider provider, ConsumerHandler<T> handler) : IConsumer<T>
     {
         public ValueTask ConsumeAsync(T message, CancellationToken cancellationToken)
-            => handler.Invoke(provider, message, cancellationToken);
+            => handler.Invoke(provider, message, null, cancellationToken);
     }
 
     private sealed class Batch<T>(IServiceProvider provider,
@@ -38,6 +38,6 @@ public static class ConsumerHandlerExtensions
     {
         public ValueTask ConsumeAsync(OutboxConsumerSettings settings, OutboxMessageFilter filter,
             ReadOnlyMemory<IOutboxContextOperations<T>> messages, CancellationToken cancellationToken)
-            => handler.Invoke(provider, messages, cancellationToken);
+            => handler.Invoke(provider, messages, null, cancellationToken);
     }
 }

@@ -3,14 +3,17 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Sa.Outbox.Delivery;
 
 internal sealed class ConsumerHandler<TInput>(
-    Func<IServiceProvider, TInput, CancellationToken, ValueTask> invoke, bool scoped)
+    Func<IServiceProvider, TInput, IDeliveryContext?, CancellationToken, ValueTask> invoke, bool scoped, bool withContext)
 {
-    internal ValueTask Invoke(IServiceProvider provider, TInput input, CancellationToken cancellationToken)
-        => scoped ? InvokeScoped(provider, input, cancellationToken) : invoke(provider, input, cancellationToken);
+    internal bool WithContext { get; } = withContext;
 
-    private async ValueTask InvokeScoped(IServiceProvider provider, TInput input, CancellationToken cancellationToken)
+    internal ValueTask Invoke(IServiceProvider provider, TInput input, IDeliveryContext? context, CancellationToken cancellationToken)
+        => scoped ? InvokeScoped(provider, input, context, cancellationToken)
+            : invoke(provider, input, context, cancellationToken);
+
+    private async ValueTask InvokeScoped(IServiceProvider provider, TInput input, IDeliveryContext? context, CancellationToken cancellationToken)
     {
         await using var scope = provider.CreateAsyncScope();
-        await invoke(scope.ServiceProvider, input, cancellationToken).ConfigureAwait(false);
+        await invoke(scope.ServiceProvider, input, context, cancellationToken).ConfigureAwait(false);
     }
 }
