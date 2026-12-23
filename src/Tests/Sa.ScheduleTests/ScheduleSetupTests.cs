@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Fixture;
 using Sa.Schedule;
 
@@ -9,24 +10,27 @@ public sealed class ScheduleSetupTests(ScheduleSetupTests.Fixture fixture)
 {
     public class Fixture : SaFixture<IScheduler>
     {
-        static class Counter
-        {
-            private static int _count;
-            public static int Total => _count;
-            public static void Inc() => Interlocked.Increment(ref _count);
-        }
+        private readonly TaskCompletionSource<TimeSpan> _secondRun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<TimeSpan> SecondRun => _secondRun.Task;
 
-        class SomeJob : IJob
+        private sealed class SomeJob(Fixture owner) : IJob
         {
+            private long _firstRun;
+
             public async Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken)
             {
-                Counter.Inc();
+                if (context.NumIterations == 1) _firstRun = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (context.NumIterations == 2)
+                {
+                    owner._secondRun.TrySetResult(System.Diagnostics.Stopwatch.GetElapsedTime(_firstRun));
+                }
                 await Task.Delay(10, cancellationToken);
             }
         }
 
         public Fixture()
         {
+            Services.AddSingleton(this);
             Services.AddSaSchedule(b =>
             {
                 b
@@ -36,8 +40,6 @@ public sealed class ScheduleSetupTests(ScheduleSetupTests.Fixture fixture)
                     ;
             });
         }
-
-        public static int Count => Counter.Total;
     }
 
     private IScheduler Sub => fixture.Sub;
@@ -46,13 +48,17 @@ public sealed class ScheduleSetupTests(ScheduleSetupTests.Fixture fixture)
     [Fact]
     public async Task Check_ExecuteCounterJob()
     {
-        int started = await Sub.StartAsync(CancellationToken.None);
-
-        Assert.Equal(1, started);
-
-        await Task.Delay(300, TestContext.Current.CancellationToken);
-
-        // Job should have executed multiple times (100ms interval, 300ms runtime)
-        Assert.InRange(Fixture.Count, 2, 10);
+        var token = TestContext.Current.CancellationToken;
+        Assert.Equal(1, await Sub.StartAsync(token));
+        try
+        {
+            // Observe actual iterations. A busy test host may schedule the first one late.
+            var elapsed = await fixture.SecondRun.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.True(elapsed >= TimeSpan.FromMilliseconds(90), $"Iterations ran only {elapsed} apart.");
+        }
+        finally
+        {
+            await Sub.StopAsync();
+        }
     }
 }
