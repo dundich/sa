@@ -99,3 +99,15 @@ bool deleted = await storage.DeleteAsync(result.FileId, ct);
 // Возвращает true для любого принимаемого fileId — S3 игнорирует отсутствие объектов.
 // Установите CheckFileExistsOnDelete = true, чтобы перед DELETE отправлялся HEAD и отсутствующий файл возвращал false.
 ```
+
+### Временная ссылка
+
+После проверки прав пользователя можно получить подписанный URL на конкретном провайдере S3.
+Срок действия от одной секунды до семи дней. Для отсутствующего объекта возвращается null.
+
+```csharp
+if (storage is IFileUrlProvider links)
+{
+    Uri? url = await links.GetDownloadUrlAsync(result.FileId, TimeSpan.FromMinutes(5), ct);
+}
+```

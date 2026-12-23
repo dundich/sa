@@ -17,6 +17,22 @@ public sealed class S3BasketFailoverTests(S3TwoBucketsFixture fixture) : IClassF
     private CancellationToken CancellationToken => fixture.CancellationToken;
 
     [Fact]
+    public async Task SignedUrl_OnlyForStoredObjects()
+    {
+        await EnsureBucketAsync("bucket-a");
+        var storage = Storage.Storages.First();
+        var urls = Assert.IsAssignableFrom<IFileUrlProvider>(storage);
+        var lifetime = TimeSpan.FromMinutes(5);
+        var input = new UploadFileInput { FileName = "link.txt", Mode = FileWriteMode.CreateNew };
+        await Assert.ThrowsAsync<NotSupportedException>(() => storage.UploadAsync(input, Stream.Null, CancellationToken));
+        Assert.Null(await urls.GetDownloadUrlAsync("s3://share/1/link.txt", lifetime, CancellationToken));
+        await DirectPutInBucketAsync("bucket-a", "share/1/link.txt");
+        var url = await urls.GetDownloadUrlAsync("s3://share/1/link.txt", lifetime, CancellationToken);
+        Assert.NotNull(url);
+        Assert.Contains("X-Amz-Expires=300", url.Query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Chain_ContainsBothStorages_OfTheSameBasket()
     {
         var storages = Storage.Storages.ToArray();

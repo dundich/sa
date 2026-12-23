@@ -51,4 +51,6 @@ Sa.HybridFileStorage.Domain.UploadFileInput.ContentType.init -> void
 Sa.HybridFileStorage.Domain.UploadFileInput.Mode.get -> Sa.HybridFileStorage.Domain.FileWriteMode
 Sa.HybridFileStorage.Domain.UploadFileInput.Mode.init -> void
 Sa.HybridFileStorage.Domain.UploadFileInput.Prepare() -> Sa.HybridFileStorage.Domain.UploadFileInput!
+Sa.HybridFileStorage.IFileUrlProvider
+Sa.HybridFileStorage.IFileUrlProvider.GetDownloadUrlAsync(string! fileId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
 Sa.HybridFileStorage.InMemoryFileStorage.SupportsCreateNew.get -> bool

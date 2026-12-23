@@ -8,7 +8,7 @@ namespace Sa.HybridFileStorage.S3;
 internal sealed class S3FileStorage(
     IS3BucketClient client,
     S3FileStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage, IDisposable
+    TimeProvider? timeProvider = null) : IFileStorage, IFileUrlProvider, IDisposable
 {
     private const string SchemeSeparator = "://";
 
@@ -198,6 +198,13 @@ internal sealed class S3FileStorage(
             HybridFileStorageThrowHelper.ThrowInvalidFileIdFormat();
 
         return span[(separatorIndex + SchemeSeparator.Length)..].ToString();
+    }
+
+    public async Task<Uri?> GetDownloadUrlAsync(string fileId, TimeSpan lifetime, CancellationToken cancellationToken = default)
+    {
+        if (!CanProcess(fileId)) return null;
+        var url = await client.GetFileUrlAsync(GetFilePath(fileId), lifetime, cancellationToken).ConfigureAwait(false);
+        return url is null ? null : new Uri(url, UriKind.Absolute);
     }
 
     public async Task<FileMetadata?> GetMetadataAsync(

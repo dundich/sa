@@ -94,3 +94,15 @@ bool deleted = await storage.DeleteAsync(result.FileId, ct);
 // Returns true for any fileId this storage accepts — S3 deletes silently ignore missing objects.
 // Set CheckFileExistsOnDelete = true to send a HEAD first and return false for a missing object.
 ```
+
+### Expiring links
+
+Authorize the user first, then request a signed URL on the specific S3 provider.
+Lifetimes range from one second to seven days. A missing object returns null.
+
+```csharp
+if (storage is IFileUrlProvider links)
+{
+    Uri? url = await links.GetDownloadUrlAsync(result.FileId, TimeSpan.FromMinutes(5), ct);
+}
+```
