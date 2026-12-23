@@ -109,9 +109,20 @@ public sealed class DeliveryTenantTests
     [Fact]
     public async Task RenewalDuringRelease_IsNotALostLock()
     {
-        var manager = new FakeManager(_ => Task.FromResult(0))
+        var releasing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var renewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manager = new FakeManager(_ =>
         {
-            ReturnDelay = TimeSpan.FromMilliseconds(100),
+            if (!releasing.Task.IsCompleted) return Task.FromResult(1);
+            renewed.TrySetResult();
+            return Task.FromResult(0);
+        })
+        {
+            OnReturn = ct =>
+            {
+                releasing.SetResult();
+                return renewed.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            },
         };
         var courier = new FakeCourier(_ => Task.CompletedTask);
         var tenant = CreateTenant(manager, courier);
@@ -249,8 +260,7 @@ public sealed class DeliveryTenantTests
     private sealed class FakeManager(Func<CancellationToken, Task<int>> extendDelivery)
         : IOutboxDeliveryManager
     {
-        /// <summary>How long <see cref="ReturnDelivery"/> takes, so the renewer keeps ticking during it.</summary>
-        public TimeSpan ReturnDelay { get; init; }
+        public Func<CancellationToken, Task>? OnReturn { get; init; }
 
         /// <summary>When set, the statuses are never persisted and the pass fails after consuming.</summary>
         public Exception? ReturnFailure { get; init; }
@@ -278,8 +288,8 @@ public sealed class DeliveryTenantTests
             OutboxMessageFilter filter,
             CancellationToken cancellationToken)
         {
-            if (ReturnDelay > TimeSpan.Zero)
-                await Task.Delay(ReturnDelay, cancellationToken);
+            if (OnReturn is not null)
+                await OnReturn(cancellationToken);
 
             if (ReturnFailure is not null)
                 throw ReturnFailure;
