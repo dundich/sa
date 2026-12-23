@@ -16,7 +16,7 @@ public class DeliveryCancellationRetryTests(DeliveryCancellationRetryTests.Fixtu
 {
     private const int TenantId = 1;
 
-    private sealed class CancelOnceConsumer : IConsumer<TestMessage>
+    private sealed class CancelOnceConsumer : IBatchConsumer<TestMessage>
     {
         /// <summary>Set by the test: while non-null, the first call cancels it and throws.</summary>
         public static CancellationTokenSource? Cts;
@@ -49,7 +49,7 @@ public class DeliveryCancellationRetryTests(DeliveryCancellationRetryTests.Fixtu
                 .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>("root_1", m => m.PayloadId))
                 .WithTenants((_, tenants) => tenants.WithTenantIds(TenantId))
                 .WithDeliveries(deliveries => deliveries
-                    .AddDeliveryScoped<CancelOnceConsumer, TestMessage>("cancel_retry", (_, settings) =>
+                    .AddBatchConsumer<CancelOnceConsumer, TestMessage>("cancel_retry", (_, settings) =>
                     {
                         settings
                             .WithMaxBatchSize(1)

@@ -53,13 +53,13 @@ Where inside `AddSaOutbox`:
 .AddSaOutbox(builder => builder
     .WithDeliveries(b => b
         // Simplest form — auto-named consumer group from type name
-        .AddDeliveryScoped<GreetingConsumer, EmailSent>()
+        .AddBatchConsumer<GreetingConsumer, EmailSent>()
 
         // Custom consumer group name (allows multiple consumers for one message type)
-        .AddDeliveryScoped<EmailAnalyticsConsumer, EmailSent>("analytics")
+        .AddBatchConsumer<EmailAnalyticsConsumer, EmailSent>("analytics")
 
         // With inline settings
-        .AddDeliveryScoped<OrderConsumer, OrderCreated>((_, settings) =>
+        .AddBatchConsumer<OrderConsumer, OrderCreated>((_, settings) =>
         {
             settings
                 .WithInterval(TimeSpan.FromSeconds(5))

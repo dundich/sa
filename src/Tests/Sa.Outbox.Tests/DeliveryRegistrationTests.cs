@@ -11,7 +11,7 @@ public sealed class DeliveryRegistrationTests
         public int Disposals { get; set; }
     }
 
-    private sealed class Consumer(Probe probe) : IConsumer<string>, IDisposable
+    private sealed class Consumer(Probe probe) : IBatchConsumer<string>, IDisposable
     {
         public ValueTask ConsumeAsync(OutboxConsumerSettings settings, OutboxMessageFilter filter,
             ReadOnlyMemory<IOutboxContextOperations<string>> messages, CancellationToken cancellationToken)
@@ -23,7 +23,7 @@ public sealed class DeliveryRegistrationTests
         public void Dispose() => probe.Disposals++;
     }
 
-    private sealed class AsyncConsumer(Probe probe) : IConsumer<string>, IAsyncDisposable
+    private sealed class AsyncConsumer(Probe probe) : IBatchConsumer<string>, IAsyncDisposable
     {
         public ValueTask ConsumeAsync(OutboxConsumerSettings settings, OutboxMessageFilter filter,
             ReadOnlyMemory<IOutboxContextOperations<string>> messages, CancellationToken cancellationToken)
@@ -57,10 +57,10 @@ public sealed class DeliveryRegistrationTests
 
         services.AddSaOutbox(b => b.WithDeliveries(d =>
         {
-            if (singleton) d.AddDelivery<Consumer, string>("demo", Configure);
-            else d.AddDeliveryScoped<Consumer, string>("demo", Configure);
+            if (singleton) d.AddBatchConsumerSingleton<Consumer, string>("demo", Configure);
+            else d.AddBatchConsumer<Consumer, string>("demo", Configure);
         }), "a");
-        services.AddSaOutbox(b => b.WithDeliveries(d => d.AddDelivery<AsyncConsumer, string>("demo")), "b");
+        services.AddSaOutbox(b => b.WithDeliveries(d => d.AddBatchConsumerSingleton<AsyncConsumer, string>("demo")), "b");
         Assert.Equal(0, calls);
         await using var sp = services.BuildServiceProvider(validateScopes: true);
         var manager = sp.GetRequiredService<IOutboxConsumerManager>();
@@ -86,9 +86,9 @@ public sealed class DeliveryRegistrationTests
         var services = new ServiceCollection();
         services.AddSaOutbox(b => b.WithDeliveries(d =>
         {
-            if (singletonFirst) d.AddDelivery<Consumer, string>("demo");
-            d.AddDeliveryScoped<Consumer, string>("demo");
-            if (!singletonFirst) d.AddDelivery<Consumer, string>("demo");
+            if (singletonFirst) d.AddBatchConsumerSingleton<Consumer, string>("demo");
+            d.AddBatchConsumer<Consumer, string>("demo");
+            if (!singletonFirst) d.AddBatchConsumerSingleton<Consumer, string>("demo");
         }));
         using var provider = services.BuildServiceProvider();
         var error = Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<IOutboxConsumerManager>());
@@ -99,7 +99,7 @@ public sealed class DeliveryRegistrationTests
     public void Unregister_DoesNotChangeTheConfiguredConsumerLifetime()
     {
         var services = new ServiceCollection();
-        services.AddSaOutbox(b => b.WithDeliveries(d => d.AddDeliveryScoped<Consumer, string>("demo")));
+        services.AddSaOutbox(b => b.WithDeliveries(d => d.AddBatchConsumer<Consumer, string>("demo")));
         using var provider = services.BuildServiceProvider();
         var manager = provider.GetRequiredService<IOutboxConsumerManager>();
         var original = manager.GetSettings("demo")!;
@@ -132,13 +132,13 @@ public sealed class DeliveryRegistrationTests
         {
             if (asyncOnly)
             {
-                if (singleton) d.AddDelivery<AsyncConsumer, string>("demo");
-                else d.AddDeliveryScoped<AsyncConsumer, string>("demo");
+                if (singleton) d.AddBatchConsumerSingleton<AsyncConsumer, string>("demo");
+                else d.AddBatchConsumer<AsyncConsumer, string>("demo");
             }
             else
             {
-                if (singleton) d.AddDelivery<Consumer, string>("demo");
-                else d.AddDeliveryScoped<Consumer, string>("demo");
+                if (singleton) d.AddBatchConsumerSingleton<Consumer, string>("demo");
+                else d.AddBatchConsumer<Consumer, string>("demo");
             }
         }));
 
@@ -147,9 +147,9 @@ public sealed class DeliveryRegistrationTests
             var settings = sp.GetRequiredService<IOutboxConsumerManager>().GetSettings("demo")!;
             await using (var scope = sp.CreateAsyncScope())
             {
-                var alias = scope.ServiceProvider.GetRequiredKeyedService<IConsumer<string>>("demo");
+                var alias = scope.ServiceProvider.GetRequiredKeyedService<IBatchConsumer<string>>("demo");
                 var key = new OutboxGroupKey(OutboxScope.DefaultKey, "demo");
-                var direct = scope.ServiceProvider.GetRequiredKeyedService<IConsumer<string>>(key);
+                var direct = scope.ServiceProvider.GetRequiredKeyedService<IBatchConsumer<string>>(key);
                 var filter = new OutboxMessageFilter { TransactId = "tx", ConsumerGroupId = "demo", PayloadType = "s", Part = "root" };
                 await alias.ConsumeAsync(settings, filter, default, TestContext.Current.CancellationToken);
                 await direct.ConsumeAsync(settings, filter, default, TestContext.Current.CancellationToken);

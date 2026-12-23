@@ -29,10 +29,8 @@ builder.Services.AddSaOutboxUsingRedis(
     configureOutbox: outbox => outbox
         .WithTenants((_, tenants) => tenants.WithTenantIds(1))
         .WithMetadata((_, types) => types.AddMetadata<OrderCreated>("orders", m => m.Id))
-        .WithDeliveries(groups => groups.AddDeliveryScoped<OrderConsumer, OrderCreated>(
+        .WithDeliveries(groups => groups.AddConsumer<OrderConsumer, OrderCreated>(
             "print", (_, group) => group
-                .WithMaxBatchSize(1)
-                .WithNoBatchingWindow()
                 .WithInterval(TimeSpan.FromSeconds(1))
                 .StartImmediately())));
 
@@ -45,20 +43,15 @@ public sealed record OrderCreated(string Id);
 
 public sealed class OrderConsumer : IConsumer<OrderCreated>
 {
-    public ValueTask ConsumeAsync(OutboxConsumerSettings settings, OutboxMessageFilter filter,
-        ReadOnlyMemory<IOutboxContextOperations<OrderCreated>> messages, CancellationToken ct)
+    public ValueTask ConsumeAsync(OrderCreated message, CancellationToken ct)
     {
-        foreach (var message in messages.Span)
-        {
-            Console.WriteLine(message.Payload.Id);
-            message.Ok();
-        }
+        Console.WriteLine(message.Id);
         return ValueTask.CompletedTask;
     }
 }
 ```
 
-`PublishAsync` reports acceptance by the provider. Call `Ok()` only after processing succeeds. A retry can deliver the same message again, so make the handler idempotent.
+`PublishAsync` reports acceptance by the provider. Outbox acknowledges successful completion of `ConsumeAsync` and retries exceptions. A retry can deliver the same message again, so make the handler idempotent.
 
 For Native AOT, register a source-generated serializer with `WithMessageSerializer`.
 

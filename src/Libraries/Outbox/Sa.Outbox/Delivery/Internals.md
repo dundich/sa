@@ -6,14 +6,14 @@
 
 | File | Responsibility |
 |---|---|
-| `IDeliveryBuilder.cs` / `DeliveryBuilder.cs` | Fluent registration of consumer groups (`AddDelivery` / `AddDeliveryScoped`) |
+| `IDeliveryBuilder.cs` / `DeliveryBuilder.cs` | Fluent registration of consumer groups (`AddBatchConsumerSingleton` / `AddBatchConsumer`) |
 | `Job/Setup.cs` | `AddDeliveryJob` — builds settings, registers the keyed consumer, wires the Sa.Schedule job |
 | `Job/DeliveryJob.cs` | `DeliveryJob<TMessage>` — the `IJob` entry point; resolves settings by job name, calls `ProcessMessages` and reports the run outcome to the idle state |
 | `Job/DeliveryJobInterceptor.cs` | Sa.Schedule interceptor hooked into every delivery job |
 | `IDeliveryProcessor.cs` / `DeliveryProcessor.cs` | The greedy loop over tenants; owns iteration and batch bookkeeping |
 | `IDeliveryTenant.cs` / `DeliveryTenant.cs` | One tenant pass: build filter → size the batch → rent → deliver → return |
 | `IDeliveryCourier.cs` / `DeliveryCourier.cs` | Invokes the consumer, converts exceptions to `Warn` (a cancellation of the cycle is rethrown), applies the post-handle policy |
-| `IDeliveryLifetimeInvoker.cs` / `DeliveryLifetimeInvoker.cs` | Resolves `IConsumer<TMessage>` — one cached singleton instance, or a fresh DI scope per batch |
+| `IDeliveryLifetimeInvoker.cs` / `DeliveryLifetimeInvoker.cs` | Resolves `IBatchConsumer<TMessage>` — one cached singleton instance, or a fresh DI scope per batch |
 | `IDeliveryBatcher.cs` / `DeliveryBatcher.cs` | Default batch-size calculator (passthrough stub returning `MaxBatchSize`) |
 | `DeliveryStatusCode.cs` | The status scale plus the `IsPending` / `IsSuccess` / `IsWarning` / `IsError` classifiers |
 | `DeliveryStatus.cs` | `readonly record struct` describing one delivery attempt outcome |

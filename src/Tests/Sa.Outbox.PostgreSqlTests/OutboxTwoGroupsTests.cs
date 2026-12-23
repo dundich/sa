@@ -16,7 +16,7 @@ public class OutboxTwoGroupsTests(OutboxTwoGroupsTests.Fixture fixture)
         public int TenantId { get; set; }
     }
 
-    class SomeMessageConsumerGr1 : IConsumer<SomeMessage>
+    class SomeMessageConsumerGr1 : IBatchConsumer<SomeMessage>
     {
         public static int Counter;
 
@@ -31,7 +31,7 @@ public class OutboxTwoGroupsTests(OutboxTwoGroupsTests.Fixture fixture)
         }
     }
 
-    class SomeMessageConsumerGr2 : IConsumer<SomeMessage>
+    class SomeMessageConsumerGr2 : IBatchConsumer<SomeMessage>
     {
         public static int Counter;
 
@@ -55,7 +55,7 @@ public class OutboxTwoGroupsTests(OutboxTwoGroupsTests.Fixture fixture)
                     .WithTenants((_, s) => s.WithTenantIds(1, 2))
                     .WithDeliveries(deliveryBuilder => deliveryBuilder
 
-                        .AddDeliveryScoped<SomeMessageConsumerGr1, SomeMessage>("test_gr1", (_, b) =>
+                        .AddBatchConsumer<SomeMessageConsumerGr1, SomeMessage>("test_gr1", (_, b) =>
                         {
                             // StartImmediately: the old delivery pre-seed did this implicitly; the
                             // default InitialDelay is 10s, beyond this test's wait budget.
@@ -63,7 +63,7 @@ public class OutboxTwoGroupsTests(OutboxTwoGroupsTests.Fixture fixture)
                              .WithInterval(TimeSpan.FromMilliseconds(100))
                              .WithNoBatchingWindow();
                         })
-                        .AddDelivery<SomeMessageConsumerGr2, SomeMessage>("test_gr2", (_, b) =>
+                        .AddBatchConsumerSingleton<SomeMessageConsumerGr2, SomeMessage>("test_gr2", (_, b) =>
                         {
                             b.StartImmediately()
                              .WithInterval(TimeSpan.FromMilliseconds(100))

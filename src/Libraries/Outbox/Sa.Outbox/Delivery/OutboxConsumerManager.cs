@@ -15,7 +15,7 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
 {
     private readonly Dictionary<OutboxGroupKey, OutboxConsumerSettings> _settings = [];
     // Runtime Unregister removes the snapshot, but the DI container still owns the consumer.
-    private readonly Dictionary<OutboxGroupKey, bool> _registeredLifetimes = [];
+    private readonly Dictionary<OutboxGroupKey, (bool Singleton, bool SingleMessage)> _registrations = [];
     private readonly Lock _lock = new();
     private readonly OutboxConsumerSettingsNotifier _notifier;
 
@@ -41,10 +41,15 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
         {
             var key = new OutboxGroupKey(registration.ProviderKey, registration.ConsumerGroupId);
 
-            if (_registeredLifetimes.TryAdd(key, registration.AsSingleton))
+            if (_registrations.TryAdd(key, (registration.AsSingleton, registration.SingleMessage)))
+            {
                 TryRegister(key, registration.BuildSettings(sp));
+            }
             else
-                ValidateLifetime(key, registration.AsSingleton);
+            {
+                if (ValidateRegistration(key, registration.AsSingleton) != registration.SingleMessage)
+                    throw new InvalidOperationException($"Cannot mix single and batch consumers for group '{key}'.");
+            }
         }
     }
 
@@ -71,7 +76,9 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
             if (_settings.ContainsKey(key))
                 return false;
 
-            ValidateLifetime(key, settings.AsSingleton);
+            bool single = ValidateRegistration(key, settings.AsSingleton);
+            if (single || settings.SingleConsumerKey is not null)
+                settings = settings with { SingleConsumerKey = single ? key : null };
             _settings[key] = settings;
         }
 
@@ -80,10 +87,11 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
         return true;
     }
 
-    private void ValidateLifetime(OutboxGroupKey key, bool asSingleton)
+    private bool ValidateRegistration(OutboxGroupKey key, bool asSingleton)
     {
-        if (_registeredLifetimes.TryGetValue(key, out bool registered) && registered != asSingleton)
-            throw new InvalidOperationException($"Conflicting DI lifetimes for consumer group '{key}'. Use either AddDelivery or AddDeliveryScoped for this group.");
+        if (_registrations.TryGetValue(key, out var registered) && registered.Singleton != asSingleton)
+            throw new InvalidOperationException($"Conflicting DI lifetimes for consumer group '{key}'. Choose one lifetime for this group.");
+        return registered.SingleMessage;
     }
 
     /// <summary>
@@ -135,6 +143,8 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
             }
 
             OutboxConsumerSettings newSettings = transform(existing);
+            if (!ReferenceEquals(newSettings.SingleConsumerKey, existing.SingleConsumerKey))
+                newSettings = newSettings with { SingleConsumerKey = existing.SingleConsumerKey };
             newSettings.ThrowIfInvalid();
             if (newSettings.ProviderKey != key.ProviderKey || newSettings.ConsumerGroupId != key.GroupId
                 || newSettings.AsSingleton != existing.AsSingleton)

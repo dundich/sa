@@ -21,7 +21,7 @@ public class PgProviderIsolationTests
         public string PayloadId { get; set; } = string.Empty;
     }
 
-    private sealed class ConsumerA : IConsumer<Message>
+    private sealed class ConsumerA : IBatchConsumer<Message>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -31,7 +31,7 @@ public class PgProviderIsolationTests
             => ValueTask.CompletedTask;
     }
 
-    private sealed class ConsumerB : IConsumer<Message>
+    private sealed class ConsumerB : IBatchConsumer<Message>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -58,13 +58,13 @@ public class PgProviderIsolationTests
                 ConfigureProvider,
                 outbox => outbox
                     .WithMetadata((_, metadata) => metadata.AddMetadata<Message>("part", m => m.PayloadId))
-                    .WithDeliveries(deliveries => deliveries.AddDelivery<ConsumerA, Message>("shared")))
+                    .WithDeliveries(deliveries => deliveries.AddBatchConsumerSingleton<ConsumerA, Message>("shared")))
             .AddSaOutboxUsingPostgreSql(
                 "snap-b",
                 ConfigureProvider,
                 outbox => outbox
                     .WithMetadata((_, metadata) => metadata.AddMetadata<Message>("part", m => m.PayloadId))
-                    .WithDeliveries(deliveries => deliveries.AddDelivery<ConsumerB, Message>("shared")));
+                    .WithDeliveries(deliveries => deliveries.AddBatchConsumerSingleton<ConsumerB, Message>("shared")));
 
         return services;
     }

@@ -21,7 +21,7 @@ public class ScopeKeyConsistencyTests
         public int TenantId { get; set; }
     }
 
-    internal sealed class TestConsumer : IConsumer<TestMessage>
+    internal sealed class TestConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -76,7 +76,7 @@ public class ScopeKeyConsistencyTests
             {
                 foreach (string groupId in groupIds)
                 {
-                    deliveries.AddDelivery<TestConsumer, TestMessage>(groupId);
+                    deliveries.AddBatchConsumerSingleton<TestConsumer, TestMessage>(groupId);
                 }
             }),
             scopeKey);

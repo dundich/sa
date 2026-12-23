@@ -52,7 +52,7 @@ public class MixedProvidersTests(MixedProvidersTests.Fixture fixture)
     internal static readonly IOutboxMessageSerializer RedisSerializer =
         new WrappingSerializer(JsonOutboxMessageSerializer.Instance);
 
-    internal sealed class PgConsumer : IConsumer<TestMessage>
+    internal sealed class PgConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -62,7 +62,7 @@ public class MixedProvidersTests(MixedProvidersTests.Fixture fixture)
             => ValueTask.CompletedTask;
     }
 
-    internal sealed class RedisConsumer : IConsumer<TestMessage>
+    internal sealed class RedisConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -86,13 +86,13 @@ public class MixedProvidersTests(MixedProvidersTests.Fixture fixture)
                         .WithTenants((_, tenants) => tenants.WithTenantIds(1))
                         .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>(Part, m => m.PayloadId))
                         .WithDeliveries(deliveries => deliveries
-                            .AddDelivery<PgConsumer, TestMessage>("mixed_pg_group")))
+                            .AddBatchConsumerSingleton<PgConsumer, TestMessage>("mixed_pg_group")))
                 .AddSaOutboxUsingRedis(
                     ConfigureRedis,
                     outbox => outbox
                         .WithTenants((_, tenants) => tenants.WithTenantIds(2))
                         .WithDeliveries(deliveries => deliveries
-                            .AddDelivery<RedisConsumer, TestMessage>("mixed_redis_group")),
+                            .AddBatchConsumerSingleton<RedisConsumer, TestMessage>("mixed_redis_group")),
                     RedisKey);
         }
 

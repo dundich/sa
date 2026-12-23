@@ -9,11 +9,11 @@ Empty-queue back-off is opt-in per consumer group. Set the base `Interval` (used
 ```csharp
 builder.Services.AddSaOutbox(builder => builder
     .WithDeliveries(d => d
-        .AddDelivery<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
+        .AddBatchConsumerSingleton<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
             .WithInterval(TimeSpan.FromSeconds(5))      // 5 s while work is flowing
             .WithIdleBackoff(TimeSpan.FromMinutes(2))   // grow up to 2 min while empty
         )
-        .AddDelivery<AuditConsumer, AuditEvent>("audit", (_, cs) => cs
+        .AddBatchConsumerSingleton<AuditConsumer, AuditEvent>("audit", (_, cs) => cs
             .WithInterval(TimeSpan.FromSeconds(1))
             .WithFixedInterval()                        // keep this group responsive
         )

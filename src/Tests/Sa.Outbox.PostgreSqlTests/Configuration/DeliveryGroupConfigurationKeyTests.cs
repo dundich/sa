@@ -15,7 +15,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
     private const string GroupId = "prio_cfg";
     private const string ConfigurationKey = "DeliveryGroups:prio_cfg";
 
-    internal sealed class PriorityConsumer : IConsumer<PriorityMessage>
+    internal sealed class PriorityConsumer : IBatchConsumer<PriorityMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -25,7 +25,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
             => ValueTask.CompletedTask;
     }
 
-    internal sealed class NoConfigKeyConsumer : IConsumer<PriorityMessage>
+    internal sealed class NoConfigKeyConsumer : IBatchConsumer<PriorityMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -73,7 +73,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
                     .WithTenants((_, s) => s.WithTenantIds(1))
                     .WithDeliveries(deliveryBuilder => deliveryBuilder
                         // configurationKey given: section binds between defaults and configure.
-                        .AddDelivery<PriorityConsumer, PriorityMessage>(
+                        .AddBatchConsumerSingleton<PriorityConsumer, PriorityMessage>(
                             GroupId,
                             (_, b) => b
                                 // Code beats the section: the section has no Interval, and even
@@ -82,17 +82,17 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
                             configurationKey: ConfigurationKey)
                         // No configurationKey: a section under any *other* prefix must be ignored;
                         // the Outbox:DeliveryGroups:{group} convention is what this group reads.
-                        .AddDeliveryScoped<NoConfigKeyConsumer, PriorityMessage>(
+                        .AddBatchConsumer<NoConfigKeyConsumer, PriorityMessage>(
                             "no_config_key",
                             (_, b) => b
                                 .WithInterval(TimeSpan.FromMilliseconds(250)))
                         // No key at all: the convention section applies.
-                        .AddDeliveryScoped<NoConfigKeyConsumer, PriorityMessage>(
+                        .AddBatchConsumer<NoConfigKeyConsumer, PriorityMessage>(
                             "convention_grp",
                             (_, b) => b
                                 .WithInterval(TimeSpan.FromMilliseconds(300)))
                         // Explicit empty key: the convention is opted out for this group.
-                        .AddDeliveryScoped<NoConfigKeyConsumer, PriorityMessage>(
+                        .AddBatchConsumer<NoConfigKeyConsumer, PriorityMessage>(
                             "opted_out",
                             (_, b) => b
                                 .WithInterval(TimeSpan.FromMilliseconds(350)),
@@ -135,7 +135,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
         Assert.Equal(OutboxDefaults.MaxDeliveryAttempts, settings.MaxDeliveryAttempts);
         Assert.Equal(OutboxDefaults.PerTenantMaxDegreeOfParallelism, settings.PerTenantMaxDegreeOfParallelism);
 
-        // AddDelivery registers a singleton consumer — the registration lifetime is not a tunable.
+        // AddBatchConsumerSingleton registers a singleton consumer — the registration lifetime is not a tunable.
         Assert.True(settings.AsSingleton);
     }
 
@@ -152,7 +152,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
         Assert.Equal(OutboxDefaults.MaxBatchSize, settings.MaxBatchSize);
         Assert.Equal(OutboxDefaults.InitialDelay, settings.InitialDelay);
 
-        // The configure callback still applies, and AddDeliveryScoped registers a scoped consumer.
+        // The configure callback still applies, and AddBatchConsumer registers a scoped consumer.
         Assert.Equal(TimeSpan.FromMilliseconds(250), settings.Interval);
         Assert.False(settings.AsSingleton);
     }

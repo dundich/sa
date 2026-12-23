@@ -27,7 +27,7 @@ IHost host = Host.CreateDefaultBuilder()
                 .WithTenants((_, t) => t.WithTenantIds(1, 2, 3))
                 .WithMetadata((_, types) => types.AddMetadata<OrderCreated>("orders", m => m.PayloadId))
                 .WithDeliveries(b => b
-                    .AddDeliveryScoped<OrderConsumer, OrderCreated>((_, s) =>
+                    .AddBatchConsumer<OrderConsumer, OrderCreated>((_, s) =>
                     {
                         s
                             .WithInterval(TimeSpan.FromSeconds(5))
@@ -56,7 +56,7 @@ await host.RunAsync();
 
 public sealed record OrderCreated(string PayloadId, string ProductName);
 
-public sealed class OrderConsumer : IConsumer<OrderCreated>
+public sealed class OrderConsumer : IBatchConsumer<OrderCreated>
 {
     public ValueTask ConsumeAsync(
         OutboxConsumerSettings settings,

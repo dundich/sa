@@ -43,7 +43,7 @@ builder.Services
 ### 3. Написать потребителя
 
 ```csharp
-public sealed class OrderConsumer(ILogger<OrderConsumer> logger) : IConsumer<OrderPlaced>
+public sealed class OrderConsumer(ILogger<OrderConsumer> logger) : IBatchConsumer<OrderPlaced>
 {
     public ValueTask Consume(
         OutboxConsumerSettings settings,
@@ -66,7 +66,7 @@ public sealed class OrderConsumer(ILogger<OrderConsumer> logger) : IConsumer<Ord
 ### 4. Зарегистрировать группу потребителей
 
 ```csharp
-.WithDeliveries(deliveries => deliveries.AddDelivery<OrderConsumer, OrderPlaced>(
+.WithDeliveries(deliveries => deliveries.AddBatchConsumerSingleton<OrderConsumer, OrderPlaced>(
     "orders",                                   // id группы → DI-ключ и имя job-а
     (_, consumer) => consumer
         .WithInterval(TimeSpan.FromMilliseconds(200))
@@ -74,7 +74,7 @@ public sealed class OrderConsumer(ILogger<OrderConsumer> logger) : IConsumer<Ord
         .StartImmediately()))
 ```
 
-`AddDelivery` держит **один** экземпляр потребителя на процесс; `AddDeliveryScoped` создаёт свежий
+`AddBatchConsumerSingleton` держит **один** экземпляр потребителя на процесс; `AddBatchConsumer` создаёт свежий
 DI-scope на каждый батч — это нужно потребителю с `DbContext` или зависимостью уровня запроса.
 Каждая группа становится отдельным job-ом в собственном `Sa.Schedule` outbox-а.
 

@@ -22,7 +22,7 @@
 ```csharp
 services.AddSaOutbox(builder => builder
     .WithDeliveries(d => d
-        .AddDelivery<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
+        .AddBatchConsumerSingleton<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
             .WithInterval(TimeSpan.FromSeconds(5))      // опрос раз в 5 с, пока идёт работа
             .WithIdleBackoff(TimeSpan.FromMinutes(2))   // рост (x2) до 2 мин, пока пусто
         )
@@ -34,7 +34,7 @@ services.AddSaOutbox(builder => builder
 **2. Оставить группу с фиксированным интервалом.** Backoff включается по желанию, поэтому группа, которой важна отзывчивость, просто не вызывает `WithIdleBackoff`; `WithFixedInterval()` выражает это намерение явно:
 
 ```csharp
-.AddDelivery<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
+.AddBatchConsumerSingleton<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
     .WithInterval(TimeSpan.FromSeconds(1))
     .WithFixedInterval());     // всегда 1 с — то же, что не включать backoff
 ```
@@ -75,7 +75,7 @@ services.AddSaOutbox(builder => builder
 | Настройка | По умолчанию | Билдер | Примечания |
 |---|---|---|---|
 | `ConsumerGroupId` | — | `WithConsumerGroupId` | Обязателен; также служит ключом DI для потребителя |
-| `AsSingleton` | `true` | `AddDelivery` / `AddDeliveryScoped` | Один экземпляр на ключ в DI-контейнере или отдельная область DI на батч |
+| `AsSingleton` | `true` | `AddBatchConsumerSingleton` / `AddBatchConsumer` | Один экземпляр на ключ в DI-контейнере или отдельная область DI на батч |
 | `Interval` | 1 мин | `WithInterval` | Периодичность задачи |
 | `InitialDelay` | 10 с | `WithInitialDelay` / `StartImmediately` | Задержка перед первым запуском после старта |
 | `ConcurrencyLimit` | 1 | `WithConcurrencyLimit` | Параллелизм расписания на уровне группы |
@@ -95,7 +95,7 @@ services.AddSaOutbox(builder => builder
 
 При первом разрешении `IOutboxConsumerManager` менеджер применяет настройки по умолчанию, затем настройки провайдера и секции группы. После этого `configure` вызывается один раз на группу с корневым `IServiceProvider`. Для чтения результата используйте `GetSettings` после построения контейнера.
 
-Регистрация определяет `ConsumerGroupId`, `ProviderKey` и `AsSingleton`. Попытка изменить их через `Apply` вызывает `InvalidOperationException`. Если для одной группы одного провайдера указать и `AddDelivery`, и `AddDeliveryScoped`, менеджер сообщит об ошибке при первом разрешении. `Unregister` удаляет настройки и сохраняет время жизни, заданное в DI. Для провайдера по умолчанию доступен старый строковый ключ группы. Для потребителей с `Dispose` или `DisposeAsync` он возвращает обёртку, которая передаёт вызовы исходному потребителю. Время жизни экземпляра контролирует регистрация с составным ключом.
+Регистрация определяет `ConsumerGroupId`, `ProviderKey` и `AsSingleton`. Попытка изменить их через `Apply` вызывает `InvalidOperationException`. Если для одной группы одного провайдера указать и `AddBatchConsumerSingleton`, и `AddBatchConsumer`, менеджер сообщит об ошибке при первом разрешении. `Unregister` удаляет настройки и сохраняет время жизни, заданное в DI. Для провайдера по умолчанию доступен старый строковый ключ группы. Для потребителей с `Dispose` или `DisposeAsync` он возвращает обёртку, которая передаёт вызовы исходному потребителю. Время жизни экземпляра контролирует регистрация с составным ключом.
 
 ### Инварианты блокировки
 

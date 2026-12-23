@@ -11,7 +11,7 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
 
     private IConsumerGroupNamingStrategy _defaultNamingStrategy = new DefaultConsumerGroupNamingStrategy();
 
-    public IDeliveryBuilder AddDeliveryScoped<
+    public IDeliveryBuilder AddConsumer<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
         string consumerGroupId,
         Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
@@ -20,18 +20,18 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
             where TConsumer : class, IConsumer<TMessage>
     {
         EnsureValidConsumerGroupId(consumerGroupId);
-        services.AddDeliveryJob<TConsumer, TMessage>(consumerGroupId, false, configure, jobId, scopeKey, configurationKey);
+        services.AddDeliveryJob<TConsumer, TMessage, IConsumer<TMessage>>(consumerGroupId, false, configure, jobId, scopeKey, configurationKey);
         return this;
     }
 
-    public IDeliveryBuilder AddDeliveryScoped<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>
+    public IDeliveryBuilder AddConsumer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>
         (Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null, Guid? jobId = null, string? configurationKey = null)
           where TConsumer : class, IConsumer<TMessage>
     {
-        return AddDeliveryScoped<TConsumer, TMessage>(GetConsumerGroupName<TConsumer>(), configure, jobId, configurationKey);
+        return AddConsumer<TConsumer, TMessage>(GetConsumerGroupName<TConsumer>(), configure, jobId, configurationKey);
     }
 
-    public IDeliveryBuilder AddDelivery<
+    public IDeliveryBuilder AddConsumerSingleton<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
         string consumerGroupId,
         Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
@@ -40,16 +40,57 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
             where TConsumer : class, IConsumer<TMessage>
     {
         EnsureValidConsumerGroupId(consumerGroupId);
-        services.AddDeliveryJob<TConsumer, TMessage>(consumerGroupId, true, configure, jobId, scopeKey, configurationKey);
+        services.AddDeliveryJob<TConsumer, TMessage, IConsumer<TMessage>>(consumerGroupId, true, configure, jobId, scopeKey, configurationKey);
         return this;
     }
 
-    public IDeliveryBuilder AddDelivery<
+    public IDeliveryBuilder AddConsumerSingleton<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
         Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null, Guid? jobId = null, string? configurationKey = null)
           where TConsumer : class, IConsumer<TMessage>
     {
-        return AddDelivery<TConsumer, TMessage>(GetConsumerGroupName<TConsumer>(), configure, jobId, configurationKey);
+        return AddConsumerSingleton<TConsumer, TMessage>(GetConsumerGroupName<TConsumer>(), configure, jobId, configurationKey);
+    }
+
+    public IDeliveryBuilder AddBatchConsumer<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+        string consumerGroupId,
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
+        Guid? jobId = null,
+        string? configurationKey = null)
+            where TConsumer : class, IBatchConsumer<TMessage>
+    {
+        EnsureValidConsumerGroupId(consumerGroupId);
+        services.AddDeliveryJob<TConsumer, TMessage, IBatchConsumer<TMessage>>(consumerGroupId, false, configure, jobId, scopeKey, configurationKey);
+        return this;
+    }
+
+    public IDeliveryBuilder AddBatchConsumer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>
+        (Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null, Guid? jobId = null, string? configurationKey = null)
+          where TConsumer : class, IBatchConsumer<TMessage>
+    {
+        return AddBatchConsumer<TConsumer, TMessage>(GetConsumerGroupName<TConsumer>(), configure, jobId, configurationKey);
+    }
+
+    public IDeliveryBuilder AddBatchConsumerSingleton<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+        string consumerGroupId,
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
+        Guid? jobId = null,
+        string? configurationKey = null)
+            where TConsumer : class, IBatchConsumer<TMessage>
+    {
+        EnsureValidConsumerGroupId(consumerGroupId);
+        services.AddDeliveryJob<TConsumer, TMessage, IBatchConsumer<TMessage>>(consumerGroupId, true, configure, jobId, scopeKey, configurationKey);
+        return this;
+    }
+
+    public IDeliveryBuilder AddBatchConsumerSingleton<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null, Guid? jobId = null, string? configurationKey = null)
+          where TConsumer : class, IBatchConsumer<TMessage>
+    {
+        return AddBatchConsumerSingleton<TConsumer, TMessage>(GetConsumerGroupName<TConsumer>(), configure, jobId, configurationKey);
     }
 
     public IDeliveryBuilder AddDeliveryBatching<
@@ -70,7 +111,7 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
     /// A strategy is a source of identity too: the name it returns is used verbatim as the consumer's
     /// DI key, the settings key, the job name and part of the PostgreSQL partition name. Validating
     /// here keeps the error attributable to the strategy instead of surfacing from the
-    /// <c>AddDelivery</c> overload that received the derived name.
+    /// <c>AddBatchConsumerSingleton</c> overload that received the derived name.
     /// </remarks>
     /// <exception cref="ArgumentException">The strategy returned a blank name or one containing a
     /// character outside <c>[a-z0-9_]</c>.</exception>
@@ -98,10 +139,10 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
     /// <c>es_group</c> both became <c>es_group</c>, <c>ES_GROUP</c> became <c>es_group</c>) made two
     /// distinct registrations collapse into one, so the caller now gets a loud error.
     /// </summary>
-    /// <param name="consumerGroupId">The id supplied to <c>AddDelivery</c>, or returned by an
+    /// <param name="consumerGroupId">The id supplied to <c>AddBatchConsumerSingleton</c>, or returned by an
     /// <see cref="IConsumerGroupNamingStrategy"/>.</param>
     /// <param name="source">
-    /// Who supplied the id when it is not the caller of <c>AddDelivery</c> — named in the error so a
+    /// Who supplied the id when it is not the caller of <c>AddBatchConsumerSingleton</c> — named in the error so a
     /// naming strategy can be recognised as the origin.
     /// </param>
     /// <returns>The id, unchanged.</returns>

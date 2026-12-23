@@ -184,7 +184,7 @@ public class OutboxProviderSetupTests
     {
         var services = new ServiceCollection();
         services.AddSaOutbox(builder => builder.WithDeliveries(deliveries => deliveries
-            .AddDelivery<FakeConsumer, FakeMessage>("grp")));
+            .AddBatchConsumerSingleton<FakeConsumer, FakeMessage>("grp")));
         services.AddOutboxProvider(Descriptor(), provider => provider.WithBulkWriter<FakeWriter>());
 
         using ServiceProvider sp = services.BuildServiceProvider();
@@ -198,7 +198,7 @@ public class OutboxProviderSetupTests
     {
         var services = new ServiceCollection();
         services.AddSaOutbox(builder => builder.WithDeliveries(deliveries => deliveries
-            .AddDelivery<FakeConsumer, FakeMessage>("grp")));
+            .AddBatchConsumerSingleton<FakeConsumer, FakeMessage>("grp")));
         services.AddOutboxProvider(
             Descriptor(),
             provider => provider
@@ -267,7 +267,7 @@ public class OutboxProviderSetupTests
         public int TenantId { get; set; }
     }
 
-    internal sealed class FakeConsumer : IConsumer<FakeMessage>
+    internal sealed class FakeConsumer : IBatchConsumer<FakeMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,

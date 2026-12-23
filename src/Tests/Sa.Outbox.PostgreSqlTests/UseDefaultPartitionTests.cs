@@ -54,7 +54,7 @@ public sealed class UseDefaultPartitionTests(UseDefaultPartitionTests.Fixture fi
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, s) => s.WithTenantIds(TenantId))
                     .WithDeliveries(b =>
-                        b.AddDeliveryScoped<NoopConsumer, TestMessage>("g1",
+                        b.AddBatchConsumer<NoopConsumer, TestMessage>("g1",
                             (_, o) => o.StartImmediately().WithMaxBatchSize(1).WithNoBatchingWindow())))
                 .AddSaOutboxUsingPostgreSql(cfg =>
                 {
@@ -186,7 +186,7 @@ public sealed class UseDefaultPartitionTests(UseDefaultPartitionTests.Fixture fi
         Assert.Equal(1, await CountInAsync(DefaultPart(TableSettings.Message.TableName, TenantId.ToString(), "root")));
     }
 
-    private sealed class NoopConsumer : IConsumer<TestMessage>
+    private sealed class NoopConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -217,7 +217,7 @@ public sealed class NoDefaultPartitionTests(NoDefaultPartitionTests.Fixture fixt
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, s) => s.WithTenantIds(1))
                     .WithDeliveries(b =>
-                        b.AddDeliveryScoped<NoopConsumer, TestMessage>("g1",
+                        b.AddBatchConsumer<NoopConsumer, TestMessage>("g1",
                             (_, o) => o.StartImmediately().WithMaxBatchSize(1).WithNoBatchingWindow())))
                 .AddSaOutboxUsingPostgreSql(cfg =>
                 {
@@ -345,7 +345,7 @@ public sealed class NoDefaultPartitionTests(NoDefaultPartitionTests.Fixture fixt
 
     static string Literal(string value) => $"'{value.Replace("'", "''")}'";
 
-    private sealed class NoopConsumer : IConsumer<TestMessage>
+    private sealed class NoopConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,

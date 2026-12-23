@@ -25,7 +25,7 @@ public class MultiProviderRedisTests
         public int TenantId { get; set; } = 1;
     }
 
-    internal sealed class TestConsumer : IConsumer<TestMessage>
+    internal sealed class TestConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -44,12 +44,12 @@ public class MultiProviderRedisTests
             .AddSaOutboxUsingRedis(
                 cfg => cfg.WithConnectionString("localhost:6379"),
                 outbox => outbox.WithDeliveries(deliveries => deliveries
-                    .AddDelivery<TestConsumer, TestMessage>("rp_a_group")),
+                    .AddBatchConsumerSingleton<TestConsumer, TestMessage>("rp_a_group")),
                 "rp-a")
             .AddSaOutboxUsingRedis(
                 cfg => cfg.WithConnectionString("localhost:6379"),
                 outbox => outbox.WithDeliveries(deliveries => deliveries
-                    .AddDelivery<TestConsumer, TestMessage>("rp_b_group")),
+                    .AddBatchConsumerSingleton<TestConsumer, TestMessage>("rp_b_group")),
                 "rp-b");
 
         return services.BuildServiceProvider();
@@ -105,10 +105,10 @@ public class MultiProviderRedisTests
         services
             .AddSaOutboxUsingRedis(
                 cfg => cfg.WithConnectionString("localhost:6379"),
-                outbox => outbox.WithDeliveries(d => d.AddDelivery<TestConsumer, TestMessage>("dp_default_group")))
+                outbox => outbox.WithDeliveries(d => d.AddBatchConsumerSingleton<TestConsumer, TestMessage>("dp_default_group")))
             .AddSaOutboxUsingRedis(
                 cfg => cfg.WithConnectionString("localhost:6380"),
-                outbox => outbox.WithDeliveries(d => d.AddDelivery<TestConsumer, TestMessage>("dp_keyed_group")),
+                outbox => outbox.WithDeliveries(d => d.AddBatchConsumerSingleton<TestConsumer, TestMessage>("dp_keyed_group")),
                 "dp-keyed");
 
         using ServiceProvider sp = services.BuildServiceProvider();
@@ -132,10 +132,10 @@ public class MultiProviderRedisTests
         services
             .AddSaOutboxUsingRedis(
                 cfg => cfg.WithConnectionString("localhost:6379"),
-                outbox => outbox.WithDeliveries(d => d.AddDelivery<TestConsumer, TestMessage>("ad_default_group")))
+                outbox => outbox.WithDeliveries(d => d.AddBatchConsumerSingleton<TestConsumer, TestMessage>("ad_default_group")))
             .AddSaOutboxUsingRedis(
                 cfg => cfg.WithConnectionString("localhost:6380"),
-                outbox => outbox.WithDeliveries(d => d.AddDelivery<TestConsumer, TestMessage>("ad_keyed_group")),
+                outbox => outbox.WithDeliveries(d => d.AddBatchConsumerSingleton<TestConsumer, TestMessage>("ad_keyed_group")),
                 "ad-keyed");
 
         using ServiceProvider sp = services.BuildServiceProvider();

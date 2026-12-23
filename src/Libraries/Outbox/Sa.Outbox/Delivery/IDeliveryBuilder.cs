@@ -8,8 +8,57 @@ namespace Sa.Outbox.Delivery;
 /// </summary>
 public partial interface IDeliveryBuilder
 {
+    // Preserve the explicit-id and convention-based call shapes together in the 0.23 rename.
+    // The leading string or configuration delegate selects the overload.
+#pragma warning disable RS0026
     /// <summary>
-    /// Adds scoped delivery for the specified consumer and message type.
+    /// Handles individual payloads using a fresh DI scope per message and the supplied group id.
+    /// Defaults to one message without a batching window. Increase MaxBatchSize to fetch
+    /// multiple messages and process them sequentially with independent outcomes.
+    /// </summary>
+    IDeliveryBuilder AddConsumer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+        string consumerGroupId,
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
+        Guid? jobId = null,
+        string? configurationKey = null
+    ) where TConsumer : class, IConsumer<TMessage>;
+
+    /// <summary>
+    /// Handles individual payloads using a fresh DI scope per message and a group id derived from the consumer type.
+    /// Defaults to one message without a batching window. Increase MaxBatchSize to fetch
+    /// multiple messages and process them sequentially with independent outcomes.
+    /// </summary>
+    IDeliveryBuilder AddConsumer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
+        Guid? jobId = null,
+        string? configurationKey = null
+    ) where TConsumer : class, IConsumer<TMessage>;
+
+    /// <summary>
+    /// Handles individual payloads using a shared thread-safe singleton and the supplied group id.
+    /// Defaults to one message without a batching window. Increase MaxBatchSize to fetch
+    /// multiple messages and process them sequentially with independent outcomes.
+    /// </summary>
+    IDeliveryBuilder AddConsumerSingleton<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+        string consumerGroupId,
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
+        Guid? jobId = null,
+        string? configurationKey = null
+    ) where TConsumer : class, IConsumer<TMessage>;
+
+    /// <summary>
+    /// Handles individual payloads using a shared thread-safe singleton and a group id derived from the consumer type.
+    /// Defaults to one message without a batching window. Increase MaxBatchSize to fetch
+    /// multiple messages and process them sequentially with independent outcomes.
+    /// </summary>
+    IDeliveryBuilder AddConsumerSingleton<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
+        Guid? jobId = null,
+        string? configurationKey = null
+    ) where TConsumer : class, IConsumer<TMessage>;
+
+    /// <summary>
+    /// Adds scoped batch delivery for the specified consumer and message type.
     /// </summary>
     /// <typeparam name="TConsumer">The type of consumer.</typeparam>
     /// <typeparam name="TMessage">The type of message.</typeparam>
@@ -31,15 +80,15 @@ public partial interface IDeliveryBuilder
     /// <returns>The delivery builder instance.</returns>
     /// <exception cref="ArgumentException"><paramref name="consumerGroupId"/> is blank or contains a
     /// character outside <c>[a-z0-9_]</c>.</exception>
-    IDeliveryBuilder AddDeliveryScoped<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+    IDeliveryBuilder AddBatchConsumer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
         string consumerGroupId,
         Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
         Guid? jobId = null,
         string? configurationKey = null
-    ) where TConsumer : class, IConsumer<TMessage>;
+    ) where TConsumer : class, IBatchConsumer<TMessage>;
 
     /// <summary>
-    /// Adds scoped delivery for the specified consumer and message type without an explicit consumer group ID.
+    /// Adds scoped batch delivery for the specified consumer and message type without an explicit consumer group ID.
     /// A default group name is derived from <typeparamref name="TConsumer"/> using the configured naming strategy.
     /// </summary>
     /// <remarks>
@@ -61,14 +110,14 @@ public partial interface IDeliveryBuilder
     /// <returns>The delivery builder instance.</returns>
     /// <exception cref="ArgumentException">The naming strategy returned a blank name or one containing
     /// a character outside <c>[a-z0-9_]</c>.</exception>
-    IDeliveryBuilder AddDeliveryScoped<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+    IDeliveryBuilder AddBatchConsumer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
         Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
         Guid? jobId = null,
         string? configurationKey = null
-    ) where TConsumer : class, IConsumer<TMessage>;
+    ) where TConsumer : class, IBatchConsumer<TMessage>;
 
     /// <summary>
-    /// Adds singleton delivery for the specified consumer and message type with an explicit consumer group ID.
+    /// Adds singleton batch delivery for the specified consumer and message type with an explicit consumer group ID.
     /// </summary>
     /// <typeparam name="TConsumer">The type of consumer.</typeparam>
     /// <typeparam name="TMessage">The type of message.</typeparam>
@@ -90,15 +139,15 @@ public partial interface IDeliveryBuilder
     /// <returns>The delivery builder instance.</returns>
     /// <exception cref="ArgumentException"><paramref name="consumerGroupId"/> is blank or contains a
     /// character outside <c>[a-z0-9_]</c>.</exception>
-    IDeliveryBuilder AddDelivery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+    IDeliveryBuilder AddBatchConsumerSingleton<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
         string consumerGroupId,
         Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
         Guid? jobId = null,
         string? configurationKey = null
-    ) where TConsumer : class, IConsumer<TMessage>;
+    ) where TConsumer : class, IBatchConsumer<TMessage>;
 
     /// <summary>
-    /// Adds singleton delivery for the specified consumer and message type without an explicit consumer group ID.
+    /// Adds singleton batch delivery for the specified consumer and message type without an explicit consumer group ID.
     /// A default group name is derived from <typeparamref name="TConsumer"/> using the configured naming strategy.
     /// </summary>
     /// <remarks>
@@ -120,11 +169,13 @@ public partial interface IDeliveryBuilder
     /// <returns>The delivery builder instance.</returns>
     /// <exception cref="ArgumentException">The naming strategy returned a blank name or one containing
     /// a character outside <c>[a-z0-9_]</c>.</exception>
-    IDeliveryBuilder AddDelivery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+    IDeliveryBuilder AddBatchConsumerSingleton<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
         Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null,
         Guid? jobId = null,
         string? configurationKey = null
-    ) where TConsumer : class, IConsumer<TMessage>;
+    ) where TConsumer : class, IBatchConsumer<TMessage>;
+
+#pragma warning restore RS0026
 
     /// <summary>
     /// Sets the default naming strategy used to derive consumer group names when no explicit <c>consumerGroupId</c> is provided.
@@ -132,7 +183,7 @@ public partial interface IDeliveryBuilder
     /// <remarks>
     /// The strategy's name is an identity, not a label: it is used verbatim, so it must contain only
     /// lowercase ASCII letters, digits and underscores. The check runs when a name is derived (the
-    /// <c>AddDelivery</c> overloads without an id and <c>GetConsumerGroupName</c>), so a strategy that
+    /// <c>AddBatchConsumerSingleton</c> overloads without an id and <c>GetConsumerGroupName</c>), so a strategy that
     /// returns <c>Orders-V2</c> fails registration with <see cref="ArgumentException"/> instead of
     /// being rewritten to <c>orders_v2</c>.
     /// </remarks>

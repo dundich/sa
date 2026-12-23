@@ -9,11 +9,11 @@ Backoff пустой очереди включается на каждую гр�
 ```csharp
 builder.Services.AddSaOutbox(builder => builder
     .WithDeliveries(d => d
-        .AddDelivery<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
+        .AddBatchConsumerSingleton<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
             .WithInterval(TimeSpan.FromSeconds(5))      // 5 с, пока идёт работа
             .WithIdleBackoff(TimeSpan.FromMinutes(2))   // рост до 2 мин, пока пусто
         )
-        .AddDelivery<AuditConsumer, AuditEvent>("audit", (_, cs) => cs
+        .AddBatchConsumerSingleton<AuditConsumer, AuditEvent>("audit", (_, cs) => cs
             .WithInterval(TimeSpan.FromSeconds(1))
             .WithFixedInterval()                        // оставить группу отзывчивой
         )

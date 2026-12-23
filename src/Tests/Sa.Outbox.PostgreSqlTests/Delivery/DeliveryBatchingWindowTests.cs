@@ -7,7 +7,7 @@ namespace Sa.Outbox.PostgreSqlTests.Delivery;
 public class DeliveryBatchingWindowTests(DeliveryBatchingWindowTests.Fixture fixture)
     : IClassFixture<DeliveryBatchingWindowTests.Fixture>
 {
-    class TestMessageConsumer : IConsumer<TestMessage>
+    class TestMessageConsumer : IBatchConsumer<TestMessage>
     {
         public async ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -28,7 +28,7 @@ public class DeliveryBatchingWindowTests(DeliveryBatchingWindowTests.Fixture fix
                 .AddSaOutbox(b => b
                     .WithTenants((_, s) => s.WithTenantIds(1, 2))
                     .WithDeliveries(builder => builder
-                        .AddDeliveryScoped<TestMessageConsumer, TestMessage>("test3", (_, s) =>
+                        .AddBatchConsumer<TestMessageConsumer, TestMessage>("test3", (_, s) =>
                         {
                             s.WithBatchingWindow(TimeSpan.FromMinutes(3));
                         })

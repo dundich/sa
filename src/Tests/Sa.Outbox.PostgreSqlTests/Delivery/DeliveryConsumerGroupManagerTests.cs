@@ -15,7 +15,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
     /// <summary>
     /// Счётчик вызовов Consume — используется для проверки, что потребитель обрабатывает сообщения.
     /// </summary>
-    class CountingMessageConsumer : IConsumer<TestMessage>
+    class CountingMessageConsumer : IBatchConsumer<TestMessage>
     {
         public static int ConsumeCount;
         public static int TotalMessagesConsumed;
@@ -60,7 +60,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
     /// <summary>
     /// Потребитель, который блокируется навсегда после первого Consume — для тестов Pause.
     /// </summary>
-    class BlockingMessageConsumer : IConsumer<TestMessage>
+    class BlockingMessageConsumer : IBatchConsumer<TestMessage>
     {
         public static int ConsumeCount;
         public static ManualResetEventSlim StartedBlocking = default!;
@@ -133,7 +133,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, s) => s.WithTenantIds(1))
                     .WithDeliveries(deliveryBuilder => deliveryBuilder
-                        .AddDeliveryScoped<CountingMessageConsumer, TestMessage>("counting", (_, b) =>
+                        .AddBatchConsumer<CountingMessageConsumer, TestMessage>("counting", (_, b) =>
                         {
                             b.WithInterval(TimeSpan.FromMilliseconds(200))
                              .WithMaxBatchSize(4)
@@ -141,7 +141,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
                              .WithLockRenewal(TestLockRenewal)
                              .WithNoBatchingWindow();
                         })
-                        .AddDeliveryScoped<BlockingMessageConsumer, TestMessage>("mgr_blocking", (_, b) =>
+                        .AddBatchConsumer<BlockingMessageConsumer, TestMessage>("mgr_blocking", (_, b) =>
                         {
                             b.WithInterval(TimeSpan.FromMilliseconds(200))
                              .WithMaxBatchSize(1)

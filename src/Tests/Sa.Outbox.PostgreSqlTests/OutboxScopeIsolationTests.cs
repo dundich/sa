@@ -27,7 +27,7 @@ public sealed class OutboxScopeIsolationTests
         public string PayloadId { get; set; } = "";
     }
 
-    sealed class TestConsumer : IConsumer<TestMessage>
+    sealed class TestConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -45,7 +45,7 @@ public sealed class OutboxScopeIsolationTests
         services.AddSaOutbox(
             builder => builder
                 .WithTenants((_, t) => t.WithTenantIds(1))
-                .WithDeliveries(d => d.AddDeliveryScoped<TestConsumer, TestMessage>("cg_scope_test")),
+                .WithDeliveries(d => d.AddBatchConsumer<TestConsumer, TestMessage>("cg_scope_test")),
             scopeKey);
 
         services.AddSaOutboxUsingPostgreSql(

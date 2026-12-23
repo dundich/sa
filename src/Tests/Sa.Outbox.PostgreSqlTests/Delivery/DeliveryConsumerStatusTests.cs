@@ -91,7 +91,7 @@ public class DeliveryConsumerStatusTests(DeliveryConsumerStatusTests.Fixture fix
         }
     }
 
-    class StatusConsumer : IConsumer<TestMessage>
+    class StatusConsumer : IBatchConsumer<TestMessage>
     {
         public async ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -189,7 +189,7 @@ public class DeliveryConsumerStatusTests(DeliveryConsumerStatusTests.Fixture fix
                     {
                         foreach (string group in Groups.All)
                         {
-                            b.AddDeliveryScoped<StatusConsumer, TestMessage>(group, (_, s) =>
+                            b.AddBatchConsumer<StatusConsumer, TestMessage>(group, (_, s) =>
                                 s
                                     .WithNoBatchingWindow()
                                     .WithNoLockDuration()

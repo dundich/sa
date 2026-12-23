@@ -17,7 +17,7 @@ public class ConsumerGroupIdValidationTests
         public int TenantId { get; set; }
     }
 
-    internal sealed class TestConsumer : IConsumer<TestMessage>
+    internal sealed class TestConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -58,7 +58,7 @@ public class ConsumerGroupIdValidationTests
     {
         var services = new ServiceCollection();
         services.AddSaOutbox(builder => builder.WithDeliveries(deliveries =>
-            deliveries.AddDelivery<TestConsumer, TestMessage>(groupId)));
+            deliveries.AddBatchConsumerSingleton<TestConsumer, TestMessage>(groupId)));
 
         using ServiceProvider sp = services.BuildServiceProvider();
         var manager = sp.GetRequiredService<IOutboxConsumerManager>();
@@ -77,7 +77,7 @@ public class ConsumerGroupIdValidationTests
         ArgumentException error = Assert.Throws<ArgumentException>(() =>
             services.AddSaOutbox(builder => builder.WithDeliveries(deliveries => deliveries
                 .ConfigureDefaultNamingStrategy(new FixedNamingStrategy(name))
-                .AddDelivery<TestConsumer, TestMessage>())));
+                .AddBatchConsumerSingleton<TestConsumer, TestMessage>())));
 
         Assert.Contains(name, error.Message, StringComparison.Ordinal);
         Assert.Contains("IConsumerGroupNamingStrategy", error.Message, StringComparison.Ordinal);
@@ -89,13 +89,13 @@ public class ConsumerGroupIdValidationTests
     public void DefaultNamingStrategy_WithBlankName_ThrowsNamingTheStrategy(string name)
     {
         // A blank id is the case where `consumerGroupId` names something the caller never passed:
-        // the error must still point at the strategy, not at the AddDelivery argument.
+        // the error must still point at the strategy, not at the AddBatchConsumerSingleton argument.
         var services = new ServiceCollection();
 
         ArgumentException error = Assert.Throws<ArgumentException>(() =>
             services.AddSaOutbox(builder => builder.WithDeliveries(deliveries => deliveries
                 .ConfigureDefaultNamingStrategy(new FixedNamingStrategy(name))
-                .AddDelivery<TestConsumer, TestMessage>())));
+                .AddBatchConsumerSingleton<TestConsumer, TestMessage>())));
 
         Assert.Contains("IConsumerGroupNamingStrategy", error.Message, StringComparison.Ordinal);
     }
@@ -103,15 +103,15 @@ public class ConsumerGroupIdValidationTests
     [Fact]
     public void DefaultNamingStrategy_WithNullName_ThrowsNamingTheStrategy()
     {
-        // Null is a contract violation by the strategy, not by the caller of AddDelivery: it is
+        // Null is a contract violation by the strategy, not by the caller of AddBatchConsumerSingleton: it is
         // reported as ArgumentException rather than ArgumentNullException, so the blame stays on the
-        // strategy (an ArgumentNullException would name the AddDelivery argument instead).
+        // strategy (an ArgumentNullException would name the AddBatchConsumerSingleton argument instead).
         var services = new ServiceCollection();
 
         ArgumentException error = Assert.Throws<ArgumentException>(() =>
             services.AddSaOutbox(builder => builder.WithDeliveries(deliveries => deliveries
                 .ConfigureDefaultNamingStrategy(new NullNamingStrategy())
-                .AddDelivery<TestConsumer, TestMessage>())));
+                .AddBatchConsumerSingleton<TestConsumer, TestMessage>())));
 
         Assert.Contains("IConsumerGroupNamingStrategy", error.Message, StringComparison.Ordinal);
     }
@@ -124,7 +124,7 @@ public class ConsumerGroupIdValidationTests
 
         services.AddSaOutbox(builder => builder.WithDeliveries(deliveries => deliveries
             .ConfigureDefaultNamingStrategy(new FixedNamingStrategy(groupId))
-            .AddDelivery<TestConsumer, TestMessage>()));
+            .AddBatchConsumerSingleton<TestConsumer, TestMessage>()));
 
         using ServiceProvider sp = services.BuildServiceProvider();
         var manager = sp.GetRequiredService<IOutboxConsumerManager>();
@@ -139,9 +139,9 @@ public class ConsumerGroupIdValidationTests
         services.AddSaOutbox(builder => builder.WithDeliveries(deliveries =>
         {
             if (scoped)
-                deliveries.AddDeliveryScoped<TestConsumer, TestMessage>(groupId);
+                deliveries.AddBatchConsumer<TestConsumer, TestMessage>(groupId);
             else
-                deliveries.AddDelivery<TestConsumer, TestMessage>(groupId);
+                deliveries.AddBatchConsumerSingleton<TestConsumer, TestMessage>(groupId);
         }));
     }
 

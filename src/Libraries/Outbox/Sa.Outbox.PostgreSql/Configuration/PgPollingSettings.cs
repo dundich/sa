@@ -34,7 +34,7 @@ public enum PgPollingProfile
 
 /// <summary>
 /// Polling defaults applied to <em>every</em> consumer group of the PostgreSQL Outbox that does not
-/// override them (a group's <c>IConfiguration</c> section and its <c>AddDelivery</c> callback both
+/// override them (a group's <c>IConfiguration</c> section and its <c>AddBatchConsumerSingleton</c> callback both
 /// win over these values).
 /// </summary>
 /// <remarks>

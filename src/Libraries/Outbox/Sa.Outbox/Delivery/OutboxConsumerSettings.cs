@@ -10,7 +10,10 @@ public sealed record OutboxConsumerSettings
     /// <summary>Unique identifier for the consumer group. Groups settings for a single logical consumer.</summary>
     public required string ConsumerGroupId { get; init; }
 
-    /// <summary>True for a singleton per DI container and consumer key, false for a fresh scope per batch.</summary>
+    // A non-null key selects single delivery. Box the DI key once per registration.
+    internal object? SingleConsumerKey { get; init; }
+
+    /// <summary>True for a singleton per key, false for a fresh scope per consumer invocation.</summary>
     public required bool AsSingleton { get; init; }
 
     /// <summary>Periodicity of the consumer run (interval between processing iterations).</summary>

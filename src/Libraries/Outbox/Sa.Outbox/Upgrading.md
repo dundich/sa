@@ -4,13 +4,27 @@
 
 ## Migrating to 0.23
 
+### Consumers and DI
+
+To retain batch processing, keep the same group IDs and `ConsumeAsync` body. Change these three names.
+
+| Before 0.23 | From 0.23 |
+|---|---|
+| `IConsumer<T>` | `IBatchConsumer<T>` |
+| `AddDeliveryScoped` | `AddBatchConsumer` |
+| `AddDelivery` | `AddBatchConsumerSingleton` |
+
+For individual messages, [choose a consumer and lifetime](Configuration/Readme.md). Rebuild applications and libraries that use consumers.
+
+### Tracing and publication
+
 When publishing from ASP.NET Core, Outbox automatically inherits the current W3C Activity's TraceId.
 If the resolved TraceId matches, the provider stores the SpanId and flags of the publish Activity
 or the ambient Activity.
-With `WithMaxBatchSize(1)`, Outbox automatically opens an Activity around `ConsumeAsync`.
+For `IConsumer<T>` at any fetch size and `IBatchConsumer<T>` with `WithMaxBatchSize(1)`, Outbox automatically opens an Activity around `ConsumeAsync`.
 If the consumer already calls `StartConsume`, remove that call or set
 `AutoStartConsumerSpan = false` to avoid duplicate spans.
-Batch consumers call `using var span = telemetry.StartConsume(message);` inside their loop.
+Batch consumers with `MaxBatchSize > 1` call `using var span = telemetry.StartConsume(message);` inside their loop.
 To propagate TraceId to `HttpClient` and subsequent `PublishAsync` calls without a listener,
 use `services.AddOutboxTelemetry(o => o.PropagateWithoutListener = true);`.
 Legacy records and mismatched TraceIds use a placeholder parent in the message's

@@ -39,10 +39,8 @@ builder.Services.AddSaOutboxUsingInMemory(
     configureOutbox: outbox => outbox
         .WithTenants((_, tenants) => tenants.WithTenantIds(1))
         .WithMetadata((_, types) => types.AddMetadata<OrderCreated>("orders", m => m.Id))
-        .WithDeliveries(groups => groups.AddDeliveryScoped<OrderConsumer, OrderCreated>(
+        .WithDeliveries(groups => groups.AddConsumer<OrderConsumer, OrderCreated>(
             "print", (_, group) => group
-                .WithMaxBatchSize(1)
-                .WithNoBatchingWindow()
                 .WithInterval(TimeSpan.FromSeconds(1))
                 .StartImmediately())));
 
@@ -55,20 +53,15 @@ public sealed record OrderCreated(string Id);
 
 public sealed class OrderConsumer : IConsumer<OrderCreated>
 {
-    public ValueTask ConsumeAsync(OutboxConsumerSettings settings, OutboxMessageFilter filter,
-        ReadOnlyMemory<IOutboxContextOperations<OrderCreated>> messages, CancellationToken ct)
+    public ValueTask ConsumeAsync(OrderCreated message, CancellationToken ct)
     {
-        foreach (var message in messages.Span)
-        {
-            Console.WriteLine(message.Payload.Id);
-            message.Ok();
-        }
+        Console.WriteLine(message.Id);
         return ValueTask.CompletedTask;
     }
 }
 ```
 
-`PublishAsync` сообщает, что провайдер принял сообщение. Вызывайте `Ok()` после успешной обработки. При повторной доставке обработчик должен безопасно принять то же сообщение ещё раз.
+`PublishAsync` сообщает, что провайдер принял сообщение. Outbox подтверждает сообщение после успешного завершения `ConsumeAsync`. Исключение запускает повторную попытку. При повторной доставке обработчик должен безопасно принять то же сообщение ещё раз.
 
 Для Native AOT передайте сериализатор с генерацией кода через `WithMessageSerializer`.
 

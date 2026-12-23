@@ -4,10 +4,10 @@
 
 ## Настройки группы из конфигурации (`configurationKey`)
 
-Явные перегрузки `AddDelivery` / `AddDeliveryScoped` с `consumerGroupId` принимают опциональный `configurationKey` — путь к секции `IConfiguration` с настройками этой группы (биндится в `PgOutboxDeliveryOptions`; см. [Configuration/Readme-ru.md](../Configuration/Delivery-ru.md#pgoutboxdeliveryoptions)):
+Явные перегрузки `AddBatchConsumerSingleton` / `AddBatchConsumer` с `consumerGroupId` принимают опциональный `configurationKey` — путь к секции `IConfiguration` с настройками этой группы (биндится в `PgOutboxDeliveryOptions`; см. [Configuration/Readme-ru.md](../Configuration/Delivery-ru.md#pgoutboxdeliveryoptions)):
 
 ```csharp
-.AddDeliveryScoped<OrderConsumer, OrderCreated>(
+.AddBatchConsumer<OrderConsumer, OrderCreated>(
     "cg_order_consumer",
     (_, settings) => settings
         .StartImmediately()
@@ -60,7 +60,7 @@ OutboxDefaults  →  секция конфигурации  →  callback config
 
 ## Бюджет латентности сразу для всех групп
 
-Вместо повторения `Interval` / `IdleMaxInterval` / `InitialDelay` в каждом `AddDelivery` их можно задать один раз на провайдере. Это дефолты — секция группы и её callback по-прежнему побеждают:
+Вместо повторения `Interval` / `IdleMaxInterval` / `InitialDelay` в каждом `AddBatchConsumerSingleton` их можно задать один раз на провайдере. Это дефолты — секция группы и её callback по-прежнему побеждают:
 
 ```csharp
 services.AddSaOutboxUsingPostgreSql(cfg => cfg

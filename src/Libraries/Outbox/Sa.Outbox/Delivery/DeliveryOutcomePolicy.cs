@@ -14,6 +14,10 @@ namespace Sa.Outbox.Delivery;
 /// </summary>
 internal static class DeliveryOutcomePolicy
 {
+    internal static void Retry<TMessage>(IOutboxContextOperations<TMessage> message, Exception error,
+        IDeliveryBackoffStrategy backoff)
+        => message.Warn(error, postpone: backoff.GetBackoff(message.DeliveryInfo.Attempt + 1));
+
     /// <summary>
     /// Post-processes message statuses after consumption.
     ///

@@ -56,12 +56,7 @@ internal sealed class DeliveryCourier(
         {
             if (message.DeliveryResult.Code.IsPending())
             {
-                var attempt = message.DeliveryInfo.Attempt + 1;
-                var backoff = _backoffStrategy.GetBackoff(attempt);
-
-                message.Warn(
-                    error,
-                    postpone: backoff);
+                DeliveryOutcomePolicy.Retry(message, error, _backoffStrategy);
             }
         }
     }

@@ -12,7 +12,7 @@ Start with the connection and one consumer group. Change a single group before c
 |---|---|
 | Connection, pool, `Search Path` | `WithDataSource(ds => ds.Options(...))` |
 | Schema, table names, fill factors, migration, cleanup | `WithOutboxSettings(...)` (code) or `WithOutboxSettingsFromConfiguration("Sa:Outbox:Pg")` (appsettings) |
-| One group's settings: batch, locks, attempts, intervals | section `Outbox:DeliveryGroups:{group}` or the `AddDelivery` callback |
+| One group's settings: batch, locks, attempts, intervals | section `Outbox:DeliveryGroups:{group}` or the `AddBatchConsumerSingleton` callback |
 | Polling latency for every group | `WithPollingBudget(...)`, `WithPollingProfile(...)`, `WithPollingFromConfiguration(...)` |
 | Tenants | `WithTenants(...)` in `AddSaOutbox` / `AddSaOutboxUsingPostgreSql(pg, outbox)` |
 | Serializer | `WithMessageSerializer(...)` — in the core (shared) or in the PG provider |

@@ -7,7 +7,7 @@ namespace Sa.Outbox.PostgreSqlTests.Delivery;
 public sealed class DeliveryLongProcessorTests(DeliveryLongProcessorTests.Fixture fixture)
     : IClassFixture<DeliveryLongProcessorTests.Fixture>
 {
-    class TestMessageConsumer : IConsumer<TestMessage>
+    class TestMessageConsumer : IBatchConsumer<TestMessage>
     {
         public async ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -32,7 +32,7 @@ public sealed class DeliveryLongProcessorTests(DeliveryLongProcessorTests.Fixtur
                     .WithMetadata((_, b) => b.AddMetadata<TestMessage>("root_1", m => m.PayloadId))
                     .WithTenants((_, s) => s.WithTenantIds(1, 2))
                     .WithDeliveries(b => b
-                        .AddDeliveryScoped<TestMessageConsumer, TestMessage>("test1", (_, b) =>
+                        .AddBatchConsumer<TestMessageConsumer, TestMessage>("test1", (_, b) =>
                         {
                             b
                                 .WithConsumerGroupId("test1")

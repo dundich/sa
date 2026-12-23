@@ -41,7 +41,7 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
     }
 
 
-    class TestMessageConsumer : IConsumer<TestMessage>
+    class TestMessageConsumer : IBatchConsumer<TestMessage>
     {
         private static readonly TestException s_err = new("test permanent error");
         public async ValueTask ConsumeAsync(
@@ -74,7 +74,7 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
                         m => m.PayloadId,
                         m => m.TraceId))
                     .WithDeliveries(builder => builder
-                        .AddDeliveryScoped<TestMessageConsumer, TestMessage>("test2", (_, s) =>
+                        .AddBatchConsumer<TestMessageConsumer, TestMessage>("test2", (_, s) =>
                         {
                             s.WithNoBatchingWindow();
                         })

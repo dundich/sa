@@ -39,7 +39,7 @@ settings.ConsumeSettings
 
 ## PgOutboxDeliveryOptions
 
-Настройки доставки per-consumer-group, биндятся из одной секции `IConfiguration` — секция адресуется через `configurationKey`, переданный в `AddDelivery(..., configurationKey: ...)` / `AddDeliveryScoped(..., configurationKey: ...)`. Public, sealed.
+Настройки доставки per-consumer-group, биндятся из одной секции `IConfiguration` — секция адресуется через `configurationKey`, переданный в `AddBatchConsumerSingleton(..., configurationKey: ...)` / `AddBatchConsumer(..., configurationKey: ...)`. Public, sealed.
 
 ### Приоритеты
 
@@ -49,7 +49,7 @@ settings.ConsumeSettings
 OutboxDefaults  →  PgPollingSettings (только при WithPolling*)  →  секция группы  →  callback configure
 ```
 
-**Какая именно секция.** По умолчанию действует конвенция: секция группы — `Outbox:DeliveryGroups:{groupId}` (префикс меняется `IOutboxBuilder.WithDeliveryConfigurationSection`, `null` выключает конвенцию). Явный `configurationKey` в `AddDelivery` побеждает конвенцию, а явная пустая строка `configurationKey: ""` отключает чтение секции для этой группы. Отсутствующая секция — no-op.
+**Какая именно секция.** По умолчанию действует конвенция: секция группы — `Outbox:DeliveryGroups:{groupId}` (префикс меняется `IOutboxBuilder.WithDeliveryConfigurationSection`, `null` выключает конвенцию). Явный `configurationKey` в `AddBatchConsumerSingleton` побеждает конвенцию, а явная пустая строка `configurationKey: ""` отключает чтение секции для этой группы. Отсутствующая секция — no-op.
 
 - **`PgPollingSettings`** применяются первыми и только к тем свойствам, которые они задают (`Interval`, `IdleMaxInterval`, `InitialDelay`, `MaxProcessingIterations` и, если включено явно, `BatchingWindow` / `PerTenantMaxDegreeOfParallelism`). Без `WithPolling*` слоя нет вовсе.
 - **Частично заполненная** секция переопределяет только названные в ней свойства; остальные свойства сохраняют то, что билдер уже несёт (`OutboxDefaults`, значения из `PgPollingSettings` или более раннее переопределение).
@@ -85,7 +85,7 @@ OutboxDefaults  →  PgPollingSettings (только при WithPolling*)  →  
 Два члена `OutboxConsumerSettings` **не** биндируются — и намеренно:
 
 - **`Paused`** — runtime-состояние, управляется через `IOutboxConsumerManager.Pause` / `Resume`, а не через конфигурацию.
-- **`AsSingleton`** — lifetime-контракт регистрации: `AddDelivery` регистрирует keyed *singleton*-консьюмер, `AddDeliveryScoped` — keyed *scoped*-консьюмер. Оно фиксируется тем, какой метод вы вызываете; идентность группы, соответственно, привязана к явному аргументу `consumerGroupId`.
+- **`AsSingleton`** — lifetime-контракт регистрации: `AddBatchConsumerSingleton` регистрирует keyed *singleton*-консьюмер, `AddBatchConsumer` — keyed *scoped*-консьюмер. Оно фиксируется тем, какой метод вы вызываете; идентность группы, соответственно, привязана к явному аргументу `consumerGroupId`.
 
 ### Как применяется
 
@@ -116,7 +116,7 @@ OutboxDefaults  →  PgPollingSettings (только при WithPolling*)  →  
 ```csharp
 services.AddSaOutbox(builder => builder
     .WithDeliveries(b => b
-        .AddDelivery<OrderConsumer, OrderCreated>(
+        .AddBatchConsumerSingleton<OrderConsumer, OrderCreated>(
             "cg_order_consumer",
             (_, settings) => settings.StartImmediately(),   // последнее слово поверх секции
             configurationKey: "DeliveryGroups:cg_order_consumer")));

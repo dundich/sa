@@ -26,7 +26,7 @@ PublishBatchAsync(messages)
       │ ② rent — SELECT … FOR UPDATE SKIP LOCKED
       │    → delivery_status_code = Processing, task_lock_expires_on
       ▼
-  IConsumer<T>.Consume
+  IBatchConsumer<T>.Consume
       │
       │ ③ finish — ReturnDelivery
       │    __log$: one record per delivery attempt
@@ -62,7 +62,7 @@ other's messages:
              ▼                 ▼                 ▼
        task queue        task queue        task queue        ← per-group partition
              │                 │                 │
-      IConsumer<Order>  IConsumer<Order>  IConsumer<Invoice>  ← per-group handler
+      IBatchConsumer<Order>  IBatchConsumer<Order>  IBatchConsumer<Invoice>  ← per-group handler
              │                 │                 │
              ▼                 ▼                 ▼
       __log$ (grp)      __log$ (grp)      __log$ (grp)        ← per-group delivery log

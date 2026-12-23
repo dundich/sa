@@ -60,11 +60,11 @@ services
     .AddSaOutboxUsingRedis(
         "cache",                                     // provider key
         r => r.WithConnectionString("cache"),
-        outbox => outbox.WithDeliveries(d => d.AddDelivery<CacheConsumer, CacheEvent>("cache_events")))
+        outbox => outbox.WithDeliveries(d => d.AddBatchConsumerSingleton<CacheConsumer, CacheEvent>("cache_events")))
     .AddSaOutboxUsingRedis(
         "billing",
         r => r.WithConnectionString("billing"),
-        outbox => outbox.WithDeliveries(d => d.AddDelivery<InvoiceConsumer, Invoice>("invoices")));
+        outbox => outbox.WithDeliveries(d => d.AddBatchConsumerSingleton<InvoiceConsumer, Invoice>("invoices")));
 
 var cache = sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("cache");
 ```

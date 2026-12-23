@@ -86,7 +86,7 @@ public interface IPgOutboxConfiguration
 
     /// <summary>
     /// Registers polling defaults for every consumer group of this PostgreSQL Outbox that does not
-    /// override them (a group's <c>IConfiguration</c> section and its <c>AddDelivery</c> callback
+    /// override them (a group's <c>IConfiguration</c> section and its <c>AddBatchConsumerSingleton</c> callback
     /// both win over these values).
     /// </summary>
     /// <remarks>

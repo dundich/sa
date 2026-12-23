@@ -53,13 +53,13 @@
 .AddSaOutbox(builder => builder
     .WithDeliveries(b => b
         // Простейший вариант — имя consumer group из типа
-        .AddDeliveryScoped<GreetingConsumer, EmailSent>()
+        .AddBatchConsumer<GreetingConsumer, EmailSent>()
 
         // Кастомное имя группы (несколько консьюмеров на один тип)
-        .AddDeliveryScoped<EmailAnalyticsConsumer, EmailSent>("analytics")
+        .AddBatchConsumer<EmailAnalyticsConsumer, EmailSent>("analytics")
 
         // С настройками
-        .AddDeliveryScoped<OrderConsumer, OrderCreated>((_, settings) =>
+        .AddBatchConsumer<OrderConsumer, OrderCreated>((_, settings) =>
         {
             settings
                 .WithInterval(TimeSpan.FromSeconds(5))

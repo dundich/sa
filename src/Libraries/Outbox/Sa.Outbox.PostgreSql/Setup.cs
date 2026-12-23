@@ -71,7 +71,7 @@ public static class Setup
         // Replace the base no-op delivery-group options provider with the PostgreSQL
         // implementation: it applies the polling defaults and binds a group's settings from the
         // IConfiguration section named by the configurationKey (or the convention) passed to
-        // AddDelivery/AddDeliveryScoped. Both IConfiguration and PgPollingSettings are resolved as
+        // AddBatchConsumerSingleton/AddBatchConsumer. Both IConfiguration and PgPollingSettings are resolved as
         // optional services — absent, the corresponding layer is simply not applied.
         // Keyed per provider: polling defaults and the group section convention are provider-local.
         services.AddKeyedSingleton<IDeliveryGroupOptionsProvider>(

@@ -36,7 +36,7 @@ writer; constructing `IOutboxProviderRegistry` rejects a missing delivery manage
 exist and a missing detector when the `TenantDetection` capability is declared. The provider is logged
 once at startup. See [`PlugServices/Readme.md`](PlugServices/Readme.md) for the full contract.
 
-> **Consumer ownership.** The `messages` memory passed to `IConsumer.Consume` and every context
+> **Consumer ownership.** The `messages` memory passed to `IBatchConsumer<T>.ConsumeAsync` and every context
 > in it are owned by the pipeline for the duration of that call. The contexts are recycled once
 > the statuses are persisted, so a consumer must not retain them (or the payload reached through
 > them) beyond the returned task. `OutboxPartInfo`, `OutboxTaskDeliveryInfo`, `OutboxRentToken`

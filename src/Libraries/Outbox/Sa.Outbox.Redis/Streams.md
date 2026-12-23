@@ -10,7 +10,7 @@
 | `sa:outbox:tenants` | set | tenant ids that have ever published |
 
 The consumer group itself is not a key: it lives inside the stream, and its name is the consumer
-group id passed to `AddDelivery`/`AddDeliveryScoped`. Adding a group costs nothing — it reads the
+group id passed to `AddBatchConsumerSingleton`/`AddBatchConsumer`. Adding a group costs nothing — it reads the
 same log with its own cursor.
 
 ## PublishBatchAsync: the algorithm

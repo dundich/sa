@@ -39,7 +39,7 @@ settings.ConsumeSettings
 
 ## PgOutboxDeliveryOptions
 
-Per-consumer-group delivery settings bound from a single `IConfiguration` section — the section is addressed by the `configurationKey` passed to `AddDelivery(..., configurationKey: ...)` / `AddDeliveryScoped(..., configurationKey: ...)`. Public, sealed.
+Per-consumer-group delivery settings bound from a single `IConfiguration` section — the section is addressed by the `configurationKey` passed to `AddBatchConsumerSingleton(..., configurationKey: ...)` / `AddBatchConsumer(..., configurationKey: ...)`. Public, sealed.
 
 ### Precedence
 
@@ -49,7 +49,7 @@ Each group's final `OutboxConsumerSettings` is composed in four layers, lowest �
 OutboxDefaults  →  PgPollingSettings (only with WithPolling*)  →  the group's section  →  the configure callback
 ```
 
-**Which section.** By convention a group reads `Outbox:DeliveryGroups:{groupId}` (the prefix is changed by `IOutboxBuilder.WithDeliveryConfigurationSection`; `null` disables the convention). An explicit `configurationKey` on `AddDelivery` wins over the convention, and an explicit empty string (`configurationKey: ""`) opts that group out. A missing section is a no-op.
+**Which section.** By convention a group reads `Outbox:DeliveryGroups:{groupId}` (the prefix is changed by `IOutboxBuilder.WithDeliveryConfigurationSection`; `null` disables the convention). An explicit `configurationKey` on `AddBatchConsumerSingleton` wins over the convention, and an explicit empty string (`configurationKey: ""`) opts that group out. A missing section is a no-op.
 
 - **`PgPollingSettings`** is applied first, and only for the properties it sets (`Interval`, `IdleMaxInterval`, `InitialDelay`, `MaxProcessingIterations` and — only when set explicitly — `BatchingWindow` / `PerTenantMaxDegreeOfParallelism`). Without `WithPolling*` the layer does not exist at all.
 - A **partially-filled** section overrides only the properties it names; every other property keeps whatever the builder already carries (`OutboxDefaults`, a `PgPollingSettings` value, or an earlier override).
@@ -85,7 +85,7 @@ All 15 `OutboxConsumerSettings` scalars are bindable and **nullable** — `null`
 Two `OutboxConsumerSettings` members are **not** bindable, and on purpose:
 
 - **`Paused`** — runtime state, controlled at runtime via `IOutboxConsumerManager.Pause` / `Resume`, not configuration.
-- **`AsSingleton`** — the lifetime contract of the registration: `AddDelivery` registers a keyed *singleton* consumer, `AddDeliveryScoped` a keyed *scoped* consumer. It is fixed by which method you call; the group identity is likewise pinned to the explicit `consumerGroupId` argument.
+- **`AsSingleton`** — the lifetime contract of the registration: `AddBatchConsumerSingleton` registers a keyed *singleton* consumer, `AddBatchConsumer` a keyed *scoped* consumer. It is fixed by which method you call; the group identity is likewise pinned to the explicit `consumerGroupId` argument.
 
 ### How it is applied
 
@@ -116,7 +116,7 @@ On first resolution of `IOutboxConsumerManager`, the manager applies provider an
 ```csharp
 services.AddSaOutbox(builder => builder
     .WithDeliveries(b => b
-        .AddDelivery<OrderConsumer, OrderCreated>(
+        .AddBatchConsumerSingleton<OrderConsumer, OrderCreated>(
             "cg_order_consumer",
             (_, settings) => settings.StartImmediately(),   // the final word over the section
             configurationKey: "DeliveryGroups:cg_order_consumer")));

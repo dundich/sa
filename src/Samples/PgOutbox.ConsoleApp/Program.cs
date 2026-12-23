@@ -24,13 +24,13 @@ IHost host = Host.CreateDefaultBuilder().ConfigureServices(services => services
         .WithTenants((_, t) => t.WithTenantIds(1, 2, 3))
         .WithMetadata((_, b) => b.AddMetadata<SomeMessage>("some", getPayloadId: p => p.PayloadId))
         .WithDeliveries(b => b
-            .AddDeliveryScoped<Group1Consumer, SomeMessage>((_, builder) =>
+            .AddBatchConsumer<Group1Consumer, SomeMessage>((_, builder) =>
             {
                 builder.WithInterval(TimeSpan.FromSeconds(5))
                     .StartImmediately()
                     .WithSingleIteration();
             })
-            .AddDelivery<RndConsumer, SomeMessage>("rnd", (_, builder) =>
+            .AddBatchConsumerSingleton<RndConsumer, SomeMessage>("rnd", (_, builder) =>
             {
                 builder.WithInterval(TimeSpan.FromSeconds(25))
                     .WithSingleIteration()
@@ -71,7 +71,7 @@ namespace PgOutbox
     public sealed record SomeMessage(string PayloadId, string Message);
 
 
-    public sealed class Group1Consumer(ILogger<Group1Consumer> logger) : IConsumer<SomeMessage>
+    public sealed class Group1Consumer(ILogger<Group1Consumer> logger) : IBatchConsumer<SomeMessage>
     {
         public async ValueTask Consume(
             OutboxConsumerSettings settings,
@@ -86,7 +86,7 @@ namespace PgOutbox
         public ValueTask ConsumeAsync(OutboxConsumerSettings settings, OutboxMessageFilter filter, ReadOnlyMemory<IOutboxContextOperations<SomeMessage>> messages, CancellationToken cancellationToken) => throw new NotImplementedException();
     }
 
-    public sealed class RndConsumer(ILogger<RndConsumer> logger) : IConsumer<SomeMessage>
+    public sealed class RndConsumer(ILogger<RndConsumer> logger) : IBatchConsumer<SomeMessage>
     {
         static int _counter;
 

@@ -18,7 +18,7 @@ public class OutboxTenantParallelismTests(OutboxTenantParallelismTests.Fixture f
         public int TenantId { get; set; }
     }
 
-    class ParallelTestConsumer : IConsumer<TestMessage>
+    class ParallelTestConsumer : IBatchConsumer<TestMessage>
     {
         // Словарь для отслеживания времени обработки по тенантам
         private static readonly ConcurrentDictionary<int, List<(DateTime Start, DateTime End)>>
@@ -103,7 +103,7 @@ public class OutboxTenantParallelismTests(OutboxTenantParallelismTests.Fixture f
                     .WithTenants((_, s) => s.WithTenantIds(1, 2, 3, 4, 5))
                     .WithMetadata((_, configure) => configure.AddMetadata<ParallelTestConsumer>(TestMessage.PartName))
                     .WithDeliveries(deliveryBuilder => deliveryBuilder
-                        .AddDeliveryScoped<ParallelTestConsumer, TestMessage>(
+                        .AddBatchConsumer<ParallelTestConsumer, TestMessage>(
                             "parallel_test_group",
                             (_, b) =>
                             {

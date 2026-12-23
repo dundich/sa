@@ -51,7 +51,7 @@ public class OutboxParallelMessagingTests(OutboxParallelMessagingTests.Fixture f
         public static int Counter => s_counter;
     }
 
-    class SomeMessageConsumer1 : IConsumer<SomeMessage1>
+    class SomeMessageConsumer1 : IBatchConsumer<SomeMessage1>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -64,7 +64,7 @@ public class OutboxParallelMessagingTests(OutboxParallelMessagingTests.Fixture f
         }
     }
 
-    class SomeMessageConsumer2 : IConsumer<SomeMessage2>
+    class SomeMessageConsumer2 : IBatchConsumer<SomeMessage2>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -88,7 +88,7 @@ public class OutboxParallelMessagingTests(OutboxParallelMessagingTests.Fixture f
                         .AddMetadata<SomeMessage1>(SomeMessage1.PartName)
                         .AddMetadata<SomeMessage2>(SomeMessage2.PartName))
                     .WithDeliveries(builder => builder
-                        .AddDeliveryScoped<SomeMessageConsumer1, SomeMessage1>("test7_0", (_, b) =>
+                        .AddBatchConsumer<SomeMessageConsumer1, SomeMessage1>("test7_0", (_, b) =>
                         {
                             // StartImmediately: the old delivery pre-seed did this implicitly; the
                             // default InitialDelay is 10s, beyond this test's wait budget.
@@ -96,7 +96,7 @@ public class OutboxParallelMessagingTests(OutboxParallelMessagingTests.Fixture f
                              .WithInterval(TimeSpan.FromMilliseconds(500))
                              .WithMaxBatchSize(1024);
                         })
-                        .AddDelivery<SomeMessageConsumer2, SomeMessage2>("test7_1", (_, b) =>
+                        .AddBatchConsumerSingleton<SomeMessageConsumer2, SomeMessage2>("test7_1", (_, b) =>
                         {
                             b.StartImmediately()
                              .WithInterval(TimeSpan.FromMilliseconds(500))

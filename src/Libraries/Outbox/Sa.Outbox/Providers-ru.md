@@ -15,7 +15,7 @@
 
 ### Что общего
 
-- Один контракт: `IOutboxMessagePublisher`, `IConsumer<TMessage>`, `OutboxConsumerSettings`,
+- Один контракт: `IOutboxMessagePublisher`, `IBatchConsumer<TMessage>`, `OutboxConsumerSettings`,
   `IOutboxContextOperations<TMessage>` и коды статусов.
 - Порядок — в пределах `(tenant, part, тип payload)`, не глобальный.
 - Доставка at-least-once; consumer-ы должны быть идемпотентны.

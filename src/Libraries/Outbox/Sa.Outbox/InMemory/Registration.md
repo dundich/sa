@@ -43,7 +43,7 @@ the switch to use when the provider is optional per environment.
 ### 3. Write a consumer
 
 ```csharp
-public sealed class OrderConsumer(ILogger<OrderConsumer> logger) : IConsumer<OrderPlaced>
+public sealed class OrderConsumer(ILogger<OrderConsumer> logger) : IBatchConsumer<OrderPlaced>
 {
     public ValueTask Consume(
         OutboxConsumerSettings settings,
@@ -66,7 +66,7 @@ public sealed class OrderConsumer(ILogger<OrderConsumer> logger) : IConsumer<Ord
 ### 4. Register the consumer group
 
 ```csharp
-.WithDeliveries(deliveries => deliveries.AddDelivery<OrderConsumer, OrderPlaced>(
+.WithDeliveries(deliveries => deliveries.AddBatchConsumerSingleton<OrderConsumer, OrderPlaced>(
     "orders",                                   // group id → the DI key and the job name
     (_, consumer) => consumer
         .WithInterval(TimeSpan.FromMilliseconds(200))
@@ -74,7 +74,7 @@ public sealed class OrderConsumer(ILogger<OrderConsumer> logger) : IConsumer<Ord
         .StartImmediately()))
 ```
 
-`AddDelivery` keeps **one** consumer instance for the process; `AddDeliveryScoped` creates a fresh DI
+`AddBatchConsumerSingleton` keeps **one** consumer instance for the process; `AddBatchConsumer` creates a fresh DI
 scope per batch, which is what a consumer with a `DbContext` or a per-request dependency needs. Each
 group becomes its own job in the outbox's `Sa.Schedule`.
 

@@ -12,7 +12,7 @@ public class DeliveryLifetimeInvokerTests
 
     private sealed class MsgB;
 
-    private sealed class ConsumerA : IConsumer<MsgA>
+    private sealed class ConsumerA : IBatchConsumer<MsgA>
     {
         public static int Created;
 
@@ -31,7 +31,7 @@ public class DeliveryLifetimeInvokerTests
         }
     }
 
-    private sealed class ConsumerB : IConsumer<MsgB>
+    private sealed class ConsumerB : IBatchConsumer<MsgB>
     {
         public int Calls;
         public ValueTask ConsumeAsync(
@@ -52,7 +52,7 @@ public class DeliveryLifetimeInvokerTests
     {
         var services = new ServiceCollection();
         var consumer = new ConsumerA();
-        services.AddKeyedSingleton<IConsumer<MsgA>>("demo", consumer);
+        services.AddKeyedSingleton<IBatchConsumer<MsgA>>("demo", consumer);
         await using var provider = services.BuildServiceProvider();
         var invoker = new DeliveryLifetimeInvoker(provider);
         var settings = SettingsFor("demo") with { ProviderKey = "other", AsSingleton = singleton };
@@ -95,8 +95,8 @@ public class DeliveryLifetimeInvokerTests
         var consumerB = new ConsumerB();
 
         var services = new ServiceCollection();
-        services.AddKeyedSingleton<IConsumer<MsgA>>(group, consumerA);
-        services.AddKeyedSingleton<IConsumer<MsgB>>(group, consumerB);
+        services.AddKeyedSingleton<IBatchConsumer<MsgA>>(group, consumerA);
+        services.AddKeyedSingleton<IBatchConsumer<MsgB>>(group, consumerB);
 
         await using var provider = services.BuildServiceProvider();
 
@@ -125,7 +125,7 @@ public class DeliveryLifetimeInvokerTests
         var consumer = new ConsumerA();
 
         var services = new ServiceCollection();
-        services.AddKeyedSingleton<IConsumer<MsgA>>(group, consumer);
+        services.AddKeyedSingleton<IBatchConsumer<MsgA>>(group, consumer);
 
         await using var provider = services.BuildServiceProvider();
 
@@ -154,7 +154,7 @@ public class DeliveryLifetimeInvokerTests
         ConsumerA.Created = 0;
 
         var services = new ServiceCollection();
-        services.AddKeyedScoped<IConsumer<MsgA>, ConsumerA>(group);
+        services.AddKeyedScoped<IBatchConsumer<MsgA>, ConsumerA>(group);
 
         await using var provider = services.BuildServiceProvider();
 

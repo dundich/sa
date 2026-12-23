@@ -23,7 +23,7 @@ namespace Sa.Outbox.PostgreSqlTests.Delivery;
 public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture)
     : IClassFixture<DeliveryCursorMsgSeqTests.Fixture>
 {
-    internal sealed class C2Consumer : IConsumer<TestMessage>
+    internal sealed class C2Consumer : IBatchConsumer<TestMessage>
     {
         public static int Counter;
 
@@ -69,7 +69,7 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
                 .WithMetadata((_, b) => b.AddMetadata<TestMessage>("root_1", m => m.PayloadId))
                 .WithTenants((_, s) => s.WithTenantIds(TenantId))
                 .WithDeliveries(deliveryBuilder => deliveryBuilder
-                    .AddDeliveryScoped<C2Consumer, TestMessage>(GroupId, (_, b) =>
+                    .AddBatchConsumer<C2Consumer, TestMessage>(GroupId, (_, b) =>
                     {
                         // StartImmediately: the old delivery pre-seed did this implicitly; the
                         // default InitialDelay is 10s, beyond this test's wait budget.
@@ -186,7 +186,7 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
 public class DeliveryMinOffsetFloorTests(DeliveryMinOffsetFloorTests.Fixture fixture)
     : IClassFixture<DeliveryMinOffsetFloorTests.Fixture>
 {
-    internal sealed class FloorConsumer : IConsumer<TestMessage>
+    internal sealed class FloorConsumer : IBatchConsumer<TestMessage>
     {
         public static int Counter;
 
@@ -214,7 +214,7 @@ public class DeliveryMinOffsetFloorTests(DeliveryMinOffsetFloorTests.Fixture fix
                 .WithMetadata((_, b) => b.AddMetadata<TestMessage>("root_1", m => m.PayloadId))
                 .WithTenants((_, s) => s.WithTenantIds(TenantId))
                 .WithDeliveries(deliveryBuilder => deliveryBuilder
-                    .AddDeliveryScoped<FloorConsumer, TestMessage>(GroupId, (_, b) =>
+                    .AddBatchConsumer<FloorConsumer, TestMessage>(GroupId, (_, b) =>
                     {
                         // StartImmediately: the old delivery pre-seed did this implicitly; the
                         // default InitialDelay is 10s, beyond this test's wait budget.

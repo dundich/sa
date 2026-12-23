@@ -52,13 +52,13 @@ builder.Services.AddOpenTelemetry()
 |---|---|---|---|
 | publish | `Producer` | один на вызов публикации | `outbox.part`, `outbox.tenant_id`, `messaging.batch.message_count` |
 | store | `Client` | один на чанк bulk-записи | `outbox.operation` (`insert`), `outbox.provider`, `messaging.batch.message_count` |
-| message | `Consumer` | автоматически при MaxBatchSize = 1, вручную для пакетов | `messaging.message.id`, `outbox.trace_id`, `outbox.attempt` |
+| message | `Consumer` | автоматически для IConsumer и при MaxBatchSize = 1 | `messaging.message.id`, `outbox.trace_id`, `outbox.attempt` |
 
 Тик планировщика и вызовы rent / settle по тенантам намеренно **не** спаны: один тик на группу на
 каждый интервал, умноженный на число тенантов, утопил бы реальные трейсы сообщений. Их сигнал —
 число взятых и обработанных сообщений, латентность хранилища — место в метриках, а не в трейсах.
 
-Для групп с `WithMaxBatchSize(1)` Outbox автоматически устанавливает `Activity.Current`
+Для `IConsumer<T>` и для `IBatchConsumer<T>` с `WithMaxBatchSize(1)` Outbox автоматически устанавливает `Activity.Current`
 на время `ConsumeAsync`. Стандартный `HttpClient` передаёт W3C `traceparent` без ручной
 установки заголовков. После завершения или исключения прежняя Activity восстанавливается.
 
@@ -66,7 +66,7 @@ builder.Services.AddOpenTelemetry()
 `PropagateWithoutListener`. Если спан не создан, Outbox создаст отдельную Activity
 для сообщения с TraceId. По умолчанию эта опция выключена.
 
-Пакетный обработчик управляет контекстом каждого сообщения сам, даже когда в пакете
+При `MaxBatchSize > 1` пакетный обработчик управляет контекстом каждого сообщения сам, даже когда в пакете
 оказалось только одно сообщение.
 
 ```csharp
@@ -111,10 +111,10 @@ ActivityTraceId id = OutboxTraceIds.ToActivityTraceId(traceId);
 При публикации из ASP.NET Core Outbox автоматически берёт W3C TraceId из текущей Activity.
 Если итоговый TraceId совпадает с активным, провайдер сохраняет SpanId и флаги Activity
 публикации или окружающей Activity.
-При `WithMaxBatchSize(1)` Outbox автоматически открывает Activity на время `ConsumeAsync`.
+Для `IConsumer<T>` при любом размере выборки и для `IBatchConsumer<T>` с `WithMaxBatchSize(1)` Outbox автоматически открывает Activity на время `ConsumeAsync`.
 Если вы уже вызываете `StartConsume` вручную, уберите вызов или задайте
 `AutoStartConsumerSpan = false`, чтобы не получить два спана на сообщение.
-В пакетном режиме вызывайте `using var span = telemetry.StartConsume(message);` в цикле.
+Для `IBatchConsumer<T>` с `MaxBatchSize > 1` вызывайте `using var span = telemetry.StartConsume(message);` в цикле.
 Для передачи TraceId в `HttpClient` и повторный `PublishAsync` без слушателя включите
 `services.AddOutboxTelemetry(o => o.PropagateWithoutListener = true);`.
 Для старых записей и при несовпадении TraceId используется условный родитель в том же трейсе.

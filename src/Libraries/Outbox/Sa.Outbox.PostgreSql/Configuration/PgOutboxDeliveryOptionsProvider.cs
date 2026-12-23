@@ -19,7 +19,7 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// <para>
 /// <see cref="PgPollingSettings"/> is optional too, and is applied <em>before</em> the section, which
 /// gives the documented precedence: core defaults → polling defaults → the group's section → the
-/// user's <c>AddDelivery</c> callback.
+/// user's <c>AddBatchConsumerSingleton</c> callback.
 /// </para>
 /// </remarks>
 internal sealed class PgOutboxDeliveryOptionsProvider : IDeliveryGroupOptionsProvider

@@ -9,7 +9,7 @@ namespace Sa.Outbox.Delivery.Job;
 internal static class Setup
 {
     public static IServiceCollection AddDeliveryJob<
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage, TContract>(
             this IServiceCollection services,
             string consumerGroupId,
             bool isSingleton,
@@ -17,7 +17,8 @@ internal static class Setup
             Guid? jobId = null,
             string scopeKey = OutboxScope.DefaultKey,
             string? configurationKey = null)
-                where TConsumer : class, IConsumer<TMessage>
+        where TConsumer : class, TContract
+        where TContract : class, IConsumer
     {
 
         ArgumentNullException.ThrowIfNullOrWhiteSpace(consumerGroupId);
@@ -36,15 +37,17 @@ internal static class Setup
             groupKey));
 
         // The consumer's DI lifetime is the registration identity and cannot be shaped by
-        // configuration: AddDelivery = keyed singleton, AddDeliveryScoped = keyed scoped.
+        // configuration. Both contracts support scoped and singleton registrations.
         // (The settings' AsSingleton flag mirrors this and is deliberately not a tunable.)
-        Registered<TConsumer, TMessage>(services, isSingleton, scopeKey, consumerGroupId);
+        bool single = typeof(TContract) == typeof(IConsumer<TMessage>);
+        RegisterConsumer<TConsumer, TMessage, TContract>(services, isSingleton, groupKey, single);
 
         services.AddSingleton(new DeliveryGroupSettingsRegistration(
             consumerGroupId,
             scopeKey,
             isSingleton,
-            BuildSettings));
+            BuildSettings,
+            single));
 
         services.AddSaSchedule(scopeKey, builder =>
         {
@@ -96,6 +99,9 @@ internal static class Setup
                 .WithProviderKey(scopeKey)
                 .AsSingleton(isSingleton);
 
+            if (single)
+                builder.WithMaxBatchSize(1).WithNoBatchingWindow();
+
             IDeliveryGroupOptionsProvider provider =
                 sp.GetKeyedService<IDeliveryGroupOptionsProvider>(scopeKey)
                 ?? sp.GetRequiredService<IDeliveryGroupOptionsProvider>();
@@ -117,7 +123,7 @@ internal static class Setup
 
     // Only the composite registration owns disposal. DI tracks a disposable returned
     // by a factory again, even when another service already owns that same instance.
-    private sealed class ConsumerAlias<TMessage>(IConsumer<TMessage> consumer) : IConsumer<TMessage>
+    private sealed class ConsumerAlias<TMessage>(IBatchConsumer<TMessage> consumer) : IBatchConsumer<TMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -127,42 +133,42 @@ internal static class Setup
             => consumer.ConsumeAsync(settings, filter, messages, cancellationToken);
     }
 
-    private static void Registered<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
+    private static void RegisterConsumer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage, TContract>(
         IServiceCollection services,
         bool isSingleton,
-        string providerKey,
-        string consumerGroupId) where TConsumer : class, IConsumer<TMessage>
+        OutboxGroupKey key,
+        bool single)
+        where TConsumer : class, TContract
+        where TContract : class, IConsumer
     {
-        var key = new OutboxGroupKey(providerKey, consumerGroupId);
-
         if (isSingleton)
         {
-            services.AddKeyedSingleton<IConsumer<TMessage>, TConsumer>(key);
+            services.AddKeyedSingleton<TContract, TConsumer>(key);
         }
         else
         {
-            services.AddKeyedScoped<IConsumer<TMessage>, TConsumer>(key);
+            services.AddKeyedScoped<TContract, TConsumer>(key);
         }
 
         // Backward compatibility: the default provider's consumer is also reachable by the plain
         // group id, which is what code (and tests) registered before multi-provider used.
-        if (!string.Equals(providerKey, OutboxScope.DefaultKey, StringComparison.Ordinal))
+        if (single || !string.Equals(key.ProviderKey, OutboxScope.DefaultKey, StringComparison.Ordinal))
             return;
 
         if (isSingleton)
         {
-            services.TryAddKeyedSingleton<IConsumer<TMessage>>(
-                consumerGroupId, ResolveAlias);
+            services.TryAddKeyedSingleton<IBatchConsumer<TMessage>>(
+                key.GroupId, ResolveAlias);
         }
         else
         {
-            services.TryAddKeyedScoped<IConsumer<TMessage>>(
-                consumerGroupId, ResolveAlias);
+            services.TryAddKeyedScoped<IBatchConsumer<TMessage>>(
+                key.GroupId, ResolveAlias);
         }
 
-        IConsumer<TMessage> ResolveAlias(IServiceProvider sp, object? _)
+        IBatchConsumer<TMessage> ResolveAlias(IServiceProvider sp, object? _)
         {
-            var consumer = sp.GetRequiredKeyedService<IConsumer<TMessage>>(key);
+            var consumer = sp.GetRequiredKeyedService<IBatchConsumer<TMessage>>(key);
             return consumer is IDisposable or IAsyncDisposable ? new ConsumerAlias<TMessage>(consumer) : consumer;
         }
     }

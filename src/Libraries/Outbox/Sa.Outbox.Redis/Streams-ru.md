@@ -10,7 +10,7 @@
 | `sa:outbox:tenants` | set | id тенантов, когда-либо публиковавших |
 
 Сама consumer group ключом не является: она живёт внутри stream, а её имя — это consumer group id,
-переданный в `AddDelivery`/`AddDeliveryScoped`. Новая группа ничего не стоит: она читает тот же
+переданный в `AddBatchConsumerSingleton`/`AddBatchConsumer`. Новая группа ничего не стоит: она читает тот же
 журнал со своим курсором.
 
 ## Публикация: алгоритм

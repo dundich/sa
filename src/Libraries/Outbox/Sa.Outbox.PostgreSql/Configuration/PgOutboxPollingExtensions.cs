@@ -10,7 +10,7 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </summary>
 /// <remarks>
 /// These are defaults, not overrides: a group's <c>IConfiguration</c> section (the
-/// <c>configurationKey</c> passed to <c>AddDelivery</c>) and its <c>configure</c> callback are
+/// <c>configurationKey</c> passed to <c>AddBatchConsumerSingleton</c>) and its <c>configure</c> callback are
 /// applied later and therefore win. Without a call to one of these methods (or to
 /// <c>WithPolling</c> itself) nothing is registered and the Outbox behaves exactly as before.
 /// </remarks>

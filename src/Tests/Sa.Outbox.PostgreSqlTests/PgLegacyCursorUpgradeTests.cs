@@ -52,7 +52,7 @@ public sealed class PgLegacyCursorUpgradeTests(PgLegacyCursorUpgradeTests.Fixtur
                     .WithTenants((_, tenants) => tenants.WithTenantIds(OrderedTenantId, SkewedTenantId, NoSeqTenantId))
                     .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>(PartName, m => m.PayloadId))
                     .WithDeliveries(deliveries =>
-                        deliveries.AddDeliveryScoped<NoopConsumer, TestMessage>("legacy_cursor_group",
+                        deliveries.AddBatchConsumer<NoopConsumer, TestMessage>("legacy_cursor_group",
                             (_, settings) => settings
                                 .StartImmediately()
                                 .WithNoBatchingWindow())))
@@ -378,7 +378,7 @@ public sealed class PgLegacyCursorUpgradeTests(PgLegacyCursorUpgradeTests.Fixtur
         Assert.Equal(pendingSeq - 1, (await ReadCursorAsync(groupId, NoSeqTenantId)).Seq);
     }
 
-    private sealed class NoopConsumer : IConsumer<TestMessage>
+    private sealed class NoopConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,

@@ -49,7 +49,7 @@ public sealed class PublishPartLockTests(PublishPartLockTests.Fixture fixture)
                         .AddMetadata<OtherPartMessage>("root_2", m => m.PayloadId))
                     .WithTenants((_, s) => s.WithTenantIds(TenantId))
                     .WithDeliveries(b =>
-                        b.AddDeliveryScoped<NoopConsumer, TestMessage>("g1",
+                        b.AddBatchConsumer<NoopConsumer, TestMessage>("g1",
                             (_, o) => o.StartImmediately().WithMaxBatchSize(1).WithNoBatchingWindow())))
                 .AddSaOutboxUsingPostgreSql(cfg =>
                 {
@@ -164,7 +164,7 @@ public sealed class PublishPartLockTests(PublishPartLockTests.Fixture fixture)
         await txA.CommitAsync(Token);
     }
 
-    private sealed class NoopConsumer : IConsumer<TestMessage>
+    private sealed class NoopConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,

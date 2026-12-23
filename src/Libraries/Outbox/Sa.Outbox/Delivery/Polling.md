@@ -22,7 +22,7 @@ A wait policy has two independent parts: the **per-group cap** (`IdleMaxInterval
 ```csharp
 services.AddSaOutbox(builder => builder
     .WithDeliveries(d => d
-        .AddDelivery<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
+        .AddBatchConsumerSingleton<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
             .WithInterval(TimeSpan.FromSeconds(5))      // poll every 5 s while work is flowing
             .WithIdleBackoff(TimeSpan.FromMinutes(2))   // grow (x2) up to 2 min while empty
         )
@@ -34,7 +34,7 @@ Waiting sequence: `5 s → 10 s → 20 s → 40 s → 80 s → 120 s → 120 s �
 **2. Keep one group fixed.** Back-off is opt-in, so a group that must stay responsive simply omits `WithIdleBackoff`; `WithFixedInterval()` states that intent explicitly:
 
 ```csharp
-.AddDelivery<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
+.AddBatchConsumerSingleton<OrderConsumer, OrderPlaced>("orders", (_, cs) => cs
     .WithInterval(TimeSpan.FromSeconds(1))
     .WithFixedInterval());     // always 1 s — equivalent to not opting in
 ```
@@ -75,7 +75,7 @@ services.AddSaOutbox(builder => builder
 | Setting | Default | Builder | Notes |
 |---|---|---|---|
 | `ConsumerGroupId` | — | `WithConsumerGroupId` | Required; also the DI key for the consumer |
-| `AsSingleton` | `true` | `AddDelivery` / `AddDeliveryScoped` | One instance per key in the DI container or a fresh scope per batch |
+| `AsSingleton` | `true` | `AddBatchConsumerSingleton` / `AddBatchConsumer` | One instance per key in the DI container or a fresh scope per batch |
 | `Interval` | 1 min | `WithInterval` | Job periodicity |
 | `InitialDelay` | 10 s | `WithInitialDelay` / `StartImmediately` | Delay before the first run after startup |
 | `ConcurrencyLimit` | 1 | `WithConcurrencyLimit` | Group-level schedule concurrency |
@@ -95,7 +95,7 @@ services.AddSaOutbox(builder => builder
 
 On first resolution of `IOutboxConsumerManager`, the manager applies defaults, provider settings and the group section in that order. It then invokes `configure` once per group with the root `IServiceProvider`. Read the result through `GetSettings` after building the container.
 
-Registration fixes `ConsumerGroupId`, `ProviderKey` and `AsSingleton`. Changing them via `Apply` throws `InvalidOperationException`. Mixing `AddDelivery` and `AddDeliveryScoped` for one provider and group fails when resolving the manager. `Unregister` removes the settings but leaves the DI lifetime intact. The default provider also supports the legacy string group key. For disposable consumers that key returns a forwarding wrapper. Only the composite registration owns the underlying instance.
+Registration fixes `ConsumerGroupId`, `ProviderKey` and `AsSingleton`. Changing them via `Apply` throws `InvalidOperationException`. Mixing `AddBatchConsumerSingleton` and `AddBatchConsumer` for one provider and group fails when resolving the manager. `Unregister` removes the settings but leaves the DI lifetime intact. The default provider also supports the legacy string group key. For disposable consumers that key returns a forwarding wrapper. Only the composite registration owns the underlying instance.
 
 ### Lock invariants
 

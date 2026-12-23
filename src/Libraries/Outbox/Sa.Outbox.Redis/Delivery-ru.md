@@ -16,7 +16,7 @@ Sa.Schedule job  (одна на consumer group; Interval / InitialDelay / IdleMa
                   ├─ размер батча = clamp(batcher.CalculateBatchSize, 0, MaxBatchSize)
                   ├─ RentDelivery            ← XAUTOCLAIM / XPENDING / XREADGROUP  (ниже)
                   ├─ LockRenewer             → ExtendDelivery каждые LockRenewal (XCLAIM JUSTID)
-                  ├─ IConsumer<TMessage>.Consume(...)  → context.Ok()/Warn()/Retry()/Error()…
+                  ├─ IBatchConsumer<TMessage>.Consume(...)  → context.Ok()/Warn()/Retry()/Error()…
                   ├─ ReturnDelivery          → XACK | оставить pending | poison handler + XACK
                   └─ вернуть контексты в пул
 ```

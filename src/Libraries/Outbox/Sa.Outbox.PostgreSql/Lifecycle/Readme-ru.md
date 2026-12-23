@@ -26,7 +26,7 @@ PublishBatchAsync(messages)
       │ ② rent — SELECT … FOR UPDATE SKIP LOCKED
       │    → delivery_status_code = Processing, task_lock_expires_on
       ▼
-  IConsumer<T>.Consume
+  IBatchConsumer<T>.Consume
       │
       │ ③ finish — ReturnDelivery
       │    __log$: запись на каждую доставку
@@ -62,7 +62,7 @@ PublishBatchAsync(messages)
              ▼                 ▼                 ▼
       очередь задач     очередь задач     очередь задач      ← своя партиция на группу
              │                 │                 │
-      IConsumer<Order>  IConsumer<Order>  IConsumer<Invoice>  ← свой обработчик
+      IBatchConsumer<Order>  IBatchConsumer<Order>  IBatchConsumer<Invoice>  ← свой обработчик
              │                 │                 │
              ▼                 ▼                 ▼
       __log$ (grp)      __log$ (grp)      __log$ (grp)        ← свой журнал доставок

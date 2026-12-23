@@ -4,13 +4,27 @@
 
 ## Миграция на 0.23
 
+### Обработчики и DI
+
+Чтобы сохранить пакетную обработку, оставьте прежние идентификаторы групп и тело `ConsumeAsync`. Замените три имени.
+
+| До 0.23 | С 0.23 |
+|---|---|
+| `IConsumer<T>` | `IBatchConsumer<T>` |
+| `AddDeliveryScoped` | `AddBatchConsumer` |
+| `AddDelivery` | `AddBatchConsumerSingleton` |
+
+Для обработки по одному сообщению выберите [новый контракт и время жизни](Configuration/Readme-ru.md). Пересоберите приложения и библиотеки с обработчиками.
+
+### Трассировка и публикация
+
 При публикации из ASP.NET Core Outbox автоматически берёт W3C TraceId из текущей Activity.
 Если итоговый TraceId совпадает с активным, провайдер сохраняет SpanId и флаги Activity
 публикации или окружающей Activity.
-При `WithMaxBatchSize(1)` Outbox автоматически открывает Activity на время `ConsumeAsync`.
+Для `IConsumer<T>` при любом размере выборки и для `IBatchConsumer<T>` с `WithMaxBatchSize(1)` Outbox автоматически открывает Activity на время `ConsumeAsync`.
 Если вы уже вызываете `StartConsume` вручную, уберите вызов или задайте
 `AutoStartConsumerSpan = false`, чтобы не получить два спана на сообщение.
-В пакетном режиме вызывайте `using var span = telemetry.StartConsume(message);` в цикле.
+Для `IBatchConsumer<T>` с `MaxBatchSize > 1` вызывайте `using var span = telemetry.StartConsume(message);` в цикле.
 Для передачи TraceId в `HttpClient` и повторный `PublishAsync` без слушателя включите
 `services.AddOutboxTelemetry(o => o.PropagateWithoutListener = true);`.
 Для старых записей и при несовпадении TraceId используется условный родитель в том же трейсе.

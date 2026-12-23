@@ -12,7 +12,7 @@
 |---|---|
 | Подключение, пул, `Search Path` | `WithDataSource(ds => ds.Options(...))` |
 | Схема, имена таблиц, fill factor, миграция, очистка | `WithOutboxSettings(...)` (код) или `WithOutboxSettingsFromConfiguration("Sa:Outbox:Pg")` (appsettings) |
-| Параметры одной группы: батч, локи, попытки, интервалы | секция `Outbox:DeliveryGroups:{group}` или callback `AddDelivery` |
+| Параметры одной группы: батч, локи, попытки, интервалы | секция `Outbox:DeliveryGroups:{group}` или callback `AddBatchConsumerSingleton` |
 | Латентность опроса сразу всех групп | `WithPollingBudget(...)`, `WithPollingProfile(...)`, `WithPollingFromConfiguration(...)` |
 | Тенанты | `WithTenants(...)` в `AddSaOutbox` / `AddSaOutboxUsingPostgreSql(pg, outbox)` |
 | Сериализатор | `WithMessageSerializer(...)` — в ядре (общий) или в PG-провайдере |

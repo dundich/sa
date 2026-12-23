@@ -16,7 +16,7 @@ Sa.Schedule job  (one per consumer group, Interval / InitialDelay / IdleMaxInter
                   ├─ batch size = clamp(batcher.CalculateBatchSize, 0, MaxBatchSize)
                   ├─ RentDelivery            ← XAUTOCLAIM / XPENDING / XREADGROUP  (below)
                   ├─ LockRenewer             → ExtendDelivery every LockRenewal (XCLAIM JUSTID)
-                  ├─ IConsumer<TMessage>.Consume(...)  → context.Ok()/Warn()/Retry()/Error()…
+                  ├─ IBatchConsumer<TMessage>.Consume(...)  → context.Ok()/Warn()/Retry()/Error()…
                   ├─ ReturnDelivery          → XACK | leave pending | poison handler + XACK
                   └─ return contexts to the pool
 ```

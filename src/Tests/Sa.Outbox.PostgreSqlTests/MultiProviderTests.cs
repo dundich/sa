@@ -33,7 +33,7 @@ public class MultiProviderTests(MultiProviderTests.Fixture fixture)
         public int TenantId { get; set; } = 1;
     }
 
-    internal sealed class ConsumerA : IConsumer<TestMessage>
+    internal sealed class ConsumerA : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -43,7 +43,7 @@ public class MultiProviderTests(MultiProviderTests.Fixture fixture)
             => ValueTask.CompletedTask;
     }
 
-    internal sealed class ConsumerB : IConsumer<TestMessage>
+    internal sealed class ConsumerB : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -65,14 +65,14 @@ public class MultiProviderTests(MultiProviderTests.Fixture fixture)
                         .WithTenants((_, tenants) => tenants.WithTenantIds(1))
                         .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>("mp", m => m.PayloadId))
                         .WithDeliveries(deliveries => deliveries
-                            .AddDelivery<ConsumerA, TestMessage>("mp_a_group")))
+                            .AddBatchConsumerSingleton<ConsumerA, TestMessage>("mp_a_group")))
                 .AddSaOutboxUsingPostgreSql(
                     ProviderB,
                     ConfigureProvider(SchemaB),
                     outbox => outbox
                         .WithTenants((_, tenants) => tenants.WithTenantIds(2, 3))
                         .WithDeliveries(deliveries => deliveries
-                            .AddDelivery<ConsumerB, TestMessage>("mp_b_group")));
+                            .AddBatchConsumerSingleton<ConsumerB, TestMessage>("mp_b_group")));
         }
 
         private Action<IPgOutboxConfiguration> ConfigureProvider(string schema)

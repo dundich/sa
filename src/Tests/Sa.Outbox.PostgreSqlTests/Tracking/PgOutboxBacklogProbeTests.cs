@@ -28,7 +28,7 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>Defers every message: the task row is created and stays non-terminal.</summary>
-    private sealed class PostponingConsumer : IConsumer<TestMessage>
+    private sealed class PostponingConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -57,7 +57,7 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
                         message => message.PayloadId,
                         message => message.TraceId))
                     .WithDeliveries(deliveries =>
-                        deliveries.AddDeliveryScoped<PostponingConsumer, TestMessage>(Group, (_, settings) =>
+                        deliveries.AddBatchConsumer<PostponingConsumer, TestMessage>(Group, (_, settings) =>
                         {
                             settings
                                 .WithNoBatchingWindow()

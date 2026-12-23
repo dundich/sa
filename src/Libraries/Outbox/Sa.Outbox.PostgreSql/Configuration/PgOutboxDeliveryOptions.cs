@@ -7,7 +7,7 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// Delivery-group settings bound from a single <c>IConfiguration</c> section
 /// (<see cref="PgOutboxDeliveryOptionsProvider"/>). One instance per consumer group,
 /// addressed by the <c>configurationKey</c> passed to
-/// <c>AddDelivery(..., configurationKey: ...)</c> / <c>AddDeliveryScoped(..., configurationKey: ...)</c>.
+/// <c>AddBatchConsumerSingleton(..., configurationKey: ...)</c> / <c>AddBatchConsumer(..., configurationKey: ...)</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,7 +20,7 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// <para>
 /// Precedence (lowest → highest): <see cref="OutboxDefaults"/> → this section (only when a
 /// <c>configurationKey</c> is supplied) → the user <c>configure</c> callback on
-/// <c>AddDelivery</c>/<c>AddDeliveryScoped</c>. There is no implicit pre-seed layer in between.
+/// <c>AddBatchConsumerSingleton</c>/<c>AddBatchConsumer</c>. There is no implicit pre-seed layer in between.
 /// </para>
 /// <para>
 /// <see cref="OutboxConsumerSettings.Paused"/> is deliberately excluded — it is runtime state,
@@ -28,11 +28,11 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </para>
 /// <para>
 /// <see cref="OutboxConsumerSettings.AsSingleton"/> is also excluded, and on purpose: it is the
-/// lifetime contract of the <em>registration</em> (the difference between <c>AddDelivery</c> —
-/// a keyed <em>singleton</em> consumer — and <c>AddDeliveryScoped</c> — a keyed <em>scoped</em>
+/// lifetime contract of the <em>registration</em> (the difference between <c>AddBatchConsumerSingleton</c> —
+/// a keyed <em>singleton</em> consumer — and <c>AddBatchConsumer</c> — a keyed <em>scoped</em>
 /// consumer), not a per-group tunable. Overriding it here would decouple the runtime
 /// <see cref="DeliveryLifetimeInvoker"/> path from the consumer's DI lifetime — e.g.
-/// <c>AddDeliveryScoped</c> plus <c>AsSingleton: true</c> resolves a scoped consumer from the root
+/// <c>AddBatchConsumer</c> plus <c>AsSingleton: true</c> resolves a scoped consumer from the root
 /// provider and throws. Keep it tied to the method you call.
 /// </para>
 /// </remarks>

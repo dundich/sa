@@ -41,12 +41,12 @@ services
                  .WithPollingBudget(TimeSpan.FromMinutes(1)),
         outbox => outbox
             .WithTenants((_, t) => t.WithTenantIds(1, 2))
-            .WithDeliveries(d => d.AddDelivery<InvoiceConsumer, Invoice>("invoices")))
+            .WithDeliveries(d => d.AddBatchConsumerSingleton<InvoiceConsumer, Invoice>("invoices")))
     .AddSaOutboxUsingPostgreSql(
         "audit",
         pg => pg.WithDataSource(ds => ds.Options(o => o.Configure(x => x.ConnectionString = auditCs))),
         outbox => outbox
-            .WithDeliveries(d => d.AddDelivery<AuditConsumer, AuditEvent>("audit_events")));
+            .WithDeliveries(d => d.AddBatchConsumerSingleton<AuditConsumer, AuditEvent>("audit_events")));
 ```
 
 Публикация:
@@ -70,7 +70,7 @@ sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").Publis
 | `TenantSettings` | keyed на провайдера |
 | `IScheduleSettings` / `IScheduler` / `IPartitionManager` | keyed по `scopeKey` — уже так |
 | `IOutboxMessageMetadataProvider`, `IOutboxMessageSerializer` | общие (unkeyed) |
-| `IConsumer<T>` | keyed по group id (уникальность групп валидируется) |
+| `IBatchConsumer<T>` | keyed по group id (уникальность групп валидируется) |
 
 Дефолтный провайдер (`"outbox"`) дополнительно регистрирует unkeyed alias для
 `IOutboxMessagePublisher` — существующий код, инжектящий паблишер без ключа, продолжает работать.
@@ -88,7 +88,7 @@ sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").Publis
 2. **Срез 2 (реализован):** Redis — keyed-настройки (`RedisOutboxSettings`, префикс стримов на
    провайдера), keyed-команды и регистрация.
 3. **Срез 3 (реализован):** health на провайдера и составной ключ `(providerKey, groupId)` для
-   `IConsumer<T>`/менеджера/idle-состояний.
+   `IBatchConsumer<T>`/менеджера/idle-состояний.
 
 ## Инварианты
 
@@ -125,7 +125,7 @@ sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").Publis
   `outbox.backlog.messages` и `outbox.delivery.age`; провайдер без неё не публикует серии вообще.
 - **Срез 3, часть 2 (составные ключи) реализована**: `OutboxGroupKey(providerKey, groupId)` для
   реестра настроек, idle-состояний, delivery-job и кеша консьюмеров; композитные overload'ы
-  `IOutboxConsumerManager`; `IConsumer<T>` keyed по композитному ключу со строковым алиасом для
+  `IOutboxConsumerManager`; `IBatchConsumer<T>` keyed по композитному ключу со строковым алиасом для
   default key. Строковые методы работают, пока id однозначен, иначе — ошибка неоднозначности.
 - **Warm-up провайдера реализован:** keyed `IOutboxProviderInitializer` (PG `SELECT 1`, Redis `PING`)
   + мемоизированный per-provider гейт, который `DeliveryJob` ждёт перед первым циклом; ошибка

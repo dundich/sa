@@ -58,7 +58,7 @@ The scheduled delivery tick and the per-tenant rent / settle calls are deliberat
 one tick per consumer group per poll interval, times every tenant, would bury the real message traces.
 Their signal — rented and processed counts, storage latency — belongs in metrics, not in trace data.
 
-For groups configured with `WithMaxBatchSize(1)`, Outbox sets `Activity.Current` for the
+For `IConsumer<T>` and `IBatchConsumer<T>` with `WithMaxBatchSize(1)`, Outbox sets `Activity.Current` for the
 duration of `ConsumeAsync`. The standard `HttpClient` forwards W3C `traceparent` automatically.
 The previous Activity is restored on completion or failure.
 
@@ -66,7 +66,7 @@ Enable `PropagateWithoutListener` to propagate context without a listener or wit
 `Enabled = false`. When no span is created, this allocates a fallback Activity for each
 message with a TraceId. The option defaults to false.
 
-Batch consumers manage each message's context explicitly, even when a batch happens to
+Batch consumers with `MaxBatchSize > 1` manage each message's context explicitly, even when a batch happens to
 contain only one message.
 
 ```csharp
@@ -111,10 +111,10 @@ system that emitted it.
 When publishing from ASP.NET Core, Outbox automatically inherits the current W3C Activity's TraceId.
 If the resolved TraceId matches, the provider stores the SpanId and flags of the publish Activity
 or the ambient Activity.
-With `WithMaxBatchSize(1)`, Outbox automatically opens an Activity around `ConsumeAsync`.
+For `IConsumer<T>` at any fetch size and `IBatchConsumer<T>` with `WithMaxBatchSize(1)`, Outbox automatically opens an Activity around `ConsumeAsync`.
 If the consumer already calls `StartConsume`, remove that call or set
 `AutoStartConsumerSpan = false` to avoid duplicate spans.
-Batch consumers call `using var span = telemetry.StartConsume(message);` inside their loop.
+Batch consumers with `MaxBatchSize > 1` call `using var span = telemetry.StartConsume(message);` inside their loop.
 To propagate TraceId to `HttpClient` and subsequent `PublishAsync` calls without a listener,
 use `services.AddOutboxTelemetry(o => o.PropagateWithoutListener = true);`.
 Legacy records and mismatched TraceIds use a placeholder parent in the message's

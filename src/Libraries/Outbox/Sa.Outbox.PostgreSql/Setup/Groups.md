@@ -4,10 +4,10 @@
 
 ## Per-group Settings from Configuration (`configurationKey`)
 
-The explicit-`consumerGroupId` overloads of `AddDelivery` / `AddDeliveryScoped` take an optional `configurationKey` — the path of an `IConfiguration` section holding that group's settings (bound to `PgOutboxDeliveryOptions`; see [Configuration/Readme.md](../Configuration/Delivery.md#pgoutboxdeliveryoptions)):
+The explicit-`consumerGroupId` overloads of `AddBatchConsumerSingleton` / `AddBatchConsumer` take an optional `configurationKey` — the path of an `IConfiguration` section holding that group's settings (bound to `PgOutboxDeliveryOptions`; see [Configuration/Readme.md](../Configuration/Delivery.md#pgoutboxdeliveryoptions)):
 
 ```csharp
-.AddDeliveryScoped<OrderConsumer, OrderCreated>(
+.AddBatchConsumer<OrderConsumer, OrderCreated>(
     "cg_order_consumer",
     (_, settings) => settings
         .StartImmediately()
@@ -64,7 +64,7 @@ The section just has to be part of the `IConfiguration` registered in DI (e.g. a
 
 ## Latency budget for every group at once
 
-Instead of repeating `Interval` / `IdleMaxInterval` / `InitialDelay` on each `AddDelivery`, set them once on the provider. These are defaults — a group's configuration section and its callback still win:
+Instead of repeating `Interval` / `IdleMaxInterval` / `InitialDelay` on each `AddBatchConsumerSingleton`, set them once on the provider. These are defaults — a group's configuration section and its callback still win:
 
 ```csharp
 services.AddSaOutboxUsingPostgreSql(cfg => cfg

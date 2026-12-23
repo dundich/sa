@@ -17,7 +17,7 @@ public sealed class OutboxIdleBackoffTests(OutboxIdleBackoffTests.Fixture fixtur
     private static readonly TimeSpan BaseInterval = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan MaxInterval = TimeSpan.FromMilliseconds(2400);
 
-    internal sealed class IdleConsumer : IConsumer<TestMessage>
+    internal sealed class IdleConsumer : IBatchConsumer<TestMessage>
     {
         public static int Counter;
 
@@ -49,7 +49,7 @@ public sealed class OutboxIdleBackoffTests(OutboxIdleBackoffTests.Fixture fixtur
                 .WithMetadata((_, b) => b.AddMetadata<TestMessage>("root_1", m => m.PayloadId))
                 .WithTenants((_, s) => s.WithTenantIds(TenantId))
                 .WithDeliveries(deliveryBuilder => deliveryBuilder
-                    .AddDeliveryScoped<IdleConsumer, TestMessage>(GroupName, (_, b) =>
+                    .AddBatchConsumer<IdleConsumer, TestMessage>(GroupName, (_, b) =>
                     {
                         // StartImmediately: the default InitialDelay is 10s, beyond this test's
                         // 8s wait budget for the scheduled job's first run.

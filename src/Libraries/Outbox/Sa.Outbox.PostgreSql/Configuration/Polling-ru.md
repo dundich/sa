@@ -47,8 +47,8 @@ Interval = max(1 с, IdleMaxInterval / 3)  // пока есть работа —
 ```csharp
 services
     .AddSaOutbox(b => b.WithDeliveries(d => d
-        .AddDelivery<OrderConsumer, OrderCreated>("orders")            // дефолты бюджета
-        .AddDelivery<AuditConsumer, AuditEvent>("audit", (_, cs) => cs // исключение: SLA важнее
+        .AddBatchConsumerSingleton<OrderConsumer, OrderCreated>("orders")            // дефолты бюджета
+        .AddBatchConsumerSingleton<AuditConsumer, AuditEvent>("audit", (_, cs) => cs // исключение: SLA важнее
             .WithInterval(TimeSpan.FromSeconds(2))
             .WithFixedInterval())))
     .AddSaOutboxUsingPostgreSql(cfg => cfg

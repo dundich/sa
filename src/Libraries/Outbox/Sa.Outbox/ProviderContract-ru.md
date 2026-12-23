@@ -36,7 +36,7 @@ services.AddOutboxProvider(
 отсутствие детектора при заявленной capability `TenantDetection`. Провайдер пишется в лог один раз
 на старте. Полный контракт — в [`PlugServices/Readme-ru.md`](PlugServices/Readme-ru.md).
 
-> **Владение контекстами.** Память `messages`, переданная в `IConsumer.Consume`, и все контексты
+> **Владение контекстами.** Память `messages`, переданная в `IBatchConsumer<T>.ConsumeAsync`, и все контексты
 > в ней принадлежат пайплайну на время вызова. После сохранения статусов контексты
 > переиспользуются, поэтому потребитель не должен хранить их (или payload, полученный через них)
 > после завершения возвращённой задачи. `OutboxPartInfo`, `OutboxTaskDeliveryInfo`,

@@ -31,7 +31,7 @@ public sealed class OutboxBorrowedDataSourceTests(OutboxBorrowedDataSourceTests.
         public int TenantId { get; set; }
     }
 
-    sealed class BorrowedConsumer : IConsumer<BorrowedMessage>
+    sealed class BorrowedConsumer : IBatchConsumer<BorrowedMessage>
     {
         static int s_Counter;
 
@@ -62,7 +62,7 @@ public sealed class OutboxBorrowedDataSourceTests(OutboxBorrowedDataSourceTests.
             Services
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, s) => s.WithTenantIds(1))
-                    .WithDeliveries(b => b.AddDeliveryScoped<BorrowedConsumer, BorrowedMessage>(
+                    .WithDeliveries(b => b.AddBatchConsumer<BorrowedConsumer, BorrowedMessage>(
                         "borrowed", (_, o) =>
                         {
                             // StartImmediately: the old delivery pre-seed did this implicitly; the

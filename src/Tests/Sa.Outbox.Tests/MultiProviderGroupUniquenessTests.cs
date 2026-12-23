@@ -16,7 +16,7 @@ public class MultiProviderGroupUniquenessTests
         public int TenantId { get; set; }
     }
 
-    internal sealed class TestConsumer : IConsumer<TestMessage>
+    internal sealed class TestConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -32,11 +32,11 @@ public class MultiProviderGroupUniquenessTests
         var services = new ServiceCollection();
         services.AddSaOutbox(
             builder => builder.WithDeliveries(deliveries => deliveries
-                .AddDelivery<TestConsumer, TestMessage>("shared_group")),
+                .AddBatchConsumerSingleton<TestConsumer, TestMessage>("shared_group")),
             "provider-a");
         services.AddSaOutbox(
             builder => builder.WithDeliveries(deliveries => deliveries
-                .AddDelivery<TestConsumer, TestMessage>("shared_group")),
+                .AddBatchConsumerSingleton<TestConsumer, TestMessage>("shared_group")),
             "provider-b");
 
         using ServiceProvider sp = services.BuildServiceProvider();
@@ -60,8 +60,8 @@ public class MultiProviderGroupUniquenessTests
         var services = new ServiceCollection();
         services.AddSaOutbox(
             builder => builder.WithDeliveries(deliveries => deliveries
-                .AddDelivery<TestConsumer, TestMessage>("shared_group")
-                .AddDelivery<TestConsumer, TestMessage>("shared_group")),
+                .AddBatchConsumerSingleton<TestConsumer, TestMessage>("shared_group")
+                .AddBatchConsumerSingleton<TestConsumer, TestMessage>("shared_group")),
             "provider-a");
 
         using ServiceProvider sp = services.BuildServiceProvider();

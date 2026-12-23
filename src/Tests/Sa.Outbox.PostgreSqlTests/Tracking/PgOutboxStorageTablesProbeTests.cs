@@ -26,7 +26,7 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
     private const int TenantId = 1;
     private const string Group = "g_probe";
 
-    private sealed class ProbeConsumer : IConsumer<TestMessage>
+    private sealed class ProbeConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -58,7 +58,7 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
                     // empty msg_payload_id and the tracker would have nothing to look up.
                     .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>("status", m => m.PayloadId))
                     .WithDeliveries(deliveries => deliveries
-                        .AddDeliveryScoped<ProbeConsumer, TestMessage>(Group, (_, settings) =>
+                        .AddBatchConsumer<ProbeConsumer, TestMessage>(Group, (_, settings) =>
                             settings
                                 .WithNoBatchingWindow()
                                 .WithSingleIteration()

@@ -39,12 +39,12 @@ services
         "billing",                                   // provider key == scope key
         pg => pg.WithDataSource(ds => ds.Options(o => o.Configure(x => x.ConnectionString = billingCs))),
         outbox => outbox
-            .WithDeliveries(d => d.AddDelivery<InvoiceConsumer, Invoice>("invoices")))
+            .WithDeliveries(d => d.AddBatchConsumerSingleton<InvoiceConsumer, Invoice>("invoices")))
     .AddSaOutboxUsingPostgreSql(
         "audit",
         pg => pg.WithDataSource(ds => ds.Options(o => o.Configure(x => x.ConnectionString = auditCs))),
         outbox => outbox
-            .WithDeliveries(d => d.AddDelivery<AuditConsumer, AuditEvent>("audit_events")));
+            .WithDeliveries(d => d.AddBatchConsumerSingleton<AuditConsumer, AuditEvent>("audit_events")));
 ```
 
 Publishing:
@@ -66,7 +66,7 @@ sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").Publis
 | `TenantSettings` | keyed per provider |
 | `IScheduleSettings` / `IScheduler` / `IPartitionManager` | keyed by `scopeKey` — already |
 | `IOutboxMessageMetadataProvider`, `IOutboxMessageSerializer` | shared |
-| `IConsumer<T>` | keyed by group id (uniqueness validated) |
+| `IBatchConsumer<T>` | keyed by group id (uniqueness validated) |
 
 The default provider (`"outbox"`) additionally registers an unkeyed `IOutboxMessagePublisher` alias,
 so existing code injecting the publisher without a key keeps working.
@@ -84,7 +84,7 @@ through an internal `IOutboxStorage` router. Public pipeline signatures do not c
 2. **Slice 2 (implemented):** Redis — keyed settings (`RedisOutboxSettings`, provider-prefixed stream
    keys), keyed commands and registration.
 3. **Slice 3 (implemented):** per-provider health and composite `(providerKey, groupId)` keys for
-   `IConsumer<T>`/the manager/idle state.
+   `IBatchConsumer<T>`/the manager/idle state.
 
 ## Invariants
 
@@ -122,7 +122,7 @@ through an internal `IOutboxStorage` router. Public pipeline signatures do not c
   `outbox.delivery.age` gauges; a provider without one publishes no series.
 - **Slice 3, part 2 (composite keys) is implemented**: `OutboxGroupKey(providerKey, groupId)` for the
   settings registry, idle states, the delivery job and the consumer cache; composite
-  `IOutboxConsumerManager` overloads; `IConsumer<T>` keyed by the composite key with a string alias
+  `IOutboxConsumerManager` overloads; `IBatchConsumer<T>` keyed by the composite key with a string alias
   for the default key. The string methods work while the id is unambiguous and throw an ambiguity
   error otherwise.
 - **Provider warm-up is implemented:** a keyed `IOutboxProviderInitializer` (PG `SELECT 1`, Redis

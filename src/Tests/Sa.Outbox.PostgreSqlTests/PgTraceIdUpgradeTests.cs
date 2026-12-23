@@ -62,7 +62,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
                         m => m.PayloadId,
                         m => m.TraceId))
                     .WithDeliveries(deliveries =>
-                        deliveries.AddDeliveryScoped<NoopConsumer, TestMessage>("trace_upgrade_group",
+                        deliveries.AddBatchConsumer<NoopConsumer, TestMessage>("trace_upgrade_group",
                             (_, settings) => settings
                                 .StartImmediately()
                                 .WithMaxBatchSize(1)
@@ -206,7 +206,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
             .OnMigrated.IsCancellationRequested);
     }
 
-    private sealed class NoopConsumer : IConsumer<TestMessage>
+    private sealed class NoopConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,

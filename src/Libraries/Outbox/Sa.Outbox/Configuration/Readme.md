@@ -12,8 +12,28 @@ Start with one group. Tune the batch size for throughput, the polling interval f
 |---|---|
 | No messages arrive | Compare the tenant, message type and part used by the publisher and consumer. |
 | A single message waits too long | Check `BatchingWindow` before reducing the polling interval. |
-| The same event is processed twice | Confirm `Ok()` was called and check lease renewal. Keep side effects idempotent. |
+| The same event is processed twice | Check handler exceptions and lease renewal. Keep side effects idempotent. |
 | An HTTP request starts a new trace | Check the [consumer activity and listener](Tracing.md). |
+
+## Choose a consumer
+
+| Registration | Input | Lifetime |
+|---|---|---|
+| `AddConsumer` | One payload | DI scope per message |
+| `AddConsumerSingleton` | One payload | One instance per group |
+| `AddBatchConsumer` | Batch of contexts | DI scope per batch |
+| `AddBatchConsumerSingleton` | Batch of contexts | One instance per group |
+
+Start with `IConsumer<T>` and `AddConsumer`. The default is one message with no batching window. Increase the fetch size to reduce storage calls.
+
+```csharp
+groups.AddConsumer<OrderConsumer, OrderCreated>("orders",
+    (_, options) => options.WithMaxBatchSize(16));
+```
+
+Outbox calls the consumer sequentially up to 16 times and saves outcomes together. Successful completion acknowledges a message. An ordinary exception retries only that message while attempts remain. Forward cancellation and use `EnsureSuccessStatusCode()` when HTTP failures should trigger retries.
+
+Size the fetch so the entire batch can finish within the lease. Make side effects idempotent even after successful calls. Use `IBatchConsumer<T>` for tenant metadata, explicit postponement, permanent errors or bulk operations. Singletons must tolerate concurrent calls and must not depend on scoped services.
 
 ## Consumer Registration
 
@@ -21,7 +41,7 @@ Start with one group. Tune the batch size for throughput, the polling interval f
 builder.Services.AddSaOutbox(builder => builder
     .WithDeliveries(d => d
         // Singleton delivery (one instance for the whole app)
-        .AddDelivery<MyConsumer, MyMessage>("orders", (sp, cs) => {
+        .AddBatchConsumerSingleton<MyConsumer, MyMessage>("orders", (sp, cs) => {
             cs
                 .WithMaxBatchSize(32)
                 .WithLockDuration(TimeSpan.FromSeconds(10))
@@ -30,22 +50,22 @@ builder.Services.AddSaOutbox(builder => builder
                 .WithInitialDelay(TimeSpan.FromSeconds(5));
         })
         // Scoped delivery (DI-scoped per delivery)
-        .AddDeliveryScoped<TenantAwareConsumer, EventData>("events")
+        .AddBatchConsumer<TenantAwareConsumer, EventData>("events")
     )
 );
 ```
 
 > **Self-bootstrapping:** `DeliveryJob` automatically registers settings into `IOutboxConsumerManager` on first execution. No separate bootstrap service needed — each job reads live snapshots from the manager, including runtime changes via `Apply()`.
 
-A group's settings can also come from `IConfiguration` instead of code: `AddDelivery` /
-`AddDeliveryScoped` take an optional `configurationKey`, and the core applies the
+A group's settings can also come from `IConfiguration` instead of code: `AddBatchConsumerSingleton` /
+`AddBatchConsumer` take an optional `configurationKey`, and the core applies the
 `Outbox:DeliveryGroups:{group}` section by convention — the prefix is changed (or disabled) with
 `WithDeliveryConfigurationSection(...)`:
 
 ```csharp
 builder.Services.AddSaOutbox(builder => builder
     .WithDeliveryConfigurationSection("Outbox:DeliveryGroups") // default; null disables the convention
-    .WithDeliveries(d => d.AddDeliveryScoped<OrderConsumer, OrderPlaced>("orders"))
+    .WithDeliveries(d => d.AddBatchConsumer<OrderConsumer, OrderPlaced>("orders"))
 );
 ```
 
@@ -80,13 +100,13 @@ for the PostgreSQL binding rules (nullable properties, precedence, what is delib
 | `Paused` | false | Pause flag |
 | `IdleMaxInterval` | 0 (disabled) | Upper bound of the adaptive empty-queue poll back-off; must be `>= Interval` when set |
 
-**`ConsumerGroupId` is an identity, not a label.** `AddDelivery` / `AddDeliveryScoped` use it verbatim
+**`ConsumerGroupId` is an identity, not a label.** `AddBatchConsumerSingleton` / `AddBatchConsumer` use it verbatim
 as the consumer's DI key, the settings key, the job name and part of the PostgreSQL partition name.
 Only lowercase ASCII letters, digits and underscores are accepted; `es-group`, `ES_GROUP` and the
 like throw `ArgumentException` instead of being silently rewritten to `es_group`, so two
 registrations can never collapse into one group.
 
-The same rule covers a name derived by `IConsumerGroupNamingStrategy` (the `AddDelivery` overloads
+The same rule covers a name derived by `IConsumerGroupNamingStrategy` (the `AddBatchConsumerSingleton` overloads
 without an id): a strategy that returns `Orders-V2` also fails registration instead of becoming
 `orders_v2`. The error names the strategy as the source.
 

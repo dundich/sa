@@ -10,7 +10,7 @@ public class DeliveryRetryErrorTests(DeliveryRetryErrorTests.Fixture fixture)
 {
     public class TestException(string message) : Exception(message) { }
 
-    class TestMessageConsumer : IConsumer<TestMessage>
+    class TestMessageConsumer : IBatchConsumer<TestMessage>
     {
         private static readonly TestException s_err = new("test same error");
 
@@ -37,7 +37,7 @@ public class DeliveryRetryErrorTests(DeliveryRetryErrorTests.Fixture fixture)
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, ts) => ts.WithTenantIds(1))
                     .WithDeliveries(builder => builder
-                        .AddDeliveryScoped<TestMessageConsumer, TestMessage>("test4", (_, s) =>
+                        .AddBatchConsumer<TestMessageConsumer, TestMessage>("test4", (_, s) =>
                         {
                             s.WithBatchingWindow(TimeSpan.Zero)
                                 .WithNoLockDuration()

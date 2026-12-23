@@ -13,7 +13,7 @@ namespace Sa.Outbox.PostgreSqlTests.Delivery;
 public class DeliveryWithAutoTenantDetectionTests(DeliveryWithAutoTenantDetectionTests.Fixture fixture)
     : IClassFixture<DeliveryWithAutoTenantDetectionTests.Fixture>
 {
-    class TestConsumer : IConsumer<TestMessage>
+    class TestConsumer : IBatchConsumer<TestMessage>
     {
         public async ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -48,7 +48,7 @@ public class DeliveryWithAutoTenantDetectionTests(DeliveryWithAutoTenantDetectio
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, s) => s.WithAutoDetect())
                     .WithDeliveries(b => b
-                        .AddDelivery<TestConsumer, TestMessage>("test_auto_detect", (_, s) =>
+                        .AddBatchConsumerSingleton<TestConsumer, TestMessage>("test_auto_detect", (_, s) =>
                         {
                             s.WithBatchingWindow(TimeSpan.Zero)
                                 .WithNoLockDuration()

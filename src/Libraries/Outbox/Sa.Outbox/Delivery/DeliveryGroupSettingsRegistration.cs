@@ -5,4 +5,5 @@ internal sealed record DeliveryGroupSettingsRegistration(
     string ConsumerGroupId,
     string ProviderKey,
     bool AsSingleton,
-    Func<IServiceProvider, OutboxConsumerSettings> BuildSettings);
+    Func<IServiceProvider, OutboxConsumerSettings> BuildSettings,
+    bool SingleMessage = false);

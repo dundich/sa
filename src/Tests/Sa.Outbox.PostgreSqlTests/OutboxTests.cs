@@ -16,7 +16,7 @@ public class OutBoxTests(OutBoxTests.Fixture fixture) : IClassFixture<OutBoxTest
         public int TenantId { get; set; }
     }
 
-    class SomeMessageConsumer : IConsumer<SomeMessage>
+    class SomeMessageConsumer : IBatchConsumer<SomeMessage>
     {
         static int s_Counter = 0;
 
@@ -41,7 +41,7 @@ public class OutBoxTests(OutBoxTests.Fixture fixture) : IClassFixture<OutBoxTest
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, s) => s.WithTenantIds(1))
                     .WithDeliveries(builder => builder
-                        .AddDeliveryScoped<SomeMessageConsumer, SomeMessage>("test6", (_, b) =>
+                        .AddBatchConsumer<SomeMessageConsumer, SomeMessage>("test6", (_, b) =>
                         {
                             // StartImmediately: the old delivery pre-seed did this implicitly; the
                             // default InitialDelay is 10s, beyond this test's wait budget.

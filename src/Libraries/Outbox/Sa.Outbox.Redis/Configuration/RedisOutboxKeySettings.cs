@@ -12,7 +12,7 @@ namespace Sa.Outbox.Redis.Configuration;
 /// </para>
 /// <para>
 /// The consumer group itself is not a key: it lives inside the stream, and its name is the
-/// consumer group id passed to <c>AddDelivery</c>/<c>AddDeliveryScoped</c>.
+/// consumer group id passed to <c>AddBatchConsumerSingleton</c>/<c>AddBatchConsumer</c>.
 /// </para>
 /// </remarks>
 public sealed class RedisOutboxKeySettings

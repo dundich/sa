@@ -9,7 +9,7 @@ namespace Sa.Outbox.Delivery;
 /// A group's section is addressed as <c>{SectionPrefix}:{consumerGroupId}</c>, with
 /// <see cref="DefaultSectionPrefix"/> (<c>Outbox:DeliveryGroups</c>) unless the application changes
 /// it through <c>IOutboxBuilder.WithDeliveryConfigurationSection</c>. This removes the repetition of
-/// <c>configurationKey: "DeliveryGroups:orders"</c> in every <c>AddDelivery</c> call and keeps the key
+/// <c>configurationKey: "DeliveryGroups:orders"</c> in every <c>AddBatchConsumerSingleton</c> call and keeps the key
 /// and the group identity in step — the group id is already pinned as the registration parameter.
 /// </para>
 /// <para>

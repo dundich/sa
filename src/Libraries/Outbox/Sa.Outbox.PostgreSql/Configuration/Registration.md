@@ -34,7 +34,7 @@ Takes an optional `Action<IDataSourceBuilder>` callback and delegates it to `Add
 
 ### `WithPolling` and the presets
 
-Sets **polling defaults for every consumer group** of the provider without repeating a `configure` callback on each `AddDelivery`. These are defaults, not overrides: a group's section and its callback are applied later and win.
+Sets **polling defaults for every consumer group** of the provider without repeating a `configure` callback on each `AddBatchConsumerSingleton`. These are defaults, not overrides: a group's section and its callback are applied later and win.
 
 | Method | What it sets |
 |---|---|

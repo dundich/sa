@@ -112,7 +112,7 @@ public sealed class ConsumerTraceTests
         var services = new ServiceCollection();
         services.AddSaOutbox();
         services.AddOutboxTelemetry(configure);
-        services.AddKeyedSingleton<IConsumer<string>>("group", new Consumer(consume));
+        services.AddKeyedSingleton<IBatchConsumer<string>>("group", new Consumer(consume));
         return services.BuildServiceProvider();
     }
 
@@ -136,7 +136,7 @@ public sealed class ConsumerTraceTests
             .ConsumeInScope<string>(settings, filter, messages, TestToken);
     }
 
-    private sealed class Consumer(Func<CancellationToken, ValueTask> consume) : IConsumer<string>
+    private sealed class Consumer(Func<CancellationToken, ValueTask> consume) : IBatchConsumer<string>
     {
         public ValueTask ConsumeAsync(OutboxConsumerSettings settings, OutboxMessageFilter filter,
             ReadOnlyMemory<IOutboxContextOperations<string>> messages, CancellationToken cancellationToken)

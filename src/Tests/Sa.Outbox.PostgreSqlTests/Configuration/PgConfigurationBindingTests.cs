@@ -25,7 +25,7 @@ public class PgConfigurationBindingTests
             .AddInMemoryCollection(values)
             .Build();
 
-    internal sealed class BindingConsumer : IConsumer<BindingMessage>
+    internal sealed class BindingConsumer : IBatchConsumer<BindingMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -108,7 +108,7 @@ public class PgConfigurationBindingTests
         services.AddSaOutboxUsingPostgreSql(
             pg => pg.WithPollingBudget(TimeSpan.FromMinutes(1)),
             outbox => outbox.WithDeliveries(d => d
-                .AddDelivery<BindingConsumer, BindingMessage>(GroupId)));
+                .AddBatchConsumerSingleton<BindingConsumer, BindingMessage>(GroupId)));
 
         using ServiceProvider provider = services.BuildServiceProvider();
 

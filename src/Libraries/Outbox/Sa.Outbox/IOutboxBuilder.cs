@@ -43,7 +43,7 @@ public interface IOutboxBuilder
     /// The section is addressed as <c>{sectionPrefix}:{consumerGroupId}</c>, so with the default
     /// prefix (<see cref="OutboxDeliveryConfiguration.DefaultSectionPrefix"/>, <c>Outbox:DeliveryGroups</c>)
     /// group <c>orders</c> reads <c>Outbox:DeliveryGroups:orders</c>. An explicit
-    /// <c>configurationKey</c> on <c>AddDelivery</c> still wins, and an explicit empty string opts that
+    /// <c>configurationKey</c> on <c>AddBatchConsumerSingleton</c> still wins, and an explicit empty string opts that
     /// group out. Pass <see langword="null"/> to disable the convention for the whole application.
     /// A missing section is a no-op, so enabling the convention changes nothing unless the section exists.
     /// </remarks>

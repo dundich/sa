@@ -2,11 +2,23 @@ using Sa.Outbox.Delivery;
 
 namespace Sa.Outbox;
 
+/// <summary>Handles one payload at a time, even when storage returns multiple messages.</summary>
+/// <remarks>
+/// Successful completion acknowledges the message. An ordinary exception retries this message
+/// with backoff. Propagate cancellation and make side effects idempotent across redeliveries.
+/// Use <see cref="IBatchConsumer{TMessage}"/> for metadata or explicit delivery outcomes.
+/// </remarks>
+public interface IConsumer<TMessage> : IConsumer
+{
+    /// <summary>Processes the payload before the delivery scope ends.</summary>
+    ValueTask ConsumeAsync(TMessage message, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Represents a consumer interface for processing Outbox messages of a specific type.
 /// </summary>
 /// <typeparam name="TMessage">The type of the message being consumed.</typeparam>
-public interface IConsumer<TMessage> : IConsumer
+public interface IBatchConsumer<TMessage> : IConsumer
 {
     /// <summary>
     /// Consumes a collection of Outbox messages.

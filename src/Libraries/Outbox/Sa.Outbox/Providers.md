@@ -15,7 +15,7 @@ declarations work on top of either package. Only storage and delivery mechanics 
 
 ### What both providers share
 
-- The same contract: `IOutboxMessagePublisher`, `IConsumer<TMessage>`, `OutboxConsumerSettings`,
+- The same contract: `IOutboxMessagePublisher`, `IBatchConsumer<TMessage>`, `OutboxConsumerSettings`,
   `IOutboxContextOperations<TMessage>` and delivery status codes.
 - Ordering per `(tenant, part, payload type)` — never global.
 - At-least-once delivery; consumers must be idempotent.

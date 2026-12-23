@@ -72,7 +72,7 @@ public sealed class OutboxTelemetryOptions
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Starts a consumer activity around ConsumeAsync for groups configured with MaxBatchSize = 1.
+    /// Starts a consumer activity for each single consumer call and for batch consumers with MaxBatchSize = 1.
     /// Set to false if those consumers already call StartConsume manually.
     /// </summary>
     public bool AutoStartConsumerSpan { get; set; } = true;

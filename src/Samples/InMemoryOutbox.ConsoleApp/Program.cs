@@ -26,9 +26,9 @@ IHost host = Host.CreateDefaultBuilder()
                 .WithMessageSerializer(OutboxMessageSerializer.Instance)
                 .WithTenants((_, tenants) => tenants.WithTenantIds(1, 2))
                 .WithMetadata((_, metadata) => metadata.AddMetadata<SomeMessage>("some", getPayloadId: m => m.PayloadId))
-                .WithDeliveries(deliveries => deliveries.AddDelivery<PrintConsumer, SomeMessage>("print", (_, consumer) => consumer
+                .WithDeliveries(deliveries => deliveries.AddConsumer<PrintConsumer, SomeMessage>("print", (_, consumer) => consumer
                     .WithInterval(TimeSpan.FromMilliseconds(200))
-                    .WithNoBatchingWindow()
+                    .WithMaxBatchSize(16)
                     .StartImmediately())))
         .AddSingleton(new DeliverySignal(Expected)))
     .Build();
@@ -77,26 +77,10 @@ namespace InMemoryOutbox
 
     public sealed class PrintConsumer(ILogger<PrintConsumer> logger, DeliverySignal signal) : IConsumer<SomeMessage>
     {
-        public ValueTask ConsumeAsync(
-            OutboxConsumerSettings settings,
-            OutboxMessageFilter filter,
-            ReadOnlyMemory<IOutboxContextOperations<SomeMessage>> messages,
-            CancellationToken cancellationToken)
+        public ValueTask ConsumeAsync(SomeMessage message, CancellationToken cancellationToken)
         {
-            foreach (IOutboxContextOperations<SomeMessage> message in messages.Span)
-            {
-                SampleLog.MessageConsumed(
-                    logger,
-                    filter.ConsumerGroupId,
-                    filter.TenantId,
-                    message.DeliveryInfo.TaskId,
-                    message.Payload.PayloadId,
-                    message.Payload.Message);
-
-                message.Ok();
-            }
-
-            signal.Report(messages.Length);
+            SampleLog.MessageConsumed(logger, message.PayloadId, message.Message);
+            signal.Report(1);
             return ValueTask.CompletedTask;
         }
     }
@@ -128,7 +112,7 @@ namespace InMemoryOutbox
 internal static partial class SampleLog
 {
     [LoggerMessage(EventId = 1, Level = LogLevel.Information,
-        Message = "[{Group}] tenant {Tenant} #{TaskId}: {PayloadId} — {Message}")]
+        Message = "{PayloadId} — {Message}")]
     public static partial void MessageConsumed(
-        ILogger logger, string group, int tenant, long taskId, string payloadId, string message);
+        ILogger logger, string payloadId, string message);
 }

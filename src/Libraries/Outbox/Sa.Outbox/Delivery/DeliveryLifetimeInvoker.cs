@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Extensions;
 using Sa.Outbox.Telemetry;
 using System.Collections.Concurrent;
 
@@ -7,7 +8,8 @@ namespace Sa.Outbox.Delivery;
 /// <summary>
 /// Processes messages using a consumer in scope
 /// </summary>
-internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, OutboxTelemetry? telemetry = null) : IDeliveryLifetimeInvoker
+internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, OutboxTelemetry? telemetry = null,
+    IDeliveryBackoffStrategy? backoffStrategy = null) : IDeliveryLifetimeInvoker
 {
 
     // Keyed by (message type, consumer group) rather than by group alone: a group id is only unique
@@ -22,9 +24,50 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
         ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
         CancellationToken cancellationToken)
     {
+        if (settings.SingleConsumerKey is { } key)
+            return ProcessIndividually(key, settings.AsSingleton, messages, cancellationToken);
+
         return settings.AsSingleton
             ? ProcessInSingleton(settings, filter, messages, cancellationToken)
             : ProcessInNewScope(settings, filter, messages, cancellationToken);
+    }
+
+    private async Task ProcessIndividually<TMessage>(
+        object key, bool asSingleton,
+        ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
+        CancellationToken cancellationToken)
+    {
+        var singleton = asSingleton
+            ? serviceProvider.GetRequiredKeyedService<IConsumer<TMessage>>(key)
+            : null;
+
+        for (int i = 0; i < messages.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var message = messages.Span[i];
+            using var activity = telemetry?.Options.AutoStartConsumerSpan == true
+                ? telemetry.StartConsume(message)
+                : null;
+            try
+            {
+                if (singleton is null)
+                    await ConsumeScoped(key, message.Payload, cancellationToken).ConfigureAwait(false);
+                else
+                    await singleton.ConsumeAsync(message.Payload, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ex.IsCritical() &&
+                !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
+            {
+                DeliveryOutcomePolicy.Retry(message, ex, backoffStrategy ?? ExponentialDeliveryBackoffStrategy.Shared);
+            }
+        }
+    }
+
+    private async ValueTask ConsumeScoped<TMessage>(object key, TMessage payload, CancellationToken cancellationToken)
+    {
+        await using var scope = serviceProvider.CreateAsyncScope();
+        var consumer = scope.ServiceProvider.GetRequiredKeyedService<IConsumer<TMessage>>(key);
+        await consumer.ConsumeAsync(payload, cancellationToken).ConfigureAwait(false);
     }
 
     private Task ProcessInSingleton<TMessage>(
@@ -44,7 +87,7 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
         CancellationToken cancellationToken)
     {
         await using var scope = serviceProvider.CreateAsyncScope();
-        IConsumer<TMessage> consumer = GetConsumer<TMessage>(scope.ServiceProvider, settings);
+        IBatchConsumer<TMessage> consumer = GetConsumer<TMessage>(scope.ServiceProvider, settings);
         await ProcessMessages(consumer, settings, filter, messages, cancellationToken).ConfigureAwait(false);
     }
 
@@ -53,19 +96,19 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
     /// consumer registered manually under the legacy string key (or before multi-provider existed)
     /// keeps resolving.
     /// </summary>
-    private static IConsumer<TMessage> GetConsumer<TMessage>(IServiceProvider sp, OutboxConsumerSettings settings)
+    private static IBatchConsumer<TMessage> GetConsumer<TMessage>(IServiceProvider sp, OutboxConsumerSettings settings)
     {
         var key = new OutboxGroupKey(settings.ProviderKey, settings.ConsumerGroupId);
 
         if (settings.ProviderKey != OutboxScope.DefaultKey)
-            return sp.GetRequiredKeyedService<IConsumer<TMessage>>(key);
+            return sp.GetRequiredKeyedService<IBatchConsumer<TMessage>>(key);
 
-        return sp.GetKeyedService<IConsumer<TMessage>>(key)
-            ?? sp.GetRequiredKeyedService<IConsumer<TMessage>>(settings.ConsumerGroupId);
+        return sp.GetKeyedService<IBatchConsumer<TMessage>>(key)
+            ?? sp.GetRequiredKeyedService<IBatchConsumer<TMessage>>(settings.ConsumerGroupId);
     }
 
     private async Task ProcessMessages<TMessage>(
-        IConsumer<TMessage> consumer,
+        IBatchConsumer<TMessage> consumer,
         OutboxConsumerSettings settings,
         OutboxMessageFilter filter,
         ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
@@ -79,11 +122,11 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
         await consumer.ConsumeAsync(settings, filter, messages, cancellationToken).ConfigureAwait(false);
     }
 
-    private IConsumer<TMessage> GetOrCreateSingletonConsumer<TMessage>(OutboxConsumerSettings settings)
+    private IBatchConsumer<TMessage> GetOrCreateSingletonConsumer<TMessage>(OutboxConsumerSettings settings)
     {
         var key = (typeof(TMessage), settings.ProviderKey, settings.ConsumerGroupId);
 
-        return (IConsumer<TMessage>)_singletonConsumers.GetOrAdd(
+        return (IBatchConsumer<TMessage>)_singletonConsumers.GetOrAdd(
             key,
             static (_, state) => GetConsumer<TMessage>(state.Provider, state.Settings),
             (Provider: serviceProvider, Settings: settings));

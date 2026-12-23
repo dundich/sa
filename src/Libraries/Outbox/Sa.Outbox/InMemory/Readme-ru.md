@@ -22,7 +22,7 @@ services.AddSaOutboxUsingInMemory(
     configure: settings => settings.Capacity = 1_000,   // 0 = без лимита (по умолчанию)
     configureOutbox: builder => builder
         .WithTenants((_, tenants) => tenants.WithTenantIds(1, 2))
-        .WithDeliveries(deliveries => deliveries.AddDelivery<MyConsumer, MyMessage>("group")));
+        .WithDeliveries(deliveries => deliveries.AddBatchConsumerSingleton<MyConsumer, MyMessage>("group")));
 ```
 
 `AddSaOutboxUsingInMemory(configure, scopeKey)` — форма для одного провайдера; перегрузка с

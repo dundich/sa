@@ -79,7 +79,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
     /// succeeds and <see cref="Groups.Error"/> fails. The defaults are what let one test observe two
     /// different states of the same message.
     /// </summary>
-    private sealed class TrackingConsumer : IConsumer<TestMessage>
+    private sealed class TrackingConsumer : IBatchConsumer<TestMessage>
     {
         public ValueTask ConsumeAsync(
             OutboxConsumerSettings settings,
@@ -132,7 +132,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
                     {
                         foreach (string group in Groups.All)
                         {
-                            deliveries.AddDeliveryScoped<TrackingConsumer, TestMessage>(group, (_, settings) =>
+                            deliveries.AddBatchConsumer<TrackingConsumer, TestMessage>(group, (_, settings) =>
                                 settings
                                     .WithNoBatchingWindow()
                                     .WithSingleIteration()
