@@ -264,7 +264,7 @@ internal sealed class PgOutboxConfiguration(
         {
             services.TryAddKeyedSingleton<IOutboxMessageSerializer>(providerKey, static (sp, _) =>
             {
-                var shared = sp.GetService<IOutboxMessageSerializer>() ?? JsonOutboxMessageSerializer.Instance;
+                var shared = sp.GetRequiredService<IOutboxMessageSerializer>();
                 // DI tracks disposable factory results under every key. Only the core owns this instance.
                 return shared is IDisposable or IAsyncDisposable ? new BorrowedSerializer(shared) : shared;
             });

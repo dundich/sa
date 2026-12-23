@@ -7,6 +7,7 @@ using Sa.Outbox.Publication;
 using Sa.Outbox.Serialization;
 using Sa.Outbox.Telemetry;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Sa.Outbox;
 
@@ -29,7 +30,10 @@ internal sealed class OutboxBuilder : IOutboxBuilder
         // application registers its own serializer (a provider's WithMessageSerializer does exactly
         // that). TryAdd keeps a serializer registered earlier — before AddSaOutbox or by a provider
         // configured ahead of it — winning over the default.
-        services.TryAddSingleton<IOutboxMessageSerializer>(JsonOutboxMessageSerializer.Instance);
+        // Native AOT applications register a source-generated serializer. Avoid rooting the
+        // reflection fallback even when a later WithMessageSerializer replaces its descriptor.
+        if (RuntimeFeature.IsDynamicCodeSupported)
+            services.TryAddSingleton<IOutboxMessageSerializer>(JsonOutboxMessageSerializer.Instance);
 
         // The activity source behind every outbox span. Registered keyed by nothing: one source per
         // container, with per-scope names coming from the options.

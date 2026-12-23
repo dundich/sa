@@ -7,6 +7,7 @@ using Sa.Outbox.Redis.Poison;
 using Sa.Outbox.Serialization;
 using StackExchange.Redis;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Sa.Outbox.Redis.Configuration;
 
@@ -274,7 +275,9 @@ internal sealed class RedisOutboxConfiguration(
 #pragma warning disable CS0618 // The bridge exists precisely to read the legacy provider-local alias.
             services.TryAddSingleton<IOutboxMessageSerializer>(static sp =>
                 (IOutboxMessageSerializer?)sp.GetService<Sa.Outbox.Redis.Serialization.IOutboxMessageSerializer>()
-                ?? JsonOutboxMessageSerializer.Instance);
+                ?? (RuntimeFeature.IsDynamicCodeSupported
+                    ? JsonOutboxMessageSerializer.Instance
+                    : throw new InvalidOperationException("Register a source-generated outbox serializer for Native AOT.")));
 #pragma warning restore CS0618
         }
     }
@@ -326,7 +329,7 @@ internal sealed class RedisOutboxConfiguration(
         // Registered after the explicit case: TryAddKeyed keeps an explicit serializer above, and a
         // provider without one follows the container-level registration.
         services.TryAddKeyedSingleton<IOutboxMessageSerializer>(providerKey, static (sp, _) =>
-            sp.GetService<IOutboxMessageSerializer>() ?? JsonOutboxMessageSerializer.Instance);
+            sp.GetRequiredService<IOutboxMessageSerializer>());
     }
 
     /// <summary>
