@@ -2,6 +2,41 @@
 
 [← Sa.HybridFileStorage](Readme-ru.md) · [English](Operations.md)
 
+## Корзина, идентификатор и чтение
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var file = await docs.UploadAsync("2024/report.txt", source, ct);
+var info = await storage.GetInfoAsync(file.Id, ct);
+await storage.DownloadToAsync(file.Id, destination, ct);
+string text = await storage.ReadAllTextAsync(file.Id, 1024 * 1024, ct);
+
+var input = new UploadFileInput
+{
+    TenantId = 42, FileName = "copy.txt", Failover = FailoverMode.OnTransientError
+};
+await storage.UploadFromFactoryAsync("documents", input,
+    _ => ValueTask.FromResult<Stream>(File.OpenRead(path)), ct);
+```
+
+`ForTenant` задаёт значение для загрузки. Проверку прав выполняет приложение.
+Для разбора сохранённого ключа без ввода-вывода используйте `FileId.Parse(key)`.
+По умолчанию только схема `pg` содержит метку времени. Для другой схемы PostgreSQL
+передайте `FileIdFormat.WithTimestamp`. В именах S3 и файловой системы каталог `2024/` сохраняется.
+
+В версии 0.23 файловый провайдер открывает файл при запросе метаданных, S3 выполняет HEAD.
+Если файла нет, `GetMetadataAsync` возвращает null, `ExistsAsync` и `TryDownloadToAsync` возвращают false.
+При отсутствии файла `GetInfoAsync` и `DownloadToAsync` выбрасывают `FileNotFoundException`.
+Размер `Length` может быть неизвестен. После начала обработки потока callback повторно не вызывается.
+`DownloadToFileAsync` создаёт новый файл, при сбое возможна неполная запись.
+`ReadAllBytesAsync` и `ReadAllTextAsync` выбрасывают `IOException` при превышении лимита байтов.
+
+Для неперематываемого источника используйте `UploadFromFactoryAsync`. Каждая попытка получает
+отдельный поток, который освобождает библиотека. Переданный напрямую поток остаётся у вызывающего кода.
+`Disabled` останавливает загрузку при первой ошибке провайдера. `OnTransientError` допускает повтор
+при таймауте, временной ошибке БД, сетевом сбое HTTP или статусе 408, 429, 5xx.
+По умолчанию действует `OnAnyError`. Отмена вызывающим кодом прерывает операцию.
+
 ## Примеры CRUD
 
 ### Загрузка

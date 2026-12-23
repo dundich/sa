@@ -34,3 +34,10 @@ static Sa.HybridFileStorage.FileOperations.ReadAllBytesAsync(this Sa.HybridFileS
 static Sa.HybridFileStorage.FileOperations.ReadAllTextAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, int maxBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 static Sa.HybridFileStorage.FileOperations.ReadAsync<T>(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<T>>! reader, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
 static Sa.HybridFileStorage.FileOperations.TryDownloadToAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Sa.HybridFileStorage.Domain.FailoverMode
+Sa.HybridFileStorage.Domain.FailoverMode.Disabled = 0 -> Sa.HybridFileStorage.Domain.FailoverMode
+Sa.HybridFileStorage.Domain.FailoverMode.OnAnyError = 2 -> Sa.HybridFileStorage.Domain.FailoverMode
+Sa.HybridFileStorage.Domain.FailoverMode.OnTransientError = 1 -> Sa.HybridFileStorage.Domain.FailoverMode
+Sa.HybridFileStorage.Domain.UploadFileInput.Failover.get -> Sa.HybridFileStorage.Domain.FailoverMode
+Sa.HybridFileStorage.Domain.UploadFileInput.Failover.init -> void
+Sa.HybridFileStorage.IHybridFileStorage.UploadFromFactoryAsync(string! basket, Sa.HybridFileStorage.Domain.UploadFileInput! input, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream!>>! openStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!

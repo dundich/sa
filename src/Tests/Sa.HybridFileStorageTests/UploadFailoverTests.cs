@@ -12,6 +12,44 @@ public sealed class UploadFailoverTests
 {
     private static readonly byte[] Payload = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+    [Theory]
+    [InlineData(FailoverMode.OnAnyError)]
+    [InlineData(FailoverMode.OnTransientError)]
+    public async Task Factory_ReopensAndDisposesEachAttempt(FailoverMode mode)
+    {
+        var second = new CapturingStorage();
+        using var provider = CreateProvider(new ConsumingFailingStorage(new TimeoutException()), second);
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        List<MemoryStream> streams = [];
+        await storage.UploadFromFactoryAsync("share", new UploadFileInput { FileName = "x", Failover = mode }, _ =>
+        {
+            var stream = new MemoryStream(Payload);
+            streams.Add(stream);
+            return ValueTask.FromResult<Stream>(stream);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Payload, second.Bytes);
+        Assert.Equal(2, streams.Count);
+        Assert.All(streams, s => Assert.False(s.CanRead));
+    }
+
+    [Theory]
+    [InlineData(FailoverMode.Disabled)]
+    [InlineData(FailoverMode.OnTransientError)]
+    public async Task PermanentFailure_StopsBothUploadPaths(FailoverMode mode)
+    {
+        var second = new CapturingStorage();
+        using var provider = CreateProvider(new ConsumingFailingStorage(), second);
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var input = new UploadFileInput { FileName = "x", Failover = mode };
+        var ct = TestContext.Current.CancellationToken;
+        using var source = new MemoryStream(Payload);
+        await Assert.ThrowsAsync<IOException>(() => storage.UploadAsync("share", input, source, ct));
+        await Assert.ThrowsAsync<IOException>(() => storage.UploadFromFactoryAsync("share", input,
+            _ => ValueTask.FromResult<Stream>(new MemoryStream(Payload)), ct));
+        Assert.Equal(0, second.Calls);
+    }
+
     [Fact]
     public async Task SeekableStream_IsRewoundBeforeTheNextStorage()
     {
@@ -123,7 +161,7 @@ public sealed class UploadFailoverTests
             => Task.FromResult<FileMetadata?>(null);
     }
 
-    private sealed class ConsumingFailingStorage : FakeStorage
+    private sealed class ConsumingFailingStorage(Exception? failure = null) : FakeStorage
     {
         public override string StorageType => "consume";
 
@@ -133,7 +171,7 @@ public sealed class UploadFailoverTests
             CancellationToken cancellationToken)
         {
             await fileStream.CopyToAsync(Stream.Null, cancellationToken);
-            throw new IOException("first storage failed after reading the stream");
+            throw failure ?? new IOException("first storage failed after reading the stream");
         }
     }
 

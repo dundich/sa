@@ -2,6 +2,40 @@
 
 [← Sa.HybridFileStorage](Readme.md) · [Русский](Operations-ru.md)
 
+## Scoped uploads and reads
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var file = await docs.UploadAsync("2024/report.txt", source, ct);
+var info = await storage.GetInfoAsync(file.Id, ct);
+await storage.DownloadToAsync(file.Id, destination, ct);
+string text = await storage.ReadAllTextAsync(file.Id, 1024 * 1024, ct);
+
+var input = new UploadFileInput
+{
+    TenantId = 42, FileName = "copy.txt", Failover = FailoverMode.OnTransientError
+};
+await storage.UploadFromFactoryAsync("documents", input,
+    _ => ValueTask.FromResult<Stream>(File.OpenRead(path)), ct);
+```
+
+`ForTenant` supplies the tenant for uploads. The application remains responsible for authorization.
+Parse persisted IDs offline with `FileId.Parse(key)`. Only `pg` defaults to timestamps.
+Pass `FileIdFormat.WithTimestamp` for custom PostgreSQL schemes. Numeric directories such as
+`2024/` are preserved in S3 and filesystem names.
+
+As of 0.23 filesystem metadata opens the file and S3 metadata performs HEAD. On a miss,
+`GetMetadataAsync` returns null, `ExistsAsync` and `TryDownloadToAsync` return false,
+and `GetInfoAsync` and `DownloadToAsync` throw `FileNotFoundException`. Length may be unknown.
+Download callbacks are never replayed once started. `DownloadToFileAsync` creates a new file
+and can leave partial output on failure. `ReadAllBytesAsync` and `ReadAllTextAsync` throw
+`IOException` when the byte limit is exceeded.
+
+For non-seekable input, `UploadFromFactoryAsync` opens and disposes one stream per attempt.
+Directly supplied streams remain caller-owned. `Disabled` propagates the first provider error.
+`OnTransientError` retries timeouts, transient database failures, HTTP transport errors and
+HTTP 408, 429 or 5xx. The default is `OnAnyError`. Caller cancellation stops the operation.
+
 ## CRUD Examples
 
 ### Upload

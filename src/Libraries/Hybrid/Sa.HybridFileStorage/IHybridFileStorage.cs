@@ -30,6 +30,17 @@ public interface IHybridFileStorage
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Opens a fresh stream per attempted provider and disposes it after use.
+    /// Implementations without a provider chain open the factory once.
+    /// </summary>
+    async Task<StorageResult> UploadFromFactoryAsync(string basket, UploadFileInput input,
+        Func<CancellationToken, ValueTask<Stream>> openStream, CancellationToken cancellationToken = default)
+    {
+        await using var source = await openStream(cancellationToken).ConfigureAwait(false);
+        return await UploadAsync(basket, input, source, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Downloads the file associated with the specified file ID asynchronously.
     /// </summary>
     /// <param name="fileId">The unique identifier for the file to be downloaded.</param>

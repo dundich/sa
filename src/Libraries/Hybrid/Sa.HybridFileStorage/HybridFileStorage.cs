@@ -49,6 +49,54 @@ internal sealed class HybridFileStorage(
         return UploadCoreAsync(chain, input, fileStream, cancellationToken);
     }
 
+    public Task<StorageResult> UploadFromFactoryAsync(string basket, UploadFileInput input,
+        Func<CancellationToken, ValueTask<Stream>> openStream, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(basket);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(openStream);
+        var chain = container.GetBasket(basket);
+        EnsureWritable(chain);
+        return UploadFromFactoryCoreAsync(chain, input, openStream, cancellationToken);
+    }
+
+    private async Task<StorageResult> UploadFromFactoryCoreAsync(IReadOnlyList<IFileStorage> chain,
+        UploadFileInput input, Func<CancellationToken, ValueTask<Stream>> openStream, CancellationToken ct)
+    {
+        List<Exception> errors = [];
+        foreach (var storage in chain)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (storage.IsReadOnly) continue;
+
+            // Both opening and disposal belong to the source. A disposal failure after a
+            // successful write must never replay that write in another provider.
+            await using var source = await openStream(ct).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The stream factory returned null.");
+            StorageResult result;
+            try
+            {
+                if (!await interceptors.ExecuteBeforeUploadAsync(storage, input, source, ct).ConfigureAwait(false))
+                    continue;
+
+                result = await storage.UploadAsync(input, source, ct).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                await interceptors.ExecuteOnUploadErrorAsync(storage, error, ct).ConfigureAwait(false);
+                if (!input.CanFailOver(error)) throw;
+                errors.Add(error);
+                continue;
+            }
+
+            await interceptors.ExecuteAfterUploadAsync(storage, result, ct).ConfigureAwait(false);
+            return result;
+        }
+
+        if (errors.Count != 0) throw new HybridFileStorageAggregateException(errors);
+        throw new HybridFileStorageNoAvailableException();
+    }
+
     private async Task<StorageResult> UploadCoreAsync(
         IReadOnlyList<IFileStorage> chain,
         UploadFileInput input,
@@ -88,7 +136,8 @@ internal sealed class HybridFileStorage(
             // that accepted the file (upload-first-wins).
             new StorageMissPolicy<StorageResult>(
                 static _ => false,
-                static () => throw new HybridFileStorageNoAvailableException()),
+                static () => throw new HybridFileStorageNoAvailableException(),
+                input.CanFailOver),
             cancellationToken
         ).ConfigureAwait(false);
     }
@@ -130,7 +179,7 @@ internal sealed class HybridFileStorage(
             new StorageMissPolicy<bool>(
                 static result => !result,
                 static () => throw new HybridFileStorageNoAvailableException(),
-                () => started),
+                _ => !started),
             cancellationToken
         ).ConfigureAwait(false);
     }
@@ -256,6 +305,7 @@ internal sealed class HybridFileStorage(
 
         foreach (var storage in storages)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // A "not found" from type T keeps the probing inside type T: the first storage of a
             // different type ends the chain, and the accumulated answer is then final.
             if (missedType is not null &&
@@ -279,10 +329,10 @@ internal sealed class HybridFileStorage(
                 // exception, which no `catch (OperationCanceledException)` at the call site sees.
                 throw;
             }
-            catch (Exception e) when (missPolicy.HasStarted?.Invoke() != true)
+            catch (Exception e) when (missPolicy.CanFailOver?.Invoke(e) != false)
             {
-                exceptions.Add(e);
                 await onError(storage, e, cancellationToken).ConfigureAwait(false);
+                exceptions.Add(e);
                 continue;
             }
 
@@ -322,9 +372,9 @@ internal sealed class HybridFileStorage(
     /// </summary>
     /// <param name="IsNotFound">Classifies one storage answer as "this storage does not have it".</param>
     /// <param name="OnUnavailable">Produces the result when the chain is exhausted without an answer.</param>
-    /// <param name="HasStarted">Once a download is handed off, failures must reach its consumer.</param>
+    /// <param name="CanFailOver">Whether this failure permits another attempt.</param>
     private readonly record struct StorageMissPolicy<T>(
         Func<T, bool> IsNotFound,
         Func<T> OnUnavailable,
-        Func<bool>? HasStarted = null);
+        Func<Exception, bool>? CanFailOver = null);
 }

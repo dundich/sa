@@ -6,14 +6,21 @@
 
 ### StorageResult
 
-Результат операции загрузки. Содержит канонический File ID и публичный URL.
+Сохраняйте исходную строку `FileId`. Свойство `Id` разбирает её с учётом формата провайдера.
+`AbsoluteUrl` может быть путём на диске, идентификатором или адресом объекта.
+`DownloadUrl` возвращает только HTTP(S)-адрес, доступ к которому может требовать авторизации.
 
 ```csharp
-public sealed record StorageResult(
-    string FileId,          // напр. "fs://documents/42/report.pdf"
-    string AbsoluteUrl,     // напр. "C:\data\files\documents\42\report.pdf"
-    string StorageType,     // напр. "fs", "s3", "pg", "mem"
-    DateTimeOffset UploadedAt);
+public sealed record StorageResult
+{
+    public required string FileId { get; init; }
+    public FileIdFormat Format { get; init; }
+    public FileId Id { get; }
+    public required string AbsoluteUrl { get; init; }
+    public Uri? DownloadUrl { get; }
+    public required string StorageType { get; init; }
+    public DateTimeOffset UploadedAt { get; init; }
+}
 ```
 
 ### UploadFileInput
@@ -25,6 +32,7 @@ public sealed record UploadFileInput
 {
     public int TenantId { get; init; }              // по умолчанию 0
     public string FileName { get; init; } = "";     // обязательно при валидации
+    public FailoverMode Failover { get; init; } = FailoverMode.OnAnyError;
     public static UploadFileInput Empty { get; }    // предварительно созданный пустой экземпляр
 }
 ```
@@ -36,6 +44,7 @@ public sealed record UploadFileInput
 ```csharp
 public sealed class FileMetadata
 {
+    public long? Length { get; init; }
     public required string Basket { get; init; }
     public required string FileName { get; init; }
     public int TenantId { get; init; }

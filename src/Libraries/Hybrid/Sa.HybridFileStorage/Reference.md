@@ -6,14 +6,21 @@
 
 ### StorageResult
 
-Returned by upload operations. Contains the canonical File ID and a publicly accessible URL.
+Persist the original `FileId` string. The `Id` property parses it using the provider layout.
+`AbsoluteUrl` may contain a disk path, an identifier or an object address.
+`DownloadUrl` returns only an HTTP(S) address, which may require authentication.
 
 ```csharp
-public sealed record StorageResult(
-    string FileId,          // e.g. "fs://documents/42/report.pdf"
-    string AbsoluteUrl,     // e.g. "C:\data\files\documents\42\report.pdf"
-    string StorageType,     // e.g. "fs", "s3", "pg", "mem"
-    DateTimeOffset UploadedAt);
+public sealed record StorageResult
+{
+    public required string FileId { get; init; }
+    public FileIdFormat Format { get; init; }
+    public FileId Id { get; }
+    public required string AbsoluteUrl { get; init; }
+    public Uri? DownloadUrl { get; }
+    public required string StorageType { get; init; }
+    public DateTimeOffset UploadedAt { get; init; }
+}
 ```
 
 ### UploadFileInput
@@ -25,6 +32,7 @@ public sealed record UploadFileInput
 {
     public int TenantId { get; init; }              // defaults to 0
     public string FileName { get; init; } = "";     // required at validation
+    public FailoverMode Failover { get; init; } = FailoverMode.OnAnyError;
     public static UploadFileInput Empty { get; }    // pre-created empty instance
 }
 ```
@@ -36,6 +44,7 @@ Read-only metadata retrieved via `GetMetadataAsync`.
 ```csharp
 public sealed class FileMetadata
 {
+    public long? Length { get; init; }
     public required string Basket { get; init; }
     public required string FileName { get; init; }
     public int TenantId { get; init; }

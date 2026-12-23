@@ -15,6 +15,25 @@ public sealed record UploadFileInput
     /// </summary>
     public string FileName { get; init; } = string.Empty;
 
+    /// <summary>Controls retries after provider failures. Vetoed providers are skipped.</summary>
+    public FailoverMode Failover { get; init; } = FailoverMode.OnAnyError;
+
+    internal bool CanFailOver(Exception error) => Failover switch
+    {
+        FailoverMode.OnAnyError => true,
+        FailoverMode.OnTransientError => IsTransient(error),
+        _ => false
+    };
+
+    private static bool IsTransient(Exception error) => error switch
+    {
+        TimeoutException => true,
+        System.Data.Common.DbException db => db.IsTransient,
+        HttpRequestException http => http.StatusCode is null or System.Net.HttpStatusCode.RequestTimeout
+            or System.Net.HttpStatusCode.TooManyRequests or >= System.Net.HttpStatusCode.InternalServerError,
+        _ => false
+    };
+
     /// <summary>
     /// Gets a default (empty) <see cref="UploadFileInput"/> instance.
     /// </summary>
