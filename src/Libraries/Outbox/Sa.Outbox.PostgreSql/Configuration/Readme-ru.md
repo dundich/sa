@@ -506,7 +506,7 @@ OutboxDefaults  →  PgPollingSettings (только при WithPolling*)  →  
 2. `PgOutboxDeliveryOptions.FromConfiguration(configuration, configurationKey)` — возвращает `null`, когда ключ пуст или секция отсутствует; иначе биндит секцию через source-generated `IConfigurationSection.Bind` (AOT-safe, тот же выбор, что у partitional PostgreSql-настроек).
 3. `PgOutboxDeliveryOptions.ApplyTo(builder)` — применяет все non-null свойства к билдеру настроек, null-свойства не трогает; `IdleMaxInterval == 0` маппится в `WithFixedInterval()`, положительное значение — в `WithIdleBackoff(...)`.
 
-Провайдер опрашивается только в **stage-2 (startup)** сборке настроек — stage-1 snapshot времени регистрации регистрируется раньше (он не видит секцию, т.к. `IConfiguration` нужен live-провайдер).
+При первом разрешении `IOutboxConsumerManager` менеджер применяет настройки провайдера и секции группы, затем один раз вызывает `configure` с корневым `IServiceProvider`.
 
 ### Пример
 

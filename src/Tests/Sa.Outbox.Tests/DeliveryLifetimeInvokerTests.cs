@@ -45,6 +45,22 @@ public class DeliveryLifetimeInvokerTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NamedProvider_NeverFallsBackToDefaultConsumer(bool singleton)
+    {
+        var services = new ServiceCollection();
+        var consumer = new ConsumerA();
+        services.AddKeyedSingleton<IConsumer<MsgA>>("demo", consumer);
+        await using var provider = services.BuildServiceProvider();
+        var invoker = new DeliveryLifetimeInvoker(provider);
+        var settings = SettingsFor("demo") with { ProviderKey = "other", AsSingleton = singleton };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => invoker.ConsumeInScope<MsgA>(
+            settings, FilterFor("demo"), default, TestContext.Current.CancellationToken));
+        Assert.Equal(0, consumer.Calls);
+    }
+
     private static OutboxConsumerSettings SettingsFor(string groupId) =>
         new OutboxConsumerSettingsBuilder()
             .WithConsumerGroupId(groupId)

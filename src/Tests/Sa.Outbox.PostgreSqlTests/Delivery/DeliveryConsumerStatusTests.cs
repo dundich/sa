@@ -174,7 +174,6 @@ public class DeliveryConsumerStatusTests(DeliveryConsumerStatusTests.Fixture fix
     /// </remarks>
     public class Fixture : PgDataSourceFixture<IDeliveryProcessor>
     {
-        private readonly Dictionary<string, OutboxConsumerSettings> _settings = new(StringComparer.Ordinal);
 
         public Fixture() : base()
         {
@@ -190,17 +189,14 @@ public class DeliveryConsumerStatusTests(DeliveryConsumerStatusTests.Fixture fix
                     {
                         foreach (string group in Groups.All)
                         {
-                            string captured = group;
-
-                            b.AddDeliveryScoped<StatusConsumer, TestMessage>(captured, (_, s) =>
-                                _settings[captured] = s
+                            b.AddDeliveryScoped<StatusConsumer, TestMessage>(group, (_, s) =>
+                                s
                                     .WithNoBatchingWindow()
                                     .WithNoLockDuration()
                                     .WithLockRenewal(TimeSpan.FromMilliseconds(10))
                                     .WithMaxDeliveryAttempts(100)
                                     .WithMaxBatchSize(32)
-                                    .WithSingleIteration()
-                                    .Build());
+                                    .WithSingleIteration());
                         }
                     })
                 )
@@ -211,7 +207,8 @@ public class DeliveryConsumerStatusTests(DeliveryConsumerStatusTests.Fixture fix
                 );
         }
 
-        public OutboxConsumerSettings SettingsFor(string groupId) => _settings[groupId];
+        public OutboxConsumerSettings SettingsFor(string groupId)
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(groupId)!;
 
         public IOutboxMessagePublisher Publisher => ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
     }

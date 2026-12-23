@@ -59,11 +59,10 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
                     .WithDeliveries(deliveries =>
                         deliveries.AddDeliveryScoped<PostponingConsumer, TestMessage>(Group, (_, settings) =>
                         {
-                            ConsumerSettings = settings
+                            settings
                                 .WithNoBatchingWindow()
                                 .WithSingleIteration()
-                                .WithMaxBatchSize(32)
-                                .Build();
+                                .WithMaxBatchSize(32);
                         })))
                 .AddSaOutboxUsingPostgreSql(configuration => configuration
                     .WithDataSource(b => b.Options(o => o.Configure(connection => connection.ConnectionString = ConnectionString)))
@@ -71,7 +70,8 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
                     .WithOutboxSettings((_, pg) => pg.TableSettings.WithSchema(Schema)));
         }
 
-        public OutboxConsumerSettings ConsumerSettings { get; private set; } = null!;
+        public OutboxConsumerSettings ConsumerSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(Group)!;
     }
 
     private IOutboxBacklogProbe Probe =>

@@ -56,6 +56,9 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider) 
     {
         var key = new OutboxGroupKey(settings.ProviderKey, settings.ConsumerGroupId);
 
+        if (settings.ProviderKey != OutboxScope.DefaultKey)
+            return sp.GetRequiredKeyedService<IConsumer<TMessage>>(key);
+
         return sp.GetKeyedService<IConsumer<TMessage>>(key)
             ?? sp.GetRequiredKeyedService<IConsumer<TMessage>>(settings.ConsumerGroupId);
     }
@@ -76,6 +79,7 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider) 
 
         return (IConsumer<TMessage>)_singletonConsumers.GetOrAdd(
             key,
-            _ => GetConsumer<TMessage>(serviceProvider, settings));
+            static (_, state) => GetConsumer<TMessage>(state.Provider, state.Settings),
+            (Provider: serviceProvider, Settings: settings));
     }
 }

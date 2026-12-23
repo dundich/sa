@@ -7,11 +7,7 @@ using Sa.Outbox.PostgreSql;
 namespace Sa.Outbox.PostgreSqlTests.Configuration;
 
 /// <summary>
-/// End-to-end precedence of a delivery group's settings, through the real two-stage
-/// registration: <see cref="OutboxDefaults"/> → the <c>configurationKey</c> section → the user
-/// <c>configure</c> callback (final word). The group is resolved from the real consumer manager,
-/// so the test exercises the stage-2 upgrade the manager performs on first resolution — no
-/// scheduler needed.
+/// Delivery group precedence when the manager composes settings with the live provider.
 /// </summary>
 public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTests.Fixture fixture)
     : IClassFixture<DeliveryGroupConfigurationKeyTests.Fixture>
@@ -119,7 +115,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
     [Fact]
     public void GroupWithKey_SectionOverridesDefaults_AndConfigureHasFinalWord()
     {
-        // Resolving the manager runs its factory: the stage-2 upgrade (section applied) lands
+        // Resolving the manager runs its factory: the configured section lands
         // here, so Get returns the final composition.
         var manager = fixture.ServiceProvider.GetRequiredService<IOutboxConsumerManager>();
 
@@ -188,18 +184,11 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
     }
 
     [Fact]
-    public void Stage1Snapshot_PredatesSection_AndStage2UpgradesIt()
+    public void SettingsAreComposedOnceBeforeSchedulerStartup()
     {
-        DeliveryGroupSettingsRegistration registration = Assert.Single(
-            fixture.ServiceProvider.GetServices<DeliveryGroupSettingsRegistration>(),
-            r => r.ConsumerGroupId == GroupId);
-
-        // Stage 1 (registration time): defaults + configure only — no section yet.
-        Assert.Equal(OutboxDefaults.MaxBatchSize, registration.RegistrationTimeSettings.MaxBatchSize);
-        Assert.Equal(TimeSpan.FromMilliseconds(200), registration.RegistrationTimeSettings.Interval);
-
-        // Stage 2 (startup, live provider): the section lands between defaults and configure.
-        OutboxConsumerSettings full = registration.BuildFull(fixture.ServiceProvider);
+        var manager = fixture.ServiceProvider.GetRequiredService<IOutboxConsumerManager>();
+        var full = manager.GetSettings(GroupId)!;
+        Assert.Same(full, manager.GetSettings(GroupId));
         Assert.Equal(64, full.MaxBatchSize);
         Assert.Equal(TimeSpan.FromSeconds(7), full.InitialDelay);
         Assert.Equal(TimeSpan.FromMilliseconds(200), full.Interval);

@@ -17,6 +17,7 @@ public interface IOutboxConsumerManager
     /// A function that receives the current snapshot and returns the updated one. Use <c>with</c>
     /// expressions. It runs outside the manager lock and may be invoked again if a concurrent
     /// update lands first, so it must not assume it runs exactly once.
+    /// Changing the provider key, group id or DI lifetime throws <see cref="InvalidOperationException"/>.
     /// </param>
     void Apply(string consumerGroupId, Func<OutboxConsumerSettings, OutboxConsumerSettings> transform)
         => Apply(new OutboxGroupKey(OutboxScope.DefaultKey, consumerGroupId), transform);
@@ -35,6 +36,7 @@ public interface IOutboxConsumerManager
     /// Attempts to register a consumer group only if it is not already registered.
     /// Thread-safe and idempotent — concurrent callers will see a consistent result.
     /// Returns true if the group was newly registered, false if it already existed.
+    /// The registration key takes precedence over the identity in the settings.
     /// </summary>
     bool TryRegister(string consumerGroupId, OutboxConsumerSettings settings)
         => TryRegister(new OutboxGroupKey(OutboxScope.DefaultKey, consumerGroupId), settings);

@@ -22,24 +22,6 @@ internal static class Setup
 
         ArgumentNullException.ThrowIfNullOrWhiteSpace(consumerGroupId);
 
-        // Settings are registered in two stages (see DeliveryGroupSettingsRegistration):
-        //   1. Registration time — built eagerly from OutboxDefaults and the user configure
-        //      callback (called with a null provider, as before). The configuration section
-        //      cannot be consulted here: IConfiguration needs a live provider. The consumer
-        //      manager is pre-populated with this snapshot, so a group that never starts the
-        //      scheduler (manual IDeliveryProcessor.ProcessMessages) still resolves its settings,
-        //      and code that captures the built settings inside configure keeps working.
-        //   2. Startup — the manager's own factory rebuilds the full chain (OutboxDefaults →
-        //      configuration section, when a key is given → user configure with a live provider)
-        //      and swaps the snapshot to this result, so the configuration section lands in the
-        //      actually-scheduled job.
-        //
-        // In both stages the consumer group id is re-applied from the registration parameter as
-        // the final step: identity (the consumer DI key, the settings-registry key and the job
-        // name) is the parameter, not whatever the user configure callback may set, so the two
-        // stages — and the consumer the delivery resolves at runtime — always agree.
-        OutboxConsumerSettings registrationSettings = BuildSettings(null);
-
         var groupKey = new OutboxGroupKey(scopeKey, consumerGroupId);
 
         // A job id we own: the delivery job is registered below with a factory carrying the
@@ -61,8 +43,8 @@ internal static class Setup
         services.AddSingleton(new DeliveryGroupSettingsRegistration(
             consumerGroupId,
             scopeKey,
-            registrationSettings,
-            sp => BuildSettings(sp)));
+            isSingleton,
+            BuildSettings));
 
         services.AddSaSchedule(scopeKey, builder =>
         {
@@ -77,9 +59,7 @@ internal static class Setup
                 // are opened while job settings are built). Absent a registry this is a no-op.
                 _ = OutboxProviderResolution.Optional<IOutboxProviderRegistry>(sp, scopeKey);
 
-                // Resolving the manager runs its factory, which has already upgraded this group's
-                // snapshot to the full chain (with a live provider), so the job simply reads the
-                // final settings — it does not rebuild or re-register them.
+                // Read the same snapshot used by manual delivery, without re-running configure.
                 var manager = sp.GetRequiredService<IOutboxConsumerManager>();
                 OutboxConsumerSettings settings = manager.GetSettings(groupKey)
                     ?? throw new InvalidOperationException(
@@ -109,45 +89,42 @@ internal static class Setup
 
         return services;
 
-        OutboxConsumerSettings BuildSettings(IServiceProvider? sp)
+        OutboxConsumerSettings BuildSettings(IServiceProvider sp)
         {
-            // Precedence, lowest → highest:
-            //   1. OutboxDefaults — a fresh builder carries them (Build falls back per field)
-            //   2. the provider's own defaults, e.g. the PostgreSQL polling profile (stage 2 only)
-            //   3. the group's configuration section (stage 2 only; explicit key or the
-            //      Outbox:DeliveryGroups:{group} convention)
-            //   4. the user configure callback
             var builder = new OutboxConsumerSettingsBuilder()
                 .WithConsumerGroupId(consumerGroupId)
                 .WithProviderKey(scopeKey)
                 .AsSingleton(isSingleton);
 
-            if (sp is not null)
-            {
-                // The options provider is per provider: resolve this scope's keyed one, with an
-                // unkeyed fallback for the default-key registration and simple containers.
-                IDeliveryGroupOptionsProvider provider =
-                    sp.GetKeyedService<IDeliveryGroupOptionsProvider>(scopeKey)
-                    ?? sp.GetRequiredService<IDeliveryGroupOptionsProvider>();
+            IDeliveryGroupOptionsProvider provider =
+                sp.GetKeyedService<IDeliveryGroupOptionsProvider>(scopeKey)
+                ?? sp.GetRequiredService<IDeliveryGroupOptionsProvider>();
+            string? sectionKey = configurationKey
+                ?? sp.GetService<OutboxDeliveryConfiguration>()?.ResolveSection(consumerGroupId);
 
-                // Section resolution: an explicit configurationKey always wins (an explicit empty
-                // string opts the group out), otherwise the Outbox:DeliveryGroups:{group} convention
-                // applies — when it is enabled and the section actually exists (a missing section is
-                // a no-op inside the provider).
-                string? sectionKey = configurationKey
-                    ?? sp.GetService<OutboxDeliveryConfiguration>()?.ResolveSection(consumerGroupId);
+            provider.TryApply(consumerGroupId, sectionKey, builder);
+            configure?.Invoke(sp, builder);
 
-                provider.TryApply(consumerGroupId, sectionKey, builder);
-            }
-
-            configure?.Invoke(sp ?? default!, builder);
-
-            // The id is identity, not tuning: pin it back to the parameter so the consumer DI key,
-            // the settings-registry key and the job name always match, whatever configure did.
+            // The keyed registration owns identity and scope, even when a shared
+            // configuration delegate or section sets conflicting values.
             return builder
                 .WithConsumerGroupId(consumerGroupId)
+                .WithProviderKey(scopeKey)
+                .AsSingleton(isSingleton)
                 .Build();
         }
+    }
+
+    // Only the composite registration owns disposal. DI tracks a disposable returned
+    // by a factory again, even when another service already owns that same instance.
+    private sealed class ConsumerAlias<TMessage>(IConsumer<TMessage> consumer) : IConsumer<TMessage>
+    {
+        public ValueTask ConsumeAsync(
+            OutboxConsumerSettings settings,
+            OutboxMessageFilter filter,
+            ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
+            CancellationToken cancellationToken)
+            => consumer.ConsumeAsync(settings, filter, messages, cancellationToken);
     }
 
     private static void Registered<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
@@ -175,12 +152,18 @@ internal static class Setup
         if (isSingleton)
         {
             services.TryAddKeyedSingleton<IConsumer<TMessage>>(
-                consumerGroupId, (sp, _) => sp.GetRequiredKeyedService<IConsumer<TMessage>>(key));
+                consumerGroupId, ResolveAlias);
         }
         else
         {
             services.TryAddKeyedScoped<IConsumer<TMessage>>(
-                consumerGroupId, (sp, _) => sp.GetRequiredKeyedService<IConsumer<TMessage>>(key));
+                consumerGroupId, ResolveAlias);
+        }
+
+        IConsumer<TMessage> ResolveAlias(IServiceProvider sp, object? _)
+        {
+            var consumer = sp.GetRequiredKeyedService<IConsumer<TMessage>>(key);
+            return consumer is IDisposable or IAsyncDisposable ? new ConsumerAlias<TMessage>(consumer) : consumer;
         }
     }
 }

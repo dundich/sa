@@ -40,7 +40,8 @@ public class DeliveryCancellationRetryTests(DeliveryCancellationRetryTests.Fixtu
 
     public class Fixture : OutboxPostgreSqlFixture<IDeliveryProcessor>
     {
-        public OutboxConsumerSettings ConsumerSettings { get; private set; } = default!;
+        public OutboxConsumerSettings ConsumerSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("cancel_retry")!;
 
         public Fixture() : base()
         {
@@ -56,7 +57,6 @@ public class DeliveryCancellationRetryTests(DeliveryCancellationRetryTests.Fixtu
                             .WithLockRenewal(TimeSpan.FromMilliseconds(10))
                             .WithNoBatchingWindow();
 
-                        ConsumerSettings = settings.Build();
                     })));
         }
 

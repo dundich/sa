@@ -55,7 +55,6 @@ public class DeliveryWithAutoTenantDetectionTests(DeliveryWithAutoTenantDetectio
                                 .WithLockRenewal(TimeSpan.FromMilliseconds(10))
                                 ;
 
-                            OutboxSettings = s.Build();
                         })
                     )
                 )
@@ -71,7 +70,8 @@ public class DeliveryWithAutoTenantDetectionTests(DeliveryWithAutoTenantDetectio
                     sp.GetRequiredKeyedService<ISelectTenantCommand>(Sa.Outbox.OutboxScope.DefaultKey)));
         }
 
-        public OutboxConsumerSettings OutboxSettings { get; set; } = default!;
+        public OutboxConsumerSettings OutboxSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test_auto_detect")!;
 
         public IOutboxMessagePublisher Publisher => ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
     }

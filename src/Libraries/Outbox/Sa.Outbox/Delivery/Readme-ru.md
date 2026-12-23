@@ -278,7 +278,7 @@ services.AddSaOutbox(builder => builder
 | Настройка | По умолчанию | Билдер | Примечания |
 |---|---|---|---|
 | `ConsumerGroupId` | — | `WithConsumerGroupId` | Обязателен; также служит ключом DI для потребителя |
-| `AsSingleton` | `true` | `AsSingleton` | `true` — один экземпляр на весь кластер, кешируется по id группы; `false` — новый DI-scope на батч |
+| `AsSingleton` | `true` | `AddDelivery` / `AddDeliveryScoped` | Один экземпляр на ключ в DI-контейнере или отдельная область DI на батч |
 | `Interval` | 1 мин | `WithInterval` | Периодичность задачи |
 | `InitialDelay` | 10 с | `WithInitialDelay` / `StartImmediately` | Задержка перед первым запуском после старта |
 | `ConcurrencyLimit` | 1 | `WithConcurrencyLimit` | Параллелизм расписания на уровне группы |
@@ -296,7 +296,9 @@ services.AddSaOutbox(builder => builder
 | `Paused` | `false` | `Paused` / `Resumed` | Проверяется на каждой итерации цикла |
 | `IdleMaxInterval` | ноль (выключено) | `WithIdleBackoff(max)` / `WithFixedInterval` | Верхняя граница backoff-а пустой очереди; при установке должен быть `>= Interval` |
 
-`AddDeliveryJob` заполняет билдер только **идентичностью регистрации** — `ConsumerGroupId`, `ProviderKey` и `AsSingleton` (разница между `AddDelivery` и `AddDeliveryScoped`) — до вызова вашего `configure`. Все остальные значения приходят из слоёв, описанных в [`Sa.Outbox.PostgreSql/Configuration/Readme-ru.md`](../../Sa.Outbox.PostgreSql/Configuration/Readme-ru.md#pgoutboxdeliveryoptions): `OutboxDefaults` → polling-умолчания провайдера (например, `PgPollingSettings`) → секция конфигурации группы → callback. Если ни один из этих слоёв не настроен, реальным значением остаётся таблица выше.
+При первом разрешении `IOutboxConsumerManager` менеджер применяет настройки по умолчанию, затем настройки провайдера и секции группы. После этого `configure` вызывается один раз на группу с корневым `IServiceProvider`. Для чтения результата используйте `GetSettings` после построения контейнера.
+
+Регистрация определяет `ConsumerGroupId`, `ProviderKey` и `AsSingleton`. Попытка изменить их через `Apply` вызывает `InvalidOperationException`. Если для одной группы одного провайдера указать и `AddDelivery`, и `AddDeliveryScoped`, менеджер сообщит об ошибке при первом разрешении. `Unregister` удаляет настройки и сохраняет время жизни, заданное в DI. Для провайдера по умолчанию доступен старый строковый ключ группы. Для потребителей с `Dispose` или `DisposeAsync` он возвращает обёртку, которая передаёт вызовы исходному потребителю. Время жизни экземпляра контролирует регистрация с составным ключом.
 
 ### Инварианты блокировки
 

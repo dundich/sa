@@ -76,7 +76,7 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
                     .WithDeliveries(builder => builder
                         .AddDeliveryScoped<TestMessageConsumer, TestMessage>("test2", (_, s) =>
                         {
-                            OutboxSettings = s.WithNoBatchingWindow().Build();
+                            s.WithNoBatchingWindow();
                         })
                 )
             );
@@ -84,7 +84,8 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
 
         public RecordingPgPoisonHandler Handler { get; } = new();
 
-        public OutboxConsumerSettings OutboxSettings = default!;
+        public OutboxConsumerSettings OutboxSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test2")!;
 
         public IOutboxMessagePublisher Publisher => ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
     }

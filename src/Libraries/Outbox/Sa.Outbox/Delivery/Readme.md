@@ -274,7 +274,7 @@ services.AddSaOutbox(builder => builder
 | Setting | Default | Builder | Notes |
 |---|---|---|---|
 | `ConsumerGroupId` | — | `WithConsumerGroupId` | Required; also the DI key for the consumer |
-| `AsSingleton` | `true` | `AsSingleton` | `true` = one consumer instance for the whole cluster, cached by group id; `false` = a new DI scope per batch |
+| `AsSingleton` | `true` | `AddDelivery` / `AddDeliveryScoped` | One instance per key in the DI container or a fresh scope per batch |
 | `Interval` | 1 min | `WithInterval` | Job periodicity |
 | `InitialDelay` | 10 s | `WithInitialDelay` / `StartImmediately` | Delay before the first run after startup |
 | `ConcurrencyLimit` | 1 | `WithConcurrencyLimit` | Group-level schedule concurrency |
@@ -292,13 +292,9 @@ services.AddSaOutbox(builder => builder
 | `Paused` | `false` | `Paused` / `Resumed` | Checked on every loop iteration |
 | `IdleMaxInterval` | zero (disabled) | `WithIdleBackoff(max)` / `WithFixedInterval` | Upper bound of the empty-queue poll back-off; must be `>= Interval` when set |
 
-`AddDeliveryJob` seeds the builder with the **registration identity** only — `ConsumerGroupId`,
-`ProviderKey` and `AsSingleton` (the difference between `AddDelivery` and `AddDeliveryScoped`) —
-before invoking your `configure` callback. Every other value comes from the layers described in
-[`Sa.Outbox.PostgreSql/Configuration/Readme.md`](../../Sa.Outbox.PostgreSql/Configuration/Readme.md#pgoutboxdeliveryoptions):
-`OutboxDefaults` → the provider's polling defaults (e.g. `PgPollingSettings`) → the group's
-configuration section → the callback. With no such layer configured, the table above is the real
-effective value.
+On first resolution of `IOutboxConsumerManager`, the manager applies defaults, provider settings and the group section in that order. It then invokes `configure` once per group with the root `IServiceProvider`. Read the result through `GetSettings` after building the container.
+
+Registration fixes `ConsumerGroupId`, `ProviderKey` and `AsSingleton`. Changing them via `Apply` throws `InvalidOperationException`. Mixing `AddDelivery` and `AddDeliveryScoped` for one provider and group fails when resolving the manager. `Unregister` removes the settings but leaves the DI lifetime intact. The default provider also supports the legacy string group key. For disposable consumers that key returns a forwarding wrapper. Only the composite registration owns the underlying instance.
 
 ### Lock invariants
 

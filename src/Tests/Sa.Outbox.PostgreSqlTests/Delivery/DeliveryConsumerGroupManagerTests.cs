@@ -98,63 +98,33 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
 
     public class Fixture : OutboxPostgreSqlFixture<IDeliveryProcessor>
     {
-        /// <summary>Минимальный валидный TTL блокировки: задача освобождается почти сразу.</summary>
-        public static readonly TimeSpan TestLockDuration = OutboxConsumerSettingsBuilder.NoLockDuration;
+        private static readonly TimeSpan TestLockRenewal = TimeSpan.FromMilliseconds(10);
+        private OutboxConsumerSettings? _initialSettings;
 
-        /// <summary>Период продления блокировки — строго меньше <see cref="TestLockDuration"/>.</summary>
-        public static readonly TimeSpan TestLockRenewal = TimeSpan.FromMilliseconds(10);
-
-        public OutboxConsumerSettings SettingsForTestGroup = default!;
-        /// <summary>Реальное имя группы для CountingMessageConsumer.</summary>
-        public string CountingGroupId => SettingsForTestGroup.ConsumerGroupId;
-        /// <summary>Реальное имя группы для BlockingMessageConsumer.</summary>
-        public static string BlockingGroupId => "mgr_blocking";
-        public IOutboxConsumerManager ConsumerManager => GetInitializedManager();
-
-        private IOutboxConsumerManager? _cachedManager;
-
-        private IOutboxConsumerManager GetInitializedManager()
+        // Some tests unregister and restore the group. Keep its original validated snapshot.
+        public OutboxConsumerSettings SettingsForTestGroup
         {
-            if (_cachedManager is not null) return _cachedManager;
-
-            var manager = ServiceProvider.GetRequiredService<IOutboxConsumerManager>();
-
-            // Отладка: проверяем значения
-            var groupId = CountingGroupId;
-            var blockingId = BlockingGroupId;
-
-            // Авто-регистрация групп при первом доступе (имитирует поведение DeliveryJob)
-            if (!manager.IsRegistered(groupId))
-                manager.TryRegister(groupId, SettingsForTestGroup);
-
-            if (!manager.IsRegistered(blockingId))
+            get
             {
-                var blockingSettings = new OutboxConsumerSettings
-                {
-                    ConsumerGroupId = BlockingGroupId,
-                    AsSingleton = false,
-                    Interval = TimeSpan.FromMilliseconds(200),
-                    InitialDelay = TimeSpan.Zero,
-                    ConcurrencyLimit = 1,
-                    MaxConcurrency = 1,
-                    MaxBatchSize = 1,
-                    MaxProcessingIterations = -1,
-                    IterationDelay = TimeSpan.Zero,
-                    LockDuration = TestLockDuration,
-                    LockRenewal = TestLockRenewal,
-                    LookbackInterval = TimeSpan.FromDays(7),
-                    MaxDeliveryAttempts = 3,
-                    BatchingWindow = TimeSpan.Zero,
-                    PerTenantTimeout = TimeSpan.Zero,
-                    PerTenantMaxDegreeOfParallelism = 1,
-                    Paused = false,
-                    Version = 0
-                };
-                manager.TryRegister(BlockingGroupId, blockingSettings);
+                _ = ConsumerManager;
+                return _initialSettings!;
             }
-
-            return _cachedManager = manager;
         }
+
+        public string CountingGroupId => SettingsForTestGroup.ConsumerGroupId;
+        public static string BlockingGroupId => "mgr_blocking";
+
+        public IOutboxConsumerManager ConsumerManager
+        {
+            get
+            {
+                var manager = ServiceProvider.GetRequiredService<IOutboxConsumerManager>();
+                _initialSettings ??= manager.GetSettings("counting")
+                    ?? throw new InvalidOperationException("The counting group was not registered.");
+                return manager;
+            }
+        }
+
         public IOutboxMessagePublisher Publisher => ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
 
         public Fixture() : base()
@@ -170,8 +140,6 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
                              .WithNoLockDuration()
                              .WithLockRenewal(TestLockRenewal)
                              .WithNoBatchingWindow();
-
-                            SettingsForTestGroup = b.Build();
                         })
                         .AddDeliveryScoped<BlockingMessageConsumer, TestMessage>("mgr_blocking", (_, b) =>
                         {

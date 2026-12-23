@@ -40,7 +40,8 @@ public sealed class OutboxIdleBackoffTests(OutboxIdleBackoffTests.Fixture fixtur
         internal const int TenantId = 7;
 
         /// <summary>The settings as built by <c>AddDeliveryJob</c> (the validated group id included).</summary>
-        internal OutboxConsumerSettings ConsumerSettings { get; private set; } = default!;
+        internal OutboxConsumerSettings ConsumerSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(GroupName)!;
 
         public Fixture() : base()
         {
@@ -57,7 +58,6 @@ public sealed class OutboxIdleBackoffTests(OutboxIdleBackoffTests.Fixture fixtur
                          .WithIdleBackoff(MaxInterval)
                          .WithNoBatchingWindow();
 
-                        ConsumerSettings = b.Build();
                     })
                 )
             );

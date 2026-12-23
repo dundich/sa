@@ -48,7 +48,6 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
     /// </remarks>
     public class Fixture : PgDataSourceFixture<IDeliveryProcessor>
     {
-        private OutboxConsumerSettings? _settings;
 
         public Fixture() : base()
         {
@@ -60,19 +59,18 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
                     .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>("status", m => m.PayloadId))
                     .WithDeliveries(deliveries => deliveries
                         .AddDeliveryScoped<ProbeConsumer, TestMessage>(Group, (_, settings) =>
-                            _settings = settings
+                            settings
                                 .WithNoBatchingWindow()
                                 .WithSingleIteration()
-                                .WithMaxBatchSize(32)
-                                .Build())))
+                                .WithMaxBatchSize(32))))
                 .AddSaOutboxUsingPostgreSql(configuration => configuration
                     .WithDataSource(b => b.Options(ob => ob.Configure(o => o.ConnectionString = ConnectionString)))
                     .WithMessageSerializer(_ => OutboxMessageSerializer.Instance)
                     .WithOutboxSettings((_, pg) => pg.TableSettings.WithSchema(Schema)));
         }
 
-        public OutboxConsumerSettings ConsumerSettings => _settings
-            ?? throw new InvalidOperationException("The delivery module has not been configured yet.");
+        public OutboxConsumerSettings ConsumerSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(Group)!;
     }
 
     private IPgOutboxMessageTracker Tracker =>

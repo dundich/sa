@@ -18,7 +18,8 @@ public partial interface IDeliveryBuilder
     /// lowercase ASCII letters, digits and underscores; a value such as <c>es-group</c> is rejected
     /// rather than silently collapsed into <c>es_group</c>.
     /// </param>
-    /// <param name="configure">An optional action to configure the delivery settings via builder.</param>
+    /// <param name="configure">Runs once per group with the root provider when the manager is first resolved.
+    /// Registration fixes the provider key, group id and consumer lifetime.</param>
     /// <param name="jobId">An optional job identifier to bind this delivery to a specific scheduled job.</param>
     /// <param name="configurationKey">
     /// An optional configuration section name to bind this group's settings from. When supplied,
@@ -48,7 +49,8 @@ public partial interface IDeliveryBuilder
     /// </remarks>
     /// <typeparam name="TConsumer">The type of consumer.</typeparam>
     /// <typeparam name="TMessage">The type of message.</typeparam>
-    /// <param name="configure">An optional action to configure the delivery settings via builder.</param>
+    /// <param name="configure">Runs once per group with the root provider when the manager is first resolved.
+    /// Registration fixes the provider key, group id and consumer lifetime.</param>
     /// <param name="jobId">An optional job identifier to bind this delivery to a specific scheduled job.</param>
     /// <param name="configurationKey">
     /// An optional configuration section name to bind this group's settings from. When absent, the
@@ -75,7 +77,8 @@ public partial interface IDeliveryBuilder
     /// lowercase ASCII letters, digits and underscores; a value such as <c>es-group</c> is rejected
     /// rather than silently collapsed into <c>es_group</c>.
     /// </param>
-    /// <param name="configure">An optional action to configure the delivery settings via builder.</param>
+    /// <param name="configure">Runs once per group with the root provider when the manager is first resolved.
+    /// Registration fixes the provider key, group id and consumer lifetime.</param>
     /// <param name="jobId">An optional job identifier to bind this delivery to a specific scheduled job.</param>
     /// <param name="configurationKey">
     /// An optional configuration section name to bind this group's settings from. When supplied,
@@ -105,7 +108,8 @@ public partial interface IDeliveryBuilder
     /// </remarks>
     /// <typeparam name="TConsumer">The type of consumer.</typeparam>
     /// <typeparam name="TMessage">The type of message.</typeparam>
-    /// <param name="configure">An optional action to configure the delivery settings via builder.</param>
+    /// <param name="configure">Runs once per group with the root provider when the manager is first resolved.
+    /// Registration fixes the provider key, group id and consumer lifetime.</param>
     /// <param name="jobId">An optional job identifier to bind this delivery to a specific scheduled job.</param>
     /// <param name="configurationKey">
     /// An optional configuration section name to bind this group's settings from. When absent, the

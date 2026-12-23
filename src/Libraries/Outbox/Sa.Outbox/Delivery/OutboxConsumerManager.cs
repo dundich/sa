@@ -14,6 +14,8 @@ namespace Sa.Outbox.Delivery;
 internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxConsumerGroupCatalog
 {
     private readonly Dictionary<OutboxGroupKey, OutboxConsumerSettings> _settings = [];
+    // Runtime Unregister removes the snapshot, but the DI container still owns the consumer.
+    private readonly Dictionary<OutboxGroupKey, bool> _registeredLifetimes = [];
     private readonly Lock _lock = new();
     private readonly OutboxConsumerSettingsNotifier _notifier;
 
@@ -27,23 +29,8 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
     }
 
     /// <summary>
-    /// DI entry point: pre-populates the manager with the per-group registration descriptors
-    /// contributed by <c>AddDeliveryJob</c>.
-    /// <para>
-    /// For each group the stage-1 snapshot (built at registration time from
-    /// <see cref="OutboxDefaults"/> and the user <c>configure</c> callback, without the
-    /// configuration section) is registered first — so the group is known the moment the manager
-    /// is resolved, even before the scheduler starts. The full chain is then built with a live
-    /// provider (configuration section included, when a key was given) and, when it differs from
-    /// the stage-1 snapshot, swapped in via <see cref="Apply(OutboxGroupKey, Func{OutboxConsumerSettings, OutboxConsumerSettings})"/> —
-    /// which also runs the final <see cref="OutboxConsumerSettings.ThrowIfInvalid()"/> validation
-    /// over the fully-composed settings.
-    /// </para>
-    /// <para>
-    /// A group that is already known (the same provider + group id registered twice) is left as-is
-    /// — the first registration wins, exactly as <see cref="TryRegister(OutboxGroupKey, OutboxConsumerSettings)"/>
-    /// guarantees elsewhere. The same group id under a different provider is a separate group.
-    /// </para>
+    /// Compose settings once with the live provider. The first registration for each
+    /// provider and group wins, even before a scheduler is started.
     /// </summary>
     internal OutboxConsumerManager(
         IEnumerable<DeliveryGroupSettingsRegistration> registrations,
@@ -54,12 +41,10 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
         {
             var key = new OutboxGroupKey(registration.ProviderKey, registration.ConsumerGroupId);
 
-            if (!TryRegister(key, registration.RegistrationTimeSettings))
-                continue;
-
-            OutboxConsumerSettings full = registration.BuildFull(sp);
-            if (full != registration.RegistrationTimeSettings)
-                Apply(key, _ => full);
+            if (_registeredLifetimes.TryAdd(key, registration.AsSingleton))
+                TryRegister(key, registration.BuildSettings(sp));
+            else
+                ValidateLifetime(key, registration.AsSingleton);
         }
     }
 
@@ -78,18 +63,27 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
         ArgumentNullException.ThrowIfNull(settings);
 
         settings.ThrowIfInvalid();
+        if (settings.ProviderKey != key.ProviderKey || settings.ConsumerGroupId != key.GroupId)
+            settings = settings with { ProviderKey = key.ProviderKey, ConsumerGroupId = key.GroupId };
 
         lock (_lock)
         {
             if (_settings.ContainsKey(key))
                 return false;
 
+            ValidateLifetime(key, settings.AsSingleton);
             _settings[key] = settings;
         }
 
         // Notify subscribers OUTSIDE the lock to avoid deadlocks
         _notifier.Notify(key, settings);
         return true;
+    }
+
+    private void ValidateLifetime(OutboxGroupKey key, bool asSingleton)
+    {
+        if (_registeredLifetimes.TryGetValue(key, out bool registered) && registered != asSingleton)
+            throw new InvalidOperationException($"Conflicting DI lifetimes for consumer group '{key}'. Use either AddDelivery or AddDeliveryScoped for this group.");
     }
 
     /// <summary>
@@ -142,6 +136,12 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
 
             OutboxConsumerSettings newSettings = transform(existing);
             newSettings.ThrowIfInvalid();
+            if (newSettings.ProviderKey != key.ProviderKey || newSettings.ConsumerGroupId != key.GroupId
+                || newSettings.AsSingleton != existing.AsSingleton)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot change the provider, group id or DI lifetime of registered consumer group '{key}'.");
+            }
 
             lock (_lock)
             {

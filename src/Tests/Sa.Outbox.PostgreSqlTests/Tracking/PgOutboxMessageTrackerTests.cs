@@ -116,7 +116,6 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
     /// </remarks>
     public class Fixture : PgDataSourceFixture<IDeliveryProcessor>
     {
-        private readonly Dictionary<string, OutboxConsumerSettings> _settings = new(StringComparer.Ordinal);
 
         public Fixture() : base()
         {
@@ -133,15 +132,12 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
                     {
                         foreach (string group in Groups.All)
                         {
-                            string captured = group;
-
-                            deliveries.AddDeliveryScoped<TrackingConsumer, TestMessage>(captured, (_, settings) =>
-                                _settings[captured] = settings
+                            deliveries.AddDeliveryScoped<TrackingConsumer, TestMessage>(group, (_, settings) =>
+                                settings
                                     .WithNoBatchingWindow()
                                     .WithSingleIteration()
                                     .WithMaxBatchSize(32)
-                                    .WithMaxDeliveryAttempts(100)
-                                    .Build());
+                                    .WithMaxDeliveryAttempts(100));
                         }
                     }))
                 .AddSaOutboxUsingPostgreSql(configuration => configuration
@@ -150,7 +146,8 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
                     .WithOutboxSettings((_, pg) => pg.TableSettings.WithSchema(Schema)));
         }
 
-        public OutboxConsumerSettings SettingsFor(string groupId) => _settings[groupId];
+        public OutboxConsumerSettings SettingsFor(string groupId)
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(groupId)!;
     }
 
     private IPgOutboxMessageTracker Tracker =>

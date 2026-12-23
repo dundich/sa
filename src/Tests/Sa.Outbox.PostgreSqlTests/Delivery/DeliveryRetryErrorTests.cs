@@ -44,7 +44,6 @@ public class DeliveryRetryErrorTests(DeliveryRetryErrorTests.Fixture fixture)
                                 .WithLockRenewal(TimeSpan.FromMilliseconds(10))
                                 .WithMaxDeliveryAttempts(MaxDeliveryAttempts);
 
-                            OutboxSettings = s.Build();
                         })
                     )
                 );
@@ -54,7 +53,8 @@ public class DeliveryRetryErrorTests(DeliveryRetryErrorTests.Fixture fixture)
 
         public const int MaxDeliveryAttempts = 2;
 
-        public OutboxConsumerSettings OutboxSettings { get; private set; } = default!;
+        public OutboxConsumerSettings OutboxSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test4")!;
     }
 
 

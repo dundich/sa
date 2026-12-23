@@ -22,7 +22,8 @@ public sealed class DeliveryLongProcessorTests(DeliveryLongProcessorTests.Fixtur
 
     public class Fixture : OutboxPostgreSqlFixture<IDeliveryProcessor>
     {
-        public OutboxConsumerSettings OutboxSettings = default!;
+        public OutboxConsumerSettings OutboxSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test1")!;
 
         public Fixture() : base()
         {
@@ -33,12 +34,11 @@ public sealed class DeliveryLongProcessorTests(DeliveryLongProcessorTests.Fixtur
                     .WithDeliveries(b => b
                         .AddDeliveryScoped<TestMessageConsumer, TestMessage>("test1", (_, b) =>
                         {
-                            OutboxSettings = b
+                            b
                                 .WithConsumerGroupId("test1")
                                 .WithLockDuration(TimeSpan.FromMilliseconds(300))
                                 .WithLockRenewal(TimeSpan.FromMilliseconds(100))
-                                .WithNoBatchingWindow()
-                                .Build();
+                                .WithNoBatchingWindow();
                         })
                     )
             )

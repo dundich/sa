@@ -506,7 +506,7 @@ Two `OutboxConsumerSettings` members are **not** bindable, and on purpose:
 2. `PgOutboxDeliveryOptions.FromConfiguration(configuration, configurationKey)` — returns `null` when the key is empty or the section is absent; otherwise binds the section via the source-generated `IConfigurationSection.Bind` (AOT-safe, the same choice as the partitional PostgreSql settings).
 3. `PgOutboxDeliveryOptions.ApplyTo(builder)` — applies every non-null property to the settings builder, leaving nulls untouched; `IdleMaxInterval == 0` maps to `WithFixedInterval()`, a positive value to `WithIdleBackoff(...)`.
 
-The provider is consulted only in the **stage-2 (startup)** settings build — the stage-1 registration-time snapshot is pre-registered first (it cannot see the section, since `IConfiguration` needs a live provider).
+On first resolution of `IOutboxConsumerManager`, the manager applies provider and group settings, then calls `configure` once with the root `IServiceProvider`.
 
 ### Example
 

@@ -31,13 +31,13 @@ public class DeliveryBatchingWindowTests(DeliveryBatchingWindowTests.Fixture fix
                         .AddDeliveryScoped<TestMessageConsumer, TestMessage>("test3", (_, s) =>
                         {
                             s.WithBatchingWindow(TimeSpan.FromMinutes(3));
-                            OutboxSettings = s.Build();
                         })
                 )
             );
         }
 
-        public OutboxConsumerSettings OutboxSettings { get; set; } = default!;
+        public OutboxConsumerSettings OutboxSettings
+            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test3")!;
 
         public IOutboxMessagePublisher Publisher => ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
     }
@@ -71,9 +71,9 @@ public class DeliveryBatchingWindowTests(DeliveryBatchingWindowTests.Fixture fix
         Assert.Equal(0, result);
 
 
-        fixture.OutboxSettings = fixture.OutboxSettings with { BatchingWindow = TimeSpan.Zero };
+        var immediate = fixture.OutboxSettings with { BatchingWindow = TimeSpan.Zero };
 
-        result = await Sub.ProcessMessages<TestMessage>(fixture.OutboxSettings, CancellationToken.None);
+        result = await Sub.ProcessMessages<TestMessage>(immediate, CancellationToken.None);
         Assert.True(result > 0);
     }
 }
