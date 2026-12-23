@@ -21,6 +21,7 @@ internal sealed class Scheduler(
     /// </summary>
     public async Task<int> StartAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var results = await Task.WhenAll(
             Jobs
                 .Select(c => c.StartAsync(cancellationToken)));
@@ -29,6 +30,7 @@ internal sealed class Scheduler(
 
     public async Task<int> RestartAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         // Restart only what is running (a stopped job — error-aborted, run-once
         // consumed — is not brought back), and count the jobs that actually started
         // again rather than the ones that were merely stopped.

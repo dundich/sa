@@ -18,6 +18,12 @@ internal interface IJobController
 
     void Shutdown();
 
+    ValueTask ShutdownAsync()
+    {
+        Shutdown();
+        return ValueTask.CompletedTask;
+    }
+
     bool IsPaused { get; }
 
     /// <summary>

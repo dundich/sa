@@ -2,94 +2,78 @@ namespace Sa.Schedule.Engine;
 
 internal sealed partial class JobScheduler
 {
+    // CancelAsync marks the source cancelled before returning but dispatches callbacks
+    // outside the scheduler lock. Concurrent stop/dispose must await the same callbacks.
+    private Task? _cancellation;
+
     public async Task StopAsync()
     {
-        CancellationTokenSource stoppingTokenSource;
-        bool? started;
-
+        Task cancellation;
         lock (_lock)
         {
             if (_disposed) return;
-
-            started = _started;
-
-            if (started is null)
+            if (_started is null)
             {
-                // A Start() is in flight — the job has not settled yet, but the
-                // stop request must not be lost: Start()'s completion sees the
-                // flag and cancels itself.
                 _stopRequested = true;
                 return;
             }
+            if (_started != true) return;
 
-            if (!started.Value) return;
-
-            // Cancelled under the lock on purpose: this closes the race with Dispose(),
-            // which disposes the same source outside the lock — Cancel() on a disposed
-            // source throws ObjectDisposedException. System.Threading.Lock is reentrant,
-            // so a callback cannot deadlock on this lock from the same thread.
-            stoppingTokenSource = _stoppingTokenSource;
-            stoppingTokenSource.Cancel();
             _started = false;
+            _stopping = true;
+            cancellation = _cancellation ??= _stoppingTokenSource.CancelAsync();
         }
-
-        using var timeoutCts = new CancellationTokenSource(_shutdownTimeout);
 
         try
         {
-            await _queue.WaitForIdleAsync(cancellationToken: timeoutCts.Token);
+            await DrainAsync(cancellation).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (ObjectDisposedException) when (_disposed)
         {
-            // Timeout or cancellation — jobs didn't finish within the shutdown timeout
+            // Concurrent disposal owns the remaining teardown.
+        }
+        finally
+        {
+            lock (_lock) _stopping = false;
+        }
+    }
+
+    private async Task DrainAsync(Task cancellation)
+    {
+        using var deadline = new CancellationTokenSource(_shutdownTimeout);
+        var drain = Task.WhenAll(cancellation, _queue.WaitForIdleAsync(cancellationToken: deadline.Token));
+        try
+        {
+            await drain.WaitAsync(deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            // The caller can stop waiting, but an eventual callback fault must be observed.
+            _ = drain.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
+
+    private Task? BeginDispose()
+    {
+        lock (_lock)
+        {
+            if (_disposed) return null;
+            _disposed = true;
+            return _cancellation ??= _stoppingTokenSource.CancelAsync();
         }
     }
 
     public void Dispose()
     {
-        CancellationTokenSource ctsStopping;
-
-        lock (_lock)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            ctsStopping = _stoppingTokenSource;
-        }
-
+        if (BeginDispose() is not { } cancellation) return;
         List<Exception>? exceptions = null;
-
         try
         {
-            ctsStopping.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // ignore
-        }
-        catch (Exception ex)
-        {
-            (exceptions ??= []).Add(ex);
-        }
-
-        // Give in-flight iterations a bounded chance to observe the cancellation
-        // and unwind on their own — their runners shut the controllers down as
-        // they exit. Only the leftovers get their DI scope force-disposed by
-        // ShutdownControllers below, so a cooperative iteration is never
-        // used-after-dispose.
-        using var timeoutCts = new CancellationTokenSource(_shutdownTimeout);
-
-        try
-        {
-            // Stop() is synchronous and the wait is bounded by timeoutCts, so this block cannot
-            // outlive the shutdown timeout.
-#pragma warning disable S4462 // synchronous Stop() with a bounded wait
-            _queue.WaitForIdleAsync(cancellationToken: timeoutCts.Token)
-                .GetAwaiter().GetResult();
+#pragma warning disable S4462 // synchronous Dispose waits only until the configured deadline
+            DrainAsync(cancellation).GetAwaiter().GetResult();
 #pragma warning restore S4462
-        }
-        catch (OperationCanceledException)
-        {
-            // Timeout — this iteration ignores cancellation; force-dispose below
         }
         catch (Exception ex)
         {
@@ -97,7 +81,6 @@ internal sealed partial class JobScheduler
         }
 
         ShutdownControllers(ref exceptions);
-
         try
         {
             _queue.Dispose();
@@ -107,61 +90,17 @@ internal sealed partial class JobScheduler
             (exceptions ??= []).Add(ex);
         }
 
-        try
-        {
-            ctsStopping.Dispose();
-        }
-        catch (Exception ex)
-        {
-            (exceptions ??= []).Add(ex);
-        }
-
+        ReleaseSource(cancellation);
         ThrowIfAny(exceptions);
     }
 
     public async ValueTask DisposeAsync()
     {
-        CancellationTokenSource ctsStopping;
-
-        lock (_lock)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            ctsStopping = _stoppingTokenSource;
-        }
-
+        if (BeginDispose() is not { } cancellation) return;
         List<Exception>? exceptions = null;
-
-        // Cancelling wakes slots parked on the pause gate and interrupts
-        // running iterations; without it the controllers would never be
-        // released (and their DI scopes would leak).
         try
         {
-            await ctsStopping.CancelAsync();
-        }
-        catch (ObjectDisposedException)
-        {
-            // ignore
-        }
-        catch (Exception ex)
-        {
-            (exceptions ??= []).Add(ex);
-        }
-
-        // Drain before tearing the scopes down: after the cancellation lands the
-        // runners unwind on their own and each disposes its controller (and DI
-        // scope) in its finally. Waiting here (bounded by the shutdown timeout)
-        // means a cooperative iteration finishes inside a live scope instead of
-        // having it disposed from underneath it by ShutdownControllers.
-        using var timeoutCts = new CancellationTokenSource(_shutdownTimeout);
-
-        try
-        {
-            await _queue.WaitForIdleAsync(cancellationToken: timeoutCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            // Timeout — this iteration ignores cancellation; force-dispose below
+            await DrainAsync(cancellation).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -169,30 +108,37 @@ internal sealed partial class JobScheduler
         }
 
         ShutdownControllers(ref exceptions);
-
         try
         {
-            await _queue.DisposeAsync();
+            await _queue.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             (exceptions ??= []).Add(ex);
         }
 
-        try
-        {
-            ctsStopping.Dispose();
-        }
-        catch (Exception ex)
-        {
-            (exceptions ??= []).Add(ex);
-        }
-
+        ReleaseSource(cancellation);
         ThrowIfAny(exceptions);
+    }
+
+    private void ReleaseSource(Task cancellation)
+    {
+        if (cancellation.IsCompleted)
+        {
+            _stoppingTokenSource.Dispose();
+            return;
+        }
+
+        // A callback outlived the deadline. Dispose the linked source only after it exits.
+        _ = cancellation.ContinueWith(static (_, state) => ((CancellationTokenSource)state!).Dispose(),
+            _stoppingTokenSource, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     private void ShutdownControllers(ref List<Exception>? exceptions)
     {
+        // A timeout cannot transfer ownership of a live scope. The runner releases it
+        // in finally. Slots that never ran have not opened a scope.
+        if (!_queue.IsIdle()) return;
         IReadOnlyList<IJobController> controllers;
 
         lock (_lock)

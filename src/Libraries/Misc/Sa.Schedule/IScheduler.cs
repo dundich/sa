@@ -18,14 +18,16 @@ public interface IScheduler
     /// <summary>
     /// Starts the scheduler.
     /// </summary>
-    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="cancellationToken">Controls startup and the lifetime of the jobs started by this call.</param>
+    /// <exception cref="OperationCanceledException">The caller cancelled the operation.</exception>
     /// <returns>The number of jobs started.</returns>
     Task<int> StartAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// Restarts the jobs that are currently running.
     /// </summary>
-    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="cancellationToken">Controls startup and the lifetime of the jobs started by this call.</param>
+    /// <exception cref="OperationCanceledException">The caller cancelled the operation.</exception>
     /// <returns>
     /// The number of jobs that were actually stopped and started again. Stopped jobs —
     /// including ones stopped by an error action or a consumed RunOnce — are not restarted.

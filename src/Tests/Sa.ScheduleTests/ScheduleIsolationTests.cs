@@ -84,6 +84,127 @@ public sealed class ScheduleIsolationTests
         Assert.Empty(services);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AsyncOnlyDependenciesAreReleasedEvenWhenConstructionFails(bool fail)
+    {
+        var services = new ServiceCollection();
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.AddScoped(_ => new Resource(disposed, fail));
+        services.AddSaSchedule(b => b.AddJob<ScopedJob>().RunOnce().StartImmediate());
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        await provider.GetRequiredService<IScheduler>().StartAsync(TestToken);
+        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+    }
+
+    [Fact]
+    public async Task CancelledRestartDoesNotStopRunningJobs()
+    {
+        var services = new ServiceCollection();
+        services.AddSaSchedule(b => b.AddJob<OtherJob>().WithConcurrencyLimit(0));
+        await using var provider = services.BuildServiceProvider();
+        var scheduler = provider.GetRequiredService<IScheduler>();
+        Assert.Equal(1, await scheduler.StartAsync(TestToken));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.RestartAsync(cts.Token));
+        Assert.Equal(cts.Token, error.CancellationToken);
+        Assert.True(Assert.Single(scheduler.Jobs).IsStarted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DisposalTimeoutLeavesScopeOwnedByRunningJob(bool asyncDispose)
+    {
+        var services = new ServiceCollection();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.AddScoped(_ => new Resource(disposed, false));
+        services.AddSaSchedule(b => b.AddJob(async (context, _) =>
+        {
+            context.ServiceProvider.GetRequiredService<Resource>();
+            entered.SetResult();
+            await release.Task;
+        }).RunOnce().StartImmediate().WithShutdownTimeout(TimeSpan.FromMilliseconds(100)));
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        var scheduler = provider.GetRequiredService<IScheduler>();
+        var job = Assert.Single(scheduler.Jobs);
+        await job.StartAsync(TestToken);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        try
+        {
+            if (asyncDispose) await job.DisposeAsync();
+            else job.Dispose();
+            Assert.False(disposed.Task.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+    }
+
+    [Fact]
+    public async Task PausingDuringTimingPreventsThePendingIteration()
+    {
+        var services = new ServiceCollection();
+        IJobScheduler? job = null;
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.AddSaSchedule(b => b.AddJob((_, _) =>
+        {
+            executed.TrySetResult();
+            return Task.CompletedTask;
+        }).RunOnce().WithTiming(new PauseTiming(() =>
+        {
+            job!.ConcurrencyLimit = 0;
+            paused.TrySetResult();
+        })));
+        await using var provider = services.BuildServiceProvider();
+        job = Assert.Single(provider.GetRequiredService<IScheduler>().Jobs);
+        await job.StartAsync(TestToken);
+        await paused.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        await Task.Delay(50, TestToken);
+        Assert.False(executed.Task.IsCompleted);
+        job.ConcurrencyLimit = 1;
+        await executed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+    }
+
+    private sealed class PauseTiming(Action pause) : IJobTiming
+    {
+        public string TimingName => "pause";
+
+        public DateTimeOffset? GetNextOccurrence(DateTimeOffset dateTime)
+        {
+            pause();
+            return dateTime;
+        }
+    }
+
+    private sealed class Resource(TaskCompletionSource disposed, bool fail) : IAsyncDisposable
+    {
+        public bool Fail => fail;
+
+        public async ValueTask DisposeAsync()
+        {
+            await Task.Yield();
+            disposed.SetResult();
+        }
+    }
+
+    private sealed class ScopedJob : IJob
+    {
+        public ScopedJob(Resource resource)
+        {
+            if (resource.Fail) throw new InvalidOperationException("Construction failed.");
+        }
+
+        public Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
     private sealed class OtherJob : IJob
     {
         public Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken) => Task.CompletedTask;

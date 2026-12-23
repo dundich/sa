@@ -32,7 +32,7 @@ internal sealed class JobRunner() : IJobRunner
         {
             // Always shut down the controller (and its DI scope) — also on
             // wait/start failure, otherwise the scope would leak.
-            controller.Shutdown();
+            await controller.ShutdownAsync().ConfigureAwait(false);
         }
 
         return result;
@@ -54,7 +54,7 @@ internal sealed class JobRunner() : IJobRunner
                     // aborted it. The caller (the scheduler) treats every one of
                     // these as a job that has finished, in contrast to a cancelled
                     // run below which is a stop the caller already knows about.
-                    return JobRunResult.Finished;
+                    return cancellationToken.IsCancellationRequested ? JobRunResult.Stopped : JobRunResult.Finished;
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -75,6 +75,9 @@ internal sealed class JobRunner() : IJobRunner
                 return JobRunResult.Faulted;
             }
 
+            // The limit may have dropped while the slot waited for its next occurrence.
+            if (controller.IsPaused) await controller.WaitIfPausedAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             await ExecuteIterationAsync(controller, cancellationToken);
         }
 
@@ -90,7 +93,7 @@ internal sealed class JobRunner() : IJobRunner
             await controller.ExecuteAsync(cancellationToken);
             controller.ExecutionCompleted();
         }
-        catch (OperationCanceledException ex) when (ex.CancellationToken == cancellationToken)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Expected cancellation - silently exit
         }

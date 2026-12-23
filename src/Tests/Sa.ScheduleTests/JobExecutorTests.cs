@@ -13,14 +13,14 @@ namespace Sa.ScheduleTests;
 public sealed class JobExecutorTests
 {
     [Fact]
-    public void Constructor_ResolvesKeyedJob_FromScope()
+    public async Task CreateAsync_ResolvesKeyedJob_FromScope()
     {
         var jobId = Guid.NewGuid();
         var factory = TrackingScopeFactory.Create(services =>
             services.AddKeyedScoped<RecordingJob>(jobId));
 
         var settings = JobSettings.Create<RecordingJob>(jobId);
-        var executor = new JobExecutor(settings, new InterceptorSettings([]), factory);
+        var executor = await JobExecutor.CreateAsync(settings, new InterceptorSettings([]), factory);
 
         // The executor exposes the scope's service provider.
         Assert.NotNull(executor.ServiceProvider);
@@ -38,7 +38,7 @@ public sealed class JobExecutorTests
             services.AddKeyedScoped<RecordingJob>(jobId));
 
         var settings = JobSettings.Create<RecordingJob>(jobId);
-        var executor = new JobExecutor(settings, new InterceptorSettings([]), factory);
+        var executor = await JobExecutor.CreateAsync(settings, new InterceptorSettings([]), factory);
 
         var context = new JobContext(settings);
         await executor.ExecuteAsync(context, TestContext.Current.CancellationToken);
@@ -64,7 +64,7 @@ public sealed class JobExecutorTests
         var interceptorSettings = new InterceptorSettings(
             [new JobInterceptorSettings(typeof(RecordingInterceptor), null)]);
 
-        var executor = new JobExecutor(settings, interceptorSettings, factory);
+        var executor = await JobExecutor.CreateAsync(settings, interceptorSettings, factory);
 
         var context = new JobContext(settings);
         await executor.ExecuteAsync(context, TestContext.Current.CancellationToken);
@@ -99,7 +99,7 @@ public sealed class JobExecutorTests
 
         Recorder.Clear();
 
-        var executor = new JobExecutor(settings, interceptorSettings, factory);
+        var executor = await JobExecutor.CreateAsync(settings, interceptorSettings, factory);
 
         var context = new JobContext(settings);
         await executor.ExecuteAsync(context, TestContext.Current.CancellationToken);
@@ -130,15 +130,15 @@ public sealed class JobExecutorTests
     }
 
     [Fact]
-    public void Constructor_ThrowsWhenKeyedJobMissing()
+    public async Task CreateAsync_ThrowsWhenKeyedJobMissing()
     {
         var factory = TrackingScopeFactory.Create(); // nothing registered
 
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<RecordingJob>(jobId);
 
-        Assert.Throws<InvalidOperationException>(
-            () => new JobExecutor(settings, new InterceptorSettings([]), factory));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await JobExecutor.CreateAsync(settings, new InterceptorSettings([]), factory));
 
         // The failed construction must not leak the DI scope opened for the job.
         Assert.Single(factory.Scopes);
@@ -146,7 +146,7 @@ public sealed class JobExecutorTests
     }
 
     [Fact]
-    public void Constructor_JobConstructorThrows_DisposesTheScope()
+    public async Task CreateAsync_JobConstructorThrows_DisposesTheScope()
     {
         var jobId = Guid.NewGuid();
         var factory = TrackingScopeFactory.Create(services =>
@@ -154,8 +154,8 @@ public sealed class JobExecutorTests
 
         var settings = JobSettings.Create<ExplodingJob>(jobId);
 
-        var ex = Record.Exception(
-            () => new JobExecutor(settings, new InterceptorSettings([]), factory));
+        var ex = await Record.ExceptionAsync(
+            async () => await JobExecutor.CreateAsync(settings, new InterceptorSettings([]), factory));
 
         Assert.NotNull(ex);
         Assert.Single(factory.Scopes);
@@ -163,7 +163,7 @@ public sealed class JobExecutorTests
     }
 
     [Fact]
-    public void Constructor_InterceptorMissing_DisposesTheScope()
+    public async Task CreateAsync_InterceptorMissing_DisposesTheScope()
     {
         var jobId = Guid.NewGuid();
         var factory = TrackingScopeFactory.Create(services =>
@@ -173,8 +173,8 @@ public sealed class JobExecutorTests
         var interceptorSettings = new InterceptorSettings(
             [new JobInterceptorSettings(typeof(RecordingInterceptor), null)]);
 
-        Assert.Throws<InvalidOperationException>(
-            () => new JobExecutor(settings, interceptorSettings, factory));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await JobExecutor.CreateAsync(settings, interceptorSettings, factory));
 
         Assert.Single(factory.Scopes);
         Assert.True(factory.Scopes[0].Disposed);

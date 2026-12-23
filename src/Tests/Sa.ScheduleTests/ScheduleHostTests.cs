@@ -21,8 +21,9 @@ public sealed class ScheduleHostTests
 
         // The scheduler's Stop() never completes; with an already-cancelled host token
         // the shell must return instead of hanging.
-        await host.StopAsync(cts.Token)
-            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.StopAsync(cts.Token)
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Equal(cts.Token, error.CancellationToken);
     }
 
     private sealed class NeverStoppingScheduler : IScheduler

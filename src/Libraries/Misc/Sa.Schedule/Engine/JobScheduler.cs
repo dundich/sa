@@ -13,6 +13,9 @@ internal sealed partial class JobScheduler : IJobScheduler
 
     private CancellationTokenSource _stoppingTokenSource = new();
 
+    // Published only after the previous run drains. A late slot must never abort its successor.
+    private CancellationTokenSource? _slotSource;
+    private bool _stopping;
     private bool? _started = false;
 
     private bool _disposed;
@@ -57,12 +60,12 @@ internal sealed partial class JobScheduler : IJobScheduler
     // change it is applied before a scheduler is created).
     private readonly bool _isRunOnce;
 
-    private IReadOnlyList<IJobController> _jobControllers = [];
+    private List<IJobController> _jobControllers = [];
 
     private static readonly TimeSpan DefaultShutdownTimeout = TimeSpan.FromSeconds(30);
 
     // How long Stop waits for running iterations to finish before giving up;
-    // the same value bounds the queue's wait for readers on shutdown/force-cancel.
+    // the same value bounds the queue's wait for readers on disposal.
     private readonly TimeSpan _shutdownTimeout;
 
 
@@ -168,20 +171,22 @@ internal sealed partial class JobScheduler : IJobScheduler
 
     public async Task<bool> StartAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         CancellationToken stoppingToken;
         CancellationTokenSource source;
 
-        CancellationTokenSource? previousSource;
+        CancellationTokenSource previousSource;
         lock (_lock)
         {
             // A naturally completed RunOnce job stays stopped forever — its
             // Start() is refused, not silently re-run.
-            if (_disposed || _runOnceCompleted || _started == null || _started == true)
+            if (_disposed || _stopping || _cancellation is { IsCompleted: false } || _runOnceCompleted || _started != false)
             {
                 return false;
             }
 
             _started = null;
+            _cancellation = null;
 
             previousSource = _stoppingTokenSource;
             _stoppingTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -194,36 +199,29 @@ internal sealed partial class JobScheduler : IJobScheduler
         // must follow the caller's token even when no slot ever runs to observe it).
         RegisterStopObservation(source);
 
-        // Cancel and dispose outside the lock: cancellation callbacks run on this
-        // thread. (Stop() cancels under its lock on purpose — see the note there.)
-        if (previousSource is not null)
-        {
-            CancelAndDispose(previousSource);
-        }
-
         List<IJobController> controllers = new(capacity: _queue.MaxConcurrency);
 
         bool success = false;
 
         try
         {
-            await SpawnSlotsAsync(controllers, stoppingToken, cancellationToken);
-            success = true;
+            CancelAndDispose(previousSource);
+            success = await SpawnSlotsAsync(controllers, stoppingToken);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // Shutdown requested during startup — or the previous run did not drain
-            // within the shutdown timeout.
+            // Internal stop during startup.
         }
-        catch (ObjectDisposedException)
+        catch (ObjectDisposedException) when (_disposed)
         {
             // The scheduler (or its queue) was disposed while starting
         }
         finally
         {
-            success = CompleteStart(success, controllers);
+            success = CompleteStart(success, controllers, source);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         RefreshConcurrency();
 
         return success;
@@ -233,12 +231,11 @@ internal sealed partial class JobScheduler : IJobScheduler
     /// Spawns the slot pool and enqueues one paused controller per slot. A throw (cancellation,
     /// disposal) unwinds to <see cref="StartAsync"/>'s catch blocks, which leave the start failed.
     /// </summary>
-    private async Task SpawnSlotsAsync(
+    private async Task<bool> SpawnSlotsAsync(
         List<IJobController> controllers,
-        CancellationToken stoppingToken,
-        CancellationToken cancellationToken)
+        CancellationToken stoppingToken)
     {
-        // Re-spawn readers lost by a previous abort/force-cancel, and spawn the
+        // Restore any lost readers and spawn the
         // whole pool on the first start (the queue is created paused).
         // Setting the same value is a no-op when the pool is healthy.
         _queue.ConcurrencyLimit = _queue.MaxConcurrency;
@@ -246,18 +243,31 @@ internal sealed partial class JobScheduler : IJobScheduler
         // Bounded: a previous run's iteration may ignore cancellation (Stop only
         // waits out the shutdown timeout), and an unbounded wait here would hang
         // Restart()/Start() forever. A timeout fails this start instead.
-        using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         idleCts.CancelAfter(_shutdownTimeout);
+        try
+        {
+            await _queue.WaitForIdleAsync(cancellationToken: idleCts.Token);
+        }
+        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested && idleCts.IsCancellationRequested)
+        {
+            return false;
+        }
 
-        await _queue.WaitForIdleAsync(cancellationToken: idleCts.Token);
+        lock (_lock)
+        {
+            if (_disposed || _stopRequested || _runOnceCompleted) return false;
+            _slotSource = _stoppingTokenSource;
+        }
 
         for (var i = 0; i < _queue.MaxConcurrency; i++)
         {
             IJobController controller = _createController(i);
-            controller.Pause();
             controllers.Add(controller);
+            controller.Pause();
             await _queue.EnqueueAsync(controller, stoppingToken, stoppingToken);
         }
+        return true;
     }
 
     /// <summary>
@@ -265,14 +275,15 @@ internal sealed partial class JobScheduler : IJobScheduler
     /// being spawned, publishes the controller list on success and shuts the created slots down
     /// on failure. Returns the effective result — the value <see cref="StartAsync"/> reports.
     /// </summary>
-    private bool CompleteStart(bool success, List<IJobController> controllers)
+    private bool CompleteStart(bool success, List<IJobController> controllers, CancellationTokenSource source)
     {
+        bool endedDuringStart;
         lock (_lock)
         {
             // A Stop() that landed while the readers were being spawned wins:
             // consume the request here and treat the start as failed, so the
             // job does not run (the request Stop made was not a no-op).
-            if (success && _stopRequested)
+            if (success && (_disposed || _stopRequested || source.IsCancellationRequested))
             {
                 success = false;
             }
@@ -281,7 +292,7 @@ internal sealed partial class JobScheduler : IJobScheduler
             // spawned. A fault is a failed start; a natural completion (immediate
             // RunOnce, unsatisfiable schedule) did start the job — it just must
             // not be reported as running.
-            bool endedDuringStart = _jobEndedDuringStart;
+            endedDuringStart = _jobEndedDuringStart;
             if (_faultedDuringStart)
             {
                 success = false;
@@ -302,6 +313,7 @@ internal sealed partial class JobScheduler : IJobScheduler
             }
         }
 
+        if (success && endedDuringStart) TryCancel(source);
         if (!success)
         {
             // Cancel the token this start created first, so any loop that
@@ -310,7 +322,7 @@ internal sealed partial class JobScheduler : IJobScheduler
             List<Exception>? exceptions = null;
             try
             {
-                TryCancel(_stoppingTokenSource);
+                TryCancel(source);
             }
             catch (Exception ex)
             {
@@ -385,17 +397,14 @@ internal sealed partial class JobScheduler : IJobScheduler
     /// forever. Subscribing here makes the transition independent of slot timing.
     /// </para>
     /// <para>
-    /// Only the state is flipped: the readers are left to unwind on the cancellation they already
-    /// observe. <see cref="AbortJob"/> would additionally force-cancel the reader pool, which is what
-    /// <see cref="StopAsync"/> deliberately does <i>not</i> do — it drains for up to the shutdown timeout —
-    /// and <see cref="StopAsync"/> cancels this very token, so the callback must not decide that.
+    /// Each reader observes the same execution token and unwinds on its own.
     /// </para>
     /// </remarks>
     private void RegisterStopObservation(CancellationTokenSource source)
     {
         try
         {
-            _ = source.Token.Register(
+            _ = source.Token.UnsafeRegister(
                 static state =>
                 {
                     var (scheduler, source) = ((JobScheduler Scheduler, CancellationTokenSource Source))state!;
@@ -403,7 +412,7 @@ internal sealed partial class JobScheduler : IJobScheduler
                 },
                 (Scheduler: this, Source: source));
         }
-        catch (ObjectDisposedException)
+        catch (ObjectDisposedException) when (_disposed)
         {
             // The scheduler was disposed between the lock and here: the job is over either way.
         }
@@ -428,34 +437,27 @@ internal sealed partial class JobScheduler : IJobScheduler
                 return;
             }
 
-            // Stop() sets this too, right after the Cancel() that lands here; both write the same
-            // value, and the drain that follows Stop() is untouched.
             _started = false;
         }
     }
 
     private void RefreshConcurrency()
     {
-        IReadOnlyList<IJobController> controllers;
-
+        // A concurrent setter must not leave the slots with a mixture of two limits.
         lock (_lock)
         {
-            controllers = _jobControllers;
-        }
-
-        // The requested limit — not the queue's, which is pinned at MaxConcurrency
-        // so the default reader pool is never torn down by a limit change.
-        int limit = _limit;
-
-        for (int i = 0; i < controllers.Count; i++)
-        {
-            if (i < limit)
+            if (_disposed || _started != true) return;
+            int limit = _limit;
+            for (int i = 0; i < _jobControllers.Count; i++)
             {
-                controllers[i].Resume();
-            }
-            else
-            {
-                controllers[i].Pause();
+                if (i < limit)
+                {
+                    _jobControllers[i].Resume();
+                }
+                else
+                {
+                    _jobControllers[i].Pause();
+                }
             }
         }
     }

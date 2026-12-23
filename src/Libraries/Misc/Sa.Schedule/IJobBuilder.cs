@@ -155,9 +155,9 @@ public interface IJobBuilder
     /// <summary>
     /// Sets the maximum time <see cref="IJobScheduler.StopAsync"/> waits for
     /// running iterations to finish before giving up.
-    /// Also bounds the queue's own wait for readers during shutdown/force-cancel.
+    /// Also bounds the queue's own wait for readers during shutdown.
     /// </summary>
-    /// <param name="timeout">Must be positive. If not set, defaults to 30 seconds.</param>
+    /// <param name="timeout">Must be positive and at most 4,294,967,294 ms. Defaults to 30 seconds.</param>
     /// <returns>The current builder instance.</returns>
     IJobBuilder WithShutdownTimeout(TimeSpan timeout);
 

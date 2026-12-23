@@ -53,6 +53,8 @@ public interface IJobScheduler : IDisposable, IAsyncDisposable
     /// <summary>
     /// Starts the job scheduler asynchronously.
     /// </summary>
+    /// <param name="cancellationToken">Controls startup and the lifetime of the running job.</param>
+    /// <exception cref="OperationCanceledException">The caller cancelled startup.</exception>
     Task<bool> StartAsync(CancellationToken cancellationToken);
 
     /// <summary>

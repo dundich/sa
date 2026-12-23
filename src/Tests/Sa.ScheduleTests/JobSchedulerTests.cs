@@ -8,6 +8,110 @@ namespace Sa.ScheduleTests;
 public class JobSchedulerTests
 {
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ShutdownDeadlineIncludesBlockedChangeCallback(int mode)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
+        settings.Properties.WithShutdownTimeout(TimeSpan.FromMilliseconds(150));
+        await using var scheduler = new JobScheduler(settings, new TestJobRunner(), i => new TestJobController(i));
+        Assert.True(await scheduler.StartAsync(token));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var registration = scheduler.StartChangeToken().RegisterChangeCallback(_ =>
+        {
+            entered.SetResult();
+            release.Wait(token);
+        }, null);
+        try
+        {
+            var stop = Task.Run(async () =>
+            {
+                if (mode == 0) await scheduler.StopAsync();
+                else if (mode == 1) scheduler.Dispose();
+                else await scheduler.DisposeAsync();
+            }, token);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            await stop.WaitAsync(TimeSpan.FromSeconds(3), token);
+            Assert.False(scheduler.IsStarted);
+            Assert.False(await scheduler.StartAsync(token));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public async Task RestartIgnoresLateCompletionOfStoppedSlot()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
+        settings.Properties.WithShutdownTimeout(TimeSpan.FromSeconds(3));
+        var runner = new OneShotGateRunner();
+        await using var scheduler = new JobScheduler(settings, runner, i => new TestJobController(i));
+        using var first = new CancellationTokenSource();
+        Assert.True(await scheduler.StartAsync(first.Token));
+        await runner.Started.WaitAsync(token);
+        await first.CancelAsync();
+        var next = scheduler.StartAsync(token);
+        Assert.False(next.IsCompleted);
+        runner.Release();
+        Assert.True(await next.WaitAsync(token));
+        Assert.True(scheduler.IsStarted);
+    }
+
+    [Fact]
+    public async Task CancelDuringRestartPreservesTheCallerToken()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
+        var runner = new OneShotGateRunner();
+        await using var scheduler = new JobScheduler(settings, runner, i => new TestJobController(i));
+        using var first = new CancellationTokenSource();
+        using var next = new CancellationTokenSource();
+        Assert.True(await scheduler.StartAsync(first.Token));
+        await runner.Started.WaitAsync(token);
+        try
+        {
+            await first.CancelAsync();
+            var restart = scheduler.StartAsync(next.Token);
+            Assert.False(restart.IsCompleted);
+            await next.CancelAsync();
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => restart);
+            Assert.Equal(next.Token, error.CancellationToken);
+            Assert.False(scheduler.IsStarted);
+        }
+        finally
+        {
+            runner.Release();
+        }
+    }
+
+    [Fact]
+    public async Task StopCallbackCanReadSchedulerStateFromAnotherThread()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
+        await using var scheduler = new JobScheduler(settings, new TokenWaitingRunner(), i => new TestJobController(i));
+        Assert.True(await scheduler.StartAsync(token));
+        using var read = new ManualResetEventSlim();
+        bool observed = false;
+        using var registration = scheduler.StartChangeToken().RegisterChangeCallback(_ =>
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                if (!scheduler.IsStarted) read.Set();
+            });
+            observed = read.Wait(TimeSpan.FromSeconds(3), token);
+        }, null);
+        await scheduler.StopAsync();
+        Assert.True(observed);
+    }
+
     [Fact]
     public async Task Start_ConcurrentCalls_OnlyOneSucceeds()
     {
@@ -212,7 +316,7 @@ public class JobSchedulerTests
     }
 
     [Fact]
-    public async Task Start_AlreadyCancelledToken_ReturnsFalse_AndRemainsStartable()
+    public async Task Start_AlreadyCancelledToken_PropagatesCancellation_AndRemainsStartable()
     {
         var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
         var scheduler = new JobScheduler(settings, new TestJobRunner(), i => new TestJobController(i));
@@ -220,9 +324,8 @@ public class JobSchedulerTests
         var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        bool started = await scheduler.StartAsync(cts.Token);
-
-        Assert.False(started);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.StartAsync(cts.Token));
+        Assert.Equal(cts.Token, error.CancellationToken);
         Assert.False(scheduler.IsStarted);
 
         // Regression: a failed start must not leave the scheduler locked in

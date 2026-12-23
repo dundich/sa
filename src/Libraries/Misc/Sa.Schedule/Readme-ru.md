@@ -43,7 +43,7 @@
 - **[Перехватчики](#перехватчики-interceptors)** — chain-of-responsibility для логирования, метрик, трейсинга.
 - **[Lambda-задачи](#lambda-задачи)** — анонимные делегаты без отдельных классов.
 - **[Корректное завершение](#управление-во-время-выполнения)** — graceful shutdown с настраиваемым таймаутом.
-- **[Scoped-сервисы](#определение-задач-jobs)** — DbContext, IDbConnection и прочее автоматически разрешаются в DI-scope при каждом выполнении.
+- **[Scoped-сервисы](#определение-задач-jobs)** — одна область DI на слот до конца запуска.
 - **[Несколько независимых расписаний](#несколько-расписаний-keyed)** — несколько именованных (keyed) расписаний в одном контейнере, каждое со своими задачами, опциями, перехватчиками и обработчиками.
 
 ---
@@ -137,7 +137,7 @@ public class CleanupJob : IJob
         _db = db;
     }
 
-    public async Task Execute(IJobContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Running cleanup — iteration #{Num}", context.NumIterations);
         await _db.ExecuteAsync("DELETE FROM temp_table WHERE created_at < @now",
@@ -146,7 +146,7 @@ public class CleanupJob : IJob
 }
 ```
 
-Scoped-сервисы (DbContext, IDbConnection и т.д.) автоматически разрешаются в рамках DI-scope на каждое выполнение.
+Каждый слот создаёт область DI перед первой итерацией и повторно использует экземпляр задачи и её зависимости до остановки. Пауза сохраняет область. Для отдельного DbContext на каждую итерацию создавайте область внутри `ExecuteAsync` через `IServiceScopeFactory.CreateAsyncScope()`. Планировщик асинхронно освобождает область слота при выходе из цикла. Если задача проигнорировала отмену и превысила таймаут остановки, область остаётся живой до выхода задачи.
 
 ### Lambda-задачи
 
@@ -183,14 +183,14 @@ b.AddJob((context, ct) =>
 | `.WithTag(object)` | Прикрепить произвольные метаданные |
 | `.WithConcurrencyLimit(int)` | Количество одновременных выполнений |
 | `.WithMaxConcurrency(int)` | Максимальное количество зарезервированных слотов |
-| `.WithShutdownTimeout(TimeSpan)` | Как долго `Stop`/shutdown ждёт завершения выполняющихся итераций (по умолчанию 30 сек) |
+| `.WithShutdownTimeout(TimeSpan)` | Как долго `StopAsync` ждёт завершения выполняющихся итераций (по умолчанию 30 сек) |
 | `.Disabled()` | Зарегистрировать, но не запускать |
 | `.Merge(IJobProperties)` | Объединить с другой конфигурацией |
 | `.ConfigureErrorHandling(Action<IJobErrorHandlingBuilder>)` | Политика восстановления после ошибок |
 
 ### Задачи без тайминга
 
-Задача, зарегистрированная без тайминга (`Every*`/`WithCron`), — это не ошибка: она выполняется **бэк-то-бэк** — следующий запуск начинается сразу после окончания предыдущего, без паузы между ними. Такой режим нужен для частых операций, которые сами себя таймят собственным wait внутри `IJob.Execute` (разбор очереди, опрос канала). Если блокироваться нечему — задача крутит CPU вхолостую: дайте ей тайминг или сделайте внутренний wait блокирующим.
+Задача, зарегистрированная без тайминга (`Every*`/`WithCron`), — это не ошибка: она выполняется **бэк-то-бэк** — следующий запуск начинается сразу после окончания предыдущего, без паузы между ними. Такой режим нужен для частых операций, которые сами себя таймят собственным wait внутри `IJob.ExecuteAsync` (разбор очереди, опрос канала). Если блокироваться нечему — задача крутит CPU вхолостую: дайте ей тайминг или сделайте внутренний wait блокирующим.
 
 ---
 
@@ -347,7 +347,7 @@ suppress). Обёртка `JobException` со снапшотом контекс�
 
 ### Сбои вне итерации
 
-Сбой, который произошёл не в `IJob.Execute`, останавливает **всю** задачу (все её слоты),
+Сбой, который произошёл не в `IJob.ExecuteAsync`, останавливает **всю** задачу (все её слоты),
 а не только один слот:
 
 - задачу или интерсептор, которые не удалось создать, — пишем в лог и останавливаем задачу;
@@ -379,7 +379,7 @@ public class LoggingInterceptor : IJobInterceptor
     public LoggingInterceptor(ILogger<LoggingInterceptor> logger)
         => _logger = logger;
 
-    public async Task OnHandle(IJobContext context, Func<Task> next, object? key, CancellationToken ct)
+    public async Task OnHandleAsync(IJobContext context, Func<Task> next, object? key, CancellationToken ct)
     {
         _logger.LogInformation("[{Job}] Starting", context.JobName);
         var sw = Stopwatch.StartNew();
@@ -420,7 +420,7 @@ public class Controller
 
     public async Task RestartAll(CancellationToken cancellationToken)
     {
-        var count = await _scheduler.Restart(cancellationToken);
+        var count = await _scheduler.RestartAsync(cancellationToken);
         Console.WriteLine($"Restarted {count} jobs");
     }
 
@@ -435,15 +435,17 @@ public class Controller
 }
 ```
 
+Токен `StartAsync` или `RestartAsync` действует и после запуска. Его отмена останавливает запущенные этим вызовом задачи. Используйте токен времени жизни приложения для долгоживущих задач. Отмена во время запуска приводит к `OperationCanceledException`. Если токен уже отменён, `RestartAsync` оставляет работающие задачи нетронутыми.
+
 ### IScheduler
 
 | Член | Описание |
 |------|----------|
 | `Settings` | Настройки на весь план |
 | `Jobs` | Коллекция `IJobScheduler` |
-| `Start(ct)` | Запустить все незаблокированные задачи |
-| `Restart(ct)` | Остановить + перезапустить запущенные задачи; возвращает число реально перезапущенных (остановленные не поднимаются; задача, которую не удалось перезапустить, логируется и пропускается) |
-| `Stop()` | Корректная остановка; ждёт завершения выполняющихся итераций до таймаута shutdown каждой задачи (по умолчанию 30 сек) |
+| `StartAsync(ct)` | Запустить все незаблокированные задачи |
+| `RestartAsync(ct)` | Остановить + перезапустить запущенные задачи; возвращает число реально перезапущенных (остановленные не поднимаются; задача, которую не удалось перезапустить, логируется и пропускается) |
+| `StopAsync()` | Корректная остановка; ждёт завершения выполняющихся итераций до таймаута shutdown каждой задачи (по умолчанию 30 сек) |
 | `GetSchedule(id)` | Найти конкретный планировщик задач |
 
 ### IJobScheduler
@@ -455,8 +457,8 @@ public class Controller
 | `QueueTasks` | Задачи в буфере очереди (зарезервированные слоты во время работы, 0 когда остановлена) |
 | `ConcurrencyLimit` | Получить/установить активный параллелизм |
 | `StartChangeToken()` | Срабатывает, когда работающая задача останавливается; не срабатывает, пока задача уже остановлена (перехода нет — для наблюдения за более поздним запуском опрашивайте `IsStarted`) |
-| `Start(ct)` | Запустить эту задачу |
-| `Stop()` | Остановить с таймаутом |
+| `StartAsync(ct)` | Запустить эту задачу |
+| `StopAsync()` | Остановить с таймаутом |
 
 ---
 

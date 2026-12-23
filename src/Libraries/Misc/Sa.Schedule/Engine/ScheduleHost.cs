@@ -29,6 +29,7 @@ internal sealed class ScheduleHost(IScheduler scheduler) : IHostedService
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
+            throw;
         }
     }
 }

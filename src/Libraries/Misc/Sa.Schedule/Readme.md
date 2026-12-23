@@ -50,7 +50,7 @@ dotnet add package Sa.Schedule
 - **[Interceptors](#interceptors)** — chain-of-responsibility for logging, metrics, tracing.
 - **[Lambda jobs](#lambda-jobs)** — anonymous delegates without dedicated classes.
 - **[Graceful shutdown](#runtime-management)** — configurable timeout for running iterations.
-- **[Scoped services](#defining-jobs)** — DbContext, IDbConnection, etc. resolved in a DI scope per execution.
+- **[Scoped services](#defining-jobs)** — one DI scope per slot for the lifetime of a run.
 - **[Multiple independent schedules](#multiple-schedules-keyed)** — several keyed schedules in one container, each with its own jobs, options, interceptors and handlers.
 
 ---
@@ -144,7 +144,7 @@ public class CleanupJob : IJob
         _db = db;
     }
 
-    public async Task Execute(IJobContext context, CancellationToken cancellationToken)
+    public async Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Running cleanup — iteration #{Num}", context.NumIterations);
         await _db.ExecuteAsync("DELETE FROM temp_table WHERE created_at < @now",
@@ -153,7 +153,7 @@ public class CleanupJob : IJob
 }
 ```
 
-Scoped services (DbContext, IDbConnection, etc.) are resolved automatically within an DI scope per execution.
+Each slot opens a DI scope on its first iteration and reuses the job and its dependencies until the run ends. Pausing retains the scope. For a fresh DbContext on each iteration, use `IServiceScopeFactory.CreateAsyncScope()` inside `ExecuteAsync`. The runner disposes the slot scope asynchronously when the loop exits, even if a job ignored cancellation and outlived the shutdown timeout.
 
 ### Lambda Jobs
 
@@ -190,14 +190,14 @@ b.AddJob((context, ct) =>
 | `.WithTag(object)` | Attach arbitrary metadata |
 | `.WithConcurrencyLimit(int)` | Number of concurrent executions |
 | `.WithMaxConcurrency(int)` | Maximum slots allocated |
-| `.WithShutdownTimeout(TimeSpan)` | How long `Stop`/shutdown waits for running iterations to finish (default 30s) |
+| `.WithShutdownTimeout(TimeSpan)` | How long `StopAsync` waits for running iterations to finish (default 30s) |
 | `.Disabled()` | Register but don't start |
 | `.Merge(IJobProperties)` | Merge another configuration |
 | `.ConfigureErrorHandling(Action<IJobErrorHandlingBuilder>)` | Error recovery policy |
 
 ### Jobs without a timing
 
-Registering a job without any timing (`Every*`/`WithCron`) is not an error — the job runs **back-to-back**: as soon as one iteration finishes, the next one starts, with no wait in between. This mode is meant for frequent operations that pace themselves with their own wait inside `IJob.Execute` (draining a queue, polling a channel). If the job has nothing to block on, it will spin and burn CPU — give it a timing, or make the internal wait block.
+Registering a job without any timing (`Every*`/`WithCron`) is not an error — the job runs **back-to-back**: as soon as one iteration finishes, the next one starts, with no wait in between. This mode is meant for frequent operations that pace themselves with their own wait inside `IJob.ExecuteAsync` (draining a queue, polling a channel). If the job has nothing to block on, it will spin and burn CPU — give it a timing, or make the internal wait block.
 
 ---
 
@@ -355,7 +355,7 @@ returns `false` does the per-job error policy decide. Errors suppressed by
 
 ### Failures outside a run
 
-A failure that does not come from `IJob.Execute` stops the whole job (all of its slots)
+A failure that does not come from `IJob.ExecuteAsync` stops the whole job (all of its slots)
 instead of only one slot:
 
 - a job or interceptor that cannot be constructed is logged, and the job is stopped;
@@ -387,7 +387,7 @@ public class LoggingInterceptor : IJobInterceptor
     public LoggingInterceptor(ILogger<LoggingInterceptor> logger)
         => _logger = logger;
 
-    public async Task OnHandle(IJobContext context, Func<Task> next, object? key, CancellationToken ct)
+    public async Task OnHandleAsync(IJobContext context, Func<Task> next, object? key, CancellationToken ct)
     {
         _logger.LogInformation("[{Job}] Starting", context.JobName);
         var sw = Stopwatch.StartNew();
@@ -428,7 +428,7 @@ public class Controller
 
     public async Task RestartAll(CancellationToken cancellationToken)
     {
-        var count = await _scheduler.Restart(cancellationToken);
+        var count = await _scheduler.RestartAsync(cancellationToken);
         Console.WriteLine($"Restarted {count} jobs");
     }
 
@@ -443,15 +443,17 @@ public class Controller
 }
 ```
 
+The token passed to `StartAsync` or `RestartAsync` remains active after startup. Cancelling it stops the jobs started by that call. Use an application lifetime token for long-lived jobs. Cancellation during startup throws `OperationCanceledException`. A pre-cancelled `RestartAsync` leaves running jobs untouched.
+
 ### IScheduler
 
 | Member | Description |
 |---|---|
 | `Settings` | Schedule-wide settings |
 | `Jobs` | Collection of `IJobScheduler` |
-| `Start(ct)` | Start all non-disabled jobs |
-| `Restart(ct)` | Stop + restart the running jobs; returns the number actually restarted (stopped jobs are not revived; a job that fails to restart is logged and skipped) |
-| `Stop()` | Graceful stop; waits for running iterations up to each job's shutdown timeout (default 30s) |
+| `StartAsync(ct)` | Start all non-disabled jobs |
+| `RestartAsync(ct)` | Stop + restart the running jobs; returns the number actually restarted (stopped jobs are not revived; a job that fails to restart is logged and skipped) |
+| `StopAsync()` | Graceful stop; waits for running iterations up to each job's shutdown timeout (default 30s) |
 | `GetSchedule(id)` | Find a specific job scheduler |
 
 ### IJobScheduler
@@ -463,8 +465,8 @@ public class Controller
 | `QueueTasks` | Tasks in the queue buffer (the pre-allocated slots while running, 0 when stopped) |
 | `ConcurrencyLimit` | Get/set active concurrency |
 | `StartChangeToken()` | Fires when the running job stops; never fires while the job is already stopped (no pending transition — poll `IsStarted` for a later start) |
-| `Start(ct)` | Start this job |
-| `Stop()` | Stop with timeout |
+| `StartAsync(ct)` | Start this job |
+| `StopAsync()` | Stop with timeout |
 
 ---
 

@@ -7,6 +7,8 @@ internal sealed partial class JobScheduler
     /// </summary>
     private async Task RunJobAsync(IJobController controller, CancellationToken ct)
     {
+        CancellationTokenSource? source;
+        lock (_lock) source = _slotSource;
         JobRunResult result;
 
         try
@@ -31,7 +33,7 @@ internal sealed partial class JobScheduler
                 JobSchedulerLog.LogSlotFaulted(_logger, JobId, controller.Index, ex);
             }
 
-            AbortJob(faulted: true);
+            AbortJob(source, faulted: true);
             return;
         }
 
@@ -53,7 +55,7 @@ internal sealed partial class JobScheduler
                     }
                 }
 
-                AbortJob();
+                AbortJob(source);
                 break;
 
             case JobRunResult.Faulted:
@@ -61,19 +63,7 @@ internal sealed partial class JobScheduler
                 // intact and the job can be started again once the cause is fixed.
                 // The slot is still torn down: the queue's faulted-item strategy alone
                 // would leave IsStarted true over a dead slot.
-                AbortJob(faulted: true);
-                break;
-
-            default:
-                // Stopped: the caller cancelled the token. Normally Stop/Dispose already
-                // moved the scheduler to the stopped state and this is a no-op. If it is
-                // still marked started, the run ended because the caller's own token (for
-                // example the host's startup token) was cancelled — reflect that in the
-                // state as well.
-                if (ct.IsCancellationRequested)
-                {
-                    AbortJob();
-                }
+                AbortJob(source, faulted: true);
                 break;
         }
     }
@@ -81,24 +71,25 @@ internal sealed partial class JobScheduler
     /// <summary>
     /// Stops the whole job after its loop ended on its own (run-once completed,
     /// unsatisfiable schedule) or after its error handling requested an abort:
-    /// interrupts the running iterations, force-cancels all readers, and marks
+    /// interrupts the running iterations through their shared execution token and marks
     /// the job as stopped. The queue stays active, so the job can be started
     /// again with <see cref="StartAsync"/> (unless it was a RunOnce job, which
     /// refuses to run again).
     /// </summary>
+    /// <param name="source">The run that supplied this slot.</param>
     /// <param name="faulted">
     /// <see langword="true"/> when the loop ended because a slot faulted rather than
     /// because it ran out of work. The distinction matters in two places: while a start
     /// is in flight (a fault fails that start, a normal completion does not) and for a
     /// RunOnce job (only a normal completion consumes its single run).
     /// </param>
-    private void AbortJob(bool faulted = false)
+    private void AbortJob(CancellationTokenSource? source, bool faulted = false)
     {
         CancellationTokenSource stoppingTokenSource;
 
         lock (_lock)
         {
-            if (_disposed) return;
+            if (_disposed || !ReferenceEquals(source, _stoppingTokenSource)) return;
 
             // A Start() is still spawning slots: the brand-new source must not be
             // cancelled out from under it. Record the end instead — Start()'s
@@ -124,29 +115,8 @@ internal sealed partial class JobScheduler
             stoppingTokenSource = _stoppingTokenSource;
         }
 
-        try
-        {
-            stoppingTokenSource.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // ignore
-        }
-
-        // Fire and forget: this runs on a queue reader thread, and
-        // ForceCancelReadersAsync waits for every reader — including this one —
-        // so it must not be awaited here.
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await _queue.ForceCancelReadersAsync();
-            }
-            catch
-            {
-                // The queue may already be disposed
-            }
-        });
+        // Every slot observes this token. A delayed pool-wide force cancel could
+        // otherwise stop readers belonging to an entirely different run.
+        TryCancel(stoppingTokenSource);
     }
-
 }

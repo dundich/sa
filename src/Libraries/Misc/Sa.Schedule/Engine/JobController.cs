@@ -35,7 +35,6 @@ internal sealed partial class JobController(
     private volatile bool _abortedByError;
 
     private volatile JobExecutor? _executor;
-    private readonly CancellationTokenSource _shutdownCts = new();
 
 
     public int Index => index;
@@ -62,7 +61,7 @@ internal sealed partial class JobController(
 
         lock (_pauseSync)
         {
-            if (_isPaused) return;
+            if (_disposed || _isPaused) return;
 
             _isPaused = true;
             _pauseWaiters = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -111,33 +110,13 @@ internal sealed partial class JobController(
             // gate down — same exit as a cancelled wait.
             if (waiters is null) throw new OperationCanceledException(cancellationToken);
 
-            CancellationTokenSource cts;
-
             try
             {
-                cts = CancellationTokenSource.CreateLinkedTokenSource(
-                    cancellationToken, _shutdownCts.Token);
+                await waiters.Task.WaitAsync(cancellationToken);
             }
-            catch (ObjectDisposedException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Shutdown() disposed the source between the _disposed check above and this
-                // registration. Exit exactly like a cancelled wait: the caller's loop treats it as
-                // a stop, not as a fault that would run the job's error policy during teardown.
                 throw new OperationCanceledException(cancellationToken);
-            }
-
-            using (cts)
-            {
-                try
-                {
-                    await waiters.Task.WaitAsync(cts.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    // WaitAsync throws TaskCanceledException (a subclass) —
-                    // normalize to the plain OCE the caller's loop expects.
-                    throw new OperationCanceledException(cancellationToken);
-                }
             }
 
             // Woken by a resume — re-check the state: the job may have been
@@ -151,7 +130,7 @@ internal sealed partial class JobController(
 
         // The DI scope is opened on the first execution, not here: a slot that is started
         // for a job firing hours from now would otherwise pin its scoped services (a
-        // DbContext, a connection) for the whole wait. See EnsureExecutor.
+        // DbContext, a connection) for the whole wait. See ExecuteFirstAsync.
         if (_context.NumRuns == 0) _context.CreatedAt = timeProvider.GetUtcNow();
         _context.NumRuns++;
     }
@@ -161,70 +140,62 @@ internal sealed partial class JobController(
     /// iteration of the same run reuses it (and the resolved job instance), so the cost is
     /// paid once per run — but not one moment earlier than necessary.
     /// </summary>
-    private void EnsureExecutor()
+    private async Task ExecuteFirstAsync(CancellationToken cancellationToken)
     {
-        if (_executor is not null) return;
+        var executor = await JobExecutor.CreateAsync(settings, interceptorSettings, scopeFactory).ConfigureAwait(false);
+        bool publish;
+        lock (_pauseSync)
+        {
+            publish = !_disposed;
+            if (publish)
+            {
+                _context.ServiceProvider = executor.ServiceProvider;
+                _executor = executor;
+            }
+        }
 
-        var executor = new JobExecutor(settings, interceptorSettings, scopeFactory);
+        if (!publish)
+        {
+            await executor.DisposeAsync().ConfigureAwait(false);
+            throw new OperationCanceledException(cancellationToken);
+        }
 
-        _context.ServiceProvider = executor.ServiceProvider;
-        _executor = executor;
+        await executor.ExecuteAsync(_context, cancellationToken).ConfigureAwait(false);
     }
 
     public void Shutdown()
     {
-        if (Interlocked.Exchange(ref _shutdownState, 1) != 0) return;
-
-        _disposed = true;
-        List<Exception>? exceptions = null;
         try
         {
-            _shutdownCts.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // A concurrent shutdown already disposed the source.
+            StopController()?.Dispose();
         }
         catch (Exception ex)
         {
-            (exceptions ??= []).Add(ex);
+            throw new AggregateException("The job controller failed to shut down cleanly.", ex);
         }
+    }
 
-        // Complete the pause gate so a waiter parked on it can exit;
-        // waiters that observe the _shutdownCts cancellation first
-        // leave via the linked-token OCE instead.
-        TaskCompletionSource<bool>? waiters;
+    public async ValueTask ShutdownAsync()
+    {
+        if (StopController() is { } executor)
+        {
+            await executor.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private JobExecutor? StopController()
+    {
+        if (Interlocked.Exchange(ref _shutdownState, 1) != 0) return null;
         lock (_pauseSync)
         {
-            waiters = _pauseWaiters;
+            _disposed = true;
+            // Waiters re-check disposal after waking. No per-wait linked source is needed.
+            _pauseWaiters?.TrySetResult(true);
             _pauseWaiters = null;
-        }
-        waiters?.TrySetResult(true);
-
-        _context.ServiceProvider = NullJobServices.Instance;
-        try
-        {
-            _executor?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            (exceptions ??= []).Add(ex);
-        }
-        finally
-        {
-            try
-            {
-                _shutdownCts.Dispose();
-            }
-            catch (Exception ex)
-            {
-                (exceptions ??= []).Add(ex);
-            }
-        }
-
-        if (exceptions is { Count: > 0 })
-        {
-            throw new AggregateException("The job controller failed to shut down cleanly.", exceptions);
+            _context.ServiceProvider = NullJobServices.Instance;
+            var executor = _executor;
+            _executor = null;
+            return executor;
         }
     }
 
@@ -290,9 +261,10 @@ internal sealed partial class JobController(
         _context.NumIterations++;
         _context.ExecuteAt = timeProvider.GetUtcNow();
 
-        EnsureExecutor();
-
-        return _executor!.ExecuteAsync(_context, cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _executor is { } executor
+            ? executor.ExecuteAsync(_context, cancellationToken)
+            : ExecuteFirstAsync(cancellationToken);
     }
 
     public void ExecutionCompleted()
