@@ -4,30 +4,25 @@
 
 ## PgOutboxConsumeSettings
 
-Per-consumer-group **minimum offsets** — a floor for the persisted offset of a consumer group (public, sealed). The public API is unchanged (UUID v7 / `DateTimeOffset`), but the cursor is now a `msg_seq` (BIGINT), so each floor is translated on first use:
+`WithMinOffset` sets the earliest timestamp or UUID v7 for a group. On first load Outbox computes the boundary using only that tenant and message part. A higher sequence in another part may commit first and must not move this cursor.
 
-- the raw floor (`Guid` v7 or `DateTimeOffset`) is stored in a `Dictionary<string, ...>` keyed by consumer group id;
-- on the first load inside the advisory-lock transaction the loader resolves it to an **exclusive `msg_seq` boundary** — `MAX(msg_seq)` of the messages that still sort below the floor (0 when none do) — and caches the result per (group, tenant), so the translation cost is paid once. The resolving queries filter by `tenant_id`, so the boundary is tenant-specific; a group-only cache entry used to hand the first tenant's boundary to every other tenant.
+The boundary is `MIN(msg_seq) - 1` among qualifying messages. When none qualify, it is the highest sequence for the same tenant and part, or 0 if empty. The loader caches this value by group, tenant and part and also checks the timestamp or ID on each load.
 
 | Member | Description |
 |---|---|
-| `WithMinOffset(string consumerGroupId, Guid offset)` | Sets the floor for the group (upsert — calling twice for the same group replaces the value). Expects an actual UUID v7; resolved as "skip every message whose `msg_id` sorts below this id" |
-| `WithMinOffset(string consumerGroupId, DateTimeOffset offset)` | Sets the floor from a timestamp; resolved as "skip every message whose `msg_created_at` is before this instant" (second precision — the timestamp is stored as unix seconds) |
+| `WithMinOffset(string consumerGroupId, Guid offset)` | Skip messages with a `msg_id` below this UUID v7 |
+| `WithMinOffset(string consumerGroupId, DateTimeOffset offset)` | Skip messages with a `msg_created_at` before this instant, at one-second precision |
 
-The former `GetMinOffset` reader is gone — it exposed the pre-C2 UUID cursor and has no meaning once the floor is resolved to a `msg_seq`.
+The last value of each kind wins. When both are set, the UUID v7 takes precedence.
 
-### Where it is applied — `OutboxTaskLoader`
+### How the cursor advances
 
-For each consumer group + tenant the loader:
+1. `OutboxTaskLoader` takes a transaction advisory lock for the group and tenant and reads the cursor from `__offset$`.
+2. If the cursor is missing, the loader initializes it to the computed boundary or zero when no floor is configured.
+3. The loader selects messages with `msg_seq` above the greater of the cursor and the boundary, checks the date or ID and orders by `msg_seq`.
+4. After loading a batch, the cursor advances to its highest `msg_seq`.
 
-1. takes an advisory lock for the group,
-2. reads the persisted cursor from the `__offset$` table (`SELECT group_offset_seq WHERE consumer_group = ... AND tenant_id = ...`); if no row exists yet, inserts one initialized to the resolved floor (`0` when no floor is configured),
-3. resolves (on first use per run) and caches the configured floor to its exclusive `msg_seq` boundary — per (group, tenant); see above,
-4. computes the effective offset as `max(persisted offset, floor)` — the floor can only move the consumer forward, never below the configured boundary,
-5. loads the batch with `... WHERE msg_seq > @offset ... ORDER BY msg_seq LIMIT n` — `msg_seq` is assigned by the database at COPY time, so a backdated or skewed application clock can never make a new message sort below the advanced cursor,
-6. advances the persisted cursor to the max `msg_seq` of the loaded batch (returned by the load).
-
-Practical effect: after an offset loss, a re-deploy, or on a group's first start, `WithMinOffset(group, DateTimeOffset.UtcNow)` makes the consumer start "from now" instead of replaying the whole historical backlog. Note the floor is evaluated against `msg_created_at` as recorded in the database — publish timestamps that are older than the floor are intentionally skipped even if they arrive late.
+`WithMinOffset(group, DateTimeOffset.UtcNow)` lets a new group skip the backlog. Earlier publish timestamps are excluded even on late arrivals. Changing the floor does not rewind a persisted cursor.
 
 ### Example
 

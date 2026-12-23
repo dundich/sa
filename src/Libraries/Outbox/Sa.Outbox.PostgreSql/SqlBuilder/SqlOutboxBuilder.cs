@@ -338,33 +338,22 @@ SELECT pg_advisory_xact_lock({SqlParam.LockNamespace}, k) FROM keys
 """;
 
 
-    // Legacy floor resolution (C2). With the cursor on msg_seq, a "start from this moment" floor
-    // configured either as a v7 message id or as a date has to be translated into a seq boundary
-    // once per consumer group (result cached by OutboxTaskLoader).
-    //
-    // Both queries return the *exclusive* lower boundary: the seq of the last message that still
-    // sorts below the floor (0 when none). The loader compares `msg_seq > @offset` against it, so
-    // the first message at or above the floor is the first delivered — exactly the strict
-    // "first id/date strictly above the floor" semantics the old UUID cursor had, with no
-    // off-by-one. A MIN(... >= floor) would need an offset of (seq-1) and collapse to 0 when
-    // nothing qualifies yet, silently delivering everything below the floor; MAX(... < floor)
-    // is well-defined in both cases precisely because msg_seq is contiguous over the msg table.
-    //
-    //   @msg_id   — cursor moves to just before "first message with id >= this". If every message
-    //               with that id is gone (partition dropped), the next newer message is delivered.
-    //   @flr_date — "start consuming from this moment" (the old ToMinGuidV7 semantics, now
-    //               expressed in seq space); the boundary is simply the last message created
-    //               strictly before the floor.
+    // Publication serializes commits only inside (tenant, part). A visible sequence in a
+    // different part must never advance either boundary past an uncommitted local message.
+    // Start just before the earliest qualifying sequence, or after the last visible local
+    // sequence when none qualifies. Loading also filters date/id because clocks can skew.
     public readonly string SqlResolveMsgIdFloor =
 $"""
 SELECT COALESCE(
   (SELECT MIN({settings.Message.Fields.MsgSeq}) - 1
    FROM {settings.GetQualifiedMsgTableName()}
    WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}
+     AND {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}
      AND {settings.Message.Fields.MsgId}>={SqlParam.MsgId}),
   (SELECT MAX({settings.Message.Fields.MsgSeq})
    FROM {settings.GetQualifiedMsgTableName()}
-   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}),
+   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}
+     AND {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}),
   0)
 ;
 """;
@@ -375,10 +364,12 @@ SELECT COALESCE(
   (SELECT MIN({settings.Message.Fields.MsgSeq}) - 1
    FROM {settings.GetQualifiedMsgTableName()}
    WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}
+     AND {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}
      AND {settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate}),
   (SELECT MAX({settings.Message.Fields.MsgSeq})
    FROM {settings.GetQualifiedMsgTableName()}
-   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}),
+   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}
+     AND {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}),
   0)
 ;
 """;

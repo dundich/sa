@@ -109,7 +109,7 @@ internal sealed partial class OutboxTaskLoader(
 
         ConsumerGroupIdentifier consumerGroup = new(filter.ConsumerGroupId, filter.TenantId);
 
-        long currentOffset = await GetCurrentOffsetAsync(consumerGroup, conn, tx, cancellationToken);
+        long currentOffset = await GetCurrentOffsetAsync(consumerGroup, filter.Part, conn, tx, cancellationToken);
 
         var batchResult = await LoadTasksByOffsetAsync(currentOffset, typeCode, filter, batchSize, conn, tx, cancellationToken);
 
@@ -251,6 +251,7 @@ internal sealed partial class OutboxTaskLoader(
 
     private async Task<long> GetCurrentOffsetAsync(
         ConsumerGroupIdentifier consumerGroup,
+        string part,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
@@ -258,7 +259,7 @@ internal sealed partial class OutboxTaskLoader(
         long? stored = await LockAndReadOffsetAsync(consumerGroup, conn, tx, cancellationToken);
 
         long minOffset = consumeSettings.HasFloor(consumerGroup.ConsumerGroupId)
-            ? await ResolveMinOffsetAsync(consumerGroup, conn, tx, cancellationToken)
+            ? await ResolveMinOffsetAsync(consumerGroup, part, conn, tx, cancellationToken)
             : 0;
 
         long currentOffset = stored
@@ -277,25 +278,19 @@ internal sealed partial class OutboxTaskLoader(
         => consumeSettings.TryGetGuidFloor(consumerGroupId, out Guid floor) ? floor : null;
 
     /// <summary>
-    /// Translates a configured floor into the exclusive <c>msg_seq</c> boundary below it — the
-    /// seq of the last message that still sorts below the floor (0 when none) — once per
-    /// (consumer group, tenant), and keeps the result cached in <see cref="PgOutboxConsumeSettings"/>.
-    /// The resolving queries filter by <c>tenant_id</c>, so a floor cached for one tenant is not
-    /// a floor for another. Runs inside the advisory lock so two workers of the same group and
-    /// tenant cannot resolve different floors.
-    /// <c>SqlLoadConsumerGroup</c> compares <c>msg_seq &gt; @offset</c> against this boundary, so
-    /// the first message at or above the floor is the first delivered (strict semantics, same set
-    /// the old UUID cursor picked with <c>msg_id &gt; @offset</c>).
+    /// Compute the exclusive sequence boundary within the publication lock's tenant and part.
+    /// The group lock protects cursor initialization across competing delivery workers.
     /// </summary>
     private async Task<long> ResolveMinOffsetAsync(
         ConsumerGroupIdentifier consumerGroup,
+        string part,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
     {
         var groupId = consumerGroup.ConsumerGroupId;
 
-        if (consumeSettings.TryGetResolvedFloor(groupId, consumerGroup.TenantId, out long cached))
+        if (consumeSettings.TryGetResolvedFloor(groupId, consumerGroup.TenantId, part, out long cached))
             return cached;
 
         long floor = 0;
@@ -306,6 +301,7 @@ internal sealed partial class OutboxTaskLoader(
 
             command
                 .AddParamTenantId(consumerGroup.TenantId)
+                .AddParamMsgPart(part)
                 .AddParamMsgId(guidFloor);
 
             floor = (long)(await command.ExecuteScalarAsync(cancellationToken) ?? 0L);
@@ -316,12 +312,13 @@ internal sealed partial class OutboxTaskLoader(
 
             command
                 .AddParamTenantId(consumerGroup.TenantId)
+                .AddParamMsgPart(part)
                 .AddParamFloorDate(dateFloor);
 
             floor = (long)(await command.ExecuteScalarAsync(cancellationToken) ?? 0L);
         }
 
-        consumeSettings.SetResolvedFloor(groupId, consumerGroup.TenantId, floor);
+        consumeSettings.SetResolvedFloor(groupId, consumerGroup.TenantId, part, floor);
         return floor;
     }
 

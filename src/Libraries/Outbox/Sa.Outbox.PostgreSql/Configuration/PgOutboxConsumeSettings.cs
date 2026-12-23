@@ -11,9 +11,8 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// so a floor configured as a v7 <see cref="Guid"/> or as a <see cref="DateTimeOffset"/> has to be
 /// translated into a seq before it can be compared. The translation needs a database round trip,
 /// which this settings object cannot perform on its own — <see cref="OutboxTaskLoader"/> resolves
-/// the floor on first load per (consumer group, tenant) and caches the resolved seq here.
-/// The resolving SQL filters by tenant, and the default job concurrency loads several tenants at
-/// once, so the cache is concurrent and keyed by both.
+/// the floor on first load per (consumer group, tenant, part) and caches the resolved seq here.
+/// The cache key includes both columns used to isolate the publication sequence.
 /// </remarks>
 public sealed class PgOutboxConsumeSettings
 {
@@ -21,13 +20,13 @@ public sealed class PgOutboxConsumeSettings
     internal const int MaxResolvedFloors = 1024;
 
     /// <summary>
-    /// Resolved seq floors, keyed by (consumer group, tenant). Filled by the task loader only
+    /// Resolved seq floors, keyed by (consumer group, tenant, part). Filled by the task loader only
     /// for groups that actually configure a floor; bounded so dynamically discovered tenants
     /// cannot grow the process forever.
     /// </summary>
     private readonly Lock _floorLock = new();
-    private readonly Dictionary<(string GroupId, int TenantId), long> _resolvedFloors = new();
-    private readonly LinkedList<(string GroupId, int TenantId)> _floorLru = new();
+    private readonly Dictionary<(string GroupId, int TenantId, string Part), long> _resolvedFloors = new();
+    private readonly LinkedList<(string GroupId, int TenantId, string Part)> _floorLru = new();
 
     /// <summary>Legacy floors given as a v7 message id, keyed by consumer group id.</summary>
     private readonly ConcurrentDictionary<string, Guid> _guidFloors = new();
@@ -54,17 +53,17 @@ public sealed class PgOutboxConsumeSettings
         return this;
     }
 
-    internal bool TryGetResolvedFloor(string consumerGroupId, int tenantId, out long floor)
+    internal bool TryGetResolvedFloor(string consumerGroupId, int tenantId, string part, out long floor)
     {
         lock (_floorLock)
         {
-            return _resolvedFloors.TryGetValue((consumerGroupId, tenantId), out floor);
+            return _resolvedFloors.TryGetValue((consumerGroupId, tenantId, part), out floor);
         }
     }
 
-    internal void SetResolvedFloor(string consumerGroupId, int tenantId, long floor)
+    internal void SetResolvedFloor(string consumerGroupId, int tenantId, string part, long floor)
     {
-        var key = (consumerGroupId, tenantId);
+        var key = (consumerGroupId, tenantId, part);
 
         lock (_floorLock)
         {
