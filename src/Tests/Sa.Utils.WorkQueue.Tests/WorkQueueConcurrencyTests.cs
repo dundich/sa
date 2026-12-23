@@ -648,27 +648,32 @@ public sealed class WorkQueueConcurrencyTests : IAsyncLifetime
             await queue.EnqueueAsync(first, TestToken);
             await queue.EnqueueAsync(second, TestToken);
 
-            using var barrier = new Barrier(2);
-            var raisers = new[]
+            // Both continuations are registered before release. Neither occupies a worker
+            // while waiting for the other to reach the starting line.
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task RaiseAsync()
             {
-                Task.Run(() => { barrier.SignalAndWait(); queue.ConcurrencyLimit = 1; }, TestToken),
-                Task.Run(() => { barrier.SignalAndWait(); queue.ConcurrencyLimit = 1; }, TestToken),
-            };
+                await start.Task.ConfigureAwait(false);
+                queue.ConcurrencyLimit = 1;
+            }
 
-            await Task.WhenAll(raisers);
+            try
+            {
+                var raised = Task.WhenAll(RaiseAsync(), RaiseAsync());
+                start.SetResult();
+                await raised.WaitAsync(TimeSpan.FromSeconds(10), TestToken);
+                await WaitUntilAsync(() => work.MaxParallelObserved > 0);
 
-            // Let a second reader — if one was spawned — pick up the second item.
-            await Task.Delay(20, TestToken);
-
-            var observed = work.MaxParallelObserved;
-
-            // Released before asserting: a wedged item would otherwise hold up the dispose.
-            first.Unlock();
-            second.Unlock();
-
-            Assert.True(observed <= 1,
-                $"iteration {iteration}: {observed} readers ran at once with MaxConcurrency = 1");
-            Assert.Equal(1, queue.ConcurrencyLimit);
+                // Allow a second reader, if one was spawned, to pick up the second item.
+                await Task.Delay(20, TestToken);
+                Assert.Equal(1, work.MaxParallelObserved);
+                Assert.Equal(1, queue.ConcurrencyLimit);
+            }
+            finally
+            {
+                first.Unlock();
+                second.Unlock();
+            }
         }
     }
 

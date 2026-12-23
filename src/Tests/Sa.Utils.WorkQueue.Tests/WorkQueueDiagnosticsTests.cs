@@ -147,19 +147,18 @@ public sealed class WorkQueueDiagnosticsTests
         var root = new InvalidOperationException("root");
         var later = new InvalidOperationException("later");
 
-        var releaseSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var rootHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var laterHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deadline = TimeSpan.FromSeconds(10);
 
-        using var queue = new SaWorkChannel<int>(
+        await using var queue = new SaWorkChannel<int>(
             SaWorkQueueOptions.Create<int>(async (int input, CancellationToken _) =>
             {
-                if (input == 0)
-                {
-                    throw root;
-                }
+                if (input == 0) throw root;
 
-                await releaseSecond.Task.ConfigureAwait(false);
+                entered.TrySetResult();
+                await release.Task.ConfigureAwait(false);
                 throw later;
             })
                 .WithConcurrencyLimit(2)
@@ -167,46 +166,29 @@ public sealed class WorkQueueDiagnosticsTests
                 .WithShutdownTimeout(TimeSpan.FromSeconds(5))
                 .WithHandleItemFaulted((_, ex) =>
                 {
-                    (ex == root ? rootHandled : laterHandled).TrySetResult();
+                    if (ReferenceEquals(ex, later)) laterHandled.TrySetResult();
                     return SaExecutionErrorStrategy.ShutdownQueue;
                 }));
 
-        await queue.EnqueueAsync(0, TestToken);
-        await queue.EnqueueAsync(1, TestToken);
+        try
+        {
+            // The late fault must already be in flight when the first one stops the queue.
+            // A buffered item could be discarded without invoking its processor.
+            await queue.EnqueueAsync(1, TestToken);
+            await entered.Task.WaitAsync(deadline, TestToken);
+            await queue.EnqueueAsync(0, TestToken);
+            await WaitForStoppedAsync(queue, TestToken);
+            Assert.Same(root, queue.ShutdownError);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
 
-        await rootHandled.Task.WaitAsync(TestToken);
-        await WaitForShutdownErrorAsync(queue, TestToken);
-
-        // Only now does the second item fail — after the root cause is already the
-        // recorded reason.
-        releaseSecond.SetResult();
-
-        await laterHandled.Task.WaitAsync(TestToken);
-
-        // ShutdownError is recorded before ShutdownAsync flips the state, so waiting for the
-        // error alone still races IsEnabled: the recorded reason is visible while the readers
-        // are still being stopped.
-        await WaitForStoppedAsync(queue, TestToken);
-
+        await laterHandled.Task.WaitAsync(deadline, TestToken);
+        await queue.ShutdownAsync().WaitAsync(deadline, TestToken);
         Assert.False(queue.IsEnabled);
         Assert.Same(root, queue.ShutdownError);
-    }
-
-    /// <summary>
-    /// Waits until <see cref="ISaWorkChannel{TInput}.ShutdownError"/> has been written.
-    /// </summary>
-    /// <remarks>
-    /// The write happens just after <c>HandleItemFaulted</c> returns, on the reader's
-    /// continuation, so a test that only synchronised on the callback would race it.
-    /// </remarks>
-    static async Task WaitForShutdownErrorAsync<TInput>(
-        ISaWorkChannel<TInput> queue,
-        CancellationToken cancellationToken)
-    {
-        while (queue.ShutdownError is null)
-        {
-            await Task.Delay(10, cancellationToken).ConfigureAwait(false);
-        }
     }
 
     /// <summary>
