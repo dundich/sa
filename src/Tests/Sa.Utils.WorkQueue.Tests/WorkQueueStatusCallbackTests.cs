@@ -4,10 +4,6 @@ namespace Sa.Utils.WorkQueue.Tests;
 /// What a status callback may assume about the queue that invokes it.
 /// </summary>
 /// <remarks>
-/// The callback is the one place where caller code runs inside the queue's own
-/// machinery, and a reader that finds work waiting runs that work on whichever
-/// thread resized the pool. So the callback runs on the reader's thread, which for a
-/// limit change is the caller's — the queue does not hide that behind a hop.
 /// <para>
 /// The property this file protects: <em>no queue lock is held</em> while the callback
 /// runs. The register/launch split in <c>StartReaders</c> exists for that reason. A
@@ -51,35 +47,25 @@ public sealed class WorkQueueStatusCallbackTests
             "asking for the pool could not get in while the callback waited for it");
     }
 
-    /// <summary>
-    /// A guard on the other half of the change, and one this file's sibling
-    /// regression tests rely on: moving the launch out of the lock must not also move
-    /// it onto a thread pool. A reader still runs its first item on the thread that
-    /// started it, which is what makes "runs until the first real yield" a fact about
-    /// the caller's thread rather than a race.
-    /// </summary>
-    /// <remarks>
-    /// Passes before the change as well — it pins a property the fix could have
-    /// broken, not a defect the fix removed.
-    /// </remarks>
     [Fact]
-    public async Task LaunchedReader_ReportsOnTheThreadThatResizedThePool()
+    public async Task LaunchedReader_ReportsOutsideTheResizingContext()
     {
-        int? firstReportThread = null;
+        AsyncLocal<string?> context = new();
+        var firstReport = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var queue = new SaWorkChannel<int>(
             SaWorkQueueOptions.Create<int>(static (_, _) => Task.CompletedTask)
                 .WithConcurrencyLimit(0)
-                .WithStatusCallback((_, _) => firstReportThread ??= Environment.CurrentManagedThreadId));
+                .WithStatusCallback((_, _) => firstReport.TrySetResult(context.Value)));
 
         _ = queue.EnqueueAsync(1, TestToken);
         await WaitUntilAsync(() => queue.QueueTasks == 1, TestToken);
 
-        var resizingThread = Environment.CurrentManagedThreadId;
+        context.Value = "resizing";
         queue.ConcurrencyLimit = 1;
         await queue.WaitForIdleAsync(cancellationToken: TestToken).WaitAsync(TimeSpan.FromSeconds(30), TestToken);
 
-        Assert.Equal(resizingThread, firstReportThread);
+        Assert.Null(await firstReport.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken));
     }
 
     static async Task WaitUntilAsync(Func<bool> condition, CancellationToken cancellationToken)

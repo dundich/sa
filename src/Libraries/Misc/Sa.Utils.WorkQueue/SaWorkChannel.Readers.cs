@@ -59,11 +59,7 @@ public sealed partial class SaWorkChannel<TInput>
     /// <remarks>
     /// Registration is under <c>_readersSync</c> so the pool's accounting sees the
     /// new readers immediately, and launch is after it so that nothing able to reach
-    /// a caller-supplied callback runs with the lock held. A reader that finds work
-    /// waiting executes it synchronously on this thread and reports it through the
-    /// status callback, so starting loops under the lock meant running user code
-    /// under <c>_readersSync</c>: a handler that waits on anything touching the pool
-    /// deadlocked against the very thread that resized it.
+    /// a caller-supplied callback runs with the lock held.
     /// <para>
     /// The registration step is deliberately shared with <c>SetConcurrencyLimit</c>
     /// rather than repeated there: the slots must be taken in the same critical section
@@ -146,9 +142,9 @@ public sealed partial class SaWorkChannel<TInput>
     /// </summary>
     /// <remarks>
     /// Register before launching, and that is the whole reason for the two methods.
-    /// A loop that runs to completion on this very thread — the buffer already holds
+    /// A loop that runs to completion immediately — the buffer already holds
     /// an item and the processor neither yields nor awaits — calls
-    /// <see cref="RemoveReader"/> before <see cref="LaunchReader"/> has returned. So
+    /// <see cref="RemoveReader"/> potentially before <see cref="LaunchReader"/> has returned. So
     /// the registry is written first, and the reader that removes itself a
     /// microsecond later is the ordinary case, not a special one.
     /// <para>
@@ -196,16 +192,12 @@ public sealed partial class SaWorkChannel<TInput>
     /// </remarks>
     private void LaunchReader(Reader reader)
     {
-        // Keep inline startup for a ready buffer, but never carry the caller's
-        // ExecutionContext into the long-lived asynchronous reader loop.
-        if (ExecutionContext.IsFlowSuppressed())
+        // Isolate the caller even when the first read completes synchronously. Inside
+        // the worker, normal context flow preserves the processor's own Activity across awaits.
+        ThreadPool.UnsafeQueueUserWorkItem(static state =>
         {
-            _ = ReaderLoopAsync(reader);
-            return;
-        }
-
-        using var flow = ExecutionContext.SuppressFlow();
-        _ = ReaderLoopAsync(reader);
+            _ = state.Queue.ReaderLoopAsync(state.Reader);
+        }, (Queue: this, Reader: reader), preferLocal: false);
     }
 
     /// <summary>
@@ -574,8 +566,7 @@ public sealed partial class SaWorkChannel<TInput>
 
     /// <summary>
     /// Takes a reader out of the registry and releases its token sources. Runs from
-    /// the reader loop's <c>finally</c>, on the reader's own thread — which can be
-    /// the thread that launched it, but never with <c>_readersSync</c> already held.
+    /// the reader loop's <c>finally</c> without holding <c>_readersSync</c>.
     /// </summary>
     private void RemoveReader(Reader reader)
     {

@@ -4,39 +4,10 @@ using System.Reflection;
 namespace Sa.Utils.WorkQueue.Tests;
 
 /// <summary>
-/// Regression tests for readers that run to completion <em>synchronously</em>,
-/// i.e. on the thread that started them.
+/// A resumed reader can consume a buffered item and fault without yielding.
+/// Registration must precede launch so even a fast exit releases its slot and
+/// leaves no disposed reader in the registry.
 /// </summary>
-/// <remarks>
-/// <para>
-/// The shape that triggers it is ordinary: a paused queue whose buffer already
-/// holds an item, plus a processor that completes or faults without yielding. The
-/// reader started by the <see cref="ISaWorkChannel{TInput}.ConcurrencyLimit"/> setter
-/// then picks the item up on the spot, and — if the item does not complete
-/// normally — the loop reaches its <c>finally</c> and calls
-/// <c>RemoveReader</c> before the loop has ever finished starting.
-/// </para>
-/// <para>
-/// Before the registry was written before the loop was started,
-/// <c>System.Threading.Lock</c> being re-entrant let that nested removal through,
-/// and the accounting silently mis-handled a reader it had never seen: the
-/// requested limit was eaten, a permanently disposed token was appended (it
-/// reports as not cancelled, so it counted as live forever), a later limit
-/// decrease threw <see cref="ObjectDisposedException"/> out of the public setter,
-/// and <c>WaitForIdleAsync</c> waited forever for an idle that could not arrive.
-/// </para>
-/// <para>
-/// That re-entrancy is no longer available even in principle: loops are launched
-/// after the pool's lock is released, so a reader that removes itself on this very
-/// thread takes the lock like any other caller. Registering first is still
-/// load-bearing — the reader is in the registry before it can possibly leave it.
-/// </para>
-/// <para>
-/// The point of these tests is that the failure mode is now <em>structural</em>
-/// rather than guarded: there is one registration, one teardown, and no second
-/// list that could drift out of step with the first.
-/// </para>
-/// </remarks>
 public sealed class WorkQueueSyncReaderTests
 {
     static CancellationToken TestToken => TestContext.Current.CancellationToken;
@@ -157,7 +128,7 @@ public sealed class WorkQueueSyncReaderTests
 
     /// <summary>
     /// A paused queue with a full buffer and a processor that never yields, so
-    /// raising the limit starts a reader that runs to completion inline.
+    /// raising the limit starts a reader that can finish immediately.
     /// </summary>
     private static async Task<SaWorkChannel<int>> CreateWedgedQueueAsync(
         SaExecutionErrorStrategy strategy,
@@ -185,8 +156,9 @@ public sealed class WorkQueueSyncReaderTests
         using var queue = await CreateWedgedQueueAsync(SaExecutionErrorStrategy.StopReader);
 
         // Four buffered items, four readers requested: each reader takes one item
-        // and dies on the spot, inside the setter.
+        // and exits as soon as the processor throws.
         queue.ConcurrencyLimit = 4;
+        await WaitForTrackedCountAsync(queue, 0);
 
         // StopReader means the pool really lost four slots, so the limit honestly
         // drops to zero. What must not happen is a limit that disagrees with the
@@ -205,6 +177,7 @@ public sealed class WorkQueueSyncReaderTests
         using var queue = await CreateWedgedQueueAsync(SaExecutionErrorStrategy.ShutdownQueue);
 
         queue.ConcurrencyLimit = 1;
+        await WaitForTrackedCountAsync(queue, 0);
 
         Assert.False(queue.IsEnabled);
         Assert.NotNull(queue.ShutdownError);
@@ -222,6 +195,7 @@ public sealed class WorkQueueSyncReaderTests
         using var queue = await CreateWedgedQueueAsync(SaExecutionErrorStrategy.StopReader);
 
         queue.ConcurrencyLimit = 4;
+        await WaitForTrackedCountAsync(queue, 0);
 
         // Every reader that ran synchronously and died removed itself, so the
         // registry is empty again — no permanently disposed token left behind.
@@ -249,7 +223,7 @@ public sealed class WorkQueueSyncReaderTests
         using var queue = await CreateWedgedQueueAsync(SaExecutionErrorStrategy.StopReader, bufferedItems: 8);
 
         queue.ConcurrencyLimit = 4; // consumes 4 of 8 items, then the pool is empty
-        await Task.Delay(100, TestToken);
+        await WaitForTrackedCountAsync(queue, 0);
 
         // The pool is empty but the queue is not paused, so this is the documented
         // "no live readers" branch. Before the fix, a stale registry entry made the
@@ -281,8 +255,8 @@ public sealed class WorkQueueSyncReaderTests
             await queue.EnqueueAsync(i, TestToken);
         }
 
-        queue.ConcurrencyLimit = 4; // 4 readers each fault inline and die; 4 items remain
-        await Task.Delay(100, TestToken);
+        queue.ConcurrencyLimit = 4; // 4 readers each fault and die; 4 items remain
+        await WaitForTrackedCountAsync(queue, 0);
         Assert.Equal(0, TrackedCount(queue));
 
         // failIfNoProgress has to see the empty pool for what it is. Before the fix, a
@@ -312,6 +286,7 @@ public sealed class WorkQueueSyncReaderTests
         for (var round = 1; round <= 5; round++)
         {
             queue.ConcurrencyLimit = 1;
+            await WaitForTrackedCountAsync(queue, 0);
 
             Assert.Equal(0, TrackedCount(queue));
             AssertNoDisposedReaders(queue);

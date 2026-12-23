@@ -29,15 +29,9 @@ namespace Sa.Utils.WorkQueue;
 /// slot in the same critical section, so a reader that is already on its way out
 /// cannot release its logical slot twice. Its physical slot remains occupied
 /// until the processor exits, even across a pause and resume.</para>
-/// <para><b>Why a reader's loop is started outside the lock.</b> A loop can run to
-/// completion on the thread that started it — the buffer already holds an item and
-/// the processor neither yields nor awaits — and that work reports itself through
-/// the status callback. Starting loops under <c>_readersSync</c> therefore ran a
-/// caller-supplied callback while the pool's lock was held, which deadlocked any
-/// handler that waits on a thread needing that lock. So registration and launch are
-/// separate steps: <see cref="StartReaders"/> registers under the lock and calls
-/// <see cref="LaunchReader"/> after releasing it. Inline execution is kept — it is
-/// the queue's normal speed — but it no longer happens with a lock held.</para>
+/// <para>Readers are registered under the pool lock and launched on the thread pool
+/// after releasing it. Resuming a buffered queue never runs a processor in the
+/// resizing caller's execution context.</para>
 /// </remarks>
 public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
 {
@@ -730,12 +724,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
             // are launched after _readersSync is released, so the callback cannot
             // deadlock against a thread resizing the pool either.
             //
-            // The one thing still true, and the remaining constraint: a reader that
-            // finds work waiting runs it on this thread, so setting ConcurrencyLimit
-            // over a non-empty buffer calls the handler inline, from inside the
-            // setter. A handler that waits for that same reader to finish is waiting
-            // on itself. Waiting on any *other* thread is fine. Keep the handler
-            // self-contained: log, and return.
+            // The callback still runs on the reader and must never wait for itself.
             callback(item, new SaWorkResult(status, reason, error));
         }
         catch (Exception ex)

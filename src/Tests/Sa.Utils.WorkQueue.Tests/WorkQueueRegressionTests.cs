@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using System.Diagnostics;
 
 namespace Sa.Utils.WorkQueue.Tests;
 
@@ -10,6 +11,31 @@ public sealed class WorkQueueRegressionTests
 
     private static SaWorkQueueOptions<int> Options(Func<int, CancellationToken, Task> process)
         => SaWorkQueueOptions.Create<int>(process).WithQueueCapacity(16).WithMaxConcurrency(1);
+
+    [Fact]
+    public async Task ResumingBufferedQueue_IsolatesCallerAndFlowsProcessorContext()
+    {
+        AsyncLocal<string?> local = new();
+        var seen = new TaskCompletionSource<(string? Before, string? After, bool SameActivity)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var queue = new SaWorkChannel<int>(Options(async (_, _) =>
+        {
+            string? before = local.Value;
+            local.Value = "processor";
+            using var activity = new Activity("processor").Start();
+            await Task.Yield();
+            seen.SetResult((before, local.Value, ReferenceEquals(activity, Activity.Current)));
+        }).WithConcurrencyLimit(0));
+
+        Assert.True(queue.TryEnqueue(1));
+        local.Value = "caller";
+        queue.ConcurrencyLimit = 1;
+        var result = await seen.Task.WaitAsync(Budget, TestToken);
+        Assert.Null(result.Before);
+        Assert.Equal("processor", result.After);
+        Assert.True(result.SameActivity);
+        Assert.Equal("caller", local.Value);
+    }
 
     [Fact]
     public async Task RepeatedPendingWrites_ShareConvertedTaskAndRecoverFromCancellation()

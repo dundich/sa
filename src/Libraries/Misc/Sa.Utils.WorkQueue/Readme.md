@@ -446,14 +446,14 @@ var opts = SaWorkQueueOptions.Create<OrderInput>(processor)
 - `QueueCapacity` bounds buffered entries. Every pending `EnqueueAsync` with `Wait` also retains its input. Await writes as you produce them or bound the number of concurrent producers. Use `TryEnqueue` when the caller can handle a full queue immediately.
 - `Observe` links a cancellable producer token to the reader for each running item. Use `Detached` only if accepted work should survive producer cancellation.
 - A processor can receive a token shared across many items. Dispose registrations at the end of each item with `using var registration = token.Register(...)` to release captured payloads.
-- A retiring reader still occupies a slot until its processor exits. Restoring the limit schedules replacements as slots become available. An inline callback on resume may see the caller's context. Long-lived asynchronous readers do not inherit that context. Pass correlation data explicitly.
+- A retiring reader still occupies a slot until its processor exits. Restoring the limit schedules replacements as slots become available. Readers start on the thread pool without inheriting the caller's execution context. Processor-local context flows across awaits. Pass correlation data explicitly.
 - Register a singleton-safe processor. Resolve scoped dependencies inside a new scope per item. The builder rejects a previously registered scoped concrete processor. Enable DI scope validation for indirect dependencies.
 - Shutdown timeouts must be positive and at most 4,294,967,294 ms. Force-cancel accounts for token callbacks in its wait and limits draining to the original pending count. A status callback runs synchronously and must return promptly.
 
 ## ⚠️ Important Notes
 
 1. **Lifecycle**: registered as `Singleton` only. `AddSaWorkQueue` rejects `Scoped`/`Transient` with `ArgumentOutOfRangeException` — a scoped queue gives every resolution its own reader pool and its own copy of the buffer, which works right up until two scopes enqueue the same work.
-2. **`StatusChanged` callback**: invoked synchronously, **on the reader's thread** — and for a reader that finds work already waiting, that is the thread which set `ConcurrencyLimit`, not a pool thread. No queue lock is held while it runs, so a handler may use the queue from another thread and wait for it. What it must not do is wait for the reader that is calling it: that reader is blocked on the handler. Avoid long-running operations inside. Handler exceptions are logged but not propagated.
+2. **`StatusChanged` callback**: invoked synchronously, **on the reader's thread**. Raising `ConcurrencyLimit` schedules readers asynchronously, even with buffered items. No queue lock is held while it runs, so a handler may use the queue from another thread and wait for it. What it must not do is wait for the reader that is calling it: that reader is blocked on the handler. Avoid long-running operations inside. Handler exceptions are logged but not propagated.
 3. Pass an `executionToken` to cancel accepted work.
 4. **Thread safety**: all public members are thread-safe. Changing `ConcurrencyLimit` at runtime adjusts reader count without losing queued items.
 5. **Idempotent shutdown**: `ShutdownAsync`, `Dispose`, `DisposeAsync` are safe to call multiple times.

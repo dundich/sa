@@ -20,13 +20,16 @@ public sealed class WorkQueueEnqueueStrategyTests
 
     private sealed class GateProcessor : ISaWork<int>
     {
+        public readonly TaskCompletionSource Waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _processed;
         public int Processed => Volatile.Read(ref _processed);
 
         public async Task ExecuteAsync(int input, CancellationToken ct)
         {
-            await Gate.Task.WaitAsync(ct);
+            Task wait = Gate.Task.WaitAsync(ct);
+            Waiting.TrySetResult();
+            await wait;
             Interlocked.Increment(ref _processed);
         }
     }
@@ -115,7 +118,8 @@ public sealed class WorkQueueEnqueueStrategyTests
 
         Assert.True(await queue.EnqueueAsync(1, TestToken));
 
-        await WaitUntil(() => queue.AvailableCapacity == queue.QueueCapacity, TestToken); // reader holds item 1 on the gate
+        // A free buffer slot only proves the dequeue. Wait until cancellation is registered.
+        await processor.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
         Assert.True(await queue.EnqueueAsync(2, TestToken)); // buffer: 1
 
         queue.ConcurrencyLimit = 0; // pause (hard cancel: item 1 is dropped)

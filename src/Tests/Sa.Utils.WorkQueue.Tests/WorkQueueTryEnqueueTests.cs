@@ -72,7 +72,7 @@ public sealed class WorkQueueTryEnqueueTests
     [InlineData(SaEnqueueStrategy.Wait)]
     [InlineData(SaEnqueueStrategy.Skip)]
     [InlineData(SaEnqueueStrategy.Throw)]
-    public void TryEnqueue_NeverBlocksOrThrowsWhenFull_RegardlessOfStrategy(SaEnqueueStrategy strategy)
+    public async Task TryEnqueue_NeverBlocksOrThrowsWhenFull_RegardlessOfStrategy(SaEnqueueStrategy strategy)
     {
         var processor = new CountingProcessor();
         using var queue = new SaWorkChannel<int>(
@@ -85,6 +85,7 @@ public sealed class WorkQueueTryEnqueueTests
         Assert.False(queue.TryEnqueue(2)); // full: no block (Wait), no throw (Throw)
 
         queue.ConcurrencyLimit = 1;
+        await queue.WaitForIdleAsync(cancellationToken: TestToken);
         Assert.True(queue.TryEnqueue(3)); // buffer free after the first drain
     }
 
