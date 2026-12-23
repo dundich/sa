@@ -32,6 +32,8 @@ var client = new S3BucketClient(
 CancellationToken ct = CancellationToken.None;
 
 await client.UploadFileAsync("docs/hello.txt", "text/plain", "hello"u8.ToArray(), ct);
+// HEAD возвращает null при отсутствии ключа.
+S3ObjectMetadata? headers = await client.HeadObjectAsync("docs/hello.txt", ct);
 using Stream stream = await client.GetFileStreamAsync("docs/hello.txt", ct);
 ```
 

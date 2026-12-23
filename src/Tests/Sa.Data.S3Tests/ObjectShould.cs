@@ -17,6 +17,22 @@ public class ObjectShould(S3BucketClientFixture fixture) : IClassFixture<S3Bucke
 
 
     [Fact]
+    public async Task HeadObject_ReportsHeadersAndMisses()
+    {
+        var provider = Assert.IsAssignableFrom<IS3ObjectMetadataProvider>(Client);
+        var key = GetRandomFileName();
+        Assert.Null(await provider.HeadObjectAsync(key, CancellationToken));
+        using var data = new MemoryStream([1, 2, 3]);
+        await Client.UploadFileAsync(key, "text/plain", data, CancellationToken);
+        var headers = await provider.HeadObjectAsync(key, CancellationToken);
+        Assert.NotNull(headers);
+        Assert.Equal(3, headers.Value.Length);
+        Assert.Equal("text/plain", headers.Value.ContentType);
+        Assert.NotNull(headers.Value.ETag);
+        Assert.NotNull(headers.Value.LastModifiedAt);
+    }
+
+    [Fact]
     public async Task AbortMultipart()
     {
         var fileName = GetRandomFileName();

@@ -10,7 +10,7 @@ namespace Sa.Data.S3;
 /// Клиент для загрузки данных в S3 и их получения
 /// </summary>
 [DebuggerDisplay("Client for '{Bucket}'")]
-public sealed partial class S3BucketClient : IS3BucketClient, IDisposable
+public sealed partial class S3BucketClient : IS3BucketClient, IS3ObjectMetadataProvider, IDisposable
 {
     internal const int DefaultPartSize = 5 * 1024 * 1024; // 5 Mb
 
@@ -245,24 +245,24 @@ public sealed partial class S3BucketClient : IS3BucketClient, IDisposable
     /// <param name="ct">A token to monitor for cancellation requests.</param>
     /// <returns><see langword="true"/> when the file exists.</returns>
     public async Task<bool> IsFileExistsAsync(string fileName, CancellationToken ct)
-    {
-        HttpResponseMessage response;
-        using (var request = CreateRequest(HttpMethod.Head, fileName))
-        {
-            response = await SendAsync(request, HashHelper.EmptyPayloadHash, ct).ConfigureAwait(false);
-        }
+        => await HeadObjectAsync(fileName, ct).ConfigureAwait(false) is not null;
 
+    /// <inheritdoc />
+    public async Task<S3ObjectMetadata?> HeadObjectAsync(string fileName, CancellationToken ct = default)
+    {
+        using var request = CreateRequest(HttpMethod.Head, fileName);
+        using var response = await SendAsync(request, HashHelper.EmptyPayloadHash, ct).ConfigureAwait(false);
         switch (response.StatusCode)
         {
             case HttpStatusCode.OK:
-                response.Dispose();
-                return true;
+                var headers = response.Content.Headers;
+                return new S3ObjectMetadata(headers.ContentLength, headers.ContentType?.ToString(),
+                    response.Headers.ETag?.ToString(), headers.LastModified);
             case HttpStatusCode.NotFound:
-                response.Dispose();
-                return false;
+                return null;
             default:
                 await Errors.UnexpectedResultAsync(response, ct).ConfigureAwait(false);
-                return false;
+                return null;
         }
     }
 

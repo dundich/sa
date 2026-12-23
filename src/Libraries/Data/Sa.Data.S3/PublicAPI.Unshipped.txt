@@ -1,1 +1,22 @@
 #nullable enable
+Sa.Data.S3.IS3ObjectMetadataProvider
+Sa.Data.S3.S3ObjectMetadata
+Sa.Data.S3.S3ObjectMetadata.S3ObjectMetadata() -> void
+~override Sa.Data.S3.S3ObjectMetadata.ToString() -> string
+static Sa.Data.S3.S3ObjectMetadata.operator !=(Sa.Data.S3.S3ObjectMetadata left, Sa.Data.S3.S3ObjectMetadata right) -> bool
+static Sa.Data.S3.S3ObjectMetadata.operator ==(Sa.Data.S3.S3ObjectMetadata left, Sa.Data.S3.S3ObjectMetadata right) -> bool
+override Sa.Data.S3.S3ObjectMetadata.GetHashCode() -> int
+~override Sa.Data.S3.S3ObjectMetadata.Equals(object obj) -> bool
+Sa.Data.S3.S3ObjectMetadata.Equals(Sa.Data.S3.S3ObjectMetadata other) -> bool
+Sa.Data.S3.S3ObjectMetadata.Deconstruct(out long? Length, out string? ContentType, out string? ETag, out System.DateTimeOffset? LastModifiedAt) -> void
+Sa.Data.S3.S3ObjectMetadata.Length.get -> long?
+Sa.Data.S3.S3ObjectMetadata.Length.init -> void
+Sa.Data.S3.S3ObjectMetadata.ContentType.get -> string?
+Sa.Data.S3.S3ObjectMetadata.ContentType.init -> void
+Sa.Data.S3.S3ObjectMetadata.LastModifiedAt.get -> System.DateTimeOffset?
+Sa.Data.S3.S3ObjectMetadata.LastModifiedAt.init -> void
+Sa.Data.S3.S3ObjectMetadata.ETag.get -> string?
+Sa.Data.S3.S3ObjectMetadata.ETag.init -> void
+Sa.Data.S3.IS3ObjectMetadataProvider.HeadObjectAsync(string! fileName, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Data.S3.S3ObjectMetadata?>!
+Sa.Data.S3.S3ObjectMetadata.S3ObjectMetadata(long? Length, string? ContentType, string? ETag, System.DateTimeOffset? LastModifiedAt) -> void
+Sa.Data.S3.S3BucketClient.HeadObjectAsync(string! fileName, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Data.S3.S3ObjectMetadata?>!
