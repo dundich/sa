@@ -37,9 +37,9 @@ public interface IHybridFileStorage
     /// <param name="cancellationToken">A cancellation token to cancel the operation if needed.</param>
     /// <returns>
     /// <c>true</c> if a storage served the file; <c>false</c> when no candidate had it — the
-    /// probing continues after a miss but only within one storage type. Errors fail over to the
+    /// probing continues after a miss but only within one storage type. Before the consumer starts, errors fail over to the
     /// next storage of any type and are thrown as <see cref="HybridFileStorageAggregateException"/>
-    /// when no storage answered; an empty chain throws <see cref="HybridFileStorageNoAvailableException"/>.
+    /// when no storage answered. Consumer failures propagate without replay. An empty chain throws <see cref="HybridFileStorageNoAvailableException"/>.
     /// </returns>
     Task<bool> DownloadAsync(
         string fileId,

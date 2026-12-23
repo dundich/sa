@@ -21,6 +21,27 @@ public sealed class FailoverTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ConsumerFailure_DoesNotReplayDownload()
+    {
+        var first = new FakeFileStorage("docs", "mem", hasFileOnDownload: true);
+        var second = new FakeFileStorage("docs", "mem", hasFileOnDownload: true);
+        using var provider = new ServiceCollection()
+            .AddSingleton<IFileStorage>(first)
+            .AddSingleton<IFileStorage>(second)
+            .AddSaHybridFileStorage()
+            .BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var failure = new IOException("Destination closed");
+
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            storage.DownloadAsync("mem://docs/1/x", (_, _) => Task.FromException(failure), _cts.Token));
+
+        Assert.Same(failure, error);
+        Assert.Equal(1, first.DownloadCount);
+        Assert.Equal(0, second.DownloadCount);
+    }
+
+    [Fact]
     public async Task HybridFileStorage_AllStoragesFail_ThrowsWritableException()
     {
         // Arrange — two read-only storages, all operations should fail

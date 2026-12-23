@@ -109,16 +109,28 @@ internal sealed class HybridFileStorage(
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
     {
+        bool started = false;
+
+        Task ConsumeAsync(Stream stream, CancellationToken ct)
+        {
+            if (started)
+                throw new InvalidOperationException("The download consumer has already been called.");
+
+            started = true;
+            return loadStream(stream, ct);
+        }
+
         return await ExecuteStorageOperationAsync(
             ReadCandidates(fileId),
-            async (storage, ct) => await interceptors.ExecuteBeforeDownloadAsync(storage, fileId, loadStream, ct).ConfigureAwait(false),
-            async (storage, ct) => await storage.DownloadAsync(fileId, loadStream, ct).ConfigureAwait(false),
+            async (storage, ct) => await interceptors.ExecuteBeforeDownloadAsync(storage, fileId, ConsumeAsync, ct).ConfigureAwait(false),
+            async (storage, ct) => await storage.DownloadAsync(fileId, ConsumeAsync, ct).ConfigureAwait(false),
             async (storage, result, ct) => await interceptors.ExecuteAfterDownloadAsync(storage, fileId, result, ct).ConfigureAwait(false),
             async (storage, e, ct) => await interceptors.ExecuteOnDownloadErrorAsync(storage, fileId, e, ct).ConfigureAwait(false),
             // `false` means "this storage has no such file" — the probing continues.
             new StorageMissPolicy<bool>(
                 static result => !result,
-                static () => throw new HybridFileStorageNoAvailableException()),
+                static () => throw new HybridFileStorageNoAvailableException(),
+                () => started),
             cancellationToken
         ).ConfigureAwait(false);
     }
@@ -267,7 +279,7 @@ internal sealed class HybridFileStorage(
                 // exception, which no `catch (OperationCanceledException)` at the call site sees.
                 throw;
             }
-            catch (Exception e)
+            catch (Exception e) when (missPolicy.HasStarted?.Invoke() != true)
             {
                 exceptions.Add(e);
                 await onError(storage, e, cancellationToken).ConfigureAwait(false);
@@ -310,7 +322,9 @@ internal sealed class HybridFileStorage(
     /// </summary>
     /// <param name="IsNotFound">Classifies one storage answer as "this storage does not have it".</param>
     /// <param name="OnUnavailable">Produces the result when the chain is exhausted without an answer.</param>
+    /// <param name="HasStarted">Once a download is handed off, failures must reach its consumer.</param>
     private readonly record struct StorageMissPolicy<T>(
         Func<T, bool> IsNotFound,
-        Func<T> OnUnavailable);
+        Func<T> OnUnavailable,
+        Func<bool>? HasStarted = null);
 }
