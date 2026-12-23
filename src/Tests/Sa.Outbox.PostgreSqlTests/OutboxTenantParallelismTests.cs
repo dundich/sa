@@ -169,7 +169,7 @@ public class OutboxTenantParallelismTests(OutboxTenantParallelismTests.Fixture f
         }
 
         await Task.Delay(500, TestContext.Current.CancellationToken);
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
 
 
         Assert.Equal((int)totalPublished, ParallelTestConsumer.TotalProcessed);

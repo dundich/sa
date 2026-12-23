@@ -58,7 +58,7 @@ public sealed class ScheduleSetupTests(ScheduleSetupTests.Fixture fixture)
         }
         finally
         {
-            await Sub.StopAsync();
+            await Sub.StopAsync(TestContext.Current.CancellationToken);
         }
     }
 }

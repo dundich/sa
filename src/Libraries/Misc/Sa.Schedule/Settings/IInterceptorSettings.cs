@@ -2,5 +2,5 @@ namespace Sa.Schedule.Settings;
 
 internal interface IInterceptorSettings
 {
-    IReadOnlyCollection<JobInterceptorSettings> Interceptors { get; }
+    IReadOnlyList<JobInterceptorSettings> Interceptors { get; }
 }

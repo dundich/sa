@@ -46,7 +46,7 @@ if (isHostService)
 }
 else
 {
-    await controller.StartAsync(cts.Token);
+    await controller.StartAsync(lifetimeToken: cts.Token);
 }
 
 _ = Task.Run(async () =>
@@ -56,7 +56,7 @@ _ = Task.Run(async () =>
     Console.WriteLine($"*** stopped & start after 2 sec");
 
     await Task.Delay(2000);
-    await controller.StartAsync(cts.Token);
+    await controller.StartAsync(lifetimeToken: cts.Token);
 });
 
 _ = Task.Run(async () =>

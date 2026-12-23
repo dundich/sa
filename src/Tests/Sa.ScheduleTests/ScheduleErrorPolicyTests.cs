@@ -50,7 +50,7 @@ public sealed class ScheduleErrorPolicyTests
         // than being bypassed by an unresolvable handler.
         Assert.True(Volatile.Read(ref handlerCalls) >= 1);
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class ScheduleErrorPolicyTests
 
         Assert.True(lifetime.StopRequests > 0, "ThenCloseApplication never reached the lifetime");
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class ScheduleErrorPolicyTests
 
         Assert.IsType<InvalidOperationException>(error);
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     private static async Task WaitForAsync(Func<bool> condition)

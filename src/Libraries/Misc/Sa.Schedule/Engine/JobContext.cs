@@ -30,7 +30,7 @@ internal sealed class JobContext(IJobSettings settings) : IJobContext
     public ulong NumRuns { get; set; }
 
     // Previous context snapshots, oldest first. The queue is capped by the
-    // consumer (CanExecute) to the configured ContextStackSize.
+    // consumer (CanExecute) to the configured HistoryCapacity.
     public Queue<IJobSnapshot> Stack { get; private set; } = [];
 
     IEnumerable<IJobSnapshot> IJobContext.Stack => Stack.Reverse();

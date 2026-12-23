@@ -27,12 +27,12 @@ internal sealed class JobExecutor : IJob, IDisposable, IAsyncDisposable
     }
 
     internal static async ValueTask<JobExecutor> CreateAsync(
-        IJobSettings settings, IInterceptorSettings interceptors, IServiceScopeFactory factory)
+        IJobSettings settings, IInterceptorSettings interceptors, IServiceScopeFactory factory, object? key = null)
     {
         var scope = factory.CreateScope();
         try
         {
-            return new JobExecutor(scope, Resolve(settings, interceptors, scope));
+            return new JobExecutor(scope, Resolve(settings, interceptors, scope, key ?? GetKey(settings)));
         }
         catch
         {
@@ -41,23 +41,23 @@ internal sealed class JobExecutor : IJob, IDisposable, IAsyncDisposable
         }
     }
 
-    private static IJob Resolve(IJobSettings settings, IInterceptorSettings interceptorSettings, IServiceScope scope)
-    {
-        object key = settings.JobType == typeof(FuncJob)
+    internal static object GetKey(IJobSettings settings)
+        => settings.JobType == typeof(FuncJob)
             ? FuncJob.Key((settings as JobSettings)?.ScheduleKey, settings.JobId)
             : settings.JobId;
-        IJob originalJob = (IJob)scope.ServiceProvider.GetRequiredKeyedService(settings.JobType, key);
 
-        return interceptorSettings.Interceptors.Count > 0
-            ? interceptorSettings
-                .Interceptors
-                .Reverse()
-                .Aggregate(originalJob, (job, s)
-                    => new JobProxy(
-                        job,
-                        (IJobInterceptor)scope.ServiceProvider.GetRequiredKeyedService(s.HandlerType, s.Key),
-                        s.Key))
-            : originalJob;
+    private static IJob Resolve(IJobSettings settings, IInterceptorSettings interceptorSettings, IServiceScope scope, object key)
+    {
+        var job = (IJob)scope.ServiceProvider.GetRequiredKeyedService(settings.JobType, key);
+        var handlers = interceptorSettings.Interceptors;
+        for (int i = handlers.Count - 1; i >= 0; i--)
+        {
+            var handler = handlers[i];
+            var interceptor = (IJobInterceptor)scope.ServiceProvider.GetRequiredKeyedService(handler.HandlerType, handler.Key);
+            job = new JobProxy(job, interceptor, handler.Key);
+        }
+
+        return job;
     }
 
     public IServiceProvider ServiceProvider => _scope.ServiceProvider;

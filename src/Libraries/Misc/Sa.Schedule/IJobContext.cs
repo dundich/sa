@@ -65,7 +65,7 @@ public interface IJobContext
 
     /// <summary>
     /// The previous context snapshots (newest first), up to the configured
-    /// <see cref="IJobProperties.ContextStackSize"/>.
+    /// <see cref="IJobProperties.HistoryCapacity"/>.
     /// </summary>
     IEnumerable<IJobSnapshot> Stack { get; }
 

@@ -4,3 +4,35 @@
 *REMOVED*Sa.Schedule.IJobErrorHandling.HasRetryAttempts.get -> bool
 *REMOVED*Sa.Schedule.IJobErrorHandlingBuilder.IfErrorRetry(int? count = null) -> Sa.Schedule.IJobErrorHandlingBuilder!
 *REMOVED*Sa.Schedule.IJobSnapshot.FailedRetries.get -> int
+*REMOVED*Sa.Schedule.IJobBuilder.WithContextStackSize(int size) -> Sa.Schedule.IJobBuilder!
+*REMOVED*Sa.Schedule.IJobBuilder.Disabled() -> Sa.Schedule.IJobBuilder!
+*REMOVED*Sa.Schedule.IJobProperties.ContextStackSize.get -> int?
+*REMOVED*Sa.Schedule.IJobScheduler.QueueTasks.get -> int
+*REMOVED*Sa.Schedule.IJobScheduler.StartChangeToken() -> Microsoft.Extensions.Primitives.IChangeToken!
+*REMOVED*Sa.Schedule.IJobScheduler.StartAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+*REMOVED*Sa.Schedule.IJobScheduler.StopAsync() -> System.Threading.Tasks.Task!
+*REMOVED*Sa.Schedule.IScheduler.StartAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+*REMOVED*Sa.Schedule.IScheduler.StopAsync() -> System.Threading.Tasks.Task!
+*REMOVED*Sa.Schedule.IScheduler.RestartAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+*REMOVED*Sa.Schedule.IScheduler.GetSchedule(System.Guid jobId) -> Sa.Schedule.IJobScheduler?
+Sa.Schedule.IJobBuilder.Disable() -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.IJobBuilder.WithHistoryCapacity(int size) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.IJobBuilder.WithScopeLifetime(Sa.Schedule.JobScopeLifetime lifetime) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.IJobProperties.HistoryCapacity.get -> int?
+Sa.Schedule.IJobProperties.ScopeLifetime.get -> Sa.Schedule.JobScopeLifetime?
+Sa.Schedule.IJobScheduler.ActiveSlots.get -> int
+Sa.Schedule.IJobScheduler.AllocatedSlots.get -> int
+Sa.Schedule.IJobScheduler.GetStoppedToken() -> Microsoft.Extensions.Primitives.IChangeToken!
+Sa.Schedule.IJobScheduler.StartAsync(System.Threading.CancellationToken startupToken = default(System.Threading.CancellationToken), System.Threading.CancellationToken lifetimeToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Sa.Schedule.IJobScheduler.StopAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.Schedule.IScheduler.GetJob(System.Guid jobId) -> Sa.Schedule.IJobScheduler?
+Sa.Schedule.IScheduler.RestartAsync(System.Threading.CancellationToken startupToken = default(System.Threading.CancellationToken), System.Threading.CancellationToken lifetimeToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Sa.Schedule.IScheduler.StartAsync(System.Threading.CancellationToken startupToken = default(System.Threading.CancellationToken), System.Threading.CancellationToken lifetimeToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Sa.Schedule.IScheduler.StopAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.Schedule.JobOptions.HistoryCapacity.get -> int?
+Sa.Schedule.JobOptions.HistoryCapacity.set -> void
+Sa.Schedule.JobOptions.ScopeLifetime.get -> Sa.Schedule.JobScopeLifetime?
+Sa.Schedule.JobOptions.ScopeLifetime.set -> void
+Sa.Schedule.JobScopeLifetime
+Sa.Schedule.JobScopeLifetime.PerIteration = 1 -> Sa.Schedule.JobScopeLifetime
+Sa.Schedule.JobScopeLifetime.PerRun = 0 -> Sa.Schedule.JobScopeLifetime

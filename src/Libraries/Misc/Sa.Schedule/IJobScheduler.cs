@@ -18,12 +18,13 @@ public interface IJobScheduler : IDisposable, IAsyncDisposable
     bool IsStarted { get; }
 
     /// <summary>
-    /// Gets the number of tasks currently in the queue buffer.
-    /// While the job is running this equals the number of pre-allocated slots
-    /// (the job's <c>MaxConcurrency</c>); it is <c>0</c> when the job is
-    /// stopped, disabled, or has not been started yet.
+    /// Number of slots enabled to run, including those waiting for their next occurrence.
+    /// A slot finishing an iteration after being paused is excluded.
     /// </summary>
-    int QueueTasks { get; }
+    int ActiveSlots { get; }
+
+    /// <summary>Outstanding slots, including paused and draining slots.</summary>
+    int AllocatedSlots { get; }
 
     /// <summary>
     /// Gets or sets the number of slots that run the job concurrently.
@@ -48,17 +49,19 @@ public interface IJobScheduler : IDisposable, IAsyncDisposable
     /// happened before it subscribed. Poll <see cref="IsStarted"/> to observe a later start.
     /// </para>
     /// </summary>
-    IChangeToken StartChangeToken();
+    IChangeToken GetStoppedToken();
 
     /// <summary>
     /// Starts the job scheduler asynchronously.
     /// </summary>
-    /// <param name="cancellationToken">Controls startup and the lifetime of the running job.</param>
+    /// <param name="startupToken">Cancels startup only. Already started slots keep running.</param>
+    /// <param name="lifetimeToken">Cancels startup and stops jobs started by this call.</param>
     /// <exception cref="OperationCanceledException">The caller cancelled startup.</exception>
-    Task<bool> StartAsync(CancellationToken cancellationToken);
+    Task<bool> StartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default);
 
     /// <summary>
     /// Stops the job scheduler asynchronously.
     /// </summary>
-    Task StopAsync();
+    /// <param name="cancellationToken">Cancels the wait only. Shutdown continues up to the configured timeout.</param>
+    Task StopAsync(CancellationToken cancellationToken = default);
 }

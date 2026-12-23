@@ -50,7 +50,7 @@ dotnet add package Sa.Schedule
 - **[Interceptors](#interceptors)** — chain-of-responsibility for logging, metrics, tracing.
 - **[Lambda jobs](#lambda-jobs)** — anonymous delegates without dedicated classes.
 - **[Graceful shutdown](#runtime-management)** — configurable timeout for running iterations.
-- **[Scoped services](#defining-jobs)** — one DI scope per slot for the lifetime of a run.
+- **[Scoped services](#defining-jobs)** — one DI scope per slot run or per iteration.
 - **[Multiple independent schedules](#multiple-schedules-keyed)** — several keyed schedules in one container, each with its own jobs, options, interceptors and handlers.
 
 ---
@@ -153,7 +153,16 @@ public class CleanupJob : IJob
 }
 ```
 
-Each slot opens a DI scope on its first iteration and reuses the job and its dependencies until the run ends. Pausing retains the scope. For a fresh DbContext on each iteration, use `IServiceScopeFactory.CreateAsyncScope()` inside `ExecuteAsync`. The runner disposes the slot scope asynchronously when the loop exits, even if a job ignored cancellation and outlived the shutdown timeout.
+`PerRun` (default) opens one DI scope per slot on first execution and retains it across pauses. Use `PerIteration` for a fresh job, scoped interceptors and scoped dependencies such as DbContext on each execution. The runner awaits disposal after error handling, before the next delay or iteration. Singletons stay shared. Counters and history belong to the slot. A shutdown timeout leaves a running job in charge of its scope until it exits.
+
+```csharp
+services.AddSaSchedule(b => b.AddJob<ReportJob>()
+    .WithScopeLifetime(JobScopeLifetime.PerIteration)
+    .WithHistoryCapacity(10)
+    .EveryMinutes(5));
+```
+
+See the [allocation measurements](../../../Benchmarks/Sa.Schedule.Benchmarks/Readme.md).
 
 ### Lambda Jobs
 
@@ -186,12 +195,13 @@ b.AddJob((context, ct) =>
 | `.OnceIn(TimeSpan)` | Run once after a delay |
 | `.WithCron(string, string?)` | Schedule using cron expression (minute hour dayOfMonth month dayOfWeek) |
 | `.WithTimeZone(TimeZoneInfo)` / `.WithTimeZone(string id)` | Time zone the cron expression is read in — "0 9 * * *" means 09:00 where you live. IANA (`Europe/Moscow`) or Windows (`Russian Standard Time`) ids; duration timings are unaffected. Unset = UTC |
-| `.WithContextStackSize(int)` | Keep N previous contexts on a stack for debugging |
+| `.WithScopeLifetime(JobScopeLifetime)` | DI scope per slot run (default) or per iteration |
+| `.WithHistoryCapacity(int)` | Keep N previous contexts on a stack for debugging |
 | `.WithTag(object)` | Attach arbitrary metadata |
 | `.WithConcurrencyLimit(int)` | Number of concurrent executions |
 | `.WithMaxConcurrency(int)` | Maximum slots allocated |
 | `.WithShutdownTimeout(TimeSpan)` | How long `StopAsync` waits for running iterations to finish (default 30s) |
-| `.Disabled()` | Register but don't start |
+| `.Disable()` | Register but don't start |
 | `.Merge(IJobProperties)` | Merge another configuration |
 | `.ConfigureErrorHandling(Action<IJobErrorHandlingBuilder>)` | Error recovery policy |
 
@@ -203,7 +213,7 @@ Registering a job without any timing (`Every*`/`WithCron`) is not an error — t
 
 ## Configuration via appsettings.json
 
-Jobs are usually configured in code (builder API above), but you can also drive them from a configuration file. `AddSaSchedule` binds an optional section — recorded with `b.FromConfiguration("Schedule")` inside the same `configure` delegate — to `ScheduleOptions` on the standard `Microsoft.Extensions.Options` pipeline, and its values are applied **on top of** the code-registered jobs — configuration wins, in both directions (including `Disabled: false` re-enabling a job that was `Disabled()` in code).
+Jobs are usually configured in code (builder API above), but you can also drive them from a configuration file. `AddSaSchedule` binds an optional section — recorded with `b.FromConfiguration("Schedule")` inside the same `configure` delegate — to `ScheduleOptions` on the standard `Microsoft.Extensions.Options` pipeline, and its values are applied **on top of** the code-registered jobs — configuration wins, in both directions (including `Disabled: false` re-enabling a job that was `Disable()` in code).
 
 ```csharp
 services.AddSaSchedule(
@@ -250,6 +260,8 @@ services.AddSaSchedule(
 
 | Property | Type | Effect |
 |---|---|---|
+| `ScopeLifetime` | `JobScopeLifetime?` | `PerRun` / `PerIteration` |
+| `HistoryCapacity` | `int?` | Non-negative snapshot limit per slot. Zero disables history |
 | `Disabled` | `bool?` | `true` stops the job; `false` re-enables a job disabled in code |
 | `Immediate` | `bool?` | `true` runs the job on the first tick, without waiting for its timing; `false` reverts a code `StartImmediate()` |
 | `IsRunOnce` | `bool?` | `true` runs the job exactly once and never again; `false` restores the periodic schedule of a code `RunOnce()` |
@@ -302,7 +314,7 @@ The same effect is available from config via `ScheduleOptions.TimeZone` (all job
 - **`MaxConcurrency`** — total number of slots pre-allocated. `ConcurrencyLimit ≤ MaxConcurrency`.
 - **Defaults** — when `MaxConcurrency` is not set it equals the effective `ConcurrencyLimit` (so `WithConcurrencyLimit(5)` alone allocates 5 slots); when neither is set, both default to **1**. An unset `ConcurrencyLimit` defaults to 1 even when `MaxConcurrency` is larger (slots are pre-allocated but only one is active).
 - **Dynamic adjustment pauses/resumes the pre-allocated slots** — it never recreates them. A slot that is running when the limit drops finishes its current iteration, then waits; raising the limit again resumes it. `ConcurrencyLimit = 0` pauses the whole job while leaving `IsStarted` true.
-- **`QueueTasks`** equals the number of pre-allocated slots while the job is started (paused slots included) and `0` when it is stopped.
+- `AllocatedSlots` counts all outstanding slots, including paused and draining slots. `ActiveSlots` counts slots enabled by the current limit, including slots awaiting a scheduled occurrence. A paused slot can still be finishing an iteration.
 
 ---
 
@@ -437,13 +449,15 @@ public class Controller
 
     public void ChangeConcurrency(Guid jobId, int newLimit)
     {
-        var schedule = _scheduler.GetSchedule(jobId);
+        var schedule = _scheduler.GetJob(jobId);
         schedule?.ConcurrencyLimit = newLimit;
     }
 }
 ```
 
-The token passed to `StartAsync` or `RestartAsync` remains active after startup. Cancelling it stops the jobs started by that call. Use an application lifetime token for long-lived jobs. Cancellation during startup throws `OperationCanceledException`. A pre-cancelled `RestartAsync` leaves running jobs untouched.
+**Migration from 0.21**. The first token in `StartAsync` and `RestartAsync` now controls startup only. Replace `StartAsync(ct)` with `StartAsync(lifetimeToken: ct)` to retain the old behavior. Use `StartAsync(startupToken, lifetimeToken)` for independent deadlines. Cancelling startup leaves already started jobs running. A pre-cancelled restart leaves existing jobs untouched. Cancelling `StopAsync(ct)` ends the wait while shutdown continues within the job timeout.
+
+Rename `GetSchedule` to `GetJob`, `StartChangeToken` to `GetStoppedToken`, `QueueTasks` to `AllocatedSlots`, `Disabled()` to `Disable()`, and `WithContextStackSize` / `ContextStackSize` to `WithHistoryCapacity` / `HistoryCapacity`.
 
 ### IScheduler
 
@@ -451,10 +465,10 @@ The token passed to `StartAsync` or `RestartAsync` remains active after startup.
 |---|---|
 | `Settings` | Schedule-wide settings |
 | `Jobs` | Collection of `IJobScheduler` |
-| `StartAsync(ct)` | Start all non-disabled jobs |
-| `RestartAsync(ct)` | Stop + restart the running jobs; returns the number actually restarted (stopped jobs are not revived; a job that fails to restart is logged and skipped) |
-| `StopAsync()` | Graceful stop; waits for running iterations up to each job's shutdown timeout (default 30s) |
-| `GetSchedule(id)` | Find a specific job scheduler |
+| `StartAsync(startupToken, lifetimeToken)` | Start all non-disabled jobs |
+| `RestartAsync(startupToken, lifetimeToken)` | Stop + restart the running jobs; returns the number actually restarted (stopped jobs are not revived; a job that fails to restart is logged and skipped) |
+| `StopAsync(ct)` | Graceful stop; waits for running iterations up to each job's shutdown timeout (default 30s) |
+| `GetJob(id)` | Find a specific job scheduler |
 
 ### IJobScheduler
 
@@ -462,11 +476,12 @@ The token passed to `StartAsync` or `RestartAsync` remains active after startup.
 |---|---|
 | `JobId` | Unique identifier |
 | `IsStarted` | Whether the job is currently running |
-| `QueueTasks` | Tasks in the queue buffer (the pre-allocated slots while running, 0 when stopped) |
+| `ActiveSlots` | Slots enabled by the limit |
+| `AllocatedSlots` | Outstanding slots including paused slots |
 | `ConcurrencyLimit` | Get/set active concurrency |
-| `StartChangeToken()` | Fires when the running job stops; never fires while the job is already stopped (no pending transition — poll `IsStarted` for a later start) |
-| `StartAsync(ct)` | Start this job |
-| `StopAsync()` | Stop with timeout |
+| `GetStoppedToken()` | Fires when the running job stops; never fires while the job is already stopped (no pending transition — poll `IsStarted` for a later start) |
+| `StartAsync(startupToken, lifetimeToken)` | Start this job |
+| `StopAsync(ct)` | Stop with timeout |
 
 ---
 
@@ -477,7 +492,7 @@ The token passed to `StartAsync` or `RestartAsync` remains active after startup.
 3. **Set `ConcurrencyLimit` appropriately** — avoid overwhelming downstream systems
 4. **Use `DoSuppressError` for transient failures** — don't crash on recoverable errors
 5. **Add interceptors for cross-cutting concerns** — logging, metrics, distributed tracing
-6. **Monitor via `IJobScheduler.IsStarted` and `QueueTasks`** — integrate with health checks
+6. **Monitor via `IJobScheduler.IsStarted` and `ActiveSlots`** — integrate with health checks
 7. **Use `OnceIn(TimeSpan)` for migration jobs** — run once after deployment delay
 8. **Disable jobs instead of removing** — useful for feature flags and gradual rollout
 

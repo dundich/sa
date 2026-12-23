@@ -13,6 +13,12 @@ public class JobOptions
     /// </summary>
     public bool? Disabled { get; set; }
 
+    /// <summary>Overrides the DI scope lifetime for each slot.</summary>
+    public JobScopeLifetime? ScopeLifetime { get; set; }
+
+    /// <summary>Number of previous execution snapshots retained per slot. Zero disables history.</summary>
+    public int? HistoryCapacity { get; set; }
+
     /// <summary>
     /// Runs the job immediately on the scheduler's first tick, without waiting for its
     /// timing. Overrides <c>StartImmediate()</c> from code in both directions: <c>false</c>

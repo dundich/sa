@@ -6,24 +6,52 @@ internal sealed partial class JobScheduler
     // outside the scheduler lock. Concurrent stop/dispose must await the same callbacks.
     private Task? _cancellation;
 
-    public async Task StopAsync()
+    private Task _stop = Task.CompletedTask;
+
+    public Task StopAsync(CancellationToken cancellationToken = default)
     {
-        Task cancellation;
+        Task stop;
         lock (_lock)
         {
-            if (_disposed) return;
+            if (_disposed) return Task.CompletedTask;
             if (_started is null)
             {
                 _stopRequested = true;
-                return;
+                return Task.CompletedTask;
             }
-            if (_started != true) return;
-
-            _started = false;
-            _stopping = true;
-            cancellation = _cancellation ??= _stoppingTokenSource.CancelAsync();
+            // Lifetime cancellation can mark the job stopped before its final scope is released.
+            if (_started == true || (!_stopping && _cancellation is null && !_queue.IsIdle()))
+            {
+                _started = false;
+                _stopping = true;
+                stop = _stop = StopCoreAsync(_cancellation ??= _stoppingTokenSource.CancelAsync());
+            }
+            else
+            {
+                stop = _stopping ? _stop : Task.CompletedTask;
+            }
         }
 
+        return cancellationToken.CanBeCanceled ? WaitForStopAsync(stop, cancellationToken) : stop;
+    }
+
+    private static async Task WaitForStopAsync(Task stop, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await stop.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _ = stop.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private async Task StopCoreAsync(Task cancellation)
+    {
         try
         {
             await DrainAsync(cancellation).ConfigureAwait(false);

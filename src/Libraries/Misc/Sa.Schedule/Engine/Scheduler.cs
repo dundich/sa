@@ -19,36 +19,52 @@ internal sealed class Scheduler(
     /// <summary>
     /// Start all jobs
     /// </summary>
-    public async Task<int> StartAsync(CancellationToken cancellationToken)
+    public async Task<int> StartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        startupToken.ThrowIfCancellationRequested();
+        lifetimeToken.ThrowIfCancellationRequested();
         var results = await Task.WhenAll(
             Jobs
-                .Select(c => c.StartAsync(cancellationToken)));
+                .Select(c => c.StartAsync(startupToken, lifetimeToken)));
         return results.Count(r => r);
     }
 
-    public async Task<int> RestartAsync(CancellationToken cancellationToken)
+    public async Task<int> RestartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        startupToken.ThrowIfCancellationRequested();
+        lifetimeToken.ThrowIfCancellationRequested();
         // Restart only what is running (a stopped job — error-aborted, run-once
         // consumed — is not brought back), and count the jobs that actually started
         // again rather than the ones that were merely stopped.
         IJobScheduler[] jobs = [.. Jobs.Where(c => c.IsStarted)];
 
-        int[] results = await Task.WhenAll(jobs.Select(c => RestartJobAsync(c, cancellationToken)));
-
-        return results.Count(r => r == 1);
+        // Either token can interrupt the wait for the previous run. Only the original
+        // lifetime token may remain attached to the new run.
+        using var linked = startupToken.CanBeCanceled && lifetimeToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(startupToken, lifetimeToken)
+            : null;
+        var restartToken = linked?.Token ?? (startupToken.CanBeCanceled ? startupToken : lifetimeToken);
+        try
+        {
+            int[] results = await Task.WhenAll(jobs.Select(c => RestartJobAsync(c, restartToken, lifetimeToken)));
+            return results.Count(r => r == 1);
+        }
+        catch (OperationCanceledException) when (linked is not null)
+        {
+            startupToken.ThrowIfCancellationRequested();
+            lifetimeToken.ThrowIfCancellationRequested();
+            throw;
+        }
     }
 
-    private async Task<int> RestartJobAsync(IJobScheduler job, CancellationToken cancellationToken)
+    private async Task<int> RestartJobAsync(IJobScheduler job, CancellationToken startupToken, CancellationToken lifetimeToken)
     {
         try
         {
-            await job.StopAsync();
-            return await job.StartAsync(cancellationToken) ? 1 : 0;
+            await job.StopAsync(startupToken);
+            return await job.StartAsync(startupToken, lifetimeToken) ? 1 : 0;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (startupToken.IsCancellationRequested || lifetimeToken.IsCancellationRequested)
         {
             // The caller cancelled the restart — do not disguise it as a broken job.
             throw;
@@ -65,9 +81,9 @@ internal sealed class Scheduler(
         }
     }
 
-    public async Task StopAsync()
+    public async Task StopAsync(CancellationToken cancellationToken = default)
     {
-        await Task.WhenAll(Jobs.Select(c => c.StopAsync()));
+        await Task.WhenAll(Jobs.Select(c => c.StopAsync(cancellationToken)));
     }
 
     public void Dispose()

@@ -61,12 +61,12 @@ public class ScheduleBuilderTests
         Assert.Equal(1, await scheduler.StartAsync(TestContext.Current.CancellationToken));
 
         await WaitForConditionAsync(() =>
-            secondCalled && !scheduler.GetSchedule(jobId)!.IsStarted);
+            secondCalled && !scheduler.GetJob(jobId)!.IsStarted);
 
         Assert.False(firstCalled, "the first registration was not removed — its function ran");
         Assert.True(secondCalled);
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     private static async Task WaitForConditionAsync(Func<bool> condition)
@@ -129,7 +129,7 @@ public class ScheduleBuilderTests
         var services = new ServiceCollection();
         var builder = new ScheduleBuilder(services);
 
-        builder.AddJob<TestJob>().Disabled();
+        builder.AddJob<TestJob>().Disable();
 
         var provider = services.BuildServiceProvider();
         var jobSettings = provider.GetRequiredService<JobSettings>();
@@ -221,17 +221,17 @@ public class ScheduleBuilderTests
     }
 
     [Fact]
-    public void JobBuilder_WithContextStackSize_SetsStackSize()
+    public void JobBuilder_WithHistoryCapacity_SetsStackSize()
     {
         var services = new ServiceCollection();
         var builder = new ScheduleBuilder(services);
 
-        builder.AddJob<TestJob>().WithContextStackSize(10);
+        builder.AddJob<TestJob>().WithHistoryCapacity(10);
 
         var provider = services.BuildServiceProvider();
         var jobSettings = provider.GetRequiredService<JobSettings>();
 
-        Assert.Equal(10, jobSettings.Properties.ContextStackSize);
+        Assert.Equal(10, jobSettings.Properties.HistoryCapacity);
     }
 
     [Fact]

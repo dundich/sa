@@ -145,14 +145,11 @@ internal sealed partial class JobScheduler : IJobScheduler
     }
 
 
-    /// <summary>
-    /// The number of tasks currently in the queue buffer
-    /// (up to <see cref="Sa.Utils.WorkQueue.ISaWorkChannel{TInput}.MaxConcurrency"/>
-    /// while the job is running, 0 otherwise).
-    /// </summary>
-    public int QueueTasks => _queue.QueueTasks;
+    public int ActiveSlots => IsStarted ? Math.Min(_limit, AllocatedSlots) : 0;
 
-    public IChangeToken StartChangeToken()
+    public int AllocatedSlots => _queue.QueueTasks;
+
+    public IChangeToken GetStoppedToken()
     {
         lock (_lock)
         {
@@ -169,9 +166,10 @@ internal sealed partial class JobScheduler : IJobScheduler
     }
 
 
-    public async Task<bool> StartAsync(CancellationToken cancellationToken)
+    public async Task<bool> StartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        startupToken.ThrowIfCancellationRequested();
+        lifetimeToken.ThrowIfCancellationRequested();
         CancellationToken stoppingToken;
         CancellationTokenSource source;
 
@@ -189,7 +187,9 @@ internal sealed partial class JobScheduler : IJobScheduler
             _cancellation = null;
 
             previousSource = _stoppingTokenSource;
-            _stoppingTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _stoppingTokenSource = lifetimeToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken)
+                : new CancellationTokenSource();
 
             source = _stoppingTokenSource;
             stoppingToken = source.Token;
@@ -206,9 +206,9 @@ internal sealed partial class JobScheduler : IJobScheduler
         try
         {
             CancelAndDispose(previousSource);
-            success = await SpawnSlotsAsync(controllers, stoppingToken);
+            success = await SpawnSlotsAsync(controllers, startupToken, stoppingToken);
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (startupToken.IsCancellationRequested || stoppingToken.IsCancellationRequested)
         {
             // Internal stop during startup.
         }
@@ -218,10 +218,14 @@ internal sealed partial class JobScheduler : IJobScheduler
         }
         finally
         {
-            success = CompleteStart(success, controllers, source);
+            success = CompleteStart(success && !startupToken.IsCancellationRequested, controllers, source);
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
+        if (!success)
+        {
+            startupToken.ThrowIfCancellationRequested();
+            lifetimeToken.ThrowIfCancellationRequested();
+        }
         RefreshConcurrency();
 
         return success;
@@ -233,6 +237,7 @@ internal sealed partial class JobScheduler : IJobScheduler
     /// </summary>
     private async Task<bool> SpawnSlotsAsync(
         List<IJobController> controllers,
+        CancellationToken startupToken,
         CancellationToken stoppingToken)
     {
         // Restore any lost readers and spawn the
@@ -243,13 +248,17 @@ internal sealed partial class JobScheduler : IJobScheduler
         // Bounded: a previous run's iteration may ignore cancellation (Stop only
         // waits out the shutdown timeout), and an unbounded wait here would hang
         // Restart()/Start() forever. A timeout fails this start instead.
-        using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        using var admission = startupToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(startupToken, stoppingToken)
+            : null;
+        var admissionToken = admission?.Token ?? stoppingToken;
+        using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(admissionToken);
         idleCts.CancelAfter(_shutdownTimeout);
         try
         {
             await _queue.WaitForIdleAsync(cancellationToken: idleCts.Token);
         }
-        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested && idleCts.IsCancellationRequested)
+        catch (OperationCanceledException) when (!admissionToken.IsCancellationRequested && idleCts.IsCancellationRequested)
         {
             return false;
         }
@@ -265,7 +274,7 @@ internal sealed partial class JobScheduler : IJobScheduler
             IJobController controller = _createController(i);
             controllers.Add(controller);
             controller.Pause();
-            await _queue.EnqueueAsync(controller, stoppingToken, stoppingToken);
+            await _queue.EnqueueAsync(controller, admissionToken, stoppingToken);
         }
         return true;
     }

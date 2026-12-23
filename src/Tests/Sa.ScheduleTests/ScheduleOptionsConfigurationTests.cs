@@ -90,6 +90,41 @@ public sealed class ScheduleOptionsConfigurationTests
     }
 
     [Fact]
+    public void ScopeAndHistory_ConfigurationOverridesBuilder()
+    {
+        var settings = BuildSettings(b => b.AddJob<Job1>().WithName("J1")
+            .WithScopeLifetime(JobScopeLifetime.PerIteration).WithHistoryCapacity(5),
+            new Dictionary<string, string?>
+            {
+                ["Schedule:Jobs:J1:ScopeLifetime"] = "PerRun",
+                ["Schedule:Jobs:J1:HistoryCapacity"] = "0"
+            });
+        var properties = GetJob(settings, "J1").Properties;
+        Assert.Equal(JobScopeLifetime.PerRun, properties.ScopeLifetime);
+        Assert.Equal(0, properties.HistoryCapacity);
+    }
+
+    [Theory]
+    [InlineData("ScopeLifetime", "42")]
+    [InlineData("HistoryCapacity", "-1")]
+    public void InvalidScopeOrHistory_FailsValidation(string key, string value)
+    {
+        var error = Assert.Throws<OptionsValidationException>(() => BuildSettings(
+            b => b.AddJob<Job1>().WithName("J1"),
+            new Dictionary<string, string?> { [$"Schedule:Jobs:J1:{key}"] = value }));
+        Assert.Contains(key, error.Message);
+    }
+
+    [Fact]
+    public void InvalidScopeOrHistory_FailsRegistration()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            NewServices(b => b.AddJob<Job1>().WithScopeLifetime((JobScopeLifetime)42)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            NewServices(b => b.AddJob<Job1>().WithHistoryCapacity(-1)));
+    }
+
+    [Fact]
     public void DisabledTrue_ExcludesJob()
     {
         var settings = BuildSettings(
@@ -106,7 +141,7 @@ public sealed class ScheduleOptionsConfigurationTests
     public void DisabledFalse_ReEnablesCodeDisabledJob()
     {
         var settings = BuildSettings(
-            configure: b => b.AddJob<Job1>().WithName("J1").Disabled().EveryTime(TimeSpan.FromSeconds(1)),
+            configure: b => b.AddJob<Job1>().WithName("J1").Disable().EveryTime(TimeSpan.FromSeconds(1)),
             entries: new Dictionary<string, string?>
             {
                 ["Schedule:Jobs:J1:Disabled"] = "false",

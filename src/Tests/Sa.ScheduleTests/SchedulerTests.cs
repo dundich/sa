@@ -141,7 +141,8 @@ public sealed class SchedulerTests
 
         public bool DisposeAsyncThrows { get; init; }
 
-        public int QueueTasks => 0;
+        public int ActiveSlots => 0;
+        public int AllocatedSlots => 0;
 
         public int ConcurrencyLimit { get; set; } = 1;
 
@@ -153,9 +154,9 @@ public sealed class SchedulerTests
 
         public int DisposeAsyncCalls { get; private set; }
 
-        public IChangeToken StartChangeToken() => new CancellationChangeToken(CancellationToken.None);
+        public IChangeToken GetStoppedToken() => new CancellationChangeToken(CancellationToken.None);
 
-        public Task<bool> StartAsync(CancellationToken cancellationToken)
+        public Task<bool> StartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default)
         {
             StartCalls++;
 
@@ -168,7 +169,7 @@ public sealed class SchedulerTests
             return Task.FromResult(StartsAgain);
         }
 
-        public Task StopAsync()
+        public Task StopAsync(CancellationToken cancellationToken = default)
         {
             StopCalls++;
 

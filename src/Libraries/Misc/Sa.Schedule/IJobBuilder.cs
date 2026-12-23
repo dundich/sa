@@ -25,11 +25,14 @@ public interface IJobBuilder
     IJobBuilder RunOnce();
 
     /// <summary>
-    /// Sets the context stack size for the job.
+    /// Sets the number of previous execution snapshots retained per slot.
     /// </summary>
-    /// <param name="size">The context stack size.</param>
+    /// <param name="size">A non-negative limit. Zero disables history.</param>
     /// <returns>The current builder instance.</returns>
-    IJobBuilder WithContextStackSize(int size);
+    IJobBuilder WithHistoryCapacity(int size);
+
+    /// <summary>Sets the DI scope lifetime for each slot. Defaults to PerRun.</summary>
+    IJobBuilder WithScopeLifetime(JobScopeLifetime lifetime);
 
     /// <summary>
     /// job schedule delay before start
@@ -180,5 +183,5 @@ public interface IJobBuilder
     /// Disables the job.
     /// </summary>
     /// <returns>The current builder instance.</returns>
-    IJobBuilder Disabled();
+    IJobBuilder Disable();
 }

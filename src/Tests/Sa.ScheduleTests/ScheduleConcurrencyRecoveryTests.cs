@@ -66,7 +66,7 @@ public sealed class ScheduleConcurrencyRecoveryTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _job = _scheduler.GetSchedule(_jobId)!;
+        _job = _scheduler.GetJob(_jobId)!;
     }
 
     [Fact]
@@ -79,16 +79,17 @@ public sealed class ScheduleConcurrencyRecoveryTests : IAsyncDisposable
 
         // All three pre-allocated slots are live from the start and blocked in Execute.
         await WaitForAsync(() => Probe.Active == 3, ct);
-        Assert.Equal(3, _job.QueueTasks);
+        Assert.Equal(3, _job.AllocatedSlots);
 
         // Lower the limit while every slot is mid-iteration.
         _job.ConcurrencyLimit = 1;
+        Assert.Equal(1, _job.ActiveSlots);
         Assert.Equal(1, _job.ConcurrencyLimit);
 
         // The slot items stay in the queue — they are paused, not torn down. (Before
         // the fix the queue shrank to 1 and the two removed readers hard-cancelled
         // their in-flight job loop, so those slots were gone for good.)
-        Assert.Equal(3, _job.QueueTasks);
+        Assert.Equal(3, _job.AllocatedSlots);
 
         // Let the three in-flight iterations finish: exactly one slot may continue,
         // the other two park on the pause gate.
@@ -99,6 +100,7 @@ public sealed class ScheduleConcurrencyRecoveryTests : IAsyncDisposable
 
         // Raising the limit again resumes the paused slots — no restart involved.
         _job.ConcurrencyLimit = 3;
+        Assert.Equal(3, _job.ActiveSlots);
         await WaitForAsync(() => Probe.Active == 3, ct);
 
         Assert.Equal(3, Probe.Active);

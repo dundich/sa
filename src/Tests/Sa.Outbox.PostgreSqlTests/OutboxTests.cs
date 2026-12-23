@@ -103,7 +103,7 @@ public class OutBoxTests(OutBoxTests.Fixture fixture) : IClassFixture<OutBoxTest
             await Task.Delay(300, TestContext.Current.CancellationToken);
         }
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.True(SomeMessageConsumer.Counter > 0);
     }

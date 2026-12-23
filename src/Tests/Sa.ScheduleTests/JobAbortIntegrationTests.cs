@@ -57,7 +57,7 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _jobScheduler = _scheduler.GetSchedule(jobId)!;
+        _jobScheduler = _scheduler.GetJob(jobId)!;
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
 
         // Stop after an abort is a no-op, and the job must remain restartable:
         // the queue survived the abort, so Start() works again.
-        await _scheduler.StopAsync();
+        await _scheduler.StopAsync(TestContext.Current.CancellationToken);
 
         Counter.Clear();
         Assert.Equal(1, await _scheduler.StartAsync(TestContext.Current.CancellationToken));
@@ -87,7 +87,7 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
         // The restarted job runs again (and eventually aborts again, which is fine).
         await WaitForConditionAsync(() => Counter.Total >= 1);
 
-        await _scheduler.StopAsync();
+        await _scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     private static async Task WaitForConditionAsync(Func<bool> condition)

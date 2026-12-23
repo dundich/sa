@@ -21,7 +21,7 @@ public class JobSchedulerTests
         Assert.True(await scheduler.StartAsync(token));
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        using var registration = scheduler.StartChangeToken().RegisterChangeCallback(_ =>
+        using var registration = scheduler.GetStoppedToken().RegisterChangeCallback(_ =>
         {
             entered.SetResult();
             release.Wait(token);
@@ -30,7 +30,7 @@ public class JobSchedulerTests
         {
             var stop = Task.Run(async () =>
             {
-                if (mode == 0) await scheduler.StopAsync();
+                if (mode == 0) await scheduler.StopAsync(TestContext.Current.CancellationToken);
                 else if (mode == 1) scheduler.Dispose();
                 else await scheduler.DisposeAsync();
             }, token);
@@ -54,7 +54,7 @@ public class JobSchedulerTests
         var runner = new OneShotGateRunner();
         await using var scheduler = new JobScheduler(settings, runner, i => new TestJobController(i));
         using var first = new CancellationTokenSource();
-        Assert.True(await scheduler.StartAsync(first.Token));
+        Assert.True(await scheduler.StartAsync(TestContext.Current.CancellationToken, lifetimeToken: first.Token));
         await runner.Started.WaitAsync(token);
         await first.CancelAsync();
         var next = scheduler.StartAsync(token);
@@ -73,7 +73,7 @@ public class JobSchedulerTests
         await using var scheduler = new JobScheduler(settings, runner, i => new TestJobController(i));
         using var first = new CancellationTokenSource();
         using var next = new CancellationTokenSource();
-        Assert.True(await scheduler.StartAsync(first.Token));
+        Assert.True(await scheduler.StartAsync(TestContext.Current.CancellationToken, lifetimeToken: first.Token));
         await runner.Started.WaitAsync(token);
         try
         {
@@ -100,7 +100,7 @@ public class JobSchedulerTests
         Assert.True(await scheduler.StartAsync(token));
         using var read = new ManualResetEventSlim();
         bool observed = false;
-        using var registration = scheduler.StartChangeToken().RegisterChangeCallback(_ =>
+        using var registration = scheduler.GetStoppedToken().RegisterChangeCallback(_ =>
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -108,7 +108,7 @@ public class JobSchedulerTests
             });
             observed = read.Wait(TimeSpan.FromSeconds(3), token);
         }, null);
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
         Assert.True(observed);
     }
 
@@ -149,7 +149,7 @@ public class JobSchedulerTests
         await Task.Delay(100, TestContext.Current.CancellationToken);
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
         sw.Stop();
 
         // Stop must give up after the configured shutdown timeout (300ms),
@@ -178,7 +178,7 @@ public class JobSchedulerTests
         Assert.True(scheduler.IsStarted);
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
         sw.Stop();
 
         // The runner completes immediately, so Stop must not wait out the
@@ -202,14 +202,14 @@ public class JobSchedulerTests
 
         var tasks = Enumerable.Range(0, 10).Select(_ =>
         Task.Run(async () =>
-            await scheduler.StopAsync()
+            await scheduler.StopAsync(TestContext.Current.CancellationToken)
         ));
 
         await Task.WhenAll(tasks);
 
 
         Assert.False(scheduler.IsStarted);
-        Assert.Equal(0, scheduler.QueueTasks);
+        Assert.Equal(0, scheduler.AllocatedSlots);
     }
 
 
@@ -229,7 +229,7 @@ public class JobSchedulerTests
         await Task.WhenAll(tasks);
 
         Assert.False(scheduler.IsStarted);
-        Assert.Equal(0, scheduler.QueueTasks);
+        Assert.Equal(0, scheduler.AllocatedSlots);
     }
 
 
@@ -286,7 +286,7 @@ public class JobSchedulerTests
 
         // Let the reader take the hanging item into flight, then stop past the timeout.
         await Task.Delay(100, TestContext.Current.CancellationToken);
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
         Assert.False(scheduler.IsStarted);
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -307,12 +307,12 @@ public class JobSchedulerTests
     }
 
     [Fact]
-    public void QueueTasks_ReturnsZero_BeforeStart()
+    public void AllocatedSlots_ReturnsZero_BeforeStart()
     {
         var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
         var scheduler = new JobScheduler(settings, new TestJobRunner(), i => new TestJobController(i));
 
-        Assert.Equal(0, scheduler.QueueTasks);
+        Assert.Equal(0, scheduler.AllocatedSlots);
     }
 
     [Fact]
@@ -334,7 +334,7 @@ public class JobSchedulerTests
         Assert.True(restarted);
         Assert.True(scheduler.IsStarted);
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
         Assert.False(scheduler.IsStarted);
     }
 
@@ -379,7 +379,7 @@ public class JobSchedulerTests
 
         Assert.Equal(2, controllers.Count);
         Assert.All(controllers.Values, controller => Assert.Equal(1, controller.ShutdownCalls));
-        Assert.Equal(0, scheduler.QueueTasks);
+        Assert.Equal(0, scheduler.AllocatedSlots);
     }
 
     [Fact]
@@ -388,7 +388,7 @@ public class JobSchedulerTests
         var settings = JobSettings.Create<TestJob>(Guid.NewGuid());
         var scheduler = new JobScheduler(settings, new TestJobRunner(), i => new TestJobController(i));
 
-        var token = scheduler.StartChangeToken();
+        var token = scheduler.GetStoppedToken();
         Assert.NotNull(token);
     }
 
@@ -404,10 +404,10 @@ public class JobSchedulerTests
 
         // While running, the token waits for the next stop and must not be
         // fired prematurely.
-        var token = scheduler.StartChangeToken();
+        var token = scheduler.GetStoppedToken();
         Assert.False(token.HasChanged);
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.True(token.HasChanged);
 
@@ -422,14 +422,14 @@ public class JobSchedulerTests
         var scheduler = new JobScheduler(settings, new TestJobRunner(), i => new TestJobController(i));
 
         await scheduler.StartAsync(TestContext.Current.CancellationToken);
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
         Assert.False(scheduler.IsStarted);
 
         // Previously this returned the already-cancelled (already-fired) source
         // token, so a subscriber got a phantom "change" for a transition that
         // happened before it subscribed. A stopped job has no pending
         // transition — the token must be inert; IsStarted is the state query.
-        var token = scheduler.StartChangeToken();
+        var token = scheduler.GetStoppedToken();
         Assert.False(token.HasChanged);
 
         await scheduler.DisposeAsync();
@@ -482,7 +482,7 @@ public class JobSchedulerTests
         // nothing can drain the queue while the gate is closed. This also proves
         // the queue really is busy before we build on that below.
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
         sw.Stop();
         Assert.True(sw.Elapsed >= TimeSpan.FromMilliseconds(1500),
             $"Stop returned immediately ({sw.ElapsedMilliseconds}ms) — the queue was not busy");
@@ -498,7 +498,7 @@ public class JobSchedulerTests
 
         // Stop lands while Start is still starting. It must not be lost: the
         // in-flight start must see it and cancel itself.
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
 
         runner.Release();
 
@@ -575,7 +575,7 @@ public class JobSchedulerTests
 
         using var cts = new CancellationTokenSource();
 
-        Assert.True(await scheduler.StartAsync(cts.Token));
+        Assert.True(await scheduler.StartAsync(TestContext.Current.CancellationToken, lifetimeToken: cts.Token));
         Assert.True(scheduler.IsStarted);
 
         await cts.CancelAsync();
@@ -607,7 +607,7 @@ public class JobSchedulerTests
 
             using var cts = new CancellationTokenSource();
 
-            Assert.True(await scheduler.StartAsync(cts.Token));
+            Assert.True(await scheduler.StartAsync(TestContext.Current.CancellationToken, lifetimeToken: cts.Token));
             await cts.CancelAsync();
 
             await WaitForConditionAsync(() => !scheduler.IsStarted);

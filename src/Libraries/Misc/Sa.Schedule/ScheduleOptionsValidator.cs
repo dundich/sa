@@ -65,6 +65,11 @@ internal sealed class ScheduleOptionsValidator : IValidateOptions<ScheduleOption
     /// </summary>
     private static string? ValidateJob(string jobName, JobOptions job)
     {
+        if (job.ScopeLifetime is { } lifetime && !Enum.IsDefined(lifetime))
+            return $"ScheduleOptions:Jobs:{jobName}: invalid ScopeLifetime '{lifetime}'.";
+        if (job.HistoryCapacity < 0)
+            return $"ScheduleOptions:Jobs:{jobName}: HistoryCapacity must be non-negative.";
+
         string? error = ValidateJobSchedule(jobName, job) ?? ValidateJobConcurrency(jobName, job);
 
         if (error is not null)

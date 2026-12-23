@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
-<!--
-  Intentional 0.x break: the job-level retry-on-error policy was removed from Sa.Schedule.
-  Removed members: IJobErrorHandlingBuilder.IfErrorRetry, IJobErrorHandling.RetryCount and
-  HasRetryAttempts, IJobContext.FailedRetries, IJobSnapshot.FailedRetries.
--->
+<!-- Intentional 0.22 breaks against 0.21: remove job-level retry APIs, clarify
+     builder/history and slot names, separate startup from lifetime cancellation,
+     allow cancellable stop waits and expose per-slot DI scope policy. -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobBuilder.Disabled</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobBuilder.WithContextStackSize(System.Int32)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Schedule.IJobContext.get_FailedRetries</Target>
@@ -36,7 +48,161 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobProperties.get_ContextStackSize</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobScheduler.get_QueueTasks</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobScheduler.StartAsync(System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobScheduler.StartChangeToken</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobScheduler.StopAsync</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Schedule.IJobSnapshot.get_FailedRetries</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IScheduler.GetSchedule(System.Guid)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IScheduler.RestartAsync(System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IScheduler.StartAsync(System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Schedule.IScheduler.StopAsync</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobBuilder.Disable</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobBuilder.WithHistoryCapacity(System.Int32)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobBuilder.WithScopeLifetime(Sa.Schedule.JobScopeLifetime)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobScheduler.GetStoppedToken</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobScheduler.StartAsync(System.Threading.CancellationToken,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IJobScheduler.StopAsync(System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IScheduler.RestartAsync(System.Threading.CancellationToken,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IScheduler.StartAsync(System.Threading.CancellationToken,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Schedule.IScheduler.StopAsync(System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>P:Sa.Schedule.IJobProperties.HistoryCapacity</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>P:Sa.Schedule.IJobProperties.ScopeLifetime</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>P:Sa.Schedule.IJobScheduler.ActiveSlots</Target>
+    <Left>lib/net10.0/Sa.Schedule.dll</Left>
+    <Right>lib/net10.0/Sa.Schedule.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>P:Sa.Schedule.IJobScheduler.AllocatedSlots</Target>
     <Left>lib/net10.0/Sa.Schedule.dll</Left>
     <Right>lib/net10.0/Sa.Schedule.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

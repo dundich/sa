@@ -27,7 +27,7 @@ public sealed class ScheduleFaultTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _job = _scheduler.GetSchedule(_jobId)!;
+        _job = _scheduler.GetJob(_jobId)!;
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class ScheduleFaultTests : IAsyncDisposable
         Assert.False(_job.IsStarted, "IsStarted stayed true over a job that never started");
 
         // Teardown must stay safe after a failed start.
-        await _scheduler.StopAsync();
+        await _scheduler.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.False(_job.IsStarted);
     }

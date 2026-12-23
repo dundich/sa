@@ -34,6 +34,7 @@ internal sealed partial class JobController(
     private int _shutdownState;
     private volatile bool _abortedByError;
 
+    private readonly object _jobKey = JobExecutor.GetKey(settings);
     private volatile JobExecutor? _executor;
 
 
@@ -136,13 +137,25 @@ internal sealed partial class JobController(
     }
 
     /// <summary>
-    /// Opens the run's DI scope the first time the job actually executes. Every later
-    /// iteration of the same run reuses it (and the resolved job instance), so the cost is
-    /// paid once per run — but not one moment earlier than necessary.
+    /// Opens a scope lazily after timing and pause gates have passed.
     /// </summary>
-    private async Task ExecuteFirstAsync(CancellationToken cancellationToken)
+    private Task ExecuteFirstAsync(CancellationToken cancellationToken)
     {
-        var executor = await JobExecutor.CreateAsync(settings, interceptorSettings, scopeFactory).ConfigureAwait(false);
+        var creation = JobExecutor.CreateAsync(settings, interceptorSettings, scopeFactory, _jobKey);
+        // DI resolves synchronously. Return the job's Task directly even when the job yields.
+        return creation.IsCompletedSuccessfully
+            ? PublishAndExecute(creation.Result, cancellationToken)
+            : AwaitCreationAsync(creation, cancellationToken);
+    }
+
+    private async Task AwaitCreationAsync(ValueTask<JobExecutor> creation, CancellationToken cancellationToken)
+    {
+        var executor = await creation.ConfigureAwait(false);
+        await PublishAndExecute(executor, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task PublishAndExecute(JobExecutor executor, CancellationToken cancellationToken)
+    {
         bool publish;
         lock (_pauseSync)
         {
@@ -154,13 +167,15 @@ internal sealed partial class JobController(
             }
         }
 
-        if (!publish)
-        {
-            await executor.DisposeAsync().ConfigureAwait(false);
-            throw new OperationCanceledException(cancellationToken);
-        }
+        return publish
+            ? executor.ExecuteAsync(_context, cancellationToken)
+            : DiscardAsync(executor, cancellationToken);
+    }
 
-        await executor.ExecuteAsync(_context, cancellationToken).ConfigureAwait(false);
+    private static async Task DiscardAsync(JobExecutor executor, CancellationToken cancellationToken)
+    {
+        await executor.DisposeAsync().ConfigureAwait(false);
+        throw new OperationCanceledException(cancellationToken);
     }
 
     public void Shutdown()
@@ -192,11 +207,25 @@ internal sealed partial class JobController(
             // Waiters re-check disposal after waking. No per-wait linked source is needed.
             _pauseWaiters?.TrySetResult(true);
             _pauseWaiters = null;
-            _context.ServiceProvider = NullJobServices.Instance;
-            var executor = _executor;
-            _executor = null;
-            return executor;
+            return DetachExecutor();
         }
+    }
+
+    public bool ReleaseAfterIteration => settings.Properties.ScopeLifetime == JobScopeLifetime.PerIteration;
+
+    public ValueTask ReleaseScopeAsync()
+    {
+        JobExecutor? executor;
+        lock (_pauseSync) executor = DetachExecutor();
+        return executor?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    private JobExecutor? DetachExecutor()
+    {
+        _context.ServiceProvider = NullJobServices.Instance;
+        var executor = _executor;
+        _executor = null;
+        return executor;
     }
 
     public async ValueTask<CanJobExecuteResult> CanExecuteAsync(CancellationToken cancellationToken)
@@ -247,7 +276,7 @@ internal sealed partial class JobController(
 
     private void PushStackSnapshot()
     {
-        int stackSize = settings.Properties.ContextStackSize.GetValueOrDefault();
+        int stackSize = settings.Properties.HistoryCapacity.GetValueOrDefault();
 
         if (stackSize > 0)
         {

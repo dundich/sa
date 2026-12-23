@@ -55,9 +55,12 @@ public interface IJobProperties
     TimeZoneInfo? TimeZone { get; }
 
     /// <summary>
-    /// Gets the size of the context stack for the job.
+    /// Gets the snapshot limit per slot. Null and zero disable history.
     /// </summary>
-    int? ContextStackSize { get; }
+    int? HistoryCapacity { get; }
+
+    /// <summary>Scope policy for each slot. Null defaults to PerRun.</summary>
+    JobScopeLifetime? ScopeLifetime { get; }
 
     /// <summary>
     /// Gets an optional tag associated with the job.

@@ -148,7 +148,7 @@ public class OutboxParallelMessagingTests(OutboxParallelMessagingTests.Fixture f
             await Task.Delay(300, TestContext.Current.CancellationToken);
         }
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.True(CommonCounter.Counter > 0);
     }

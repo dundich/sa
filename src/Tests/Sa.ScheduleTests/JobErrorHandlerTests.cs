@@ -150,11 +150,11 @@ public sealed class JobErrorHandlerTests
 
         public IReadOnlyCollection<IJobScheduler> Jobs { get; } = jobs;
 
-        public Task<int> StartAsync(CancellationToken cancellationToken) => Task.FromResult(jobs.Length);
+        public Task<int> StartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default) => Task.FromResult(jobs.Length);
 
-        public Task<int> RestartAsync(CancellationToken cancellationToken) => Task.FromResult(jobs.Length);
+        public Task<int> RestartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default) => Task.FromResult(jobs.Length);
 
-        public Task StopAsync() => Task.WhenAll(jobs.Select(job => job.StopAsync()));
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.WhenAll(jobs.Select(job => job.StopAsync(cancellationToken)));
     }
 
     private sealed class FakeJobScheduler(Guid jobId) : IJobScheduler
@@ -165,7 +165,8 @@ public sealed class JobErrorHandlerTests
 
         public bool IsStarted => true;
 
-        public int QueueTasks => 0;
+        public int ActiveSlots => 0;
+        public int AllocatedSlots => 0;
 
         public int ConcurrencyLimit { get; set; }
 
@@ -176,11 +177,11 @@ public sealed class JobErrorHandlerTests
 
         public bool StopFails { get; set; }
 
-        public IChangeToken StartChangeToken() => new CancellationChangeToken(CancellationToken.None);
+        public IChangeToken GetStoppedToken() => new CancellationChangeToken(CancellationToken.None);
 
-        public Task<bool> StartAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<bool> StartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default) => Task.FromResult(true);
 
-        public Task StopAsync()
+        public Task StopAsync(CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _stopCalls);
 

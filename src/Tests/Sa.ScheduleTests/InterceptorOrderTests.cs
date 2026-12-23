@@ -109,7 +109,7 @@ public sealed class InterceptorOrderTests : IAsyncDisposable
         string[] expected = ["outer-before", "inner-before", "job", "inner-after", "outer-after"];
         Assert.Equal(expected, Order.Entries);
 
-        await _scheduler.StopAsync();
+        await _scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     public async ValueTask DisposeAsync()

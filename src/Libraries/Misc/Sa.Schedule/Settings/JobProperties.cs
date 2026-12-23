@@ -12,7 +12,8 @@ internal sealed class JobProperties : IJobProperties
     public IJobTiming? Timing { get; private set; }
     public TimeZoneInfo? TimeZone { get; private set; }
     public object? Tag { get; private set; }
-    public int? ContextStackSize { get; private set; }
+    public JobScopeLifetime? ScopeLifetime { get; private set; }
+    public int? HistoryCapacity { get; private set; }
     public int? ConcurrencyLimit { get; private set; }
     public int? MaxConcurrency { get; private set; }
     public TimeSpan? ShutdownTimeout { get; private set; }
@@ -57,9 +58,17 @@ internal sealed class JobProperties : IJobProperties
         return this;
     }
 
-    public JobProperties WithContextStackSize(int size)
+    public JobProperties WithScopeLifetime(JobScopeLifetime lifetime)
     {
-        ContextStackSize = size;
+        if (!Enum.IsDefined(lifetime)) throw new ArgumentOutOfRangeException(nameof(lifetime));
+        ScopeLifetime = lifetime;
+        return this;
+    }
+
+    public JobProperties WithHistoryCapacity(int size)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(size);
+        HistoryCapacity = size;
         return this;
     }
 
@@ -173,6 +182,9 @@ internal sealed class JobProperties : IJobProperties
             IsRunOnce = options.IsRunOnce;
         }
 
+        if (options.ScopeLifetime is { } lifetime) WithScopeLifetime(lifetime);
+        if (options.HistoryCapacity is { } capacity) WithHistoryCapacity(capacity);
+
         if (options.ConcurrencyLimit is not null)
         {
             ConcurrencyLimit = options.ConcurrencyLimit;
@@ -226,7 +238,8 @@ internal sealed class JobProperties : IJobProperties
         IsRunOnce ??= props.IsRunOnce;
         TimeZone ??= props.TimeZone;
         InitialDelay ??= props.InitialDelay;
-        ContextStackSize ??= props.ContextStackSize;
+        ScopeLifetime ??= props.ScopeLifetime;
+        HistoryCapacity ??= props.HistoryCapacity;
         Tag ??= props.Tag;
 
         ConcurrencyLimit ??= props.ConcurrencyLimit;

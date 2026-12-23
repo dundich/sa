@@ -428,7 +428,7 @@ public sealed class JobControllerLifecycleTests
         // first (and, when RunOnce, only) iteration saw an empty context stack.
         var jobId = Guid.NewGuid();
         var settings = JobSettings.Create<StackProbeJob>(jobId);
-        settings.Properties.RunOnce().StartImmediate().WithContextStackSize(5);
+        settings.Properties.RunOnce().StartImmediate().WithHistoryCapacity(5);
 
         int? observedDepth = null;
 

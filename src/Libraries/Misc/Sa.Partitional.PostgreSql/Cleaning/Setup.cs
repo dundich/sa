@@ -84,7 +84,7 @@ internal static class Setup
 
                     if (!settings.AsBackgroundJob)
                     {
-                        builder.Disabled();
+                        builder.Disable();
                     }
 
                 }, JobId)
@@ -127,7 +127,7 @@ internal static class Setup
 
                 if (!settings.AsBackgroundJob)
                 {
-                    builder.Disabled();
+                    builder.Disable();
                 }
 
             }, jobId)

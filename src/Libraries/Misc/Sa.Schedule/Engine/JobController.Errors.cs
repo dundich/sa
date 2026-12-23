@@ -47,10 +47,8 @@ internal sealed partial class JobController
         // learns that the configured action was silently bypassed.
         string? scheduleKey = (settings as JobSettings)?.ScheduleKey;
 
-        // The run's scope is opened on the first execution (see ExecuteFirstAsync). A failure
-        // that happens before that — a throwing timing, a failed pause gate — still has to
-        // apply the configured policy, so it gets a scope of its own for as long as the
-        // handling takes.
+        // Timing and pause failures can occur outside an execution scope, including
+        // between PerIteration executions. Resolve the error handler in a temporary scope.
         IServiceScope? transientScope = null;
 
         if (_executor is null)

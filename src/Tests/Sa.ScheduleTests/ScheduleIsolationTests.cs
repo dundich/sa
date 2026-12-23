@@ -116,6 +116,41 @@ public sealed class ScheduleIsolationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Restart_CancellationInterruptsDrainAndPreservesCallerToken(bool cancelLifetime)
+    {
+        var services = new ServiceCollection();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.AddSaSchedule(b => b.AddJob((_, _) =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        }));
+        await using var provider = services.BuildServiceProvider();
+        var scheduler = provider.GetRequiredService<IScheduler>();
+        await scheduler.StartAsync(TestToken);
+        using var startup = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+            var restart = scheduler.RestartAsync(startup.Token, lifetime.Token);
+            var caller = cancelLifetime ? lifetime : startup;
+            await caller.CancelAsync();
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => restart.WaitAsync(TimeSpan.FromSeconds(5), TestToken));
+            Assert.Equal(caller.Token, error.CancellationToken);
+            Assert.False(Assert.Single(scheduler.Jobs).IsStarted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task DisposalTimeoutLeavesScopeOwnedByRunningJob(bool asyncDispose)
     {
         var services = new ServiceCollection();

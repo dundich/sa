@@ -56,9 +56,15 @@ internal sealed class JobBuilder(JobSettings settings) : IJobBuilder
         return this;
     }
 
-    public IJobBuilder WithContextStackSize(int size)
+    public IJobBuilder WithScopeLifetime(JobScopeLifetime lifetime)
     {
-        settings.Properties.WithContextStackSize(size);
+        settings.Properties.WithScopeLifetime(lifetime);
+        return this;
+    }
+
+    public IJobBuilder WithHistoryCapacity(int size)
+    {
+        settings.Properties.WithHistoryCapacity(size);
         return this;
     }
 
@@ -80,7 +86,7 @@ internal sealed class JobBuilder(JobSettings settings) : IJobBuilder
         return this;
     }
 
-    public IJobBuilder Disabled()
+    public IJobBuilder Disable()
     {
         settings.Properties.Disable();
         return this;

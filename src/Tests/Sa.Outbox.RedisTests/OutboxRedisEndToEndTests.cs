@@ -73,7 +73,7 @@ public class OutboxRedisEndToEndTests(OutboxRedisEndToEndFixture fixture) : ICla
         }
         finally
         {
-            await scheduler.StopAsync();
+            await scheduler.StopAsync(TestContext.Current.CancellationToken);
         }
     }
 }

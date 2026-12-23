@@ -24,6 +24,9 @@ internal interface IJobController
         return ValueTask.CompletedTask;
     }
 
+    bool ReleaseAfterIteration => false;
+    ValueTask ReleaseScopeAsync() => ValueTask.CompletedTask;
+
     bool IsPaused { get; }
 
     /// <summary>

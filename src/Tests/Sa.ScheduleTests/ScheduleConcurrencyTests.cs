@@ -86,7 +86,7 @@ public sealed class ScheduleConcurrencyTests(ScheduleConcurrencyTests.Fixture fi
         Assert.Equal(1, Fixture.Count);
         Fixture.Reset();
 
-        var j = Sub.GetSchedule(Fixture.JobId);
+        var j = Sub.GetJob(Fixture.JobId);
         Assert.NotNull(j);
 
         j.ConcurrencyLimit = 10;

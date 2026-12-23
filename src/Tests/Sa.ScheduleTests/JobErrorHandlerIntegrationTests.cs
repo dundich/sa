@@ -25,7 +25,7 @@ public sealed class JobErrorHandlerIntegrationTests : IAsyncDisposable
         // Let it run and process normally
         await Task.Delay(350, TestContext.Current.CancellationToken);
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class JobErrorHandlerIntegrationTests : IAsyncDisposable
 
         await Task.Delay(250, TestContext.Current.CancellationToken);
 
-        await scheduler.StopAsync();
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     private sealed class TestJob : IJob

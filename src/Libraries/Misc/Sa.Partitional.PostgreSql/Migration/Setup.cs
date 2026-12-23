@@ -86,7 +86,7 @@ internal static class Setup
 
                     if (!migrationSettings.AsBackgroundJob)
                     {
-                        builder.Disabled();
+                        builder.Disable();
                     }
 
                 }, PartitionJobDefaults.MigrationJobId)
@@ -136,7 +136,7 @@ internal static class Setup
 
                 if (!migrationSettings.AsBackgroundJob)
                 {
-                    builder.Disabled();
+                    builder.Disable();
                 }
 
             }, jobId)

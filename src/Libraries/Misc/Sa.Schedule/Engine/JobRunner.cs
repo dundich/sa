@@ -41,6 +41,7 @@ internal sealed class JobRunner() : IJobRunner
     [StackTraceHidden]
     private static async Task<JobRunResult> RunLoopAsync(IJobController controller, CancellationToken cancellationToken)
     {
+        bool release = controller.ReleaseAfterIteration;
         while (!cancellationToken.IsCancellationRequested)
         {
             try
@@ -79,6 +80,8 @@ internal sealed class JobRunner() : IJobRunner
             if (controller.IsPaused) await controller.WaitIfPausedAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             await ExecuteIterationAsync(controller, cancellationToken);
+            // On an escaping exception RunAsync's finally owns the remaining scope.
+            if (release) await controller.ReleaseScopeAsync().ConfigureAwait(false);
         }
 
         return JobRunResult.Stopped;

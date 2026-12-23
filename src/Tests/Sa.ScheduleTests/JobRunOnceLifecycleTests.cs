@@ -45,7 +45,7 @@ public sealed class JobRunOnceLifecycleTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _jobScheduler = _scheduler.GetSchedule(jobId)!;
+        _jobScheduler = _scheduler.GetJob(jobId)!;
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class JobRunOnceErrorTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _jobScheduler = _scheduler.GetSchedule(jobId)!;
+        _jobScheduler = _scheduler.GetJob(jobId)!;
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class JobRunOnceErrorTests : IAsyncDisposable
 
         await WaitForConditionAsync(() => F.Runs >= 1);
 
-        await _scheduler.StopAsync();
+        await _scheduler.StopAsync(TestContext.Current.CancellationToken);
     }
 
     public async ValueTask DisposeAsync()

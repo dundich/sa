@@ -35,10 +35,10 @@ public sealed class ScheduleHostTests
 
         public IReadOnlyCollection<IJobScheduler> Jobs => [];
 
-        public Task<int> StartAsync(CancellationToken cancellationToken) => Task.FromResult(0);
+        public Task<int> StartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default) => Task.FromResult(0);
 
-        public Task<int> RestartAsync(CancellationToken cancellationToken) => Task.FromResult(0);
+        public Task<int> RestartAsync(CancellationToken startupToken = default, CancellationToken lifetimeToken = default) => Task.FromResult(0);
 
-        public Task StopAsync() => _never.Task;
+        public Task StopAsync(CancellationToken cancellationToken = default) => _never.Task;
     }
 }

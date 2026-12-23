@@ -4,7 +4,7 @@ internal sealed class InterceptorSettings : IInterceptorSettings
 {
     private readonly List<JobInterceptorSettings> _interceptors = [];
 
-    public IReadOnlyCollection<JobInterceptorSettings> Interceptors => _interceptors;
+    public IReadOnlyList<JobInterceptorSettings> Interceptors => _interceptors;
 
     public InterceptorSettings(IEnumerable<JobInterceptorSettings> items)
     {
