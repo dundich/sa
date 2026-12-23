@@ -8,6 +8,7 @@ using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Poison;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.Tracking;
+using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSql.Services.Plug;
 
@@ -39,9 +40,14 @@ internal static class Setup
                 sp.GetRequiredKeyedService<PgOutboxBacklogSettings>(providerKey),
                 sp.GetService<TimeProvider>()));
 
+        services.TryAddKeyedSingleton(providerKey, (sp, _) => new PgOutboxSchema(
+            sp.GetRequiredKeyedService<IPartitionMigrationService>(providerKey),
+            sp.GetRequiredKeyedService<PartitionMigrationSettings>(providerKey)));
+
         // One-time warm-up before the first delivery cycle (SELECT 1 on the provider's data source).
         services.TryAddKeyedSingleton<IOutboxProviderInitializer>(providerKey, (sp, _) =>
-            new PgOutboxInitializer(PgDataSourceResolver.Resolve(sp, providerKey)));
+            new PgOutboxInitializer(PgDataSourceResolver.Resolve(sp, providerKey),
+                sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey)));
 
         // Two providers on the same tables would deliver every message twice; the guard compares
         // the layouts at host start. One marker per provider key, one guard for all of them.
@@ -70,7 +76,8 @@ internal static class Setup
                 .WithBulkWriter(sp => new OutboxBulkWriter(
                     sp.GetRequiredKeyedService<IBulkInsertMsgCommand>(providerKey),
                     sp.GetRequiredKeyedService<IOutboxPartRepository>(providerKey),
-                    sp.GetRequiredKeyedService<IPgOutboxDatabaseGuard>(providerKey)))
+                    sp.GetRequiredKeyedService<IPgOutboxDatabaseGuard>(providerKey),
+                    sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey)))
                 .WithDeliveryManager(sp => new OutboxDeliveryManager(
                     sp.GetRequiredKeyedService<IStartDeliveryCommand>(providerKey),
                     sp.GetRequiredKeyedService<IErrorDeliveryCommand>(providerKey),
@@ -83,6 +90,7 @@ internal static class Setup
                         sp.GetKeyedService<IPgOutboxPoisonHandler>(providerKey)
                             ?? sp.GetRequiredService<IPgOutboxPoisonHandler>(),
                         sp.GetRequiredKeyedService<IFailRentedCommand>(providerKey),
+                        sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey),
                         sp.GetService<Microsoft.Extensions.Logging.ILogger<OutboxDeliveryManager>>())))
                 .WithTenantDetector(sp => new OutboxTenantDetector(
                     sp.GetRequiredKeyedService<ISelectTenantCommand>(providerKey))));

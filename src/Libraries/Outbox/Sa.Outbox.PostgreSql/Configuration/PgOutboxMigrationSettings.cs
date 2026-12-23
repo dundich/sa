@@ -7,7 +7,8 @@ public sealed class PgOutboxMigrationSettings
 {
     /// <summary>
     /// Gets or sets a value indicating whether the migration should be executed as a background job.
-    /// Default is set to true, meaning the migration will run as a job.
+    /// By default the first publish or delivery also ensures an initial migration has completed,
+    /// even before the scheduler starts. Set to false to manage migrations manually.
     /// </summary>
     public bool AsBackgroundJob { get; set; } = true;
 

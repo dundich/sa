@@ -7,7 +7,8 @@ namespace Sa.Outbox.PostgreSql.Services.Plug;
 internal sealed class OutboxBulkWriter(
     IBulkInsertMsgCommand bulkCmd,
     IOutboxPartRepository partRepository,
-    IPgOutboxDatabaseGuard databaseGuard) : IOutboxBulkWriter
+    IPgOutboxDatabaseGuard databaseGuard,
+    PgOutboxSchema schema) : IOutboxBulkWriter
 {
     public async ValueTask<ulong> InsertBulk<TMessage>(
         OutboxMessageBatch<TMessage> batch,
@@ -24,6 +25,8 @@ internal sealed class OutboxBulkWriter(
         }
 
         if (batch.IsEmpty) return 0;
+
+        await schema.EnsureAsync(cancellationToken).ConfigureAwait(false);
 
         // One part for the whole batch: the core publisher shares it, so there is nothing to
         // dedupe and no per-message wrapper to walk.

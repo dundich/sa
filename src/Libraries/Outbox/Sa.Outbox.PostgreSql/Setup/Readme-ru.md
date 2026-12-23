@@ -426,6 +426,6 @@ bool ok = await migrationService.WaitMigrationAsync(TimeSpan.FromSeconds(30), ct
 // Или проверить состояние
 if (!migrationService.OnMigrated.IsCancellationRequested)
 {
-    // Ни одна миграция ещё не завершилась: задания доставки придержаны до первой из них
+    // В автоматическом режиме первая публикация или доставка дождётся миграции
 }
 ```

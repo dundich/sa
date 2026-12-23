@@ -2,10 +2,15 @@
 
 ## Migrating to 0.23
 
-**Before enabling new publishers and consumers**, run `IPartitionMigrationService.MigrateAsync`.
-Background migration can race the first request. For a manual upgrade from 0.22, substitute
-the partitioned message table and configured column names below. Existing rows default to zero
-and retain trace-level correlation.
+**No manual SQL is needed by default.** With `MigrationSettings.AsBackgroundJob = true`,
+publishing and delivery wait for the first successful migration of their provider. The first
+operation can run the migration before the scheduler starts. This requires DDL permissions.
+If migration fails, the operation fails before writing or renting messages. The next attempt
+can retry. Subsequent partition migrations run on schedule.
+
+With `AsBackgroundJob = false`, the application must prepare the schema before use.
+For a manual upgrade from 0.22, substitute the partitioned message table and configured column
+names below. Existing rows default to zero and retain trace-level correlation.
 
 ```sql
 ALTER TABLE <message_table>
@@ -506,22 +511,12 @@ Rules for high-volume publishing and what to measure in production — in a sepa
 Partitional post-hook (`SqlAddTraceIdColumnToMsgTable`), which runs on a migration pass. The column
 deliberately gets no index — the trace lookup is bounded by tenant + day window and scans the
 pruned leaves like the unindexed payload-id lookups (see the `__msg$` index rule in
-[Bulk/Readme.md](Bulk/Readme.md)). The new binaries reference the column on every path — publish
-(`COPY` list), delivery (captured reader ordinals) and all tracking projections — so on an
-un-migrated database not only the trace lookup but publishing and the delivery job fail with
-"column does not exist".
+[Bulk/Readme.md](Bulk/Readme.md)).
 
-Order the migration pass against the rollout, depending on the setting:
-
-- `MigrationSettings.AsBackgroundJob = true` (the default): the scheduled job runs `StartImmediate`,
-  so the first pass executes right after startup — concurrently with the delivery job and any
-  incoming traffic, not before them. Until it completes, publishes and deliveries fail with
-  `OutboxPublishException`/missing-column errors. On a healthy database the pass is fast (the column
-  gets a constant default, so PostgreSQL does not rewrite the table), but a short startup window
-  remains.
-- `MigrationSettings.AsBackgroundJob = false`: the job is disabled and the application owns the
-  migration — call `IPartitionMigrationService.MigrateAsync` during deployment, before the new binaries serve
-  traffic.
+Since 0.23, publishing and delivery wait for the schema upgrade in automatic mode.
+For trace lookups before the first operation, wait for the migration with
+`IPartitionMigrationService.WaitMigrationAsync` and check its result. When automatic
+migration is disabled, run `MigrateAsync` before serving traffic.
 
 Old (0.21) binaries against the upgraded schema are safe: the `COPY` column list does not name the
 new column and rows they write keep the `'{Guid.Empty}'` default — which is why `GetByTraceIdAsync`

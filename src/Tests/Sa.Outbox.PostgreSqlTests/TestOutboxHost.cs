@@ -24,7 +24,8 @@ internal static class TestOutboxHost
         TimeProvider? timeProvider = null,
         IPgOutboxPoisonHandler? poisonHandler = null,
         IOutboxContextFactory? contextFactory = null,
-        IOutboxMessageSerializer? serializer = null)
+        IOutboxMessageSerializer? serializer = null,
+        bool automaticMigration = true)
     {
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -39,7 +40,11 @@ internal static class TestOutboxHost
                 .WithDataSource(builder => builder.Options(options =>
                     options.Configure(dataSource => dataSource.ConnectionString = connectionString)))
                 .WithMessageSerializer(_ => serializer ?? OutboxMessageSerializer.Instance)
-                .WithOutboxSettings((_, pg) => pg.TableSettings.WithSchema(schema));
+                .WithOutboxSettings((_, pg) =>
+                {
+                    pg.TableSettings.WithSchema(schema);
+                    pg.MigrationSettings.AsBackgroundJob = automaticMigration;
+                });
 
             if (poisonHandler is not null)
                 configuration.WithPoisonHandler(poisonHandler);

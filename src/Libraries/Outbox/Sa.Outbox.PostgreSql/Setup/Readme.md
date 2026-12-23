@@ -427,6 +427,6 @@ bool ok = await migrationService.WaitMigrationAsync(TimeSpan.FromSeconds(30), ct
 // Or check current state
 if (!migrationService.OnMigrated.IsCancellationRequested)
 {
-    // No migration has completed yet: delivery jobs are held back until the first one does
+    // In automatic mode the first publish or delivery waits for migration
 }
 ```

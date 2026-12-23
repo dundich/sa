@@ -23,6 +23,7 @@ internal sealed partial class OutboxDeliveryManager(
 ) : IOutboxDeliveryManager
 {
     private readonly TimeProvider _clock = environment.Clock;
+    private readonly PgOutboxSchema _schema = environment.Schema;
     // A failed pass may never return its contexts. Weak keys let those payloads die with them.
     private readonly ConditionalWeakTable<IOutboxContext, byte[]>? _originals =
         environment.PoisonHandler is NoOpPgOutboxPoisonHandler ? null : new();
@@ -40,6 +41,7 @@ internal sealed partial class OutboxDeliveryManager(
         cancellationToken.ThrowIfCancellationRequested();
         if (batchSize == 0) return 0;
 
+        await _schema.EnsureAsync(cancellationToken).ConfigureAwait(false);
         await EnsurePartsAsync(filter, cancellationToken);
 
         await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
@@ -311,9 +313,11 @@ internal sealed partial class OutboxDeliveryManager(
 /// <param name="Clock">Clock used for lease deadlines.</param>
 /// <param name="PoisonHandler">Sink consulted before a permanent failure is finalized.</param>
 /// <param name="FailRentedCommand">Command that finalizes a task whose payload could not be materialized.</param>
+/// <param name="Schema">Provider readiness shared with the publisher.</param>
 /// <param name="Logger">Logger of the manager; <see langword="null"/> keeps logging off for this instance.</param>
 internal sealed record OutboxDeliveryEnvironment(
     TimeProvider Clock,
     IPgOutboxPoisonHandler PoisonHandler,
     IFailRentedCommand FailRentedCommand,
+    PgOutboxSchema Schema,
     ILogger<OutboxDeliveryManager>? Logger = null);

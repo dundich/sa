@@ -127,8 +127,9 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
         DateTimeOffset now = new(2026, 5, 6, 14, 0, 0, TimeSpan.Zero);
         var clock = new FixedTimeProvider(now);
         var handler = new RecordingPgPoisonHandler { Result = PgOutboxPoisonAction.Handled };
+        // A full migration creates the error table itself. Exercise lazy creation by the handler alone.
         await using ServiceProvider provider = TestOutboxHost.Build(
-            fixture.ConnectionString, "malformed_handled", clock, handler);
+            fixture.ConnectionString, "malformed_handled", clock, handler, automaticMigration: false);
 
         PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
 
@@ -186,8 +187,9 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
     {
         DateTimeOffset now = new(2026, 5, 6, 15, 0, 0, TimeSpan.Zero);
         var handler = new ThrowingPoisonHandler();
+        // A full migration creates the error table itself. Exercise lazy creation by the handler alone.
         await using ServiceProvider provider = TestOutboxHost.Build(
-            fixture.ConnectionString, "malformed_handler_throw", new FixedTimeProvider(now), handler);
+            fixture.ConnectionString, "malformed_handler_throw", new FixedTimeProvider(now), handler, automaticMigration: false);
 
         PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
 

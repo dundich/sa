@@ -4,6 +4,7 @@ using Sa.Data.PostgreSql;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.Exceptions;
+using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Tracking;
@@ -41,9 +42,19 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
 
     public sealed class Fixture : PgDataSourceFixture
     {
-        public Fixture()
+        public Fixture() => Configure(Services, false);
+
+        public ServiceProvider AutomaticProvider()
         {
-            Services
+            var services = new ServiceCollection();
+            services.AddLogging();
+            Configure(services, true);
+            return services.BuildServiceProvider();
+        }
+
+        private void Configure(IServiceCollection services, bool automatic)
+        {
+            services
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, tenants) => tenants.WithTenantIds(TenantId))
                     .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>(
@@ -63,7 +74,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
                     cfg.WithOutboxSettings((_, settings) =>
                     {
                         settings.TableSettings.WithSchema(Schema);
-                        settings.MigrationSettings.AsBackgroundJob = false;
+                        settings.MigrationSettings.AsBackgroundJob = automatic;
                         settings.CleanupSettings.AsBackgroundJob = false;
                     });
                 });
@@ -164,6 +175,35 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
 
         Assert.Equal(payloadId, trace.PayloadId);
         Assert.Equal(traceId, trace.TraceId);
+
+        // A fresh provider must upgrade an existing schema even before the scheduler starts.
+        await DropTraceColumnAsync();
+        await using var producer = fixture.AutomaticProvider();
+        var publisher = producer.GetRequiredService<IOutboxMessagePublisher>();
+        Assert.Equal(1UL, await publisher.PublishAsync(
+            new TestMessage { TenantId = TenantId, PayloadId = "auto", Content = "auto" }, TenantId, Token));
+        Assert.True(producer.GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey)
+            .OnMigrated.IsCancellationRequested);
+
+        await DropTraceColumnAsync();
+        await using var consumer = fixture.AutomaticProvider();
+        var manager = consumer.GetRequiredService<IOutboxDeliveryManager>();
+        var now = DateTimeOffset.UtcNow;
+        var filter = new OutboxMessageFilter
+        {
+            TenantId = TenantId,
+            Part = PartName,
+            ConsumerGroupId = "trace_upgrade_group",
+            PayloadType = nameof(TestMessage),
+            TransactId = Guid.CreateVersion7().ToString("N"),
+            FromDate = now.AddDays(-1),
+            ToDate = now,
+            NowDate = now
+        };
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Token));
+        Assert.True(consumer.GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey)
+            .OnMigrated.IsCancellationRequested);
     }
 
     private sealed class NoopConsumer : IConsumer<TestMessage>
