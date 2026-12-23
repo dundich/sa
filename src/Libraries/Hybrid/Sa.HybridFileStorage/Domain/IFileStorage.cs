@@ -5,6 +5,9 @@ namespace Sa.HybridFileStorage.Domain;
 /// </summary>
 public interface IFileStorage
 {
+    /// <summary>Whether this provider can atomically reject a duplicate key.</summary>
+    bool SupportsCreateNew => false;
+
     /// <summary>
     /// BL - scope domain
     /// </summary>

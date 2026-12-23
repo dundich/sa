@@ -15,10 +15,29 @@ public sealed record UploadFileInput
     /// </summary>
     public string FileName { get; init; } = string.Empty;
 
+    /// <summary>Collision policy for the selected provider.</summary>
+    public FileWriteMode Mode { get; init; }
+
+    /// <summary>Optional media type used for S3 uploads.</summary>
+    public string? ContentType { get; init; }
+
+    /// <summary>Resolves a unique name once before dispatching to providers.</summary>
+    public UploadFileInput Prepare()
+    {
+        if (Mode != FileWriteMode.CreateUnique) return this;
+        Validate();
+        string extension = Path.GetExtension(FileName);
+        return this with
+        {
+            FileName = $"{FileName[..^extension.Length]}-{Guid.NewGuid():N}{extension}",
+            Mode = FileWriteMode.Overwrite
+        };
+    }
+
     /// <summary>Controls retries after provider failures. Vetoed providers are skipped.</summary>
     public FailoverMode Failover { get; init; } = FailoverMode.OnAnyError;
 
-    internal bool CanFailOver(Exception error) => Failover switch
+    internal bool CanFailOver(Exception error) => Mode != FileWriteMode.CreateNew && Failover switch
     {
         FailoverMode.OnAnyError => true,
         FailoverMode.OnTransientError => IsTransient(error),
@@ -44,6 +63,12 @@ public sealed record UploadFileInput
     /// </summary>
     public void Validate()
     {
+        if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Failover))
+            throw new ArgumentException("Unknown write mode or failover policy.");
+
+        if (ContentType is not null && !System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(ContentType, out _))
+            throw new ArgumentException("Invalid media type.", nameof(ContentType));
+
         if (string.IsNullOrWhiteSpace(FileName))
             throw new ArgumentException("File name cannot be null or empty.", nameof(FileName));
 

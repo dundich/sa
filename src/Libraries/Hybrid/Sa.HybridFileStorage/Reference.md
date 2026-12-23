@@ -32,6 +32,8 @@ public sealed record UploadFileInput
 {
     public int TenantId { get; init; }              // defaults to 0
     public string FileName { get; init; } = "";     // required at validation
+    public FileWriteMode Mode { get; init; } = FileWriteMode.Overwrite;
+    public string? ContentType { get; init; }
     public FailoverMode Failover { get; init; } = FailoverMode.OnAnyError;
     public static UploadFileInput Empty { get; }    // pre-created empty instance
 }

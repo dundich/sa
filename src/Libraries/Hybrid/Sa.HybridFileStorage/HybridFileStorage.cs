@@ -46,7 +46,7 @@ internal sealed class HybridFileStorage(
         IReadOnlyList<IFileStorage> chain = container.GetBasket(basket);
         EnsureWritable(chain);
 
-        return UploadCoreAsync(chain, input, fileStream, cancellationToken);
+        return UploadCoreAsync(chain, input.Prepare(), fileStream, cancellationToken);
     }
 
     public Task<StorageResult> UploadFromFactoryAsync(string basket, UploadFileInput input,
@@ -57,7 +57,7 @@ internal sealed class HybridFileStorage(
         ArgumentNullException.ThrowIfNull(openStream);
         var chain = container.GetBasket(basket);
         EnsureWritable(chain);
-        return UploadFromFactoryCoreAsync(chain, input, openStream, cancellationToken);
+        return UploadFromFactoryCoreAsync(chain, input.Prepare(), openStream, cancellationToken);
     }
 
     private async Task<StorageResult> UploadFromFactoryCoreAsync(IReadOnlyList<IFileStorage> chain,
@@ -79,6 +79,7 @@ internal sealed class HybridFileStorage(
                 if (!await interceptors.ExecuteBeforeUploadAsync(storage, input, source, ct).ConfigureAwait(false))
                     continue;
 
+                EnsureMode(storage, input);
                 result = await storage.UploadAsync(input, source, ct).ConfigureAwait(false);
             }
             catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -95,6 +96,12 @@ internal sealed class HybridFileStorage(
 
         if (errors.Count != 0) throw new HybridFileStorageAggregateException(errors);
         throw new HybridFileStorageNoAvailableException();
+    }
+
+    private static void EnsureMode(IFileStorage storage, UploadFileInput input)
+    {
+        if (input.Mode == FileWriteMode.CreateNew && !storage.SupportsCreateNew)
+            throw new NotSupportedException("The selected storage does not support atomic creation.");
     }
 
     private async Task<StorageResult> UploadCoreAsync(
@@ -127,6 +134,7 @@ internal sealed class HybridFileStorage(
             },
             async (storage, ct) =>
             {
+                EnsureMode(storage, input);
                 consumed = true;
                 return await storage.UploadAsync(input, fileStream, ct).ConfigureAwait(false);
             },

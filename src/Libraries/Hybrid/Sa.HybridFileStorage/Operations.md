@@ -36,6 +36,15 @@ Directly supplied streams remain caller-owned. `Disabled` propagates the first p
 `OnTransientError` retries timeouts, transient database failures, HTTP transport errors and
 HTTP 408, 429 or 5xx. The default is `OnAnyError`. Caller cancellation stops the operation.
 
+### Writes
+
+`UploadFileInput.Mode` defaults to `Overwrite`, subject to folder policy.
+`CreateUnique` adds a random suffix before the extension once per upload.
+`CreateNew` checks key uniqueness within one provider and disables failover on error.
+Memory and PostgreSQL support it. Filesystem and S3 throw `NotSupportedException` before
+reading the stream. Check `IFileStorage.SupportsCreateNew` for availability.
+PostgreSQL keys include the UTC upload day. S3 supports an explicit `ContentType`.
+
 ## CRUD Examples
 
 ### Upload

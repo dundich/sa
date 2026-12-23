@@ -43,6 +43,9 @@ public sealed class InMemoryFileStorage(
     /// </summary>
     public bool IsReadOnly => _options.IsReadOnly;
 
+    /// <inheritdoc />
+    public bool SupportsCreateNew => true;
+
     /// <summary>
     /// Gets the scheme separator used to construct file IDs in the format <c>"storageType://basket/tenant/filename"</c>.
     /// </summary>
@@ -78,7 +81,7 @@ public sealed class InMemoryFileStorage(
 
         metadata.Validate();
 
-        return UploadCoreAsync(metadata, fileStream, cancellationToken);
+        return UploadCoreAsync(metadata.Prepare(), fileStream, cancellationToken);
     }
 
     private async Task<StorageResult> UploadCoreAsync(
@@ -107,6 +110,9 @@ public sealed class InMemoryFileStorage(
 
             if (_storage.TryGetValue(fileId, out byte[]? previous))
             {
+                if (metadata.Mode == FileWriteMode.CreateNew)
+                    throw new IOException("The file already exists.");
+
                 delta -= previous.LongLength;
             }
 

@@ -27,6 +27,7 @@ internal sealed class PostgresFileStorage(
         ON CONFLICT (id, tenant_id, basket, created_at) DO UPDATE SET
            data = EXCLUDED.data,
            size = EXCLUDED.size
+        WHERE @overwrite
         """;
 
     // `created_at` is matched by equality: it is the value embedded in the file ID, rows only ever
@@ -82,6 +83,7 @@ internal sealed class PostgresFileStorage(
     private static string Qualify(PostgresFileStorageOptions options)
         => $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\".\"{options.TableName}\"";
 
+    public bool SupportsCreateNew => true;
     public string StorageType => options.StorageType;
 
     public bool IsReadOnly => options.IsReadOnly;
@@ -123,6 +125,7 @@ internal sealed class PostgresFileStorage(
         EnsureWritable();
 
         metadata.Validate();
+        metadata = metadata.Prepare();
 
         // One normalised name for everything below: the column, the extension and the file ID. The
         // ID has always been built from a normalised name while the row kept the raw one, so a name
@@ -192,7 +195,10 @@ internal sealed class PostgresFileStorage(
                 uploadSize,
                 maxBytes,
                 createdAt,
-                createdAtDay),
+                createdAtDay)
+            {
+                Overwrite = metadata.Mode != FileWriteMode.CreateNew
+            },
             fileStream,
             cancellationToken);
     }
@@ -233,7 +239,7 @@ internal sealed class PostgresFileStorage(
                 uploadSize = ms.Length;
             }
 
-            await dataSource.ExecuteNonQueryAsync(_insertSql,
+            int written = await dataSource.ExecuteNonQueryAsync(_insertSql,
             [
                   new NpgsqlParameter<string>("id", fileId)
                 , new NpgsqlParameter<string>("name", plan.FileName)
@@ -246,7 +252,9 @@ internal sealed class PostgresFileStorage(
                 , new NpgsqlParameter<int>("tenant_id", plan.TenantId)
                 , new NpgsqlParameter<string>("basket", _partName)
                 , new NpgsqlParameter<long>("created_at", plan.CreatedAt)
+                , new NpgsqlParameter<bool>("overwrite", plan.Overwrite)
             ], cancellationToken).ConfigureAwait(false);
+            if (written == 0) throw new IOException("The file already exists.");
         }
         finally
         {
@@ -282,7 +290,10 @@ internal sealed class PostgresFileStorage(
         long UploadSize,
         long MaxBytes,
         long CreatedAt,
-        DateTimeOffset CreatedAtDay);
+        DateTimeOffset CreatedAtDay)
+    {
+        public required bool Overwrite { get; init; }
+    }
 
     public Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
     {

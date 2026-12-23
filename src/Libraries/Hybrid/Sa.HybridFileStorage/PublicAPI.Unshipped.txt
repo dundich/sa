@@ -41,3 +41,14 @@ Sa.HybridFileStorage.Domain.FailoverMode.OnTransientError = 1 -> Sa.HybridFileSt
 Sa.HybridFileStorage.Domain.UploadFileInput.Failover.get -> Sa.HybridFileStorage.Domain.FailoverMode
 Sa.HybridFileStorage.Domain.UploadFileInput.Failover.init -> void
 Sa.HybridFileStorage.IHybridFileStorage.UploadFromFactoryAsync(string! basket, Sa.HybridFileStorage.Domain.UploadFileInput! input, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream!>>! openStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+Sa.HybridFileStorage.Domain.FileWriteMode
+Sa.HybridFileStorage.Domain.FileWriteMode.CreateNew = 1 -> Sa.HybridFileStorage.Domain.FileWriteMode
+Sa.HybridFileStorage.Domain.FileWriteMode.CreateUnique = 2 -> Sa.HybridFileStorage.Domain.FileWriteMode
+Sa.HybridFileStorage.Domain.FileWriteMode.Overwrite = 0 -> Sa.HybridFileStorage.Domain.FileWriteMode
+Sa.HybridFileStorage.Domain.IFileStorage.SupportsCreateNew.get -> bool
+Sa.HybridFileStorage.Domain.UploadFileInput.ContentType.get -> string?
+Sa.HybridFileStorage.Domain.UploadFileInput.ContentType.init -> void
+Sa.HybridFileStorage.Domain.UploadFileInput.Mode.get -> Sa.HybridFileStorage.Domain.FileWriteMode
+Sa.HybridFileStorage.Domain.UploadFileInput.Mode.init -> void
+Sa.HybridFileStorage.Domain.UploadFileInput.Prepare() -> Sa.HybridFileStorage.Domain.UploadFileInput!
+Sa.HybridFileStorage.InMemoryFileStorage.SupportsCreateNew.get -> bool

@@ -28,6 +28,17 @@ public sealed class PostgresFileStorageCustomNamesTests(PostgresFileStorageCusto
     private IFileStorage Sub => fixture.Sub;
 
     [Fact]
+    public async Task CreateNew_RejectsDuplicateAndPreservesOriginal()
+    {
+        var input = new UploadFileInput { FileName = "new-only.bin", Mode = FileWriteMode.CreateNew };
+        using var source = new MemoryStream([1, 2]);
+        var result = await Sub.UploadAsync(input, source, fixture.CancellationToken);
+        await Assert.ThrowsAsync<IOException>(() => Sub.UploadAsync(input, Stream.Null, fixture.CancellationToken));
+        var info = await Sub.GetMetadataAsync(result.FileId, fixture.CancellationToken);
+        Assert.Equal(2, info?.Length);
+    }
+
+    [Fact]
     public void Storage_ExposesTheConfiguredNames()
     {
         Assert.Equal("pgc", Sub.StorageType);

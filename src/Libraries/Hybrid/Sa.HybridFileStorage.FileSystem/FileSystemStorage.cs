@@ -74,6 +74,10 @@ internal sealed class FileSystemStorage(
         EnsureWritable();
 
         metadata.Validate();
+        if (metadata.Mode == FileWriteMode.CreateNew)
+            throw new NotSupportedException("This provider does not support atomic creation.");
+
+        metadata = metadata.Prepare();
 
         return UploadCoreAsync(metadata, fileStream, cancellationToken);
     }

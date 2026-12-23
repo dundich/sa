@@ -108,6 +108,10 @@ internal sealed class S3FileStorage(
         ArgumentNullException.ThrowIfNull(fileStream);
 
         metadata.Validate();
+        if (metadata.Mode == FileWriteMode.CreateNew)
+            throw new NotSupportedException("This provider does not support atomic creation.");
+
+        metadata = metadata.Prepare();
 
         return UploadCoreAsync(metadata, fileStream, cancellationToken);
     }
@@ -123,7 +127,7 @@ internal sealed class S3FileStorage(
         var filePath = string.Concat(_pathPrefix, "/", metadata.TenantId.ToString(System.Globalization.CultureInfo.InvariantCulture), "/", metadata.FileName);
 
         var extension = Path.GetExtension(filePath);
-        var contentType = MimeTypeMap.GetMimeType(extension);
+        var contentType = metadata.ContentType ?? MimeTypeMap.GetMimeType(extension);
 
         await client.UploadFileAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false);
 

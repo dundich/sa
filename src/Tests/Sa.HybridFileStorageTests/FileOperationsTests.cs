@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.Domain;
 
 namespace Sa.HybridFileStorageTests;
 
@@ -19,6 +20,24 @@ public sealed class FileOperationsTests
         Assert.Equal(1, id.TenantId);
         Assert.Equal(name, id.FileName);
         Assert.Equal(timestamp, id.Timestamp);
+    }
+
+    [Fact]
+    public async Task CreateNew_DuplicateDoesNotFallThroughToAnotherProvider()
+    {
+        using var provider = new ServiceCollection()
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "docs" })
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "docs" })
+            .AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var input = new UploadFileInput { FileName = "a.txt", Mode = FileWriteMode.CreateNew };
+        using var source = new MemoryStream("abc"u8.ToArray());
+        var first = await storage.UploadAsync("docs", input, source, TestToken);
+        await Assert.ThrowsAsync<IOException>(() => storage.UploadAsync("docs", input, Stream.Null, TestToken));
+        Assert.Equal("abc", await storage.ReadAllTextAsync(first.Id, 3, TestToken));
+        var unique = await storage.UploadAsync("docs", input with { Mode = FileWriteMode.CreateUnique }, Stream.Null, TestToken);
+        Assert.NotEqual(first.Id, unique.Id);
+        Assert.EndsWith(".txt", unique.Id.FileName, StringComparison.Ordinal);
     }
 
     [Fact]
