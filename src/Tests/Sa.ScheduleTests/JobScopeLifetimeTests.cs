@@ -47,9 +47,11 @@ public sealed class JobScopeLifetimeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Lifetime_CoversFailureSuccessAndCancellation(bool perIteration)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Lifetime_CoversFailureSuccessAndCancellation(bool perIteration, bool lambda)
     {
         var probe = new Probe();
         var services = new ServiceCollection();
@@ -57,7 +59,11 @@ public sealed class JobScopeLifetimeTests
         services.AddSaSchedule(b =>
         {
             b.AddInterceptor<ScopedInterceptor>();
-            var job = b.AddJob<ScopedJob>().ConfigureErrorHandling(e => e.DoSuppressError(_ =>
+            var job = lambda
+                ? b.AddJob().RunWithContext<Probe, Resource>(static (ctx, state, resource, ct) =>
+                    new ScopedJob(state, resource).ExecuteAsync(ctx, ct))
+                : b.AddJob<ScopedJob>();
+            job.ConfigureErrorHandling(e => e.DoSuppressError(_ =>
             {
                 probe.Events.Add("handled");
                 return true;

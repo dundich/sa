@@ -201,6 +201,10 @@ public static class Setup
         {
             builder = new ScheduleBuilder(services, scheduleKey);
             configure(builder);
+            if (builder.PendingHandlers != 0)
+            {
+                throw new InvalidOperationException("Complete each AddJob() with Run or RunWithContext.");
+            }
         }
 
         // Both configuring intents — FromConfiguration(...) and Options(...) — live inside

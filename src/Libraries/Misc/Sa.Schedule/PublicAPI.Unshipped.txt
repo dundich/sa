@@ -36,3 +36,16 @@ Sa.Schedule.JobOptions.ScopeLifetime.set -> void
 Sa.Schedule.JobScopeLifetime
 Sa.Schedule.JobScopeLifetime.PerIteration = 1 -> Sa.Schedule.JobScopeLifetime
 Sa.Schedule.JobScopeLifetime.PerRun = 0 -> Sa.Schedule.JobScopeLifetime
+Sa.Schedule.JobHandlerExtensions
+static Sa.Schedule.JobHandlerExtensions.AddJob(this Sa.Schedule.IScheduleBuilder! builder, System.Guid? jobId = null) -> Sa.Schedule.JobHandlerBuilder!
+Sa.Schedule.JobHandlerBuilder
+Sa.Schedule.JobHandlerBuilder.Run(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.Run<T1>(System.Func<T1, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.Run<T1, T2>(System.Func<T1, T2, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.Run<T1, T2, T3>(System.Func<T1, T2, T3, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.Run<T1, T2, T3, T4>(System.Func<T1, T2, T3, T4, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.RunWithContext(System.Func<Sa.Schedule.IJobContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.RunWithContext<T1>(System.Func<Sa.Schedule.IJobContext!, T1, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.RunWithContext<T1, T2>(System.Func<Sa.Schedule.IJobContext!, T1, T2, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.RunWithContext<T1, T2, T3>(System.Func<Sa.Schedule.IJobContext!, T1, T2, T3, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!
+Sa.Schedule.JobHandlerBuilder.RunWithContext<T1, T2, T3, T4>(System.Func<Sa.Schedule.IJobContext!, T1, T2, T3, T4, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> Sa.Schedule.IJobBuilder!

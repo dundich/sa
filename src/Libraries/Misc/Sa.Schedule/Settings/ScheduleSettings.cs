@@ -56,6 +56,7 @@ internal sealed class ScheduleSettings : IScheduleSettings
         // here as an OptionsValidationException, not deep in a job run.
         settings.ApplyConfiguration(
             provider.GetService<IOptions<ScheduleOptions>>()?.Value);
+        settings.ValidateHandlers(provider);
 
         return settings;
     }
@@ -101,8 +102,27 @@ internal sealed class ScheduleSettings : IScheduleSettings
         // overlay (and its validation) applies per schedule.
         settings.ApplyConfiguration(
             provider.GetService<IOptionsMonitor<ScheduleOptions>>()?.Get(name));
+        settings.ValidateHandlers(provider);
 
         return settings;
+    }
+
+    private void ValidateHandlers(IServiceProvider provider)
+    {
+        if (provider.GetService<IServiceProviderIsService>() is not { } registry) return;
+
+        foreach (var job in _storage.Values)
+        {
+            if (job.Properties.Disabled == true) continue;
+
+            foreach (var type in job.HandlerServices)
+            {
+                if (!registry.IsService(type))
+                {
+                    throw new InvalidOperationException($"Job '{job.JobId}' requires unregistered service '{type}'.");
+                }
+            }
+        }
     }
 
     internal void ApplyConfiguration(ScheduleOptions? options)

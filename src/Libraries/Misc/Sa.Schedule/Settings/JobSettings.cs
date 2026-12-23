@@ -16,6 +16,8 @@ internal sealed class JobSettings(Type jobType, Guid jobId) : IJobSettings
     /// </summary>
     internal string? ScheduleKey { get; set; }
 
+    internal Type[] HandlerServices { get; set; } = [];
+
     public JobProperties Properties { get; } = new();
 
     public JobErrorHandling ErrorHandling { get; } = new();
@@ -31,6 +33,7 @@ internal sealed class JobSettings(Type jobType, Guid jobId) : IJobSettings
         if (info is JobSettings source)
         {
             ScheduleKey ??= source.ScheduleKey;
+            HandlerServices = source.HandlerServices; // Same id: the last delegate wins.
         }
 
         Properties.Merge(info.Properties);

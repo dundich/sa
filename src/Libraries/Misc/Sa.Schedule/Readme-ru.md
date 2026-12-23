@@ -43,6 +43,7 @@ public sealed class Heartbeat : IJob
 ## Оглавление
 
 - [Задачи, интервалы и cron](Jobs-ru.md)
+- [Lambda-задачи с DI — Run и RunWithContext](Jobs-ru.md#lambda-задачи)
 - [Несколько расписаний и appsettings](Registration-ru.md)
 - [Параллелизм и обработка ошибок](Failures-ru.md)
 - [Управление задачами во время работы](Runtime-ru.md)

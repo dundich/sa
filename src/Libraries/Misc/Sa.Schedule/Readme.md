@@ -45,6 +45,7 @@ public sealed class Heartbeat : IJob
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Misc/Sa.Schedule)
 
 - [Define jobs and choose a schedule](Jobs.md)
+- [Lambda jobs with DI — Run and RunWithContext](Jobs.md#lambda-jobs)
 - [Configure multiple schedules and appsettings](Registration.md)
 - [Limit concurrency and handle failures](Failures.md)
 - [Pause, resume and monitor jobs](Runtime.md)

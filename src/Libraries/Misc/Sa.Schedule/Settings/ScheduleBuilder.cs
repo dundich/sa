@@ -81,7 +81,12 @@ internal sealed class ScheduleBuilder : IScheduleBuilder
         return this;
     }
 
+    internal int PendingHandlers { get; set; }
+
     public IJobBuilder AddJob(Func<IJobContext, CancellationToken, Task> action, Guid? jobId = null)
+        => AddHandler(action, jobId, []);
+
+    internal IJobBuilder AddHandler(Func<IJobContext, CancellationToken, Task> action, Guid? jobId, Type[] services)
     {
         ArgumentNullException.ThrowIfNull(action);
         Guid id = GetId(jobId);
@@ -92,6 +97,7 @@ internal sealed class ScheduleBuilder : IScheduleBuilder
             .AddKeyedScoped(key, (_, _) => new FuncJob(action));
 
         JobSettings jobSettings = JobSettings.Create<FuncJob>(id);
+        jobSettings.HandlerServices = services;
         AddJobSettings(jobSettings);
 
         return new JobBuilder(jobSettings);

@@ -65,16 +65,33 @@ services.AddSaSchedule(b => b.AddJob<ReportJob>()
 
 ### Lambda-задачи
 
-Для быстрых одноразовых задач без выделенного класса:
+Если нужны только сервисы и токен отмены, используйте `Run`. Для доступа к номеру итерации, истории или логгеру выберите `RunWithContext`.
 
 ```csharp
-b.AddJob((context, ct) =>
+services.AddSingleton(TimeProvider.System);
+services.AddScoped<ICleanup, Cleanup>();
+services.AddSaSchedule(b =>
 {
-    Console.WriteLine($"Hello at {context.ExecuteAt}");
-    return Task.CompletedTask;
-}, jobId: Guid.NewGuid())
- .EverySeconds(10);
+    b.UseHostedService();
+
+    b.AddJob()
+        .Run<ICleanup>((cleanup, ct) => cleanup.DeleteExpiredAsync(ct))
+        .WithScopeLifetime(JobScopeLifetime.PerIteration)
+        .EveryMinutes(5);
+
+    b.AddJob()
+        .RunWithContext<ICleanup, TimeProvider>((ctx, cleanup, clock, ct) =>
+            cleanup.ReportAsync(ctx.NumIterations, clock.GetUtcNow(), ct))
+        .EveryHours(1);
+});
 ```
+
+- После `AddJob()` или `AddJob(jobId)` вызовите один раз `Run` или `RunWithContext`, затем задайте расписание.
+- Обработчик возвращает `Task`. Если нужен `IJobContext`, он идёт первым. Далее идут от нуля до четырёх сервисов в порядке параметров типа, последним — `CancellationToken`.
+- Сервисы берутся из scope задачи. По умолчанию каждый параллельный слот повторно использует свои scoped-сервисы. Для нового экземпляра на каждой итерации укажите `PerIteration`.
+- Встроенный DI проверяет регистрации при построении настроек включённых задач. Экземпляры создаются при выполнении.
+
+Без сервисов можно писать `b.AddJob().Run(ct => PingAsync(ct))`. Для обработчика с контекстом по-прежнему доступна короткая запись `b.AddJob((ctx, ct) => PingAsync(ctx, ct))`.
 
 ## Конфигурация задач (Builder API)
 

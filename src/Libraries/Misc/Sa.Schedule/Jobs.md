@@ -65,16 +65,33 @@ See the [allocation measurements](../../../Benchmarks/Sa.Schedule.Benchmarks/Rea
 
 ### Lambda Jobs
 
-For quick one-off tasks without a dedicated class:
+Use `Run` for services and a cancellation token. Choose `RunWithContext` to access the iteration number, history or logger.
 
 ```csharp
-b.AddJob((context, ct) =>
+services.AddSingleton(TimeProvider.System);
+services.AddScoped<ICleanup, Cleanup>();
+services.AddSaSchedule(b =>
 {
-    Console.WriteLine($"Hello at {context.ExecuteAt}");
-    return Task.CompletedTask;
-}, jobId: Guid.NewGuid())
- .EverySeconds(10);
+    b.UseHostedService();
+
+    b.AddJob()
+        .Run<ICleanup>((cleanup, ct) => cleanup.DeleteExpiredAsync(ct))
+        .WithScopeLifetime(JobScopeLifetime.PerIteration)
+        .EveryMinutes(5);
+
+    b.AddJob()
+        .RunWithContext<ICleanup, TimeProvider>((ctx, cleanup, clock, ct) =>
+            cleanup.ReportAsync(ctx.NumIterations, clock.GetUtcNow(), ct))
+        .EveryHours(1);
+});
 ```
+
+- Call `Run` or `RunWithContext` once after `AddJob()` or `AddJob(jobId)`, then configure the schedule.
+- Return a `Task`. The optional `IJobContext` comes first, followed by zero to four services in type argument order and finally the `CancellationToken`.
+- Services come from the job scope. By default each concurrent slot reuses its scoped instances. Choose `PerIteration` for fresh instances on every iteration.
+- Built-in DI checks registrations when building settings for enabled jobs. Instances are resolved during execution.
+
+Without services, use `b.AddJob().Run(ct => PingAsync(ct))`. The shorthand `b.AddJob((ctx, ct) => PingAsync(ctx, ct))` still works for handlers with context.
 
 ## Job Configuration (Builder API)
 
