@@ -20,3 +20,27 @@ are amortized over a batch. Timing on a shared development machine is indicative
 The publication cases cover reference payloads, large structs, `IOutboxPublishable` structs,
 single-tenant grouping, explicit trace ids and an ambient W3C Activity. The latter two cases
 exercise the 0.23 publication options and automatic HTTP-style trace inheritance.
+
+## Local 0.23 comparison
+
+.NET 10.0.15, workstation GC, eight logical cores, `DOTNET_TieredCompilation=0`.
+Two sequential comparisons used opposite execution orders. The baseline was built from
+the commit preceding the API refactor in an isolated checkout. Times below are ranges
+across two runs in nanoseconds per message. All listed scenarios reported 0.0 B/message.
+
+| Scenario | Before, ns/message | After, ns/message |
+|---|---:|---:|
+| `publish/batch/ref` | 1333–1365 | 1210–1215 |
+| `publish/single/ref` | 1475–1516 | 1415–1504 |
+| `publish/single/explicit-trace` | — | 286–351 |
+| `publish/single/ambient-trace` | — | 488–495 |
+| `publish/batch/large-struct` | 1476–2017 | 1590–1770 |
+| `publish/batch/struct-publishable` | 1318–1329 | 1237–1281 |
+| `publish/batch/struct-publishable/tenant` | 1217–1265 | 1318–1466 |
+
+The tenant-grouped struct case was slower in both runs. These short measurements cannot
+establish an overall speed improvement. Unchanged delivery scenarios also showed timing
+variation. The allocation result applies to this optimized, synchronous writer setup.
+Default tiered execution showed transient allocations in the struct case during optimization.
+Provider serialization, network I/O and allocations from asynchronous completion are outside
+these measurements.
