@@ -37,6 +37,24 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
     }
 
     [Fact]
+    public async Task Guard_AcceptsOwnMultiHostTransactionButRejectsAnotherHostList()
+    {
+        var builder = new NpgsqlConnectionStringBuilder(fixture.ConnectionString);
+        string primary = builder.Host!;
+        builder.Host = $"{primary},127.0.0.1:1";
+        await using var multi = IPgDataSource.Create(builder.ConnectionString);
+        var guard = new PgOutboxDatabaseGuard(multi);
+        await using var conn = await multi.OpenDbConnectionAsync(Ct);
+        await using var tx = await conn.BeginTransactionAsync(Ct);
+        guard.EnsureSameDatabase(tx);
+
+        builder.Host = $"{primary},127.0.0.1:2";
+        await using var foreign = IPgDataSource.Create(builder.ConnectionString);
+        var other = new PgOutboxDatabaseGuard(foreign);
+        Assert.Throws<InvalidOperationException>(() => other.EnsureSameDatabase(tx));
+    }
+
+    [Fact]
     public async Task Publish_ExplicitTransaction_Commit_MakesRowsVisible()
     {
         await using NpgsqlConnection conn = await DataSource.OpenDbConnectionAsync(Ct);

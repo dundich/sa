@@ -25,8 +25,13 @@ internal sealed class PgOutboxDatabaseGuard : IPgOutboxDatabaseGuard
             ?? throw new InvalidOperationException(
                 "The supplied transaction is not associated with a connection.");
 
-        // Read the open connection directly. Never retain caller connection strings.
-        if (!Matches(_outbox, connection.Host, connection.Port, connection.Database))
+        // Multi-host connections expose only the selected server via Host/Port. Compare
+        // the configured endpoints instead. Never cache caller credentials or accept a
+        // foreign list merely because it shares one host with the Outbox.
+        var configured = _outbox.Host?.Contains(',') == true
+            ? new NpgsqlConnectionStringBuilder(connection.ConnectionString)
+            : null;
+        if (!Matches(_outbox, configured?.Host ?? connection.Host, configured?.Port ?? connection.Port, connection.Database))
         {
             throw new InvalidOperationException(
                 "The supplied transaction belongs to a different database than the Outbox. " +
