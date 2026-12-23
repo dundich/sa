@@ -205,6 +205,9 @@ internal sealed class S3FileStorage(
         if (!FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp, out var basket, out var tenantId, out _, out var fileName))
             return null;
 
+        if (!await client.IsFileExistsAsync(GetFilePath(fileId), cancellationToken).ConfigureAwait(false))
+            return null;
+
         return new FileMetadata
         {
             Basket = basket,

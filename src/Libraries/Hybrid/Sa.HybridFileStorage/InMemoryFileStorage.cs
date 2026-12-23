@@ -196,7 +196,7 @@ public sealed class InMemoryFileStorage(
     {
         ArgumentNullException.ThrowIfNull(fileId);
 
-        if (!CanProcess(fileId) || !_storage.ContainsKey(fileId))
+        if (!CanProcess(fileId) || !_storage.TryGetValue(fileId, out var bytes))
             return Task.FromResult<FileMetadata?>(null);
 
         if (!FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp, out var basket, out var tenantId, out _, out var fileName))
@@ -205,6 +205,7 @@ public sealed class InMemoryFileStorage(
         var metadata = new FileMetadata
         {
             StorageType = StorageType,
+            Length = bytes.LongLength,
             Basket = basket,
             FileName = fileName,
             TenantId = tenantId

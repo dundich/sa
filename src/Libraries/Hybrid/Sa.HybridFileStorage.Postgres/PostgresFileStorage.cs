@@ -48,7 +48,7 @@ internal sealed class PostgresFileStorage(
 
     private const string SelectMetadataSql =
         """
-        SELECT name, tenant_id FROM {0}
+        SELECT name, tenant_id, size FROM {0}
         WHERE tenant_id = @tenant_id AND basket = @basket
           AND created_at = @timestamp AND id = @id
         """;
@@ -431,7 +431,8 @@ internal sealed class PostgresFileStorage(
                     Basket = _partName,
                     StorageType = StorageType,
                     FileName = reader.GetString(0),
-                    TenantId = reader.GetInt32(1)
+                    TenantId = reader.GetInt32(1),
+                    Length = reader.GetInt64(2)
                 },
                 [
                     new NpgsqlParameter<int>("tenant_id", tenantId),

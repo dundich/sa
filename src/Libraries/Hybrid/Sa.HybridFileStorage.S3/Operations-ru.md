@@ -90,6 +90,8 @@ if (metadata != null)
 }
 ```
 
+`GetMetadataAsync` возвращает null для отсутствующего файла. Для разбора ID без обращения к хранилищу используйте `FileIdParser.TryParse`.
+
 ### Удаление
 
 ```csharp

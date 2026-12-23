@@ -1,1 +1,3 @@
 #nullable enable
+Sa.HybridFileStorage.FileMetadata.Length.get -> long?
+Sa.HybridFileStorage.FileMetadata.Length.init -> void

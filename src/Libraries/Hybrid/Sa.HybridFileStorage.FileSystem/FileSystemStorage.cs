@@ -223,19 +223,29 @@ internal sealed class FileSystemStorage(
             || full[scope.Length] == Path.AltDirectorySeparatorChar;
     }
 
-    public Task<FileMetadata?> GetMetadataAsync(
+    public async Task<FileMetadata?> GetMetadataAsync(
         string fileId,
         CancellationToken cancellationToken = default)
     {
         if (!CanProcess(fileId))
-            return Task.FromResult<FileMetadata?>(null);
+            return null;
 
         if (!FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp, out _, out var tenantId, out _, out var fileName))
-            return Task.FromResult<FileMetadata?>(null);
+            return null;
 
-        var metadata = new FileMetadata
+        long? length = null;
+        bool found = await DownloadAsync(fileId, (stream, _) =>
+        {
+            length = stream.CanSeek ? stream.Length : null;
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+
+        if (!found) return null;
+
+        return new FileMetadata
         {
             StorageType = StorageType,
+            Length = length,
             // The configured basket, not the one spelled in the file ID: an ID only reaches this
             // point when CanProcess mapped it inside {RootPath}/{Basket}, and reporting the
             // configured value keeps the metadata consistent with Basket even for the odd IDs the
@@ -244,7 +254,5 @@ internal sealed class FileSystemStorage(
             FileName = fileName,
             TenantId = tenantId
         };
-
-        return Task.FromResult<FileMetadata?>(metadata);
     }
 }

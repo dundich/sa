@@ -85,6 +85,8 @@ public sealed class PostgresFileStorageCustomNamesTests(PostgresFileStorageCusto
             cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
 
         Assert.Equal(payload.Length, size);
+        var metadata = await Sub.GetMetadataAsync(upload.FileId, fixture.CancellationToken);
+        Assert.Equal(size, metadata?.Length);
 
         string? dataType = await fixture.DataSource.ExecuteScalarAsync<string>(
             """

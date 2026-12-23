@@ -315,18 +315,14 @@ public sealed class FileStorageContractTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetMetadataAsync_FileMissingOnDisk_StillReportsMetadata()
+    public async Task GetMetadataAsync_FileMissingOnDisk_ReturnsNull()
     {
-        // Metadata is parsed from the ID, never probed on disk — a listing must not turn into one
-        // stat per row.
         using var provider = BuildStorage();
         var storage = provider.GetRequiredService<IFileStorage>();
 
         var metadata = await storage.GetMetadataAsync("fs://share/1/never-uploaded.txt", _cts.Token);
 
-        Assert.NotNull(metadata);
-        Assert.Equal("never-uploaded.txt", metadata.FileName);
-        Assert.Equal(1, metadata.TenantId);
+        Assert.Null(metadata);
     }
 
     private ServiceProvider BuildStorage()

@@ -5,6 +5,9 @@ namespace Sa.HybridFileStorage;
 /// </summary>
 public sealed class FileMetadata
 {
+    /// <summary>Size in bytes when reported by the provider.</summary>
+    public long? Length { get; init; }
+
     /// <summary>
     /// Gets or sets the basket (container) name where the file is stored.
     /// </summary>

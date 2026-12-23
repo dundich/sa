@@ -267,6 +267,7 @@ public sealed class EdgeCasesTests
         // Assert
         Assert.NotNull(metadata);
         Assert.Equal("2024/report.pdf", metadata.FileName);
+        Assert.Equal(stream.Length, metadata.Length);
         Assert.Equal("share", metadata.Basket);
         Assert.Equal(1, metadata.TenantId);
     }

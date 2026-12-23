@@ -85,10 +85,13 @@ public sealed class FileSystemStorageReadOnlyTests : IAsyncLifetime
     [Fact]
     public async Task GetMetadata_OnAReadOnlyStorage_IsServed()
     {
-        // Metadata is parsed from the ID and mutates nothing, so the flag does not gate it.
+        var path = Path.Combine(_root, Basket, "1", "report.pdf");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, "abc", Token);
         var metadata = await Storage.GetMetadataAsync($"fs://{Basket}/1/report.pdf", Token);
 
         Assert.NotNull(metadata);
+        Assert.Equal(3, metadata.Length);
         Assert.Equal("report.pdf", metadata.FileName);
         Assert.Equal(1, metadata.TenantId);
     }

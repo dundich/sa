@@ -93,7 +93,4 @@ if (metadata != null)
 }
 ```
 
-`GetMetadataAsync` parses and shapes the File ID, like the S3 and Postgres providers: it answers for
-any well-formed ID this storage owns without probing the disk (only the in-memory provider checks
-that the entry exists). `DownloadAsync` / `DeleteAsync` are the calls that report a missing file, and
-`Basket` in the result is always the configured basket.
+`GetMetadataAsync` returns null for a missing file. Use `FileIdParser.TryParse` for offline parsing.

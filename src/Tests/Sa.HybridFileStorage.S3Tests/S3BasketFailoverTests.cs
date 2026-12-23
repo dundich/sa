@@ -74,6 +74,17 @@ public sealed class S3BasketFailoverTests(S3TwoBucketsFixture fixture) : IClassF
         Assert.Equal(1024, downloaded.Length);
     }
 
+    [Fact]
+    public async Task Metadata_RequiresAnExistingObject()
+    {
+        await EnsureBucketAsync("bucket-a");
+        await EnsureBucketAsync("bucket-b");
+        const string Key = "share/1/metadata.txt";
+        Assert.Null(await Storage.GetMetadataAsync("s3://" + Key, CancellationToken));
+        await DirectPutInBucketAsync("bucket-b", Key);
+        Assert.NotNull(await Storage.GetMetadataAsync("s3://" + Key, CancellationToken));
+    }
+
     private async Task EnsureBucketAsync(string bucket)
     {
         using var client = new S3BucketClient(new HttpClient(), fixture.CreateSettings(bucket));

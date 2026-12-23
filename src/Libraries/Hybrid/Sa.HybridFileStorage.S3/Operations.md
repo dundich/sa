@@ -85,6 +85,8 @@ if (metadata != null)
 }
 ```
 
+`GetMetadataAsync` returns null for a missing file. Use `FileIdParser.TryParse` for offline parsing.
+
 ### Delete
 
 ```csharp
