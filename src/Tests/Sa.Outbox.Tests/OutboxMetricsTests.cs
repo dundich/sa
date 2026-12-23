@@ -338,9 +338,10 @@ public sealed class OutboxMetricsTests
 
         probe.Failure = new InvalidOperationException("storage is down");
         await metrics.RefreshAsync(TestToken);
+        // The first scrape starts a background refresh, so only count manual calls before it.
+        Assert.Equal(2, probe.Calls);
         collector.Scrape();
 
-        Assert.Equal(2, probe.Calls);
         Assert.Equal(5, Assert.Single(collector.Of(OutboxMetrics.BacklogInstrumentName)).Value);
         Assert.Equal(42, Assert.Single(collector.Of(OutboxMetrics.DeliveryAgeInstrumentName)).Value, precision: 3);
     }
