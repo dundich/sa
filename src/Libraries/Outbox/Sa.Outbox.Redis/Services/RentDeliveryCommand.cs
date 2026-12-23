@@ -346,6 +346,9 @@ internal sealed partial class RentDeliveryCommand(
             RentToken: rentToken)
         {
             TraceId = traceId,
+            ParentSpanId = entry[RedisOutboxFields.SpanId].TryParse(out long span) ? span : 0,
+            TraceFlags = entry[RedisOutboxFields.TraceFlags].TryParse(out int flags) && flags is >= 0 and <= 255
+                ? (byte)flags : (byte)0,
         };
     }
 

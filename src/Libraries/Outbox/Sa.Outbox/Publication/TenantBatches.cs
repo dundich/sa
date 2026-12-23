@@ -18,9 +18,20 @@ internal sealed class TenantBatches<TMessage>
         ArgumentNullException.ThrowIfNull(select);
         cancellationToken.ThrowIfCancellationRequested();
         tenantId = default;
-        if (messages is TMessage[] or List<TMessage> && messages.Count > 0)
+        if (messages is TMessage[] array && array.Length > 0)
         {
-            var list = (IReadOnlyList<TMessage>)messages;
+            tenantId = select(array[0]);
+            for (int i = 1; i < array.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int next = select(array[i]);
+                if (next != tenantId)
+                    return SplitMixed(array, select, tenantId, next, i, cancellationToken);
+            }
+            return null;
+        }
+        if (messages is List<TMessage> list && list.Count > 0)
+        {
             tenantId = select(list[0]);
             for (int i = 1; i < list.Count; i++)
             {

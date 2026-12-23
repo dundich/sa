@@ -229,6 +229,8 @@ PgOutboxSettings
 | `MsgPayload` | `msg_payload` | `BYTEA NOT NULL` | Сериализованный payload сообщения |
 | `MsgPayloadSize` | `msg_payload_size` | `INT NOT NULL DEFAULT 0` | Размер payload в байтах |
 | `MsgTraceId` | `msg_trace_id` | `UUID NOT NULL DEFAULT '{Guid.Empty}'` | Trace id, переданный вызывающим кодом или сгенерированный; непустой в каждой строке, которую пишет эта версия; `GetByTraceIdAsync` отвечает по нему сканом в окне tenant + даты — отдельного индекса у колонки нет |
+| `MsgSpanId` | `msg_span_id` | `BIGINT NOT NULL DEFAULT 0` | Родительский SpanId |
+| `MsgTraceFlags` | `msg_trace_flags` | `SMALLINT NOT NULL DEFAULT 0` | Флаги W3C |
 | `MsgCreatedAt` | `msg_created_at` | `BIGINT NOT NULL DEFAULT 0` | Время создания (unix-секунды); timestamp-колонка партиционирования |
 
 И `msg_id`, и сгенерированный `msg_trace_id` берутся из `Sa.Outbox.IdGen.IOutboxIdGenerator`
@@ -643,6 +645,8 @@ Static-класс с именами колонок по умолчанию, ко
 | Общие (сообщение) | `MsgPayloadSize` | `msg_payload_size` |
 | Общие (сообщение) | `MsgSeq` | `msg_seq` |
 | Общие (сообщение) | `MsgTraceId` | `msg_trace_id` |
+| Общие (сообщение) | `MsgSpanId` | `msg_span_id` |
+| Общие (сообщение) | `MsgTraceFlags` | `msg_trace_flags` |
 | Общие (сообщение) | `MsgCreatedAt` | `msg_created_at` |
 | TaskQueue (`outbox`) | `TaskId` | `task_id` |
 | TaskQueue (`outbox`) | `ConsumerGroup` | `consumer_group` |

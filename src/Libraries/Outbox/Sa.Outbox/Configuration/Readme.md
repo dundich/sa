@@ -415,9 +415,11 @@ is not, so the id silently changes. `OutboxTraceIds.TryFromHex` rejects 64-bit i
 strings instead of padding or hashing them, because a fabricated id cannot be looked up in the
 system that emitted it.
 
-The provider stores the trace id but not the span id, so the consumer span continues the same trace
-with a placeholder parent: the trace id matches, the exact span-to-span link is not available.
-Store the full `traceparent` in your payload if you need it.
+When publishing from ASP.NET Core, Outbox automatically inherits the current W3C Activity's TraceId.
+If the resolved TraceId matches, the provider stores the SpanId and flags of the publish Activity
+or the ambient Activity. Call `using var span = telemetry.StartConsume(message);` inside the loop
+for each message. Legacy records and mismatched TraceIds use a placeholder parent in the message's
+trace. Outbox does not propagate `tracestate` or baggage.
 
 
 Both `class` and `struct` payloads are accepted. For a value type, register its metadata

@@ -161,6 +161,8 @@ internal sealed class BulkInsertMsgCommand(
     ///     ,msg_part
     ///     ,msg_payload_id
     ///     ,msg_trace_id
+    ///     ,msg_span_id
+    ///     ,msg_trace_flags
     ///     ,msg_payload_type
     ///     ,msg_payload
     ///     ,msg_payload_size
@@ -191,6 +193,8 @@ internal sealed class BulkInsertMsgCommand(
             await writer.WriteAsync(part.Part, NpgsqlDbType.Text, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(row.PayloadId, NpgsqlDbType.Text, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(row.TraceId, NpgsqlDbType.Uuid, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(row.ParentSpanId, NpgsqlDbType.Bigint, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync((short)row.TraceFlags, NpgsqlDbType.Smallint, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(payloadTypeCode, NpgsqlDbType.Bigint, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(stream, NpgsqlDbType.Bytea, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(length, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);

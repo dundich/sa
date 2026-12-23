@@ -2,6 +2,17 @@
 
 ## Миграция на 0.23
 
+**До запуска новых обработчиков и публикаций** выполните миграцию через
+`IPartitionMigrationService.MigrateAsync`. Фоновая миграция может завершиться уже после первого
+запроса. Для ручной миграции таблицы сообщений версии 0.22 подставьте имя корневой таблицы
+и настроенные имена колонок. Старые строки получат нули и сохранят привязку по TraceId.
+
+```sql
+ALTER TABLE <message_table>
+  ADD COLUMN IF NOT EXISTS msg_span_id BIGINT NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS msg_trace_flags SMALLINT NOT NULL DEFAULT 0;
+```
+
 Публикация использует `IOutboxMessagePublisher.PublishAsync` для одного сообщения и
 `PublishBatchAsync` для коллекции. Оба метода принимают `OutboxPublishOptions` и возвращают
 `ValueTask<ulong>` с количеством принятых сообщений. Во внешней транзакции это количество

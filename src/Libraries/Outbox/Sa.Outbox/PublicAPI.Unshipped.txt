@@ -122,3 +122,13 @@ Sa.Outbox.PlugServices.OutboxBacklogTarget.<Clone>$() -> Sa.Outbox.PlugServices.
 *REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle<TMessage>(TMessage message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
 *REMOVED*Sa.Outbox.IOutboxBuilder.AddMetadataWithTraceId<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null, System.Func<TMessage, System.Guid>? getTraceId = null) -> Sa.Outbox.IOutboxBuilder!
 *REMOVED*Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadataWithTraceId<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null, System.Func<TMessage, System.Guid>? getTraceId = null) -> Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder!
+Sa.Outbox.Delivery.OutboxDeliveryMessage<TMessage>.ParentSpanId.get -> long
+Sa.Outbox.Delivery.OutboxDeliveryMessage<TMessage>.TraceFlags.get -> byte
+Sa.Outbox.Delivery.OutboxDeliveryMessage<TMessage>.ParentSpanId.init -> void
+Sa.Outbox.Delivery.OutboxDeliveryMessage<TMessage>.TraceFlags.init -> void
+Sa.Outbox.IOutboxContext.ParentSpanId.get -> long
+Sa.Outbox.IOutboxContext.TraceFlags.get -> byte
+Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.ParentSpanId.get -> long
+Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.TraceFlags.get -> byte
+Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.ParentSpanId.init -> void
+Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.TraceFlags.init -> void

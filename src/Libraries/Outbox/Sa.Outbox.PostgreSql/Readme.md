@@ -2,6 +2,17 @@
 
 ## Migrating to 0.23
 
+**Before enabling new publishers and consumers**, run `IPartitionMigrationService.MigrateAsync`.
+Background migration can race the first request. For a manual upgrade from 0.22, substitute
+the partitioned message table and configured column names below. Existing rows default to zero
+and retain trace-level correlation.
+
+```sql
+ALTER TABLE <message_table>
+  ADD COLUMN IF NOT EXISTS msg_span_id BIGINT NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS msg_trace_flags SMALLINT NOT NULL DEFAULT 0;
+```
+
 Use `IOutboxMessagePublisher.PublishAsync` for one message and `PublishBatchAsync` for a collection.
 Both accept `OutboxPublishOptions` and return `ValueTask<ulong>` with the accepted count.
 Acceptance inside a caller-owned transaction still requires commit. Tenant grouping is available

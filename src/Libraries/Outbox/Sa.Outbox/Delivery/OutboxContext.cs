@@ -48,6 +48,12 @@ internal sealed class OutboxContext<TMessage> : IOutboxContextOperations<TMessag
     public Guid OutboxId => _delivery.OutboxId;
     public string PayloadId => _delivery.PayloadId;
     public Guid TraceId => _delivery.TraceId;
+
+    /// <summary>Publishing span in W3C byte order as a signed 64-bit bit pattern. Zero means absent.</summary>
+    public long ParentSpanId => _delivery.ParentSpanId;
+
+    /// <summary>W3C flags of the publishing span, including the sampled bit.</summary>
+    public byte TraceFlags => _delivery.TraceFlags;
     public TMessage Payload => _delivery.Payload;
     public OutboxPartInfo PartInfo => _delivery.PartInfo;
     public OutboxTaskDeliveryInfo DeliveryInfo => _delivery.DeliveryInfo;

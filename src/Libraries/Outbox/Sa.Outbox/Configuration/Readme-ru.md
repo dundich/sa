@@ -414,9 +414,12 @@ ActivityTraceId id = OutboxTraceIds.ToActivityTraceId(traceId);
 произвольные строки, а не дополняет и не хеширует их: выдуманный id не найти в системе, которая его
 породила.
 
-Провайдер хранит trace id, но не span id, поэтому consumer-спан продолжает тот же трейс с
-синтетическим родителем: trace id совпадает, точной связи span→span нет. Если она нужна, положите
-полный `traceparent` в payload.
+При публикации из ASP.NET Core Outbox автоматически берёт W3C TraceId из текущей Activity.
+Если итоговый TraceId совпадает с активным, провайдер сохраняет SpanId и флаги Activity
+публикации или окружающей Activity. В цикле обработки вызывайте
+`using var span = telemetry.StartConsume(message);` для каждого сообщения.
+Для старых записей и при несовпадении TraceId используется условный родитель в том же трейсе.
+Outbox не переносит `tracestate` и baggage.
 
 Поддерживаются payload-ы и `class`, и `struct`. Для value-типа зарегистрируйте метаданные
 (`AddMetadata<T>()`, если он реализует `IOutboxPublishable`, или

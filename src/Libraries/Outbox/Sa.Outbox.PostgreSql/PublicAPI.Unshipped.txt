@@ -65,3 +65,9 @@ static Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(this Microsoft.Exte
 *REMOVED*static Sa.Outbox.PostgreSql.Publication.PgOutboxPublisherExtensions.PublishInTransaction<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, Npgsql.NpgsqlTransaction! transaction, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
 *REMOVED*static Sa.Outbox.PostgreSql.Publication.PgOutboxPublisherExtensions.PublishSingleInTransaction<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, TMessage message, int tenantId, Npgsql.NpgsqlTransaction! transaction, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
 *REMOVED*static Sa.Outbox.PostgreSql.Publication.PgOutboxPublisherExtensions.PublishSingleInTransaction<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, TMessage message, Npgsql.NpgsqlTransaction! transaction, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+const Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.MsgSpanId = "msg_span_id" -> string!
+const Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.MsgTraceFlags = "msg_trace_flags" -> string!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgSpanId.get -> string!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgTraceFlags.get -> string!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgSpanId.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgTraceFlags.set -> void

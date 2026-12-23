@@ -98,7 +98,8 @@ internal sealed class StartDeliveryCommand(
                     reader,
                     payload,
                     in ordinals,
-                    new RentedRow(outboxId, payloadId, tenantId, traceId));
+                    new RentedRow(outboxId, payloadId, tenantId, traceId,
+                        reader.GetInt64(msgOrdinals.SpanId), (byte)reader.GetInt16(msgOrdinals.TraceFlags)));
 
                 // The factory is user code, not a deserializer: its failure aborts the rent instead
                 // of producing a poison task. The buffer is published only after Create succeeds so
@@ -146,10 +147,12 @@ internal sealed class StartDeliveryCommand(
             RentToken: new OutboxRentToken(deliveryInfo.TaskId, deliveryInfo.DeliveryId))
         {
             TraceId = row.TraceId,
+            ParentSpanId = row.SpanId,
+            TraceFlags = row.Flags,
         };
     }
 
-    private readonly record struct RentedRow(Guid OutboxId, string PayloadId, int TenantId, Guid TraceId);
+    private readonly record struct RentedRow(Guid OutboxId, string PayloadId, int TenantId, Guid TraceId, long SpanId, byte Flags);
 
     private static OutboxPartInfo ReadOutboxMsgPart(NpgsqlDataReader reader, in NpgsqlOutboxReader.TaskQueueReader.Ordinals o, int tenantId)
     {

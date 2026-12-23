@@ -6,6 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Remove="Microsoft.Extensions.Configuration;Microsoft.Extensions.Logging.Abstractions;Microsoft.Extensions.Configuration.Json;Microsoft.Extensions.Options;Microsoft.Extensions.DependencyInjection" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\Libraries\Outbox\Sa.Outbox.PostgreSql\Sa.Outbox.PostgreSql.csproj" />
     <ProjectReference Include="..\Fixtures\Sa.Data.PostgreSql.Fixture\Sa.Data.PostgreSql.Fixture.csproj" />
   </ItemGroup>

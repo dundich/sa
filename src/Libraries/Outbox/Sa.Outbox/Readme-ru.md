@@ -5,6 +5,13 @@
 
 ## Миграция на 0.23
 
+При публикации из ASP.NET Core Outbox автоматически берёт W3C TraceId из текущей Activity.
+Если итоговый TraceId совпадает с активным, провайдер сохраняет SpanId и флаги Activity
+публикации или окружающей Activity. В цикле обработки вызывайте
+`using var span = telemetry.StartConsume(message);` для каждого сообщения.
+Для старых записей и при несовпадении TraceId используется условный родитель в том же трейсе.
+Outbox не переносит `tracestate` и baggage.
+
 Публикация использует `IOutboxMessagePublisher.PublishAsync` для одного сообщения и
 `PublishBatchAsync` для коллекции. Оба метода принимают `OutboxPublishOptions` и возвращают
 `ValueTask<ulong>` с количеством принятых сообщений. Во внешней транзакции это количество

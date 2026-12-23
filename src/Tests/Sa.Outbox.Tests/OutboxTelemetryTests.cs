@@ -40,7 +40,12 @@ public partial class OutboxTelemetryTests
         Assert.Equal(publish.SpanId, store.ParentSpanId);
 
         string traceHex = publish.TraceId.ToHexString();
-        Assert.All(writer.Seen, item => Assert.Equal(traceHex, item.TraceId.ToString("N")));
+        Assert.All(writer.Seen, item =>
+        {
+            Assert.Equal(traceHex, item.TraceId.ToString("N"));
+            Assert.Equal(publish.SpanId.ToHexString(), item.ParentSpanId.ToString("x16", System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal((byte)publish.ActivityTraceFlags, item.Flags);
+        });
     }
 
     [Fact]
@@ -55,6 +60,8 @@ public partial class OutboxTelemetryTests
         await publisher.PublishAsync("a", tenantId: 1, options: new(TraceId: explicitId), TestToken);
 
         Assert.Equal(explicitId, Assert.Single(writer.Seen).TraceId);
+        Assert.Equal(0, writer.Seen[0].ParentSpanId);
+        Assert.Equal(0, writer.Seen[0].Flags);
         Assert.NotEqual(
             explicitId.ToString("N"),
             collector.Single(telemetry.Names.PublishSpanName).TraceId.ToHexString());
@@ -385,7 +392,7 @@ public partial class OutboxTelemetryTests
 
     private sealed class CapturingWriter : IOutboxBulkWriter
     {
-        public List<(string Payload, int TenantId, Guid TraceId)> Seen { get; } = [];
+        public List<(string Payload, int TenantId, Guid TraceId, long ParentSpanId, byte Flags)> Seen { get; } = [];
 
         public ValueTask<ulong> InsertBulk<TMessage>(
             OutboxMessageBatch<TMessage> batch,
@@ -397,7 +404,7 @@ public partial class OutboxTelemetryTests
                 Seen.Add((
                     message.Payload?.ToString() ?? string.Empty,
                     batch.PartInfo.TenantId,
-                    message.TraceId));
+                    message.TraceId, message.ParentSpanId, message.TraceFlags));
             }
 
             return new ValueTask<ulong>((ulong)batch.Count);

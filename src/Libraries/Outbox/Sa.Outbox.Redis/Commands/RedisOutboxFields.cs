@@ -25,4 +25,6 @@ internal static class RedisOutboxFields
     /// and a readable id in that output is worth the ~20 extra bytes per entry.
     /// </summary>
     public const string TraceId = "x";
+    public const string SpanId = "s";
+    public const string TraceFlags = "f";
 }

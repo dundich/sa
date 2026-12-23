@@ -5,6 +5,12 @@ The reflection-based default is registered only when dynamic code is supported.
 
 ## Migrating to 0.23
 
+When publishing from ASP.NET Core, Outbox automatically inherits the current W3C Activity's TraceId.
+If the resolved TraceId matches, the provider stores the SpanId and flags of the publish Activity
+or the ambient Activity. Call `using var span = telemetry.StartConsume(message);` inside the loop
+for each message. Legacy records and mismatched TraceIds use a placeholder parent in the message's
+trace. Outbox does not propagate `tracestate` or baggage.
+
 Use `IOutboxMessagePublisher.PublishAsync` for one message and `PublishBatchAsync` for a collection.
 Both accept `OutboxPublishOptions` and return `ValueTask<ulong>` with the accepted count.
 Acceptance inside a caller-owned transaction still requires commit. Tenant grouping is available

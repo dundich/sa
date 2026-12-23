@@ -2,6 +2,9 @@
 
 ## Migrating to 0.23
 
+When a parent span is available, stream entries include optional fields `s` (SpanId)
+and `f` (trace flags). Older entries need no migration.
+
 Use `IOutboxMessagePublisher.PublishAsync` for one message and `PublishBatchAsync` for a collection.
 Both accept `OutboxPublishOptions` and return `ValueTask<ulong>` with the accepted count.
 Acceptance inside a caller-owned transaction still requires commit. Tenant grouping is available

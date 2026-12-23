@@ -150,7 +150,7 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
         /// one column read for every delivered message, so a per-row
         /// <see cref="NpgsqlDataReader.GetOrdinal"/> here was paid on the main delivery path.
         /// </summary>
-        public readonly record struct Ordinals(int MsgPayload, int TenantId, int TraceId)
+        public readonly record struct Ordinals(int MsgPayload, int TenantId, int TraceId, int SpanId, int TraceFlags)
         {
             public static Ordinals Capture(NpgsqlDataReader reader, PgOutboxTableSettings.MessageTable table)
             {
@@ -158,7 +158,9 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
                 return new Ordinals(
                     reader.GetOrdinal(f.MsgPayload),
                     reader.GetOrdinal(f.TenantId),
-                    reader.GetOrdinal(f.MsgTraceId));
+                    reader.GetOrdinal(f.MsgTraceId),
+                    reader.GetOrdinal(f.MsgSpanId),
+                    reader.GetOrdinal(f.MsgTraceFlags));
             }
         }
 

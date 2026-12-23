@@ -29,6 +29,12 @@ public interface IOutboxContext
     /// </remarks>
     Guid TraceId => Guid.Empty;
 
+    /// <summary>Publishing span in W3C byte order as a signed 64-bit bit pattern. Zero means absent.</summary>
+    long ParentSpanId => 0;
+
+    /// <summary>W3C flags of the publishing span, including the sampled bit.</summary>
+    byte TraceFlags => 0;
+
     /// <summary>
     /// Gets information about the part of the Outbox message being processed.
     /// </summary>

@@ -17,6 +17,12 @@ public readonly record struct OutboxMessageBatchItem<TMessage>(
     /// compatible for custom providers.
     /// </summary>
     public Guid TraceId { get; init; }
+
+    /// <summary>Publishing span in W3C byte order as a signed 64-bit bit pattern. Zero means absent.</summary>
+    public long ParentSpanId { get; init; }
+
+    /// <summary>W3C flags of the publishing span, including the sampled bit.</summary>
+    public byte TraceFlags { get; init; }
 }
 
 /// <summary>

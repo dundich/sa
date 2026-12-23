@@ -96,7 +96,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
 
     /// <summary>Drops the column from the root; PostgreSQL recurses into every partition.</summary>
     private Task DropTraceColumnAsync()
-        => DataSource.ExecuteNonQueryAsync($"ALTER TABLE {Root} DROP COLUMN msg_trace_id", Token);
+        => DataSource.ExecuteNonQueryAsync($"ALTER TABLE {Root} DROP COLUMN msg_trace_id, DROP COLUMN msg_span_id, DROP COLUMN msg_trace_flags", Token);
 
     private async Task<(int Relations, int WithColumn)> CountRelationsWithColumnAsync()
     {

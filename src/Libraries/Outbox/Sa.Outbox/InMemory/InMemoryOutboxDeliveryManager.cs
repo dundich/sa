@@ -95,6 +95,8 @@ internal sealed class InMemoryOutboxDeliveryManager(
             RentToken: new OutboxRentToken(record.Id, record.RentGeneration))
         {
             TraceId = record.TraceId,
+            ParentSpanId = record.ParentSpanId,
+            TraceFlags = record.TraceFlags,
         };
     }
 }

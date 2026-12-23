@@ -118,8 +118,7 @@ public static class OutboxTraceIds
     /// <param name="traceId">The message trace id.</param>
     /// <param name="flags">The trace flags; sampled by default.</param>
     /// <returns>
-    /// A parent context carrying <paramref name="traceId"/> and a fresh placeholder span id, since the
-    /// outbox does not store the publishing span id.
+    /// A placeholder parent for a trace without a known publishing span, including legacy rows.
     /// </returns>
     /// <exception cref="ArgumentException"><paramref name="traceId"/> is <see cref="Guid.Empty"/>,
     /// which has no valid W3C representation.</exception>

@@ -64,7 +64,7 @@ internal sealed class OutboxMessagePublisher(
         // trace: the publish span inherits the ambient (HTTP / worker) trace, and a message published
         // inside it is stored with that same trace id.
         using Activity? publish = Telemetry?.StartPublish(typeInfo.PartName, tenantId, batchSize: 1);
-        Guid ambientTraceId = OutboxTraceIdResolver.ResolveAmbient(publish);
+        var parent = PublishParent.Capture(publish ?? Activity.Current);
 
         // One pooled slot instead of the [message] collection the default interface method
         // allocated and re-enumerated through Send: a single publish is a common call, and the
@@ -74,7 +74,7 @@ internal sealed class OutboxMessagePublisher(
 
         try
         {
-            buffer[0] = CreateItem(message, typeInfo, partInfo.CreatedAt, options.TraceId, ambientTraceId);
+            buffer[0] = CreateItem(message, typeInfo, partInfo.CreatedAt, options.TraceId, in parent);
 
             try
             {
@@ -132,9 +132,10 @@ internal sealed class OutboxMessagePublisher(
         // One span for the whole call, including every chunk below. It also provides the trace id
         // for messages the caller did not tag itself.
         using Activity? publish = Telemetry?.StartPublish(typeInfo.PartName, tenantId, messages.Count);
-        Guid ambientTraceId = OutboxTraceIdResolver.ResolveAmbient(publish);
+        var parent = PublishParent.Capture(publish ?? Activity.Current);
 
-        using IEnumerator<TMessage> enumerator = messages.GetEnumerator();
+        var array = messages as TMessage[];
+        using IEnumerator<TMessage>? enumerator = array is null ? messages.GetEnumerator() : null;
 
         ulong sent = 0;
         int start = 0;
@@ -152,15 +153,8 @@ internal sealed class OutboxMessagePublisher(
 
             try
             {
-                int count = 0;
-                while (count < len && enumerator.MoveNext())
-                {
-                    TMessage message = enumerator.Current;
-
-                    payloadsSpan[count] = CreateItem(message, typeInfo, now, options.TraceId, ambientTraceId);
-
-                    count++;
-                }
+                int count = FillChunk(payloadsSpan[..len], array is null ? default : new ReadOnlySpan<TMessage>(array, start, len),
+                    enumerator, typeInfo, now, options.TraceId, in parent);
 
                 // Count can lie. Sending `len` rather than the number of items actually written
                 // copied default structs (and, through the pool, the previous batch's payloads)
@@ -195,6 +189,28 @@ internal sealed class OutboxMessagePublisher(
         while (start < messages.Count);
 
         return sent;
+    }
+
+    private int FillChunk<TMessage>(
+        Span<OutboxMessageBatchItem<TMessage>> target,
+        ReadOnlySpan<TMessage> source,
+        IEnumerator<TMessage>? enumerator,
+        OutboxMessageMetadata<TMessage> metadata,
+        DateTimeOffset now,
+        Guid traceId,
+        in PublishParent parent)
+    {
+        if (enumerator is null)
+        {
+            for (int i = 0; i < source.Length; i++)
+                target[i] = CreateItem(source[i], metadata, now, traceId, in parent);
+            return source.Length;
+        }
+
+        int count = 0;
+        while (count < target.Length && enumerator.MoveNext())
+            target[count++] = CreateItem(enumerator.Current, metadata, now, traceId, in parent);
+        return count;
     }
 
     /// <summary>
@@ -236,24 +252,24 @@ internal sealed class OutboxMessagePublisher(
     /// <param name="now">The publish timestamp; used to generate a v7 id when none is supplied.</param>
     /// <param name="explicitTraceId">
     /// A call-level trace id. A non-empty value wins over the message metadata;
-    /// <see langword="null"/> or <see cref="Guid.Empty"/> leaves the resolver in charge.
+    /// <see cref="Guid.Empty"/> leaves the resolver in charge.
     /// </param>
-    /// <param name="ambientTraceId">
+    /// <param name="parent">
     /// The W3C trace id of the publish span (or of the surrounding request) — what makes an outbox
     /// trace id equal to the OpenTelemetry one. <see cref="Guid.Empty"/> when there is no ambient
-    /// W3C activity is available.
+    /// W3C activity.
     /// </param>
     private OutboxMessageBatchItem<TMessage> CreateItem<TMessage>(
         TMessage message,
         OutboxMessageMetadata<TMessage> typeInfo,
         DateTimeOffset now,
-        Guid? explicitTraceId = null,
-        Guid ambientTraceId = default)
+        Guid explicitTraceId,
+        in PublishParent parent)
     {
         Guid traceId = OutboxTraceIdResolver.Resolve(
             explicitTraceId,
-            explicitTraceId.GetValueOrDefault() == Guid.Empty ? typeInfo.GetTraceId(message) : Guid.Empty,
-            ambientTraceId,
+            explicitTraceId == Guid.Empty ? typeInfo.GetTraceId(message) : Guid.Empty,
+            parent.TraceId,
             idGenerator,
             now);
 
@@ -264,7 +280,21 @@ internal sealed class OutboxMessagePublisher(
             Payload: message)
         {
             TraceId = traceId,
+            ParentSpanId = traceId == parent.TraceId ? parent.SpanId : 0,
+            TraceFlags = traceId == parent.TraceId ? parent.Flags : (byte)0,
         };
+    }
+
+    private readonly record struct PublishParent(Guid TraceId, long SpanId, byte Flags)
+    {
+        public static PublishParent Capture(Activity? activity)
+        {
+            if (activity is not { IdFormat: ActivityIdFormat.W3C }) return default;
+            Span<byte> bytes = stackalloc byte[8];
+            activity.SpanId.CopyTo(bytes);
+            return new(OutboxTraceIds.ToGuid(activity.TraceId),
+                System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(bytes), (byte)activity.ActivityTraceFlags);
+        }
     }
 
     /// <summary>

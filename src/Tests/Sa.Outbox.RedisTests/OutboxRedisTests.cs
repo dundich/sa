@@ -6,6 +6,7 @@ using Sa.Outbox.Redis.Commands;
 using Sa.Outbox.Redis.Configuration;
 using Sa.Outbox.Serialization;
 using StackExchange.Redis;
+using System.Diagnostics;
 
 namespace Sa.Outbox.RedisTests;
 
@@ -32,6 +33,24 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         OutboxProviderHealthReport report = Assert.Single(reports);
         Assert.True(report.Healthy, report.Reason);
         Assert.Equal(Sa.Outbox.OutboxScope.DefaultKey, report.ProviderKey);
+    }
+
+    [Theory]
+    [InlineData(ActivityTraceFlags.None)]
+    [InlineData(ActivityTraceFlags.Recorded)]
+    public async Task Publish_RoundTripsAmbientSpan(ActivityTraceFlags flags)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+        var publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
+        using var request = new Activity("request").SetIdFormat(ActivityIdFormat.W3C).Start();
+        request.ActivityTraceFlags = flags;
+        await publisher.PublishAsync(new TestMessage("span"), tenant, ct);
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "span-group");
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+        Assert.Equal(request.SpanId.ToHexString(), buffer[0].ParentSpanId.ToString("x16", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal((byte)flags, buffer[0].TraceFlags);
     }
 
     [Fact]
@@ -83,6 +102,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
 
         Assert.Equal("legacy", buffer[0].Payload.PayloadId);
         Assert.Equal(Guid.Empty, buffer[0].TraceId);
+        Assert.Equal(0, buffer[0].ParentSpanId);
     }
 
     [Fact]

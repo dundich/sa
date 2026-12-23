@@ -210,6 +210,12 @@ public sealed class PgOutboxTableSettings
             /// <summary>Per-message trace id: the caller-supplied value or the generated v7 UUID.</summary>
             public string MsgTraceId { get; set; } = OutboxFieldDefaults.MsgTraceId;
 
+            /// <summary>Publishing span id, zero for legacy messages.</summary>
+            public string MsgSpanId { get; set; } = OutboxFieldDefaults.MsgSpanId;
+
+            /// <summary>Publishing span trace flags.</summary>
+            public string MsgTraceFlags { get; set; } = OutboxFieldDefaults.MsgTraceFlags;
+
             /// <summary>Hash of the payload type (murmurHash3), matching the __type$ registry.</summary>
             public string MsgPayloadType { get; set; } = OutboxFieldDefaults.MsgPayloadType;
 
@@ -231,6 +237,8 @@ public sealed class PgOutboxTableSettings
                 $"{MsgPart} TEXT NOT NULL",
                 $"{MsgPayloadId} TEXT NOT NULL DEFAULT ''",
                 $"{MsgTraceId} UUID NOT NULL DEFAULT '{Guid.Empty}', -- caller-supplied or generated trace id",
+                $"{MsgSpanId} BIGINT NOT NULL DEFAULT 0",
+                $"{MsgTraceFlags} SMALLINT NOT NULL DEFAULT 0",
                 $"{MsgPayloadType} BIGINT NOT NULL DEFAULT 0",
                 $"{MsgPayload} BYTEA NOT NULL",
                 $"{MsgPayloadSize} INT NOT NULL DEFAULT 0",

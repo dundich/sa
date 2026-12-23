@@ -35,6 +35,8 @@ COPY {settings.GetQualifiedMsgTableName()} (
   {settings.Message.Fields.MsgPart},
   {settings.Message.Fields.MsgPayloadId},
   {settings.Message.Fields.MsgTraceId},
+  {settings.Message.Fields.MsgSpanId},
+  {settings.Message.Fields.MsgTraceFlags},
   {settings.Message.Fields.MsgPayloadType},
   {settings.Message.Fields.MsgPayload},
   {settings.Message.Fields.MsgPayloadSize},
@@ -126,7 +128,9 @@ updated_tasks AS (
 SELECT
   ut.*,
   m.{settings.Message.Fields.MsgPayload},
-  m.{settings.Message.Fields.MsgTraceId}
+  m.{settings.Message.Fields.MsgTraceId},
+  m.{settings.Message.Fields.MsgSpanId},
+  m.{settings.Message.Fields.MsgTraceFlags}
 FROM updated_tasks ut
 INNER JOIN {settings.GetQualifiedMsgTableName()} m
   ON ut.{settings.TaskQueue.Fields.MsgId} = m.{settings.Message.Fields.MsgId}
@@ -484,7 +488,9 @@ WHERE {settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCod
     public readonly string SqlAddTraceIdColumnToMsgTable =
 $"""
 ALTER TABLE {settings.GetQualifiedMsgTableName()}
-ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceId} UUID NOT NULL DEFAULT '{Guid.Empty}'
+ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceId} UUID NOT NULL DEFAULT '{Guid.Empty}',
+ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgSpanId} BIGINT NOT NULL DEFAULT 0,
+ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceFlags} SMALLINT NOT NULL DEFAULT 0
 ;
 """;
 

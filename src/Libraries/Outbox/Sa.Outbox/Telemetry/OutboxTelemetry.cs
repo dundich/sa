@@ -106,9 +106,8 @@ public sealed class OutboxTelemetry : IDisposable
     /// <param name="context">The message context handed to the consumer.</param>
     /// <returns>The span, or <see langword="null"/> when telemetry is disabled or not sampled.</returns>
     /// <remarks>
-    /// The parent is a placeholder span id: the outbox stores the trace id of a message but not the
-    /// span id that published it. The trace id therefore matches the publish trace, while the exact
-    /// span-to-span link is unavailable unless the payload carries the full <c>traceparent</c>.
+    /// The persisted publishing span and flags are restored as a remote parent.
+    /// Legacy messages and explicit unrelated trace ids use a placeholder parent.
     /// </remarks>
     public Activity? StartConsume<TMessage>(IOutboxContext<TMessage> context)
     {
@@ -133,7 +132,7 @@ public sealed class OutboxTelemetry : IDisposable
 
         Activity? activity = traceId == Guid.Empty
             ? Start(Names.MessageSpanName, ActivityKind.Consumer)
-            : Start(Names.MessageSpanName, ActivityKind.Consumer, OutboxTraceIds.ToParentContext(traceId));
+            : Start(Names.MessageSpanName, ActivityKind.Consumer, GetParent(context, traceId));
 
         if (activity is null) return null;
 
@@ -151,6 +150,15 @@ public sealed class OutboxTelemetry : IDisposable
             activity.SetTag(OutboxTelemetryTags.OutboxTraceId, OutboxTraceIds.ToHex(traceId));
 
         return activity;
+    }
+
+    private static ActivityContext GetParent(IOutboxContext context, Guid traceId)
+    {
+        if (context.ParentSpanId == 0) return OutboxTraceIds.ToParentContext(traceId);
+        Span<byte> bytes = stackalloc byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(bytes, context.ParentSpanId);
+        return new ActivityContext(OutboxTraceIds.ToActivityTraceId(traceId),
+            ActivitySpanId.CreateFromBytes(bytes), (ActivityTraceFlags)context.TraceFlags, isRemote: true);
     }
 
     private Activity? Start(string name, ActivityKind kind)

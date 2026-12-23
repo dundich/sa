@@ -229,6 +229,8 @@ Each table exposes a get-only `Fields` object holding one string property per co
 | `MsgPayload` | `msg_payload` | `BYTEA NOT NULL` | Serialized message payload |
 | `MsgPayloadSize` | `msg_payload_size` | `INT NOT NULL DEFAULT 0` | Payload size in bytes |
 | `MsgTraceId` | `msg_trace_id` | `UUID NOT NULL DEFAULT '{Guid.Empty}'` | Caller-supplied or generated trace id; non-empty for every row this version writes; `GetByTraceIdAsync` answers it from a tenant + window scan — the column has no dedicated index |
+| `MsgSpanId` | `msg_span_id` | `BIGINT NOT NULL DEFAULT 0` | Parent SpanId |
+| `MsgTraceFlags` | `msg_trace_flags` | `SMALLINT NOT NULL DEFAULT 0` | W3C trace flags |
 | `MsgCreatedAt` | `msg_created_at` | `BIGINT NOT NULL DEFAULT 0` | Creation time (unix seconds); partition timestamp column |
 
 Both `msg_id` and the generated `msg_trace_id` come from `Sa.Outbox.IdGen.IOutboxIdGenerator`
@@ -643,6 +645,8 @@ Static class with the default column names used by every `Fields` property. Grou
 | Common (message) | `MsgPayloadSize` | `msg_payload_size` |
 | Common (message) | `MsgSeq` | `msg_seq` |
 | Common (message) | `MsgTraceId` | `msg_trace_id` |
+| Common (message) | `MsgSpanId` | `msg_span_id` |
+| Common (message) | `MsgTraceFlags` | `msg_trace_flags` |
 | Common (message) | `MsgCreatedAt` | `msg_created_at` |
 | TaskQueue (`outbox`) | `TaskId` | `task_id` |
 | TaskQueue (`outbox`) | `ConsumerGroup` | `consumer_group` |
