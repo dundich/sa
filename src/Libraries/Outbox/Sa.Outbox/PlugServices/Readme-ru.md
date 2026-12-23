@@ -185,7 +185,7 @@ public interface IOutboxProviderRegistry
 
 1. **Регистрация.** `AddSaOutboxUsingPostgreSql(...)` → провайдерные сервисы → `AddOutboxProvider(...)` → `AddSaOutbox(...)`. Порядок с ядром не важен: реестр строится лениво из `IEnumerable<OutboxProviderRegistration>`, дубликат `Name` ловится сразу.
 2. **Старт.** Hosted-валидатор сначала проверяет, что каждая консьюмер-группа ссылается на зарегистрированный ключ провайдера, затем резолвит реестр каждого зарегистрированного провайдера: writer, delivery-manager при наличии групп, детектор при заявленной capability. Ошибка — падение старта с указанием проблемной группы/скопа или имени провайдера.
-3. **Publish.** `IOutboxMessagePublisher` → `IOutboxBulkWriter`. `context` передаётся только если провайдер заявил `PublishContext` (проверка — на стороне вызывающего/документации; ядро по-прежнему пробрасывает его как есть).
+3. **PublishBatchAsync.** `IOutboxMessagePublisher` → `IOutboxBulkWriter`. `context` передаётся только если провайдер заявил `PublishContext` (проверка — на стороне вызывающего/документации; ядро по-прежнему пробрасывает его как есть).
 4. **Delivery.** Тик `Sa.Schedule` → `DeliveryJob` → `DeliveryProcessor` → `TenantProvider` → `DeliveryTenant` → `IOutboxDeliveryManager` → `DeliveryCourier` → `ReturnDelivery`.
 5. **Тенанты.** `AutoDetect` → `IOutboxTenantDetector`; иначе `TenantSettings`.
 6. **Shutdown.** Дескриптор ресурсами не владеет; dispose — за DI и самими синглтонами.
@@ -202,7 +202,7 @@ public interface IOutboxProviderRegistry
 - **B (health/lifecycle):** реализовано — health-отчёт и warm-up провайдера; адаптер под `Microsoft.Extensions.Diagnostics.HealthChecks` остаётся маппингом на стороне приложения.
 - **C (keyed):** реализовано — keyed storage-сервисы, `(providerKey, groupId)` для консьюмеров/менеджера,
   проверка согласованности `scopeKey` на старте.
-- **Контракты:** legacy-перегрузка `InsertBulk` удалена (0.18); типизированный publish-context сделан без мажора — PG-пакет добавил `PublishInTransaction`/`PublishSingleInTransaction`; opaque-токен в `IOutboxContextFactory.Create` не вводится: арендная идентичность — 16-байтный `OutboxRentToken`, а провайдеру с бóльшим состоянием — side-table по токену.
+- В версии 0.23 PostgreSQL принимает транзакцию через `PgOutboxPublishOptions.InTransaction`. Аренда по-прежнему определяется `OutboxRentToken`.
 
 ## Тесты
 
@@ -386,7 +386,7 @@ services
 IOutboxMessagePublisher billing = sp.GetRequiredKeyedService<IOutboxMessagePublisher>("billing");
 
 // фасад (основной UX)
-sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").PublishSingle(invoice, tenantId: 1);
+sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").PublishAsync(invoice, tenantId: 1);
 ```
 
 ## Что ключуется

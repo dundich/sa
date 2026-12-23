@@ -126,17 +126,17 @@ Tenants are auto-detected by default: `InMemoryOutboxTenantDetector` reports the
 hold deliverable messages, so `WithTenantIds` is only needed to pin the list. `AddMetadata` sets the
 part name (default `"root"`) and the payload id (default: `IOutboxPublishable.GetPayloadId()`).
 
-### 6. Publish
+### 6. PublishBatchAsync
 
 ```csharp
 app.MapPost("/orders", async (OrderPlaced order, IOutboxMessagePublisher publisher, CancellationToken ct) =>
 {
-    await publisher.Publish([order], tenantId: 1, ct);
+    await publisher.PublishBatchAsync([order], tenantId: 1, ct);
     return Results.Accepted();
 });
 ```
 
-`Publish` returns how many messages were stored and never talks to the network. Overloads that take
+`PublishBatchAsync` returns how many messages were stored and never talks to the network. Overloads that take
 `Func<TMessage, int>` group the collection by tenant themselves.
 
 ### 7. Start the host
@@ -195,7 +195,7 @@ Pending messages do **not** migrate between providers: drain the in-memory one b
 | Claiming | in-process lease with `LeaseExpiresAt`; an expired lease is rentable again |
 | `Postpone`/`Retry` delay | honored through `AvailableAt` |
 | Attempt counter | advanced on `Retry`/`Warn`, not on `Postpone` |
-| Publish transaction | none — a non-null context throws `NotSupportedException` |
+| PublishBatchAsync transaction | none — a non-null context throws `NotSupportedException` |
 | Capacity | `InMemoryOutboxSettings.Capacity`; overflow throws `OutboxException`, default unlimited |
 | Durability | **none** — a process restart loses every message |
 | Cross-process delivery | **no** — one provider instance serves one process |
@@ -210,7 +210,7 @@ readable reference for the two real ones. The pipeline-level rules — how a shu
 from a consumer's own timeout, `PerTenantTimeout`, the at-least-once duplicate window — live in
 [`../Delivery/Readme.md`](../Delivery/Readme.md#cancellation).
 
-- **Publish is all-or-nothing per chunk.** `InMemoryOutboxBulkWriter` checks the token once, after
+- **PublishBatchAsync is all-or-nothing per chunk.** `InMemoryOutboxBulkWriter` checks the token once, after
   the empty check; `Insert` is then a single mutation under the store lock. A token cancelled before
   that check stores nothing; one cancelled after it is not observed, because the rest of the call is
   synchronous. A publish larger than `MaxBatchSize` is still split into chunks by the core, so a

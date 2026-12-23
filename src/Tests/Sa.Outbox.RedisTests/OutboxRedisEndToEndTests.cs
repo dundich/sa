@@ -62,7 +62,7 @@ public class OutboxRedisEndToEndTests(OutboxRedisEndToEndFixture fixture) : ICla
         try
         {
             IOutboxMessagePublisher publisher = services.GetRequiredService<IOutboxMessagePublisher>();
-            ulong published = await publisher.Publish(
+            ulong published = await publisher.PublishBatchAsync(
                 [new TestMessage("1"), new TestMessage("2"), new TestMessage("3")], 1, ct);
             Assert.Equal(3UL, published);
 

@@ -60,7 +60,7 @@ internal static class Program
         }
 
         // Warm up the array pool and the per-publish path.
-        await publisher.Publish(messages, tenantId: 1, context: null, None);
+        await publisher.PublishBatchAsync(messages, tenantId: 1, options: default, None);
         Collect();
 
         const int PublishBatches = 1000;
@@ -69,7 +69,7 @@ internal static class Program
         {
             for (var i = 0; i < PublishBatches; i++)
             {
-                await publisher.Publish(messages, tenantId: 1, context: null, None);
+                await publisher.PublishBatchAsync(messages, tenantId: 1, options: default, None);
             }
         });
 
@@ -78,9 +78,27 @@ internal static class Program
             var payload = new RefPayload(1);
             for (var i = 0; i < 1_000_000; i++)
             {
-                await publisher.PublishSingle(payload, tenantId: 1, context: null, None);
+                await publisher.PublishAsync(payload, tenantId: 1, options: default, None);
             }
         });
+
+        var explicitOptions = new OutboxPublishOptions(TraceId: Guid.CreateVersion7());
+        await MeasureAsync("publish/single/explicit-trace", 1_000_000, async () =>
+        {
+            var payload = new RefPayload(1);
+            for (var i = 0; i < 1_000_000; i++)
+                await publisher.PublishAsync(payload, 1, explicitOptions, None);
+        });
+
+        using (var activity = new Activity("publish-benchmark").SetIdFormat(ActivityIdFormat.W3C).Start())
+        {
+            await MeasureAsync("publish/single/ambient-trace", 1_000_000, async () =>
+            {
+                var payload = new RefPayload(1);
+                for (var i = 0; i < 1_000_000; i++)
+                    await publisher.PublishAsync(payload, 1, cancellationToken: None);
+            });
+        }
 
         var largeMessages = new LargePayload[1024];
         for (var i = 0; i < largeMessages.Length; i++)
@@ -88,13 +106,13 @@ internal static class Program
             largeMessages[i] = new LargePayload(i, default);
         }
 
-        await publisher.Publish(largeMessages, tenantId: 1, context: null, None);
+        await publisher.PublishBatchAsync(largeMessages, tenantId: 1, options: default, None);
 
         await MeasureAsync("publish/batch/large-struct", PublishBatches * largeMessages.Length, async () =>
         {
             for (var i = 0; i < PublishBatches; i++)
             {
-                await publisher.Publish(largeMessages, tenantId: 1, context: null, None);
+                await publisher.PublishBatchAsync(largeMessages, tenantId: 1, options: default, None);
             }
         });
 
@@ -104,14 +122,14 @@ internal static class Program
             publishableMessages[i] = new PublishableStruct(i, TenantId: 1);
         }
 
-        await publisher.Publish(publishableMessages, tenantId: 1, context: null, None);
+        await publisher.PublishBatchAsync(publishableMessages, tenantId: 1, options: default, None);
         Collect();
 
         await MeasureAsync("publish/batch/struct-publishable", PublishBatches * publishableMessages.Length, async () =>
         {
             for (var i = 0; i < PublishBatches; i++)
             {
-                await publisher.Publish(publishableMessages, tenantId: 1, context: null, None);
+                await publisher.PublishBatchAsync(publishableMessages, tenantId: 1, options: default, None);
             }
         });
 
@@ -122,7 +140,7 @@ internal static class Program
         {
             for (var i = 0; i < PublishBatches; i++)
             {
-                await tenantPublisher.Publish(publishableMessages, None);
+                await tenantPublisher.PublishBatchAsync(publishableMessages, None);
             }
         });
     }

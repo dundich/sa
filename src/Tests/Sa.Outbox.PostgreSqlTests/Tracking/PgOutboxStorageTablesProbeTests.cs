@@ -90,7 +90,7 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
     {
         ulong published = await fixture.ServiceProvider
             .GetRequiredService<IOutboxMessagePublisher>()
-            .Publish(
+            .PublishBatchAsync(
                 [new TestMessage { PayloadId = payloadId, Content = payloadId, TenantId = TenantId }],
                 m => m.TenantId,
                 Ct);

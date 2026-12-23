@@ -136,8 +136,8 @@ public class MixedProvidersTests(MixedProvidersTests.Fixture fixture)
         Assert.NotSame(resolver.GetPublisher(PgKey), resolver.GetPublisher(RedisKey));
 
         // Distinct tenants keep the two provider storages independent within the shared container.
-        Assert.Equal(1UL, await resolver.GetPublisher(PgKey).PublishSingle(new TestMessage("pg-1"), tenantId: 11, TestToken));
-        Assert.Equal(1UL, await resolver.GetPublisher(RedisKey).PublishSingle(new TestMessage("redis-1"), tenantId: 12, TestToken));
+        Assert.Equal(1UL, await resolver.GetPublisher(PgKey).PublishAsync(new TestMessage("pg-1"), tenantId: 11, TestToken));
+        Assert.Equal(1UL, await resolver.GetPublisher(RedisKey).PublishAsync(new TestMessage("redis-1"), tenantId: 12, TestToken));
 
         Assert.Equal(1L, await CountPostgresMessages("pg-1"));
         Assert.Equal(0L, await CountPostgresMessages("redis-1"));

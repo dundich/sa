@@ -130,12 +130,12 @@ DI-scope на каждый батч — это нужно потребителю
 ```csharp
 app.MapPost("/orders", async (OrderPlaced order, IOutboxMessagePublisher publisher, CancellationToken ct) =>
 {
-    await publisher.Publish([order], tenantId: 1, ct);
+    await publisher.PublishBatchAsync([order], tenantId: 1, ct);
     return Results.Accepted();
 });
 ```
 
-`Publish` возвращает, сколько сообщений сохранено, и в сеть не ходит. Перегрузки с
+`PublishBatchAsync` возвращает, сколько сообщений сохранено, и в сеть не ходит. Перегрузки с
 `Func<TMessage, int>` сами группируют коллекцию по тенантам.
 
 ### 7. Запустить хост
@@ -163,7 +163,7 @@ OutboxConsumerSettings? settings = manager.GetSettings("orders");   // null → 
 
 ### 9. Переключиться на реальный провайдер
 
-Замените только вызов регистрации — потребители, тенанты, метаданные и вызовы `Publish` не зависят
+Замените только вызов регистрации — потребители, тенанты, метаданные и вызовы `PublishBatchAsync` не зависят
 от провайдера:
 
 ```csharp

@@ -1,5 +1,29 @@
 # Sa.Outbox.Redis
 
+## Migrating to 0.23
+
+Use `IOutboxMessagePublisher.PublishAsync` for one message and `PublishBatchAsync` for a collection.
+Both accept `OutboxPublishOptions` and return `ValueTask<ulong>` with the accepted count.
+Acceptance inside a caller-owned transaction still requires commit. Tenant grouping is available
+through extension methods.
+
+```csharp
+await publisher.PublishAsync(message, tenantId: 1, cancellationToken: ct);
+await publisher.PublishBatchAsync(messages, tenantId: 1,
+    options: new(TraceId: traceId), cancellationToken: ct);
+```
+
+`PublishSingle`, `Publish`, `PublishSingleWithTrace` and `IOutboxMessagePublisherWithTrace`
+have been removed. Replace `AddMetadataWithTraceId` with `AddMetadata` and its optional `getTraceId`.
+PostgreSQL transactions use `PgOutboxPublishOptions.InTransaction(tx, traceId)`.
+Redis rejects a non-null `Context` before writing.
+
+Trace resolution follows call options, metadata, the active W3C Activity, then a generated UUID v7.
+`Guid.Empty` means no override. ASP.NET Core activities flow automatically, including when Outbox
+telemetry is disabled. A trace id can correlate multiple messages. An explicit message trace id
+does not change the HTTP request Activity.
+
+
 **English** | [Русский](Readme-ru.md)
 
 A minimal Redis Streams implementation of the Outbox provider for `Sa.Outbox`. Same publish and
@@ -25,7 +49,7 @@ dotnet add package Sa.Outbox.Redis
 - [Connection](#connection)
 - [Turning the provider off](#turning-the-provider-off)
 - [Registering the same key twice](#registering-the-same-key-twice)
-- [Publish: the algorithm](#publish-the-algorithm)
+- [PublishBatchAsync: the algorithm](#publish-the-algorithm)
 - [Delivery: the algorithm](#delivery-the-algorithm)
   - [Rent: one poll](#rent-one-poll)
   - [Finish: appending the outcome](#finish-appending-the-outcome)
@@ -71,7 +95,7 @@ IHost host = Host.CreateDefaultBuilder()
     .Build();
 
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
-await publisher.Publish([new OrderCreated("order-42")], tenantId: 1);
+await publisher.PublishBatchAsync([new OrderCreated("order-42")], tenantId: 1);
 
 await host.RunAsync();
 ```
@@ -118,10 +142,10 @@ deduplicate. The outbox-settings callbacks of the last registration replace the 
 so they run once — not once per registration. The **first** connection registration owns the
 `IDatabase`, so register the connection once.
 
-## Publish: the algorithm
+## PublishBatchAsync: the algorithm
 
 ```
-Publish<TMessage>(messages, tenantId)
+PublishBatchAsync<TMessage>(messages, tenantId)
   1. metadata: part name (AddMetadata<TMessage>) + PayloadId + CreatedAt = TimeProvider.GetUtcNow()
   2. stream key = sa:outbox:stream:{tenantId}:{part}:{typeof(TMessage).Name}
   3. XADD each message (one pipelined IBatch, not MULTI/EXEC)
@@ -143,7 +167,7 @@ Publish<TMessage>(messages, tenantId)
    `TrimInterval` throttle. The trim never touches pending or undelivered entries.
 
 A publish context is **not** supported: `InsertBulk(..., context)` throws
-`NotSupportedException` instead of silently dropping a caller's transaction. `Publish` returns the
+`NotSupportedException` instead of silently dropping a caller's transaction. `PublishBatchAsync` returns the
 number of appended entries.
 
 ## Delivery: the algorithm

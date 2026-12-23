@@ -108,7 +108,7 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
             new TestMessage { PayloadId = "a2", TenantId = Fixture.TenantId },
             new TestMessage { PayloadId = "a3", TenantId = Fixture.TenantId },
         };
-        ulong sentA = await publisher.Publish(batchA, Fixture.TenantId, ct);
+        ulong sentA = await publisher.PublishBatchAsync(batchA, Fixture.TenantId, ct);
         Assert.Equal((ulong)batchA.Length, sentA);
 
         await WaitForAsync(() => C2Consumer.Counter >= batchA.Length, ct);
@@ -122,7 +122,7 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
             new TestMessage { PayloadId = "b1", TenantId = Fixture.TenantId },
             new TestMessage { PayloadId = "b2", TenantId = Fixture.TenantId },
         };
-        ulong sentB = await publisher.Publish(batchB, Fixture.TenantId, ct);
+        ulong sentB = await publisher.PublishBatchAsync(batchB, Fixture.TenantId, ct);
         Assert.Equal((ulong)batchB.Length, sentB);
 
         await WaitForAsync(() => C2Consumer.Counter >= batchA.Length + batchB.Length, ct);
@@ -243,7 +243,7 @@ public class DeliveryMinOffsetFloorTests(DeliveryMinOffsetFloorTests.Fixture fix
         // The scheduler is deliberately not started yet: every published message must be in the
         // msg table before the floor is configured and the group first consumes.
         var t0 = DateTimeOffset.UtcNow;
-        ulong sentM1 = await publisher.PublishSingle(
+        ulong sentM1 = await publisher.PublishAsync(
             new TestMessage { PayloadId = "below-floor", TenantId = Fixture.TenantId }, Fixture.TenantId, ct);
         Assert.Equal(1UL, sentM1);
 
@@ -259,7 +259,7 @@ public class DeliveryMinOffsetFloorTests(DeliveryMinOffsetFloorTests.Fixture fix
         var outboxSettings = fixture.ServiceProvider.GetRequiredService<PgOutboxSettings>();
         outboxSettings.ConsumeSettings.WithMinOffset(Fixture.GroupId, floor);
 
-        ulong sentM2 = await publisher.PublishSingle(
+        ulong sentM2 = await publisher.PublishAsync(
             new TestMessage { PayloadId = "at-or-above-floor", TenantId = Fixture.TenantId }, Fixture.TenantId, ct);
         Assert.Equal(1UL, sentM2);
 

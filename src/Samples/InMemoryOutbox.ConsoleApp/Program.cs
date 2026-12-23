@@ -35,14 +35,14 @@ IHost host = Host.CreateDefaultBuilder()
 
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
 
-await publisher.Publish(
+await publisher.PublishBatchAsync(
 [
     new SomeMessage("01", "Hi from tenant 1"),
     new SomeMessage("02", "Hi from tenant 1 again"),
     new SomeMessage("03", "Third message"),
 ], tenantId: 1);
 
-await publisher.Publish(
+await publisher.PublishBatchAsync(
 [
     new SomeMessage("04", "Hi from tenant 2"),
 ], tenantId: 2);

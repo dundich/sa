@@ -42,7 +42,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         Guid traceId = Guid.CreateVersion7();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        await publisher.Publish([new TestMessage("traced", TraceId: traceId)], tenant, ct);
+        await publisher.PublishBatchAsync([new TestMessage("traced", TraceId: traceId)], tenant, ct);
 
         OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "trace-group");
         IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
@@ -92,7 +92,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         int tenant = NextTenant();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        ulong published = await publisher.Publish(
+        ulong published = await publisher.PublishBatchAsync(
             [new TestMessage("a", 1), new TestMessage("b", 2), new TestMessage("c", 3)], tenant, ct);
 
         Assert.Equal(3UL, published);
@@ -131,7 +131,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         int tenant = NextTenant();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        await publisher.Publish([new TestMessage("later")], tenant, ct);
+        await publisher.PublishBatchAsync([new TestMessage("later")], tenant, ct);
 
         try
         {
@@ -181,7 +181,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         int tenant = NextTenant();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        await publisher.Publish([new TestMessage("flaky")], tenant, ct);
+        await publisher.PublishBatchAsync([new TestMessage("flaky")], tenant, ct);
 
         try
         {
@@ -220,7 +220,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         int tenant = NextTenant();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        await publisher.Publish([new TestMessage("orphan")], tenant, ct);
+        await publisher.PublishBatchAsync([new TestMessage("orphan")], tenant, ct);
 
         try
         {
@@ -256,7 +256,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         int tenant = NextTenant();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        await publisher.Publish([new TestMessage("poison")], tenant, ct);
+        await publisher.PublishBatchAsync([new TestMessage("poison")], tenant, ct);
 
         try
         {
@@ -301,7 +301,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         int tenant = NextTenant();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        await publisher.Publish([new TestMessage("broken", 42)], tenant, ct);
+        await publisher.PublishBatchAsync([new TestMessage("broken", 42)], tenant, ct);
 
         OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "dropped-group");
         IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
@@ -329,7 +329,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         int tenant = NextTenant();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        await publisher.Publish([new TestMessage("slow")], tenant, ct);
+        await publisher.PublishBatchAsync([new TestMessage("slow")], tenant, ct);
 
         OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "extend-group");
         IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
@@ -366,8 +366,8 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         int second = NextTenant();
 
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
-        await publisher.Publish([new TestMessage("1")], first, ct);
-        await publisher.Publish([new TestMessage("2")], second, ct);
+        await publisher.PublishBatchAsync([new TestMessage("1")], first, ct);
+        await publisher.PublishBatchAsync([new TestMessage("2")], second, ct);
 
         IOutboxTenantDetector detector = Services.GetRequiredService<IOutboxTenantDetector>();
         int[] tenants = await detector.GetTenantIdsAsync(ct);
@@ -384,7 +384,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         IOutboxMessagePublisher publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
 
         await Assert.ThrowsAsync<NotSupportedException>(async () =>
-            await publisher.Publish([new TestMessage("x")], NextTenant(), new object(), ct));
+            await publisher.PublishBatchAsync([new TestMessage("x")], NextTenant(), new(Context: new object()), ct));
     }
 
     private RedisKey StreamKey(int tenant, OutboxMessageFilter filter)

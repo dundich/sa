@@ -83,7 +83,7 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
             Settings.ConsumeSettings.PendingClaimIdle = TimeSpan.FromMilliseconds(50);
             Settings.ConsumeSettings.MaxDeliveryAttempts = 1;
 
-            await Publisher.Publish([new TestMessage("poison", TraceId: traceId)], tenant, ct);
+            await Publisher.PublishBatchAsync([new TestMessage("poison", TraceId: traceId)], tenant, ct);
 
             OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "poison-handler-group");
             IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
@@ -131,7 +131,7 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
 
         Guid traceId = Guid.CreateVersion7();
 
-        await Publisher.Publish([new TestMessage("broken", 42, traceId)], tenant, ct);
+        await Publisher.PublishBatchAsync([new TestMessage("broken", 42, traceId)], tenant, ct);
 
         OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "permanent-handler-group");
         IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];
@@ -167,7 +167,7 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
 
         try
         {
-            await Publisher.Publish([new TestMessage("keep-me")], tenant, ct);
+            await Publisher.PublishBatchAsync([new TestMessage("keep-me")], tenant, ct);
 
             OutboxMessageFilter filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "failing-handler-group");
             IOutboxContextOperations<TestMessage>[] buffer = new IOutboxContextOperations<TestMessage>[4];

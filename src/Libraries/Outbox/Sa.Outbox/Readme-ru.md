@@ -1,5 +1,32 @@
 # Sa.Outbox
 
+Для Native AOT зарегистрируйте source-generated сериализатор через `WithMessageSerializer`.
+Стандартный reflection-сериализатор регистрируется только при поддержке динамического кода.
+
+## Миграция на 0.23
+
+Публикация использует `IOutboxMessagePublisher.PublishAsync` для одного сообщения и
+`PublishBatchAsync` для коллекции. Оба метода принимают `OutboxPublishOptions` и возвращают
+`ValueTask<ulong>` с количеством принятых сообщений. Во внешней транзакции это количество
+ещё не подтверждает commit. Группировка по tenant доступна через extensions.
+
+```csharp
+await publisher.PublishAsync(message, tenantId: 1, cancellationToken: ct);
+await publisher.PublishBatchAsync(messages, tenantId: 1,
+    options: new(TraceId: traceId), cancellationToken: ct);
+```
+
+`PublishSingle`, `Publish`, `PublishSingleWithTrace` и `IOutboxMessagePublisherWithTrace`
+удалены. `AddMetadataWithTraceId` заменён на `AddMetadata` с необязательным `getTraceId`.
+В PostgreSQL транзакция передаётся через `PgOutboxPublishOptions.InTransaction(tx, traceId)`.
+Redis отклоняет ненулевой `Context` до записи.
+
+Приоритет TraceId — параметры вызова, metadata, активная W3C Activity, UUID v7.
+`Guid.Empty` означает отсутствие переопределения. ASP.NET Core Activity наследуется автоматически,
+в том числе при отключённой телеметрии Outbox. TraceId может объединять несколько сообщений.
+Явный TraceId задаёт корреляцию сообщения и не меняет Activity HTTP-запроса.
+
+
 **Русский** | [English](Readme.md)
 
 Базовая инфраструктурная библиотека для реализации паттерна **Transactional Outbox** в распределённых .NET-системах. Гарантирует атомарную запись сообщений вместе с бизнес-операциями в рамках одной транзакции БД, надёжную доставку, повторы, блокировки, многопоточность и поддержку мультитенантности.
@@ -63,7 +90,7 @@ builder.Services
 ## Архитектура
 
 ```
-┌──────────────┐     Publish      ┌─────────────┐
+┌──────────────┐     PublishBatchAsync      ┌─────────────┐
 │  Application │ ───────────────► │ outbox__msg$│
 │              │                  │   (source)   │
 │  IConsumer   │                  └──────┬──────┘

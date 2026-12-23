@@ -46,7 +46,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
             Services
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, tenants) => tenants.WithTenantIds(TenantId))
-                    .WithMetadata((_, metadata) => metadata.AddMetadataWithTraceId<TestMessage>(
+                    .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>(
                         PartName,
                         m => m.PayloadId,
                         m => m.TraceId))
@@ -135,7 +135,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         // The new binaries write the column unconditionally. Without the migration pass this is a
         // real failure on COPY, not merely a missing lookup — the deployment note in the readme.
         OutboxPublishException failure = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
-            await Publisher.Publish(
+            await Publisher.PublishBatchAsync(
                 [new TestMessage { PayloadId = "before_upgrade", Content = "before_upgrade", TenantId = TenantId, TraceId = Guid.CreateVersion7() }],
                 TenantId,
                 Token));
@@ -154,7 +154,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         Guid traceId = Guid.CreateVersion7();
         string payloadId = "after_upgrade";
 
-        await Publisher.Publish(
+        await Publisher.PublishBatchAsync(
             [new TestMessage { PayloadId = payloadId, Content = payloadId, TenantId = TenantId, TraceId = traceId }],
             TenantId,
             Token);

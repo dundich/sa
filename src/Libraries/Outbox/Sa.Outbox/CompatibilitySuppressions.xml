@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
-<!--
-  Intentional 0.x break: the outbox consumer group's job-level retry-on-error setting
-  forwarded to Sa.Schedule's IfErrorRetry, which was removed together with the setting.
--->
+<!-- Intentional 0.23 breaking changes unify publication options, metadata and DI. Baseline remains 0.22. -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
@@ -43,6 +39,125 @@
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Outbox.Delivery.OutboxDefaults.get_RetryCountOnError</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.IOutboxBuilder.AddMetadata``1(System.String,System.Func{``0,System.String})</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.IOutboxBuilder.AddMetadataWithTraceId``1(System.String,System.Func{``0,System.String},System.Func{``0,System.Guid})</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadata``1(System.String,System.Func{``0,System.String})</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadataWithTraceId``1(System.String,System.Func{``0,System.String},System.Func{``0,System.Guid})</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.Publish``1(System.Collections.Generic.IReadOnlyCollection{``0},System.Func{``0,System.Int32},System.Object,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.Publish``1(System.Collections.Generic.IReadOnlyCollection{``0},System.Func{``0,System.Int32},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.Publish``1(System.Collections.Generic.IReadOnlyCollection{``0},System.Int32,System.Object,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.Publish``1(System.Collections.Generic.IReadOnlyCollection{``0},System.Int32,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.Publish``1(System.Collections.Generic.IReadOnlyCollection{``0},System.Object,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.Publish``1(System.Collections.Generic.IReadOnlyCollection{``0},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle``1(``0,System.Int32,System.Object,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle``1(``0,System.Int32,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle``1(``0,System.Object,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle``1(``0,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadata``1(System.String,System.Func{``0,System.String},System.Func{``0,System.Guid})</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.PublishAsync``1(``0,System.Int32,Sa.Outbox.Publication.OutboxPublishOptions,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.Publication.IOutboxMessagePublisher.PublishBatchAsync``1(System.Collections.Generic.IReadOnlyCollection{``0},System.Int32,Sa.Outbox.Publication.OutboxPublishOptions,System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Outbox.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

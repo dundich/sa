@@ -189,7 +189,7 @@ Trigger points:
 
 1. **Registration.** `AddSaOutboxUsingPostgreSql(...)` → provider services → `AddOutboxProvider(...)` → `AddSaOutbox(...)`. Order relative to the core does not matter: the registry is built lazily from `IEnumerable<OutboxProviderRegistration>`; a duplicate `Name` fails immediately.
 2. **Startup.** The hosted validator first checks that every consumer group names a registered provider key, then resolves the registry of every registered provider: writer, delivery manager when groups exist, detector when the capability is declared. Failure aborts the start with the offending group/scope or the provider name in the message.
-3. **Publish.** `IOutboxMessagePublisher` → `IOutboxBulkWriter`; `context` is passed through as before (the `PublishContext` flag only documents whether the provider honours it).
+3. **PublishBatchAsync.** `IOutboxMessagePublisher` → `IOutboxBulkWriter`; `context` is passed through as before (the `PublishContext` flag only documents whether the provider honours it).
 4. **Delivery.** `Sa.Schedule` tick → `DeliveryJob` → `DeliveryProcessor` → `TenantProvider` → `DeliveryTenant` → `IOutboxDeliveryManager` → `DeliveryCourier` → `ReturnDelivery`.
 5. **Tenants.** `AutoDetect` → `IOutboxTenantDetector`; otherwise `TenantSettings`.
 6. **Shutdown.** The descriptor owns no resources; disposal stays with DI and the singletons.
@@ -208,7 +208,7 @@ Trigger points:
 - **B (health/lifecycle):** implemented — the health report and the provider warm-up; the `Microsoft.Extensions.Diagnostics.HealthChecks` adapter remains an application-side mapping.
 - **C (keyed):** implemented — keyed storage services, `(providerKey, groupId)` consumers/manager, and a
   startup `scopeKey` consistency check.
-- **Contracts:** the legacy `InsertBulk` overload is gone (0.18); the typed publish context shipped without a core major — the PG package adds `PublishInTransaction`/`PublishSingleInTransaction`; the opaque token in `IOutboxContextFactory.Create` is deliberately not introduced: the rent identity is the 16-byte `OutboxRentToken`, and a provider with more state keeps a side table keyed by it.
+- In 0.23, PostgreSQL transactions use `PgOutboxPublishOptions.InTransaction`. Lease identity remains `OutboxRentToken`.
 
 ## Tests
 
@@ -384,7 +384,7 @@ Publishing:
 ```csharp
 IOutboxMessagePublisher billing = sp.GetRequiredKeyedService<IOutboxMessagePublisher>("billing");
 
-sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").PublishSingle(invoice, tenantId: 1);
+sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").PublishAsync(invoice, tenantId: 1);
 ```
 
 ## What is keyed

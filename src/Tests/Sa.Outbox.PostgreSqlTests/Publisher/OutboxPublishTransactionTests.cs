@@ -42,7 +42,7 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
         await using NpgsqlConnection conn = await DataSource.OpenDbConnectionAsync(Ct);
         await using NpgsqlTransaction tx = await conn.BeginTransactionAsync(Ct);
 
-        ulong result = await Publisher.Publish([Msg(101)], tenantId: 101, tx, Ct);
+        ulong result = await Publisher.PublishBatchAsync([Msg(101)], tenantId: 101, PgOutboxPublishOptions.InTransaction(tx), Ct);
 
         Assert.Equal(1UL, result);
 
@@ -57,7 +57,7 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
         await using NpgsqlConnection conn = await DataSource.OpenDbConnectionAsync(Ct);
         await using NpgsqlTransaction tx = await conn.BeginTransactionAsync(Ct);
 
-        await Publisher.Publish([Msg(102)], tenantId: 102, tx, Ct);
+        await Publisher.PublishBatchAsync([Msg(102)], tenantId: 102, PgOutboxPublishOptions.InTransaction(tx), Ct);
 
         await tx.RollbackAsync(Ct);
 
@@ -69,7 +69,7 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
     {
         await using PgTransaction sqlTx = await DataSource.BeginTransactionAsync(Ct);
 
-        await Publisher.Publish([Msg(108)], tenantId: 108, sqlTx.Transaction, Ct);
+        await Publisher.PublishBatchAsync([Msg(108)], tenantId: 108, PgOutboxPublishOptions.InTransaction(sqlTx.Transaction), Ct);
 
         await sqlTx.CommitAsync(Ct);
 
@@ -81,7 +81,7 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
     {
         await using (PgTransaction sqlTx = await DataSource.BeginTransactionAsync(Ct))
         {
-            await Publisher.Publish([Msg(109)], tenantId: 109, sqlTx.Transaction, Ct);
+            await Publisher.PublishBatchAsync([Msg(109)], tenantId: 109, PgOutboxPublishOptions.InTransaction(sqlTx.Transaction), Ct);
         }
 
         Assert.Equal(0, await Count(109));
@@ -103,7 +103,7 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
         await using NpgsqlTransaction tx = await conn.BeginTransactionAsync(Ct);
 
         OutboxPublishException ex = await Assert.ThrowsAsync<OutboxPublishException>(
-            () => Publisher.Publish([Msg(110)], tenantId: 110, tx, Ct).AsTask());
+            () => Publisher.PublishBatchAsync([Msg(110)], tenantId: 110, PgOutboxPublishOptions.InTransaction(tx), Ct).AsTask());
 
         InvalidOperationException inner = Assert.IsType<InvalidOperationException>(ex.InnerException);
         Assert.Contains("different database", inner.Message, StringComparison.Ordinal);
@@ -117,7 +117,7 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
     {
         await using PgTransaction sqlTx = await DataSource.BeginTransactionAsync(Ct);
 
-        ulong result = await Publisher.PublishInTransaction([Msg(111)], tenantId: 111, sqlTx.Transaction, Ct);
+        ulong result = await Publisher.PublishBatchAsync([Msg(111)], tenantId: 111, PgOutboxPublishOptions.InTransaction(sqlTx.Transaction), Ct);
 
         Assert.Equal(1UL, result);
 
@@ -132,7 +132,7 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
         await using NpgsqlConnection conn = await DataSource.OpenDbConnectionAsync(Ct);
         await using NpgsqlTransaction tx = await conn.BeginTransactionAsync(Ct);
 
-        await Publisher.PublishInTransaction([Msg(112)], tenantId: 112, tx, Ct);
+        await Publisher.PublishBatchAsync([Msg(112)], tenantId: 112, PgOutboxPublishOptions.InTransaction(tx), Ct);
 
         await tx.RollbackAsync(Ct);
 
@@ -144,14 +144,17 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
     {
         await using PgTransaction sqlTx = await DataSource.BeginTransactionAsync(Ct);
 
-        ulong result = await Publisher.PublishSingleInTransaction(
-            Msg(113), tenantId: 113, sqlTx.Transaction, Ct);
+        Guid trace = Guid.CreateVersion7();
+        ulong result = await Publisher.PublishAsync(
+            Msg(113), tenantId: 113, PgOutboxPublishOptions.InTransaction(sqlTx.Transaction, trace), Ct);
 
         Assert.Equal(1UL, result);
 
         await sqlTx.CommitAsync(Ct);
 
         Assert.Equal(1, await Count(113));
+        string sql = $"SELECT {OutboxFieldDefaults.MsgTraceId} FROM {PgOutboxTableSettings.Defaults.DatabaseTableName}{PgOutboxTableSettings.MessageTable.Suffix} WHERE {OutboxFieldDefaults.TenantId} = 113";
+        Assert.Equal(trace, await DataSource.ExecuteReaderFirstAsync<Guid>(sql, [], Ct));
     }
 
     private static TestMessage Msg(int tenantId) => new()

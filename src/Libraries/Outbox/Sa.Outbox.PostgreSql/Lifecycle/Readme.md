@@ -2,14 +2,14 @@
 
 **English** | [Русский](Readme-ru.md)
 
-How a message travels from `Publish(...)` to `Ok()`: materialization into the group queues, renting, statuses and consumer groups. Part of the [`Sa.Outbox.PostgreSql`](../Readme.md) documentation.
+How a message travels from `PublishBatchAsync(...)` to `Ok()`: materialization into the group queues, renting, statuses and consumer groups. Part of the [`Sa.Outbox.PostgreSql`](../Readme.md) documentation.
 
 ## Contents
 
 - [Consumer groups](#consumer-groups)
 
 ```
-Publish(messages)
+PublishBatchAsync(messages)
       │  COPY (BINARY) — one transaction + advisory lock (tenant, part)
       ▼
   outbox__msg$          ← the message lives here, msg_seq = nextval()

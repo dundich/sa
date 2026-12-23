@@ -43,9 +43,9 @@ public class ValueTypePublishableTests
             new StructMessage(2, TenantId: 5),
         ];
 
-        Assert.Equal(2UL, await publisher.Publish(messages, tenantId: 5, context: null, TestToken));
-        Assert.Equal(2UL, await publisher.Publish(messages, TestToken));
-        Assert.Equal(1UL, await publisher.PublishSingle(messages[0], tenantId: 5, TestToken));
+        Assert.Equal(2UL, await publisher.PublishBatchAsync(messages, tenantId: 5, options: default, TestToken));
+        Assert.Equal(2UL, await publisher.PublishBatchAsync(messages, TestToken));
+        Assert.Equal(1UL, await publisher.PublishAsync(messages[0], tenantId: 5, TestToken));
 
         Assert.Equal(5, writer.Count);
     }
@@ -56,7 +56,7 @@ public class ValueTypePublishableTests
         // Registration binds the IOutboxPublishable fallback once, in the metadata constructor:
         // the struct boxes on that interface call, but only there — not on a type test per message.
         var metadata = new MetadataConfiguration();
-        metadata.AddMetadataWithTraceId<StructMessage>("root");
+        metadata.AddMetadata<StructMessage>("root");
 
         var writer = new PayloadIdWriter();
         IOutboxMessagePublisher publisher = new OutboxMessagePublisher(
@@ -66,10 +66,10 @@ public class ValueTypePublishableTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             metadata);
 
-        await publisher.Publish(
+        await publisher.PublishBatchAsync(
             [new StructMessage(3, TenantId: 5)],
             tenantId: 5,
-            context: null,
+            options: default,
             TestToken);
 
         Assert.Equal("3", Assert.Single(writer.Seen));

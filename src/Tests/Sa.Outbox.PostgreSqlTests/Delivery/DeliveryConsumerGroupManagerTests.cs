@@ -172,7 +172,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
             .Select(i => new TestMessage { PayloadId = $"pause-{i}", Content = $"Msg {i}", TenantId = 1 })
             .ToList();
 
-        await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
 
         // Process first batch
         var result = await fixture.Sub.ProcessMessages<TestMessage>(fixture.SettingsForTestGroup, TestContext.Current.CancellationToken);
@@ -185,7 +185,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
         if (consumedBeforePause >= 8)
         {
             var extraMessages = new[] { new TestMessage { PayloadId = "pause-extra", Content = "Extra", TenantId = 1 } };
-            await publisher.Publish(extraMessages, m => m.TenantId, TestContext.Current.CancellationToken);
+            await publisher.PublishBatchAsync(extraMessages, m => m.TenantId, TestContext.Current.CancellationToken);
         }
 
         // Pause the consumer group
@@ -226,7 +226,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
             .Select(i => new TestMessage { PayloadId = $"resume-{i}", Content = $"Msg {i}", TenantId = 1 })
             .ToList();
 
-        await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
 
         // Pause immediately
         manager.Pause(group);
@@ -258,7 +258,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
             .Select(i => new TestMessage { PayloadId = $"cycle-{i}", Content = $"Msg {i}", TenantId = 1 })
             .ToList();
 
-        await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
 
         // Process first batch — read settings from manager so we always get the latest snapshot
         long firstBatchCount = await fixture.Sub.ProcessMessages<TestMessage>(
@@ -270,7 +270,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
         if (firstBatchCount >= totalMessages)
         {
             var extraMessages = new[] { new TestMessage { PayloadId = "cycle-extra", Content = "Extra", TenantId = 1 } };
-            await publisher.Publish(extraMessages, m => m.TenantId, TestContext.Current.CancellationToken);
+            await publisher.PublishBatchAsync(extraMessages, m => m.TenantId, TestContext.Current.CancellationToken);
         }
 
         // Give any in-flight polling cycle a chance to settle before pausing
@@ -323,7 +323,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
             .Select(i => new TestMessage { PayloadId = $"batchsize-{i}", Content = $"Msg {i}", TenantId = 1 })
             .ToList();
 
-        await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
 
         // First batch should use initial MaxBatchSize
         await fixture.Sub.ProcessMessages<TestMessage>(fixture.SettingsForTestGroup, TestContext.Current.CancellationToken);
@@ -362,7 +362,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
             .Select(i => new TestMessage { PayloadId = $"chained-{i}", Content = $"Msg {i}", TenantId = 1 })
             .ToList();
 
-        await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
 
         // Chain multiple Apply calls
         manager.Apply(group, s => s with { MaxBatchSize = 2 });
@@ -397,7 +397,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
         using var subscription = manager.Subscribe(group, s => capturedSettings.Add(s));
 
         var messages = new[] { new TestMessage { PayloadId = "sub-1", Content = "Msg 1", TenantId = 1 } };
-        await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
 
         // Apply change
         manager.Apply(group, s => s with { MaxBatchSize = 32 });
@@ -551,7 +551,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
 
         // Publish messages
         var messages = new[] { new TestMessage { PayloadId = "unreg-1", Content = "Msg 1", TenantId = 1 } };
-        await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
 
         // ProcessMessages should handle gracefully — unregistered group means no settings,
         // so ProcessMessages with explicit settings should still work
@@ -620,7 +620,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
         var messages = Enumerable.Range(1, 20)
             .Select(i => new TestMessage { PayloadId = $"stress-{i}", Content = $"Msg {i}", TenantId = 1 })
             .ToList();
-        await publisher.Publish(messages, m => m.TenantId, cts.Token);
+        await publisher.PublishBatchAsync(messages, m => m.TenantId, cts.Token);
 
         // Concurrent writer
         var writerTask = Task.Run(async () =>

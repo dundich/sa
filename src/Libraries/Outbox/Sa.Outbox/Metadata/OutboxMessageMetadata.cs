@@ -63,7 +63,7 @@ internal sealed class OutboxMessageMetadata<TMessage> : OutboxMessageMetadata
     /// <summary>
     /// Resolves the message's trace id: the explicit resolver first, then the
     /// <see cref="IOutboxPublishable"/> default. <see cref="Guid.Empty"/> means "not supplied" and is
-    /// replaced by the publisher with a generated v7 id.
+    /// resolved from the ambient W3C activity, then a generated UUID v7.
     /// </summary>
     public Guid GetTraceId(TMessage message) => _getTraceId(message);
 

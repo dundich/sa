@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
+        <!-- Supplied by the ASP.NET shared framework used for HTTP integration tests. -->
+        <PackageReference Remove="Microsoft.Extensions.Configuration;Microsoft.Extensions.Logging.Abstractions;Microsoft.Extensions.Configuration.Json;Microsoft.Extensions.Options;Microsoft.Extensions.DependencyInjection" />
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <ProjectReference Include="..\..\Libraries\Outbox\Sa.Outbox\Sa.Outbox.csproj" />
     </ItemGroup>
 

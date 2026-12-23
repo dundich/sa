@@ -39,7 +39,7 @@ public class OutboxRedisPublishCancellationTests(OutboxRedisFixture fixture)
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Publisher.Publish([new TestMessage("r1"), new TestMessage("r2")], tenant, cts.Token).AsTask());
+            () => Publisher.PublishBatchAsync([new TestMessage("r1"), new TestMessage("r2")], tenant, cts.Token).AsTask());
 
         Assert.Equal(0, Stored(tenant));
     }
@@ -58,7 +58,7 @@ public class OutboxRedisPublishCancellationTests(OutboxRedisFixture fixture)
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Publisher.PublishSingle(new TestMessage("r3"), tenant, cts.Token).AsTask());
+            () => Publisher.PublishAsync(new TestMessage("r3"), tenant, cts.Token).AsTask());
 
         Assert.Equal(0, Stored(tenant));
     }

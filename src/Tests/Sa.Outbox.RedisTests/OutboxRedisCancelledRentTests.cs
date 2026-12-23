@@ -70,7 +70,7 @@ public class OutboxRedisCancelledRentTests(OutboxRedisCancelledRentTests.Fixture
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
 
-        ulong published = await Publisher.Publish(
+        ulong published = await Publisher.PublishBatchAsync(
             [new TestMessage("cancelled-1")], TenantId, ct);
         Assert.Equal(1UL, published);
 

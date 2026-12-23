@@ -14,7 +14,7 @@ internal sealed class OutboxMessagePublisher(
     IOutboxBulkWriter bulkWriter,
     OutboxPublishSettings publishSettings,
     IOutboxMessageMetadataProvider metadataProvider,
-    OutboxPublisherEnvironment? environment = null) : IOutboxMessagePublisherWithTrace
+    OutboxPublisherEnvironment? environment = null) : IOutboxMessagePublisher
 {
     /// <summary>The provider name reported on the storage span; the scope key when no registry exists.</summary>
     private string ProviderName => environment?.ProviderRegistry?.Descriptor.Name ?? ScopeKey;
@@ -28,10 +28,10 @@ internal sealed class OutboxMessagePublisher(
     /// <summary>Metric sink of this instance; <see langword="null"/> keeps the publish counter off.</summary>
     private OutboxMetrics? Metrics => environment?.Metrics;
 
-    public async ValueTask<ulong> Publish<TMessage>(
+    public async ValueTask<ulong> PublishBatchAsync<TMessage>(
         IReadOnlyCollection<TMessage> messages,
         int tenantId,
-        object? context,
+        OutboxPublishOptions options = default,
         CancellationToken cancellationToken = default)
     {
         if (messages.Count == 0) return 0;
@@ -41,38 +41,21 @@ internal sealed class OutboxMessagePublisher(
         // the whole chunk anyway and report success for a publish the caller had already cancelled.
         cancellationToken.ThrowIfCancellationRequested();
 
-        EnsureContextSupported(context);
+        EnsureContextSupported(options.Context);
 
-        return await SendAsync(messages, tenantId, context, cancellationToken);
+        return await SendAsync(messages, tenantId, options, cancellationToken);
     }
 
-    public ValueTask<ulong> PublishSingle<TMessage>(
+    public async ValueTask<ulong> PublishAsync<TMessage>(
         TMessage message,
         int tenantId,
-        object? context,
+        OutboxPublishOptions options = default,
         CancellationToken cancellationToken = default)
-            => PublishSingleCore(message, tenantId, explicitTraceId: null, context, cancellationToken);
-
-
-    public ValueTask<ulong> PublishSingleWithTrace<TMessage>(
-        TMessage message,
-        int tenantId,
-        Guid traceId,
-        CancellationToken cancellationToken = default)
-            => PublishSingleCore(message, tenantId, traceId, context: null, cancellationToken);
-
-
-    private async ValueTask<ulong> PublishSingleCore<TMessage>(
-        TMessage message,
-        int tenantId,
-        Guid? explicitTraceId,
-        object? context,
-        CancellationToken cancellationToken)
     {
-        // Same reason as Publish: Send's per-chunk check does not exist on this path.
+        // Same reason as PublishBatchAsync: Send's per-chunk check does not exist on this path.
         cancellationToken.ThrowIfCancellationRequested();
 
-        EnsureContextSupported(context);
+        EnsureContextSupported(options.Context);
 
         OutboxMessageMetadata<TMessage> typeInfo = metadataProvider.GetMetadata<TMessage>();
         var partInfo = new OutboxPartInfo(tenantId, typeInfo.PartName, timeProvider.GetUtcNow());
@@ -91,13 +74,13 @@ internal sealed class OutboxMessagePublisher(
 
         try
         {
-            buffer[0] = CreateItem(message, typeInfo, partInfo.CreatedAt, explicitTraceId, ambientTraceId);
+            buffer[0] = CreateItem(message, typeInfo, partInfo.CreatedAt, options.TraceId, ambientTraceId);
 
             try
             {
                 return await InsertAsync(
                     new OutboxMessageBatch<TMessage>(buffer.AsMemory(0, 1), partInfo),
-                    context,
+                    options.Context,
                     cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (IsStorageFailure(ex))
@@ -133,7 +116,7 @@ internal sealed class OutboxMessagePublisher(
     private async ValueTask<ulong> SendAsync<TMessage>(
         IReadOnlyCollection<TMessage> messages,
         int tenantId,
-        object? context,
+        OutboxPublishOptions options,
         CancellationToken cancellationToken)
     {
         OutboxMessageMetadata<TMessage> typeInfo = metadataProvider.GetMetadata<TMessage>();
@@ -174,7 +157,7 @@ internal sealed class OutboxMessagePublisher(
                 {
                     TMessage message = enumerator.Current;
 
-                    payloadsSpan[count] = CreateItem(message, typeInfo, now, ambientTraceId: ambientTraceId);
+                    payloadsSpan[count] = CreateItem(message, typeInfo, now, options.TraceId, ambientTraceId);
 
                     count++;
                 }
@@ -189,7 +172,7 @@ internal sealed class OutboxMessagePublisher(
                 {
                     sent += await InsertAsync(
                         new OutboxMessageBatch<TMessage>(payloads.AsMemory(0, count), partInfo),
-                        context,
+                        options.Context,
                         cancellationToken);
                 }
                 catch (Exception ex) when (IsStorageFailure(ex))
@@ -258,7 +241,7 @@ internal sealed class OutboxMessagePublisher(
     /// <param name="ambientTraceId">
     /// The W3C trace id of the publish span (or of the surrounding request) — what makes an outbox
     /// trace id equal to the OpenTelemetry one. <see cref="Guid.Empty"/> when there is no ambient
-    /// activity or telemetry is off.
+    /// W3C activity is available.
     /// </param>
     private OutboxMessageBatchItem<TMessage> CreateItem<TMessage>(
         TMessage message,
@@ -269,7 +252,7 @@ internal sealed class OutboxMessagePublisher(
     {
         Guid traceId = OutboxTraceIdResolver.Resolve(
             explicitTraceId,
-            typeInfo.GetTraceId(message),
+            explicitTraceId.GetValueOrDefault() == Guid.Empty ? typeInfo.GetTraceId(message) : Guid.Empty,
             ambientTraceId,
             idGenerator,
             now);

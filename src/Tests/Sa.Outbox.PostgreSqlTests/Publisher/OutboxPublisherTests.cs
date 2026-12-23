@@ -19,10 +19,10 @@ public class OutboxPublisherTests(OutboxPublisherTests.Fixture fixture)
     {
         Console.Write(fixture.ConnectionString);
 
-        ulong result = await Sub.PublishSingle(
+        ulong result = await Sub.PublishAsync(
             new TestMessage { PayloadId = "1", Content = "Message 1", TenantId = 1 }, 1, TestContext.Current.CancellationToken);
 
-        result += await Sub.PublishSingle(
+        result += await Sub.PublishAsync(
             new TestMessage { PayloadId = "2", Content = "Message 3", TenantId = 2 }, 2, TestContext.Current.CancellationToken);
 
         // Assert

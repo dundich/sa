@@ -5,16 +5,11 @@ internal sealed class MetadataConfiguration : IOutboxMessageMetadataBuilder, IOu
     private readonly Dictionary<Type, OutboxMessageMetadata> _metadata = [];
 
 
-    public IOutboxMessageMetadataBuilder AddMetadata<T>(string partName, Func<T, string>? getPayloadId = null)
-        => Register(partName, getPayloadId, getTraceId: null);
-
-
-    public IOutboxMessageMetadataBuilder AddMetadataWithTraceId<T>(
+    public IOutboxMessageMetadataBuilder AddMetadata<T>(
         string partName,
         Func<T, string>? getPayloadId = null,
         Func<T, Guid>? getTraceId = null)
         => Register(partName, getPayloadId, getTraceId);
-
 
     private MetadataConfiguration Register<T>(
         string partName,

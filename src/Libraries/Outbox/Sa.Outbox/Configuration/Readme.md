@@ -11,7 +11,7 @@ Consumer registration, consumption and publication settings, serialization, mult
 - [Consumption Settings](#consumption-settings)
 - [Empty-Queue Wait Policy](#empty-queue-wait-policy)
 - [Global DI Overrides](#global-di-overrides)
-- [Publish Settings](#publish-settings)
+- [PublishBatchAsync Settings](#publish-settings)
 - [Serialization](#serialization)
 - [Multi-Tenancy](#multi-tenancy)
 - [Message Metadata](#message-metadata)
@@ -171,7 +171,7 @@ Both are optional: `IDeliveryBatcher` defaults to `DeliveryBatcher` (passthrough
 
 ---
 
-## Publish Settings
+## PublishBatchAsync Settings
 
 `WithPublishSettings` customizes `OutboxPublishSettings` (currently `MaxBatchSize`, default 256) for one outbox
 scope:
@@ -198,7 +198,7 @@ A storage failure surfaces as `Sa.Outbox.Exceptions.OutboxPublishException`. It 
 many messages were **accepted** before the failing chunk) and `Items` (the payload id and trace id of
 each message in that chunk). A retry keeps the same trace id only when the caller supplied it; an id
 the outbox generated is reported for correlation and idempotency but cannot be fed back through
-`Publish`. `Sent` and `Items` are best effort, not an exact ledger: chunks before the failing one stay
+`PublishBatchAsync`. `Sent` and `Items` are best effort, not an exact ledger: chunks before the failing one stay
 accepted, and a provider that writes before its own bookkeeping — Redis appends the stream entries
 before updating the tenant set — may already have stored part of the reported chunk. Retrying is
 therefore at-least-once and must be idempotent on the payload id. Publishing inside a caller-supplied
@@ -206,7 +206,7 @@ transaction changes what `Sent` means: nothing is committed until that transacti
 earlier chunks roll back with it. Cancellation, argument errors and an unsupported publish context are
 not wrapped and reach the caller unchanged; every other exception, including an unexpected provider
 failure, is treated as a storage failure so the failing chunk is never lost. The tenant-grouping
-overloads (`Publish(messages, getTenantId)` and the `IOutboxPublishable` one) publish one tenant at a
+overloads (`PublishBatchAsync(messages, getTenantId)` and the `IOutboxPublishable` one) publish one tenant at a
 time, but a failure in a later group still reports everything the earlier groups accepted in `Sent`.
 
 ---
@@ -292,7 +292,7 @@ options.AddMetadata<MyMessage>(partName: "orders", getPayloadId: m => m.Id);
 options.AddMetadata<MyMessage>();
 
 // Option 3: also supply a per-message trace id
-options.AddMetadataWithTraceId<MyMessage>(
+options.AddMetadata<MyMessage>(
     partName: "orders",
     getPayloadId: m => m.Id,
     getTraceId: m => m.TraceId);
@@ -303,24 +303,20 @@ from `getTraceId`, then from `IOutboxPublishable.GetTraceId()`, then from the tr
 activity (see *OpenTelemetry* below); a message that supplies none of them gets a v7 `Guid` generated
 at publish time. Messages published together inside one ambient activity therefore share that
 activity's trace id, and `GetByTraceIdAsync` returns all of them; supply an id per message if you need
-a value unique to a single message. A caller that needs the id later must supply its own — `Publish`
+a value unique to a single message. A caller that needs the id later must supply its own — `PublishBatchAsync`
 returns the message count, not the generated ids. The id is persisted with the message, exposed as
 `IOutboxContext.TraceId` during delivery, and can be looked up with
 `IPgOutboxMessageTracker.GetByTraceIdAsync` in the PostgreSQL provider.
 
-A single message can also be tagged explicitly on the call, without registering its metadata. The
-capability lives on `IOutboxMessagePublisherWithTrace` (the built-in publisher implements it), so a
-publisher that cannot store the id is still a valid `IOutboxMessagePublisher`:
+One publisher supports explicit trace ids for single messages and batches.
 
 ```csharp
-IOutboxMessagePublisherWithTrace publisher =
-    provider.GetRequiredService<IOutboxMessagePublisherWithTrace>();
-await publisher.PublishSingleWithTrace(order, tenantId: 1, traceId: myTrace, cancellationToken: ct);
+IOutboxMessagePublisher publisher = provider.GetRequiredService<IOutboxMessagePublisher>();
+await publisher.PublishAsync(order, tenantId: 1,
+    options: new(TraceId: myTrace), cancellationToken: ct);
 ```
 
-A non-empty `traceId` wins over `getTraceId` and `IOutboxPublishable.GetTraceId`; `Guid.Empty` means
-"not supplied" and falls back to them. The method has no publish context, so inside a transaction
-use the metadata/interface route instead.
+Options also accept a transaction `Context`. An explicit trace id applies to every message in the call.
 
 ## OpenTelemetry
 
@@ -396,8 +392,8 @@ foreach (IOutboxContextOperations<Order> ctx in messages.Span)
 
 The trace id of a message is resolved in this order:
 
-1. an explicit `traceId` from `PublishSingleWithTrace`;
-2. `AddMetadataWithTraceId`;
+1. an explicit `traceId` from `PublishAsync`;
+2. `AddMetadata`;
 3. `IOutboxPublishable.GetTraceId()`;
 4. the W3C trace id of the publish span — or of `Activity.Current` when no outbox span was sampled;
 5. a generated v7 `Guid`.

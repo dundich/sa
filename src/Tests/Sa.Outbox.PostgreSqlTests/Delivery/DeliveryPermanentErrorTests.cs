@@ -69,7 +69,7 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
             Services
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, sp) => sp.WithTenantIds(1, 2))
-                    .WithMetadata((_, b) => b.AddMetadataWithTraceId<TestMessage>(
+                    .WithMetadata((_, b) => b.AddMetadata<TestMessage>(
                         "permanent",
                         m => m.PayloadId,
                         m => m.TraceId))
@@ -111,7 +111,7 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
             new TestMessage { PayloadId = "12", Content = "Message 2", TenantId = 2, TraceId = trace12 }
         ];
 
-        var cnt = await fixture.Publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        var cnt = await fixture.Publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
         Assert.True(cnt > 0);
 
         var result = await Sub.ProcessMessages<TestMessage>(fixture.OutboxSettings, CancellationToken.None);
@@ -168,7 +168,7 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
                 new TestMessage { PayloadId = "21", Content = "handled", TenantId = 1 }
             ];
 
-            Assert.True(await fixture.Publisher.Publish(messages, m => m.TenantId, ct) > 0);
+            Assert.True(await fixture.Publisher.PublishBatchAsync(messages, m => m.TenantId, ct) > 0);
             Assert.Equal(1, await Sub.ProcessMessages<TestMessage>(fixture.OutboxSettings, ct));
 
             PgOutboxPoisonMessage message = Assert.Single(fixture.Handler.Messages);

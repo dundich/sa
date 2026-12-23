@@ -27,10 +27,10 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
 
-        ulong sent = await publisher.Publish(
+        ulong sent = await publisher.PublishBatchAsync(
             new LyingCollection(["a"]),
             tenantId: 7,
-            context: null,
+            options: default,
             TestToken);
 
         Assert.Equal(1UL, sent);
@@ -50,7 +50,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 2 },
             new MetadataConfiguration());
 
-        ulong sent = await publisher.Publish(["a", "b", "c"], tenantId: 1, context: null, TestToken);
+        ulong sent = await publisher.PublishBatchAsync(["a", "b", "c"], tenantId: 1, options: default, TestToken);
 
         Assert.Equal(3UL, sent);
         Assert.Equal(["a", "b", "c"], writer.Seen.Select(m => m.Payload));
@@ -67,7 +67,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
 
-        ulong sent = await publisher.Publish(["a", "b"], tenantId: 5, context: null, TestToken);
+        ulong sent = await publisher.PublishBatchAsync(["a", "b"], tenantId: 5, options: default, TestToken);
 
         Assert.Equal(2UL, sent);
         Assert.Equal(2, writer.Count);
@@ -86,7 +86,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
 
-        await publisher.Publish(["a", "b"], tenantId: 1, context: null, TestToken);
+        await publisher.PublishBatchAsync(["a", "b"], tenantId: 1, options: default, TestToken);
 
         Assert.Equal(2, writer.Parts.Count);
         Assert.Equal(writer.Parts[0], writer.Parts[1]);
@@ -105,7 +105,7 @@ public class OutboxMessagePublisherTests
 
         // The 3-argument overload is a default interface method; it must delegate to the
         // 4-argument one so the publisher's single-message implementation is used.
-        ulong sent = await publisher.PublishSingle("a", tenantId: 3, TestToken);
+        ulong sent = await publisher.PublishAsync("a", tenantId: 3, TestToken);
 
         Assert.Equal(1UL, sent);
         var only = Assert.Single(writer.Seen);
@@ -120,7 +120,7 @@ public class OutboxMessagePublisherTests
         Guid explicitId = Guid.CreateVersion7();
 
         var metadata = new MetadataConfiguration();
-        metadata.AddMetadataWithTraceId<string>("part", m => m, _ => metadataId);
+        metadata.AddMetadata<string>("part", m => m, _ => metadataId);
 
         var writer = new CapturingBulkWriter();
         var publisher = new OutboxMessagePublisher(
@@ -130,7 +130,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             metadata);
 
-        ulong sent = await publisher.PublishSingleWithTrace("a", tenantId: 1, explicitId, TestToken);
+        ulong sent = await publisher.PublishAsync("a", tenantId: 1, new(TraceId: explicitId), TestToken);
 
         Assert.Equal(1UL, sent);
         Assert.Equal(explicitId, Assert.Single(writer.Seen).TraceId);
@@ -149,8 +149,8 @@ public class OutboxMessagePublisherTests
             new MetadataConfiguration());
 
         // Guid.Empty is documented as "not supplied": the message's own id must win.
-        await publisher.PublishSingleWithTrace(
-            new TraceableMessage(supplied), tenantId: 1, Guid.Empty, TestToken);
+        await publisher.PublishAsync(
+            new TraceableMessage(supplied), tenantId: 1, default(OutboxPublishOptions), TestToken);
 
         Assert.Equal(supplied, Assert.Single(writer.Seen).TraceId);
     }
@@ -169,7 +169,7 @@ public class OutboxMessagePublisherTests
                 ProviderRegistry: new FakeRegistry("Redis", OutboxProviderCapabilities.TenantDetection)));
 
         await Assert.ThrowsAsync<NotSupportedException>(async () =>
-            await publisher.Publish(["a"], tenantId: 1, context: new object(), TestToken));
+            await publisher.PublishBatchAsync(["a"], tenantId: 1, options: new(Context: new object()), TestToken));
 
         // The writer was never called: the check runs before any storage work.
         Assert.Empty(writer.Seen);
@@ -188,7 +188,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublisherEnvironment(
                 ProviderRegistry: new FakeRegistry("PostgreSql", OutboxProviderCapabilities.PublishContext)));
 
-        ulong sent = await publisher.Publish(["a"], tenantId: 1, context: new object(), TestToken);
+        ulong sent = await publisher.PublishBatchAsync(["a"], tenantId: 1, options: new(Context: new object()), TestToken);
 
         Assert.Equal(1UL, sent);
         Assert.Single(writer.Seen);
@@ -207,7 +207,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublisherEnvironment(
                 ProviderRegistry: new FakeRegistry("Redis", OutboxProviderCapabilities.None)));
 
-        Assert.Equal(1UL, await publisher.Publish(["a"], tenantId: 1, context: null, TestToken));
+        Assert.Equal(1UL, await publisher.PublishBatchAsync(["a"], tenantId: 1, options: default, TestToken));
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
 
-        await publisher.Publish(["a", "b", "c"], tenantId: 1, context: null, TestToken);
+        await publisher.PublishBatchAsync(["a", "b", "c"], tenantId: 1, options: default, TestToken);
 
         Guid[] traceIds = [.. writer.Seen.Select(m => m.TraceId)];
 
@@ -234,7 +234,7 @@ public class OutboxMessagePublisherTests
     {
         Guid supplied = Guid.CreateVersion7();
         var metadata = new MetadataConfiguration();
-        metadata.AddMetadataWithTraceId<int>("part", m => m.ToString(), _ => supplied);
+        metadata.AddMetadata<int>("part", m => m.ToString(), _ => supplied);
 
         var writer = new CapturingBulkWriter();
         var publisher = new OutboxMessagePublisher(
@@ -244,7 +244,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             metadata);
 
-        await publisher.Publish([1, 2], tenantId: 1, context: null, TestToken);
+        await publisher.PublishBatchAsync([1, 2], tenantId: 1, options: default, TestToken);
 
         Assert.All(writer.Seen, m => Assert.Equal(supplied, m.TraceId));
     }
@@ -261,10 +261,10 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new MetadataConfiguration());
 
-        await publisher.Publish(
+        await publisher.PublishBatchAsync(
             [new TraceableMessage(supplied)],
             tenantId: 1,
-            context: null,
+            options: default,
             TestToken);
 
         Assert.Equal(supplied, Assert.Single(writer.Seen).TraceId);
@@ -285,10 +285,10 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             new UntypedMetadataProvider());
 
-        await publisher.Publish(
+        await publisher.PublishBatchAsync(
             [new TraceableMessage(supplied)],
             tenantId: 1,
-            context: null,
+            options: default,
             TestToken);
 
         Assert.Equal(supplied, Assert.Single(writer.Seen).TraceId);
@@ -309,7 +309,7 @@ public class OutboxMessagePublisherTests
             metadata);
 
         var ex = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
-            await publisher.Publish(["a", "b", "c"], tenantId: 1, context: null, TestToken));
+            await publisher.PublishBatchAsync(["a", "b", "c"], tenantId: 1, options: default, TestToken));
 
         Assert.Equal(0UL, ex.Sent);
         Assert.Equal(["a", "b"], ex.Items.Select(i => i.PayloadId));
@@ -332,7 +332,7 @@ public class OutboxMessagePublisherTests
             metadata);
 
         var ex = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
-            await publisher.Publish(["a", "b", "c", "d"], tenantId: 1, context: null, TestToken));
+            await publisher.PublishBatchAsync(["a", "b", "c", "d"], tenantId: 1, options: default, TestToken));
 
         // The first chunk committed; only the second is reported.
         Assert.Equal(2UL, ex.Sent);
@@ -359,7 +359,7 @@ public class OutboxMessagePublisherTests
             _ => input
         };
         var calls = new List<string>();
-        var sent = await publisher.Publish(messages, message =>
+        var sent = await publisher.PublishBatchAsync(messages, message =>
         {
             calls.Add(message);
             return message is "c" or "e" ? 1 : 2;
@@ -390,7 +390,7 @@ public class OutboxMessagePublisherTests
         string[] messages = ["a", "b", "c"];
 
         var ex = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
-            await publisher.Publish(messages, m => m == "c" ? 2 : 1, TestToken));
+            await publisher.PublishBatchAsync(messages, m => m == "c" ? 2 : 1, TestToken));
 
         // "a" and "b" belong to tenant 1 and were accepted; "c" is the failing group's chunk.
         Assert.Equal(2UL, ex.Sent);
@@ -415,7 +415,7 @@ public class OutboxMessagePublisherTests
         string[] messages = ["a", "b"];
 
         var ex = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
-            await publisher.Publish(messages, m => m == "a" ? 1 : 2, TestToken));
+            await publisher.PublishBatchAsync(messages, m => m == "a" ? 1 : 2, TestToken));
 
         Assert.Equal(0UL, ex.Sent);
         Assert.Equal(["a"], ex.Items.Select(i => i.PayloadId));
@@ -437,7 +437,7 @@ public class OutboxMessagePublisherTests
             new OutboxPublishSettings { MaxBatchSize = 16 },
             metadata);
 
-        await publisher.Publish(["a"], tenantId: 1, context: null, TestToken);
+        await publisher.PublishBatchAsync(["a"], tenantId: 1, options: default, TestToken);
 
         Assert.Equal(string.Empty, Assert.Single(writer.PayloadIds));
     }
@@ -455,18 +455,7 @@ public class OutboxMessagePublisherTests
             new MetadataConfiguration());
 
         await Assert.ThrowsAsync<ArgumentException>(async () =>
-            await publisher.Publish(["a"], tenantId: 1, context: new object(), TestToken));
-    }
-
-    [Fact]
-    public void AddMetadataWithTraceId_UnimplementedByTheBuilder_ThrowsAtRegistration()
-    {
-        IOutboxMessageMetadataBuilder builder = new PayloadOnlyMetadataBuilder();
-
-        // Ignoring the resolver would silently drop the caller's trace id and make a later
-        // GetByTraceIdAsync miss the message; the default must fail loudly.
-        Assert.Throws<NotSupportedException>(() =>
-            builder.AddMetadataWithTraceId<string>("part", m => m, _ => Guid.CreateVersion7()));
+            await publisher.PublishBatchAsync(["a"], tenantId: 1, options: new(Context: new object()), TestToken));
     }
 
     private sealed class TraceableMessage(Guid traceId) : IOutboxPublishable
@@ -584,15 +573,6 @@ public class OutboxMessagePublisherTests
             object? context,
             CancellationToken cancellationToken = default)
             => throw new ArgumentException("Unsupported publish context.", nameof(context));
-    }
-
-    /// <summary>A builder written before the trace resolver existed: only the payload overload.</summary>
-    private sealed class PayloadOnlyMetadataBuilder : IOutboxMessageMetadataBuilder
-    {
-        public IOutboxMessageMetadataBuilder AddMetadata<TMessage>(
-            string partName,
-            Func<TMessage, string>? getPayloadId = null)
-            => this;
     }
 
     /// <summary>A provider written before typed metadata existed: only the untyped lookup.</summary>

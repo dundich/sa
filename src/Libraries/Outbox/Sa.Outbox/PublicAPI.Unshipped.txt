@@ -5,8 +5,21 @@
 *REMOVED*Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithRetryCountOnError(int retryCountOnError) -> Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!
 *REMOVED*Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithNoRetries() -> Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!
 *REMOVED*Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder.WithInfiniteRetries() -> Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!
-Sa.Outbox.Publication.IOutboxMessagePublisherWithTrace
-Sa.Outbox.Publication.IOutboxMessagePublisherWithTrace.PublishSingleWithTrace<TMessage>(TMessage message, int tenantId, System.Guid traceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+override Sa.Outbox.Publication.OutboxPublishOptions.GetHashCode() -> int
+Sa.Outbox.IOutboxBuilder.AddMetadata<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null, System.Func<TMessage, System.Guid>? getTraceId = null) -> Sa.Outbox.IOutboxBuilder!
+Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadata<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null, System.Func<TMessage, System.Guid>? getTraceId = null) -> Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder!
+Sa.Outbox.Publication.IOutboxMessagePublisher.PublishAsync<TMessage>(TMessage message, int tenantId, Sa.Outbox.Publication.OutboxPublishOptions options = default(Sa.Outbox.Publication.OutboxPublishOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+Sa.Outbox.Publication.IOutboxMessagePublisher.PublishBatchAsync<TMessage>(System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, int tenantId, Sa.Outbox.Publication.OutboxPublishOptions options = default(Sa.Outbox.Publication.OutboxPublishOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+Sa.Outbox.Publication.OutboxPublisherExtensions
+Sa.Outbox.Publication.OutboxPublishOptions
+Sa.Outbox.Publication.OutboxPublishOptions.Context.get -> object?
+Sa.Outbox.Publication.OutboxPublishOptions.Context.init -> void
+Sa.Outbox.Publication.OutboxPublishOptions.Deconstruct(out System.Guid TraceId, out object? Context) -> void
+Sa.Outbox.Publication.OutboxPublishOptions.Equals(Sa.Outbox.Publication.OutboxPublishOptions other) -> bool
+Sa.Outbox.Publication.OutboxPublishOptions.OutboxPublishOptions() -> void
+Sa.Outbox.Publication.OutboxPublishOptions.OutboxPublishOptions(System.Guid TraceId = default(System.Guid), object? Context = null) -> void
+Sa.Outbox.Publication.OutboxPublishOptions.TraceId.get -> System.Guid
+Sa.Outbox.Publication.OutboxPublishOptions.TraceId.init -> void
 Sa.Outbox.Telemetry.OutboxTelemetry
 Sa.Outbox.Telemetry.OutboxTelemetry.Dispose() -> void
 Sa.Outbox.Telemetry.OutboxTelemetry.Names.get -> Sa.Outbox.Telemetry.OutboxTelemetryNames!
@@ -20,6 +33,16 @@ Sa.Outbox.Telemetry.OutboxTelemetryNames.MessageSpanName.get -> string!
 Sa.Outbox.Telemetry.OutboxTelemetryNames.PublishSpanName.get -> string!
 Sa.Outbox.Telemetry.OutboxTelemetryNames.SourceName.get -> string!
 Sa.Outbox.Telemetry.OutboxTelemetryNames.StoreSpanName.get -> string!
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, TMessage message, int tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, TMessage message, Sa.Outbox.Publication.OutboxPublishOptions options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, TMessage message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, int tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, Sa.Outbox.Publication.OutboxPublishOptions options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Func<TMessage, int>! getTenantId, Sa.Outbox.Publication.OutboxPublishOptions options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Func<TMessage, int>! getTenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+static Sa.Outbox.Publication.OutboxPublishOptions.operator !=(Sa.Outbox.Publication.OutboxPublishOptions left, Sa.Outbox.Publication.OutboxPublishOptions right) -> bool
+static Sa.Outbox.Publication.OutboxPublishOptions.operator ==(Sa.Outbox.Publication.OutboxPublishOptions left, Sa.Outbox.Publication.OutboxPublishOptions right) -> bool
 static Sa.Outbox.Telemetry.OutboxTelemetryNames.Resolve(Sa.Outbox.Telemetry.OutboxTelemetryOptions? options = null, string? applicationName = null) -> Sa.Outbox.Telemetry.OutboxTelemetryNames!
 Sa.Outbox.Telemetry.OutboxTelemetryOptions
 Sa.Outbox.Telemetry.OutboxTelemetryOptions.ApplicationName.get -> string?
@@ -83,3 +106,19 @@ override Sa.Outbox.PlugServices.OutboxBacklogTarget.GetHashCode() -> int
 override Sa.Outbox.PlugServices.OutboxBacklogTarget.ToString() -> string!
 Sa.Outbox.PlugServices.OutboxBacklogEntry.<Clone>$() -> Sa.Outbox.PlugServices.OutboxBacklogEntry!
 Sa.Outbox.PlugServices.OutboxBacklogTarget.<Clone>$() -> Sa.Outbox.PlugServices.OutboxBacklogTarget!
+~override Sa.Outbox.Publication.OutboxPublishOptions.Equals(object obj) -> bool
+~override Sa.Outbox.Publication.OutboxPublishOptions.ToString() -> string
+*REMOVED*Sa.Outbox.IOutboxBuilder.AddMetadata<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null) -> Sa.Outbox.IOutboxBuilder!
+*REMOVED*Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadata<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null) -> Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder!
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.Publish<TMessage>(System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, int tenantId, object? context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.Publish<TMessage>(System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, int tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.Publish<TMessage>(System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Func<TMessage, int>! getTenantId, object? context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.Publish<TMessage>(System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Func<TMessage, int>! getTenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.Publish<TMessage>(System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, object? context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.Publish<TMessage>(System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle<TMessage>(TMessage message, int tenantId, object? context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle<TMessage>(TMessage message, int tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle<TMessage>(TMessage message, object? context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.Publication.IOutboxMessagePublisher.PublishSingle<TMessage>(TMessage message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<ulong>
+*REMOVED*Sa.Outbox.IOutboxBuilder.AddMetadataWithTraceId<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null, System.Func<TMessage, System.Guid>? getTraceId = null) -> Sa.Outbox.IOutboxBuilder!
+*REMOVED*Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadataWithTraceId<TMessage>(string! partName, System.Func<TMessage, string!>? getPayloadId = null, System.Func<TMessage, System.Guid>? getTraceId = null) -> Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder!

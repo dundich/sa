@@ -1,5 +1,29 @@
 # Sa.Outbox.PostgreSql
 
+## Миграция на 0.23
+
+Публикация использует `IOutboxMessagePublisher.PublishAsync` для одного сообщения и
+`PublishBatchAsync` для коллекции. Оба метода принимают `OutboxPublishOptions` и возвращают
+`ValueTask<ulong>` с количеством принятых сообщений. Во внешней транзакции это количество
+ещё не подтверждает commit. Группировка по tenant доступна через extensions.
+
+```csharp
+await publisher.PublishAsync(message, tenantId: 1, cancellationToken: ct);
+await publisher.PublishBatchAsync(messages, tenantId: 1,
+    options: new(TraceId: traceId), cancellationToken: ct);
+```
+
+`PublishSingle`, `Publish`, `PublishSingleWithTrace` и `IOutboxMessagePublisherWithTrace`
+удалены. `AddMetadataWithTraceId` заменён на `AddMetadata` с необязательным `getTraceId`.
+В PostgreSQL транзакция передаётся через `PgOutboxPublishOptions.InTransaction(tx, traceId)`.
+Redis отклоняет ненулевой `Context` до записи.
+
+Приоритет TraceId — параметры вызова, metadata, активная W3C Activity, UUID v7.
+`Guid.Empty` означает отсутствие переопределения. ASP.NET Core Activity наследуется автоматически,
+в том числе при отключённой телеметрии Outbox. TraceId может объединять несколько сообщений.
+Явный TraceId задаёт корреляцию сообщения и не меняет Activity HTTP-запроса.
+
+
 **Русский** | [English](Readme.md)
 
 AOT-библиотека для реализации паттерна **Transactional Outbox** с использованием PostgreSQL в .NET приложениях.
@@ -110,7 +134,7 @@ IHost host = Host.CreateDefaultBuilder()
 
 // Публикация сообщения
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
-await publisher.Publish([
+await publisher.PublishBatchAsync([
     new OrderCreated("order-42", "Премиум виджет"),
     new OrderCreated("order-43", "Стандартный гаджет")
 ], tenantId: 1);
@@ -154,7 +178,7 @@ public sealed class OrderConsumer : IConsumer<OrderCreated>
 
 ## Публикация внутри транзакции вызывающего кода
 
-Обычно каждый `Publish(...)` пишет на собственном подключении и сразу коммитится (auto-commit).
+Обычно каждый `PublishBatchAsync(...)` пишет на собственном подключении и сразу коммитится (auto-commit).
 Когда запись в outbox должна закоммититься **атомарно** с вашими собственными изменениями в БД
 (классическая транзакционность outbox), публикуйте внутри `NpgsqlTransaction`, которым управляете вы:
 
@@ -168,7 +192,8 @@ IPgDataSource dataSource = services.GetRequiredService<IPgDataSource>();
 await using PgTransaction sqlTx = await dataSource.BeginTransactionAsync(ct);
 
 // Строки outbox уходят в транзакцию вызывающего кода:
-await publisher.PublishInTransaction(events, tenantId: 1, sqlTx.Transaction, ct);
+await publisher.PublishBatchAsync(events, tenantId: 1,
+    options: PgOutboxPublishOptions.InTransaction(sqlTx.Transaction), cancellationToken: ct);
 
 // ... ваши собственные INSERT на sqlTx.Connection / sqlTx.Transaction ...
 
@@ -176,13 +201,7 @@ await sqlTx.CommitAsync(ct);     // строки outbox становятся в�
 // -- dispose без commit (или RollbackAsync) откатывает всё, включая строки outbox
 ```
 
-`PgOutboxPublisherExtensions` добавляет типизированные `PublishInTransaction(...)` /
-`PublishSingleInTransaction(...)`, принимающие `NpgsqlTransaction` (у `PgTransaction` это
-`sqlTx.Transaction`; отдельной перегрузки для обёртки нет — она дублировала бы весь набор методов).
-Имя отличается от `Publish`, потому что одноимённый метод экземпляра всегда перекрывает extension-метод —
-типизированный вызов должен быть явно виден в коде. Тогда binary COPY выполняется на подключении этой транзакции, внутри неё,
-и **обходит слой автоматических повторов** — повторять поверх чужой или прерванной транзакции
-недопустимо, поэтому ошибки пробрасываются вызывающему коду.
+`PgOutboxPublishOptions.InTransaction(transaction, traceId)` создаёт параметры для обоих методов публикации. Binary COPY использует подключение переданной транзакции. Commit, rollback и dispose выполняет вызывающий код. Автоматический retry внутри внешней транзакции отключён.
 
 Если контекст не передан — работает обычный auto-commit. Специально **нет никакого ambient/implicit
 scope** — транзакция всегда передаётся явным аргументом.
@@ -212,7 +231,7 @@ scope** — транзакция всегда передаётся явным а
 
 ## Жизненный цикл сообщения
 
-Путь сообщения от `Publish(...)` до `Ok()` — материализация, аренда, статусы и группы
+Путь сообщения от `PublishBatchAsync(...)` до `Ok()` — материализация, аренда, статусы и группы
 потребителей — в отдельном документе: [Lifecycle/Readme-ru.md](Lifecycle/Readme-ru.md).
 
 ## Статусы результата
@@ -270,7 +289,7 @@ foreach (PgOutboxMessageTrace trace in traces)
 IReadOnlyList<PgOutboxDeliveryAttempt> history = await tracker.GetHistoryAsync(
     payloadId: orderId, tenantId: 1, consumerGroup: "orders_group");
 
-// Сообщение, опубликованное с переданным trace id (см. AddMetadataWithTraceId):
+// Сообщение, опубликованное с переданным trace id (см. AddMetadata):
 IReadOnlyList<PgOutboxMessageTrace> traced = await tracker.GetByTraceIdAsync(
     traceId: orderTraceId, tenantId: 1, cancellationToken: ct);
 ```
@@ -551,10 +570,10 @@ job доставки тоже падают с «column does not exist».
 | Повторный вызов регистрации с тем же ключом | Второй активный провайдер вызывает `InvalidOperationException`. Для дополнительных настроек используйте `ConfigureSaOutboxPostgreSql`. |
 | `Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer` | Используйте `Sa.Outbox.Serialization.IOutboxMessageSerializer`. Для общего сериализатора вызовите `AddSaOutbox(b => b.WithMessageSerializer<MySerializer>())`. |
 | Получение сериализатора PostgreSQL без ключа | Вызовите `sp.GetRequiredKeyedService<IOutboxMessageSerializer>(OutboxScope.DefaultKey)` или передайте ключ провайдера. Проверьте формат уже сохранённых сообщений для остальных провайдеров. |
-| `PgOutboxPublishExtensions.Publish` и `PublishSingle` | Импортируйте `Sa.Outbox.PostgreSql.Publication` и вызывайте `PublishInTransaction` или `PublishSingleInTransaction` для `NpgsqlTransaction`. |
+| Прежние transaction extensions | Передайте `PgOutboxPublishOptions.InTransaction(tx, traceId)` в параметр `options` метода `PublishAsync` или `PublishBatchAsync`. |
 | `Commands.ErrorInfo`, `Services.LoadGroupResult`, `SqlBuilder.Setup` | Внутренние типы. Для чтения статусов используйте `IPgOutboxMessageTracker`. |
 | `Sa.Outbox.PostgreSql.IdGen.IOutboxIdGenerator` | перенесён в `Sa.Outbox.IdGen.IOutboxIdGenerator`; обновите `using` и DI-регистрацию (сигнатура интерфейса не изменилась) |
-| ошибка провайдера из `Publish` приходила своим исключением (`PostgresException`, `InvalidOperationException` guard-а БД) | оборачивается в `Sa.Outbox.Exceptions.OutboxPublishException`; исходная — `InnerException`, а `Sent`/`Items` описывают упавший чанк |
+| ошибка провайдера из `PublishBatchAsync` приходила своим исключением (`PostgresException`, `InvalidOperationException` guard-а БД) | оборачивается в `Sa.Outbox.Exceptions.OutboxPublishException`; исходная — `InnerException`, а `Sent`/`Items` описывают упавший чанк |
 
 - **Свой генератор id**: реализуйте `Sa.Outbox.IdGen.IOutboxIdGenerator` и зарегистрируйте его в
   любом месте контейнера. Ядро добавляет дефолтный только если регистрации нет; регистрация после

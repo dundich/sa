@@ -155,7 +155,7 @@ public class OutboxTenantParallelismTests(OutboxTenantParallelismTests.Fixture f
         }
 
         // Act
-        ulong totalPublished = await publisher.Publish(
+        ulong totalPublished = await publisher.PublishBatchAsync(
             messages,
             m => m.TenantId,
             TestContext.Current.CancellationToken);

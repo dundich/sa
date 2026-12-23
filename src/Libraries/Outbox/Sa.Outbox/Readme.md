@@ -1,5 +1,32 @@
 # Sa.Outbox
 
+Native AOT applications must register a source-generated serializer through `WithMessageSerializer`.
+The reflection-based default is registered only when dynamic code is supported.
+
+## Migrating to 0.23
+
+Use `IOutboxMessagePublisher.PublishAsync` for one message and `PublishBatchAsync` for a collection.
+Both accept `OutboxPublishOptions` and return `ValueTask<ulong>` with the accepted count.
+Acceptance inside a caller-owned transaction still requires commit. Tenant grouping is available
+through extension methods.
+
+```csharp
+await publisher.PublishAsync(message, tenantId: 1, cancellationToken: ct);
+await publisher.PublishBatchAsync(messages, tenantId: 1,
+    options: new(TraceId: traceId), cancellationToken: ct);
+```
+
+`PublishSingle`, `Publish`, `PublishSingleWithTrace` and `IOutboxMessagePublisherWithTrace`
+have been removed. Replace `AddMetadataWithTraceId` with `AddMetadata` and its optional `getTraceId`.
+PostgreSQL transactions use `PgOutboxPublishOptions.InTransaction(tx, traceId)`.
+Redis rejects a non-null `Context` before writing.
+
+Trace resolution follows call options, metadata, the active W3C Activity, then a generated UUID v7.
+`Guid.Empty` means no override. ASP.NET Core activities flow automatically, including when Outbox
+telemetry is disabled. A trace id can correlate multiple messages. An explicit message trace id
+does not change the HTTP request Activity.
+
+
 **English** | [Русский](Readme-ru.md)
 
 Base infrastructure library for implementing the **Transactional Outbox** pattern in distributed .NET systems. Guarantees atomic message recording alongside business operations within a single database transaction, with reliable delivery, retries, locking, multi-threading, and multi-tenancy support.
@@ -23,7 +50,7 @@ Defines abstractions and core logic — concrete database work is implemented by
   - [Consumption Settings](Configuration/Readme.md#consumption-settings)
   - [Empty-Queue Wait Policy](Configuration/Readme.md#empty-queue-wait-policy)
   - [Global DI Overrides](Configuration/Readme.md#global-di-overrides)
-  - [Publish Settings](Configuration/Readme.md#publish-settings)
+  - [PublishBatchAsync Settings](Configuration/Readme.md#publish-settings)
   - [Serialization](Configuration/Readme.md#serialization)
   - [Multi-Tenancy](Configuration/Readme.md#multi-tenancy)
   - [Message Metadata](Configuration/Readme.md#message-metadata)
@@ -63,7 +90,7 @@ builder.Services
 ## Architecture
 
 ```
-┌──────────────┐     Publish      ┌─────────────┐
+┌──────────────┐     PublishBatchAsync      ┌─────────────┐
 │  Application │ ───────────────► │ outbox__msg$│
 │              │                  │   (source)   │
 │  IConsumer   │                  └──────┬──────┘
@@ -219,7 +246,7 @@ declarations work on top of either package. Only storage and delivery mechanics 
 | Status persistence | every status is written to the task queue (`outbox`) / `outbox__log$` | only `XACK` / leave pending / poison |
 | Poison policy | de-duplicated `__error$` + optional `IPgOutboxPoisonHandler` (`Default` keeps `__error$`, `Handled` skips it) | `IRedisOutboxPoisonHandler` (default drops with `XACK`); no DLQ |
 | Retention | partition-based cleanup and migration (`CleanupSettings`) | inline `XTRIM MINID` with a safe floor, off by default |
-| Publish transaction | can join the caller's `PgTransaction` | no publish context (`NotSupportedException`) |
+| PublishBatchAsync transaction | can join the caller's `PgTransaction` | no publish context (`NotSupportedException`) |
 | Schema/migration | migrations run as background jobs | none; keys appear on first publish |
 | Delivery log | `outbox__log$` | none; the stream entry remains until retention trims it |
 | Group start | `__offset$` per `(group, tenant)` | group cursor (`RedisOutboxConsumeSettings.StartFrom` only when created) |

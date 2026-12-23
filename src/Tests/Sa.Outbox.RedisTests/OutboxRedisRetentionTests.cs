@@ -106,7 +106,7 @@ public class OutboxRedisRetentionTests(OutboxRedisFixture fixture) : IClassFixtu
     }
 
     private Task PublishAsync(int tenant, CancellationToken ct, params string[] ids)
-        => Publisher.Publish(ids.Select(id => new TestMessage(id)).ToArray(), tenant, ct).AsTask();
+        => Publisher.PublishBatchAsync(ids.Select(id => new TestMessage(id)).ToArray(), tenant, ct).AsTask();
 
     private RedisKey StreamKey(int tenant)
         => Settings.KeySettings.StreamKey(tenant, OutboxRedisFixture.PartName, typeof(TestMessage).Name);

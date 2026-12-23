@@ -74,7 +74,7 @@ public class SqlSelectTenantPlanTests(SqlSelectTenantPlanTests.Fixture fixture)
             }
         }
 
-        var published = await fixture.Sub.Publish(messages, m => m.TenantId, ct);
+        var published = await fixture.Sub.PublishBatchAsync(messages, m => m.TenantId, ct);
         Assert.Equal((ulong)TotalMessages, published);
 
         // The message table is partitioned per tenant, and every message is still unprocessed,
@@ -154,7 +154,7 @@ public class SqlSelectTenantPlanTests(SqlSelectTenantPlanTests.Fixture fixture)
             messages.Add(new TestMessage { PayloadId = $"distinct-{tenant}-b", Content = "b", TenantId = tenant });
         }
 
-        var published = await fixture.Sub.Publish(messages, m => m.TenantId, ct);
+        var published = await fixture.Sub.PublishBatchAsync(messages, m => m.TenantId, ct);
         Assert.Equal((ulong)messages.Count, published);
 
         var field = TableSettings.Message.Fields.TenantId;

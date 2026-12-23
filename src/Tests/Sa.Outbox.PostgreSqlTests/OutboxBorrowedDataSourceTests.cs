@@ -96,7 +96,7 @@ public sealed class OutboxBorrowedDataSourceTests(OutboxBorrowedDataSourceTests.
         IOutboxMessagePublisher publisher =
             ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
 
-        ulong total = await publisher.Publish(
+        ulong total = await publisher.PublishBatchAsync(
         [
             new BorrowedMessage { TenantId = 1 },
             new BorrowedMessage { TenantId = 1 },

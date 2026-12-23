@@ -18,10 +18,9 @@ public interface IOutboxPublishable
     /// (for PostgreSQL, see <c>IPgOutboxMessageTracker.GetByTraceIdAsync</c>).
     /// </summary>
     /// <remarks>
-    /// Unlike <see cref="GetPayloadId"/> this value is a <see cref="Guid"/> and is expected to be unique
-    /// per message. Return <see cref="Guid.Empty"/> (the default) to let the outbox stamp one from the
-    /// message's publish timestamp; that generated id is not returned by <c>Publish</c>, so a caller
-    /// that needs to look the message up must supply its own id.
+    /// The correlation id can be shared by multiple messages in one operation. Empty uses
+    /// the ambient W3C activity, then a generated UUID v7. Generated ids are not returned by
+    /// publication. Supply an id when a caller needs to query messages by trace later.
     /// </remarks>
     Guid GetTraceId() => Guid.Empty;
 

@@ -13,7 +13,7 @@ namespace Sa.Outbox.Tests;
 /// inherits from the ambient activity, the runtime naming of the source and spans, and the
 /// conversion helpers that keep the outbox <see cref="Guid"/> equal to the W3C trace id.
 /// </summary>
-public class OutboxTelemetryTests
+public partial class OutboxTelemetryTests
 {
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
@@ -25,7 +25,7 @@ public class OutboxTelemetryTests
         var writer = new CapturingWriter();
         var publisher = CreatePublisher(writer, telemetry);
 
-        await publisher.Publish(["a", "b"], tenantId: 7, context: null, TestToken);
+        await publisher.PublishBatchAsync(["a", "b"], tenantId: 7, options: default, TestToken);
 
         Activity publish = collector.Single(telemetry.Names.PublishSpanName);
         Assert.Equal(ActivityKind.Producer, publish.Kind);
@@ -52,7 +52,7 @@ public class OutboxTelemetryTests
         var publisher = CreatePublisher(writer, telemetry);
 
         Guid explicitId = Guid.CreateVersion7();
-        await publisher.PublishSingleWithTrace("a", tenantId: 1, traceId: explicitId, TestToken);
+        await publisher.PublishAsync("a", tenantId: 1, options: new(TraceId: explicitId), TestToken);
 
         Assert.Equal(explicitId, Assert.Single(writer.Seen).TraceId);
         Assert.NotEqual(
@@ -71,7 +71,7 @@ public class OutboxTelemetryTests
         var writer = new CapturingWriter();
         var publisher = CreatePublisher(writer, telemetry: null);
 
-        await publisher.PublishSingle("a", tenantId: 1, context: null, cancellationToken: TestToken);
+        await publisher.PublishAsync("a", tenantId: 1, options: default, cancellationToken: TestToken);
 
         Assert.Equal(
             request.TraceId.ToHexString(),
@@ -87,7 +87,7 @@ public class OutboxTelemetryTests
         var writer = new CapturingWriter();
         var publisher = CreatePublisher(writer, telemetry: null);
 
-        await publisher.Publish(["a", "b"], tenantId: 1, context: null, TestToken);
+        await publisher.PublishBatchAsync(["a", "b"], tenantId: 1, options: default, TestToken);
 
         string traceHex = request.TraceId.ToHexString();
         Assert.Equal(2, writer.Seen.Count);
@@ -105,7 +105,7 @@ public class OutboxTelemetryTests
         var writer = new CapturingWriter();
         var publisher = CreatePublisher(writer, telemetry);
 
-        await publisher.Publish(["a"], tenantId: 1, context: null, TestToken);
+        await publisher.PublishBatchAsync(["a"], tenantId: 1, options: default, TestToken);
 
         Assert.Empty(collector.Started);
         Assert.Equal(
@@ -289,7 +289,7 @@ public class OutboxTelemetryTests
 
         services.AddSaOutbox();
 
-        using ServiceProvider provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         var telemetry = provider.GetRequiredService<OutboxTelemetry>();
 
         Assert.Equal("Billing.Api.Sa.Outbox", telemetry.Source.Name);
@@ -310,7 +310,7 @@ public class OutboxTelemetryTests
     }
 
     [Fact]
-    public void AddSaOutbox_ResolvesTheTraceCapabilityFromTheSamePublisher()
+    public void AddSaOutbox_DefaultAndKeyedResolveTheSamePublisher()
     {
         var services = new ServiceCollection();
         services.AddSingleton(TimeProvider.System);
@@ -318,41 +318,43 @@ public class OutboxTelemetryTests
 
         services.AddSaOutbox();
 
-        using ServiceProvider provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
         IOutboxMessagePublisher publisher = provider.GetRequiredService<IOutboxMessagePublisher>();
-        IOutboxMessagePublisherWithTrace traceable =
-            provider.GetRequiredService<IOutboxMessagePublisherWithTrace>();
+        IOutboxMessagePublisher traceable =
+            provider.GetRequiredKeyedService<IOutboxMessagePublisher>(OutboxScope.DefaultKey);
 
         Assert.Same(publisher, traceable);
     }
 
     [Fact]
-    public void AddSaOutbox_CustomPublisherWithoutTraceCapability_ResolvesNoTraceService()
+    public void AddSaOutbox_PreservesCustomPublisher()
     {
         var services = new ServiceCollection();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IOutboxBulkWriter>(new CapturingWriter());
         services.AddKeyedSingleton<IOutboxMessagePublisher>(
             OutboxScope.DefaultKey,
-            new LegacyPublisher());
+            new CustomPublisher());
 
         services.AddSaOutbox();
 
-        using ServiceProvider provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
-        Assert.Null(provider.GetService<IOutboxMessagePublisherWithTrace>());
-        Assert.Null(provider.GetKeyedService<IOutboxMessagePublisherWithTrace>(OutboxScope.DefaultKey));
-        Assert.IsType<LegacyPublisher>(provider.GetRequiredService<IOutboxMessagePublisher>());
+        Assert.IsType<CustomPublisher>(provider.GetRequiredService<IOutboxMessagePublisher>());
     }
 
-    /// <summary>A third-party publisher written before the trace capability existed.</summary>
-    private sealed class LegacyPublisher : IOutboxMessagePublisher
+    /// <summary>A third-party implementation of the unified publication contract.</summary>
+    private sealed class CustomPublisher : IOutboxMessagePublisher
     {
-        public ValueTask<ulong> Publish<TMessage>(
+        public ValueTask<ulong> PublishAsync<TMessage>(TMessage message, int tenantId,
+            OutboxPublishOptions options = default, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(0UL);
+
+        public ValueTask<ulong> PublishBatchAsync<TMessage>(
             IReadOnlyCollection<TMessage> messages,
             int tenantId,
-            object? context,
+            OutboxPublishOptions options = default,
             CancellationToken cancellationToken = default)
             => ValueTask.FromResult(0UL);
     }

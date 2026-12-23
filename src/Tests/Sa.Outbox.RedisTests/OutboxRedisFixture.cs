@@ -27,7 +27,7 @@ public class OutboxRedisFixture : SaFixture
                 cfg.WithConnectionString(_ => _container.GetConnectionString());
             })
             .AddSaOutbox(builder => builder
-                .WithMetadata((_, metadata) => metadata.AddMetadataWithTraceId<TestMessage>(
+                .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>(
                     PartName,
                     message => message.PayloadId,
                     message => message.TraceId)));

@@ -128,7 +128,7 @@ public sealed class PgLegacyCursorUpgradeTests(PgLegacyCursorUpgradeTests.Fixtur
     {
         fixture.IdGen.IdTime = idTime;
 
-        ulong sent = await Publisher.Publish(
+        ulong sent = await Publisher.PublishBatchAsync(
             [new TestMessage { PayloadId = payloadId, Content = payloadId, TenantId = tenantId }],
             tenantId,
             Token);

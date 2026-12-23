@@ -79,7 +79,7 @@ public sealed class DeliveryStolenBatchTests(DeliveryStolenBatchTests.Fixture fi
     {
         var ct = TestContext.Current.CancellationToken;
 
-        var published = await fixture.Publisher.Publish(
+        var published = await fixture.Publisher.PublishBatchAsync(
             [new TestMessage { PayloadId = "11", Content = "Stolen", TenantId = StolenTenantId }],
             m => m.TenantId,
             ct);
@@ -137,7 +137,7 @@ public sealed class DeliveryStolenBatchTests(DeliveryStolenBatchTests.Fixture fi
     {
         var ct = TestContext.Current.CancellationToken;
 
-        var published = await fixture.Publisher.Publish(
+        var published = await fixture.Publisher.PublishBatchAsync(
             [new TestMessage { PayloadId = "21", Content = "Intact", TenantId = IntactTenantId }],
             m => m.TenantId,
             ct);

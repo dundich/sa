@@ -1,5 +1,29 @@
 # Sa.Outbox.PostgreSql
 
+## Migrating to 0.23
+
+Use `IOutboxMessagePublisher.PublishAsync` for one message and `PublishBatchAsync` for a collection.
+Both accept `OutboxPublishOptions` and return `ValueTask<ulong>` with the accepted count.
+Acceptance inside a caller-owned transaction still requires commit. Tenant grouping is available
+through extension methods.
+
+```csharp
+await publisher.PublishAsync(message, tenantId: 1, cancellationToken: ct);
+await publisher.PublishBatchAsync(messages, tenantId: 1,
+    options: new(TraceId: traceId), cancellationToken: ct);
+```
+
+`PublishSingle`, `Publish`, `PublishSingleWithTrace` and `IOutboxMessagePublisherWithTrace`
+have been removed. Replace `AddMetadataWithTraceId` with `AddMetadata` and its optional `getTraceId`.
+PostgreSQL transactions use `PgOutboxPublishOptions.InTransaction(tx, traceId)`.
+Redis rejects a non-null `Context` before writing.
+
+Trace resolution follows call options, metadata, the active W3C Activity, then a generated UUID v7.
+`Guid.Empty` means no override. ASP.NET Core activities flow automatically, including when Outbox
+telemetry is disabled. A trace id can correlate multiple messages. An explicit message trace id
+does not change the HTTP request Activity.
+
+
 **English** | [Русский](Readme-ru.md)
 
 An AOT-compatible library for implementing the **Transactional Outbox** pattern using PostgreSQL in .NET applications. Provides guaranteed message delivery with support for multi-tenancy, concurrent processing, partitioning, and advanced consumer management.
@@ -107,9 +131,9 @@ IHost host = Host.CreateDefaultBuilder()
     )
 .Build();
 
-// Publish a message
+// PublishBatchAsync a message
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
-await publisher.Publish([
+await publisher.PublishBatchAsync([
     new OrderCreated("order-42", "Premium Widget"),
     new OrderCreated("order-43", "Standard Gadget")
 ], tenantId: 1);
@@ -153,7 +177,7 @@ That's it. The library handles:
 
 ## Publishing inside a Caller Transaction
 
-Normally every `Publish(...)` writes on its own connection and commits immediately (auto-commit). When the outbox write must commit **atomically** with your own database changes (the classic outbox transactionality), publish inside an `NpgsqlTransaction` you control:
+Normally every `PublishBatchAsync(...)` writes on its own connection and commits immediately (auto-commit). When the outbox write must commit **atomically** with your own database changes (the classic outbox transactionality), publish inside an `NpgsqlTransaction` you control:
 
 ```csharp
 using Sa.Outbox.PostgreSql.Publication;   // PgOutboxPublisherExtensions
@@ -165,7 +189,8 @@ IPgDataSource dataSource = services.GetRequiredService<IPgDataSource>();
 await using PgTransaction sqlTx = await dataSource.BeginTransactionAsync(ct);
 
 // Outbox rows go into the caller's transaction:
-await publisher.PublishInTransaction(events, tenantId: 1, sqlTx.Transaction, ct);
+await publisher.PublishBatchAsync(events, tenantId: 1,
+    options: PgOutboxPublishOptions.InTransaction(sqlTx.Transaction), cancellationToken: ct);
 
 // ... your own inserts on sqlTx.Connection / sqlTx.Transaction ...
 
@@ -173,7 +198,7 @@ await sqlTx.CommitAsync(ct);     // outbox rows become visible atomically with y
 // -- dispose without commit (or RollbackAsync) discards everything, outbox rows included
 ```
 
-`PgOutboxPublisherExtensions` adds typed `PublishInTransaction(...)` / `PublishSingleInTransaction(...)` helpers that accept an `NpgsqlTransaction` (for a `PgTransaction`, pass `sqlTx.Transaction`; a wrapper overload would duplicate the whole matrix). The name differs from `Publish` because an instance method always shadows a same-named extension — the typed call should be explicit in the code. The binary COPY then runs on that transaction's connection, inside that transaction, and **bypasses the automatic retry layer** — retrying over a foreign or aborted transaction is invalid, so failures bubble to the caller.
+`PgOutboxPublishOptions.InTransaction(transaction, traceId)` creates options for both publication methods. Binary COPY uses the supplied transaction connection. The caller owns commit, rollback and disposal. Automatic retries are disabled inside external transactions.
 
 Passing no context keeps the default auto-commit behavior. There is deliberately **no ambient/implicit scope** — the transaction is always an explicit argument.
 
@@ -195,7 +220,7 @@ table settings and manual job runs — in a separate document: [Setup/Readme.md]
 
 ## Message Lifecycle
 
-How a message travels from `Publish(...)` to `Ok()` — materialization, renting, statuses and
+How a message travels from `PublishBatchAsync(...)` to `Ok()` — materialization, renting, statuses and
 consumer groups — in a separate document: [Lifecycle/Readme.md](Lifecycle/Readme.md).
 
 ## Result Statuses
@@ -253,7 +278,7 @@ foreach (PgOutboxMessageTrace trace in traces)
 IReadOnlyList<PgOutboxDeliveryAttempt> history = await tracker.GetHistoryAsync(
     payloadId: orderId, tenantId: 1, consumerGroup: "orders_group");
 
-// A message published with a caller-supplied trace id (see AddMetadataWithTraceId):
+// A message published with a caller-supplied trace id (see AddMetadata):
 IReadOnlyList<PgOutboxMessageTrace> traced = await tracker.GetByTraceIdAsync(
     traceId: orderTraceId, tenantId: 1, cancellationToken: ct);
 ```
@@ -449,7 +474,7 @@ resolved, and a non-positive one fails startup validation.
 | **BINARY COPY** | Maximum throughput for bulk message insertion |
 | **SKIP LOCKED** | Multiple workers safely compete for tasks — and only for tasks. On the single cursor row "skip" would mean reporting an empty queue while a backlog exists |
 | **Advisory Locks** | Offset coordination per `(consumer group, tenant)` |
-| **Publish lock** | `pg_advisory_xact_lock` per `(tenant, part)` around the COPY — makes `msg_seq` order equal commit order, so the `max(msg_seq)` cursor cannot pass a row that is still committing |
+| **PublishBatchAsync lock** | `pg_advisory_xact_lock` per `(tenant, part)` around the COPY — makes `msg_seq` order equal commit order, so the `max(msg_seq)` cursor cannot pass a row that is still committing |
 | **Cursor index** | `(msg_seq)` on `__msg$` — turns the loader's cursor read into an index range scan instead of a Seq Scan of the whole lookback window (measured 56.8 ms → 0.166 ms on 7 × 40k rows) |
 | **Daily partitions** | Pruning keeps one poll on a few leaves, and retention is a `DROP PARTITION` (indexes leave with the leaf) instead of a `DELETE` |
 | **murmurHash3** | Compact type identification cached in `__type$` — see [`TypeResolve/Readme.md`](TypeResolve/Readme.md) |
@@ -532,10 +557,10 @@ Two operational notes:
 | Registering one key twice | A second enabled registration throws `InvalidOperationException`. Append settings with `ConfigureSaOutboxPostgreSql`. |
 | `Sa.Outbox.PostgreSql.Serialization.IOutboxMessageSerializer` | Implement `Sa.Outbox.Serialization.IOutboxMessageSerializer`. For a shared serializer use `AddSaOutbox(b => b.WithMessageSerializer<MySerializer>())`. |
 | Resolving a PostgreSQL serializer without a key | Use `sp.GetRequiredKeyedService<IOutboxMessageSerializer>(OutboxScope.DefaultKey)` or the named provider key. Check how other providers read existing payloads if they inherited the default provider's codec. |
-| `PgOutboxPublishExtensions.Publish` and `PublishSingle` | Import `Sa.Outbox.PostgreSql.Publication` and call `PublishInTransaction` or `PublishSingleInTransaction` with an `NpgsqlTransaction`. |
+| Previous transaction extensions | Pass `PgOutboxPublishOptions.InTransaction(tx, traceId)` as `options` to `PublishAsync` or `PublishBatchAsync`. |
 | `Commands.ErrorInfo`, `Services.LoadGroupResult`, `SqlBuilder.Setup` | These types are internal. Use `IPgOutboxMessageTracker` to read statuses. |
 | `Sa.Outbox.PostgreSql.IdGen.IOutboxIdGenerator` | moved to `Sa.Outbox.IdGen.IOutboxIdGenerator`; update the `using` and the DI registration (the interface signature is unchanged) |
-| a provider failure from `Publish` surfaced as its own exception (`PostgresException`, the database guard's `InvalidOperationException`) | wrapped in `Sa.Outbox.Exceptions.OutboxPublishException`; the original is `InnerException`, and `Sent`/`Items` describe the failing chunk |
+| a provider failure from `PublishBatchAsync` surfaced as its own exception (`PostgresException`, the database guard's `InvalidOperationException`) | wrapped in `Sa.Outbox.Exceptions.OutboxPublishException`; the original is `InnerException`, and `Sent`/`Items` describe the failing chunk |
 
 - **A custom id generator**: implement `Sa.Outbox.IdGen.IOutboxIdGenerator` and register it anywhere
   in the container. The core adds the default only when no registration exists; a registration made

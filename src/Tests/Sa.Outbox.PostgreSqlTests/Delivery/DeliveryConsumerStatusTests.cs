@@ -237,7 +237,7 @@ public class DeliveryConsumerStatusTests(DeliveryConsumerStatusTests.Fixture fix
             new TestMessage { PayloadId = payloadId, Content = payloadId, TenantId = 1 }
         ];
 
-        var published = await fixture.Publisher.Publish(messages, m => m.TenantId, Token);
+        var published = await fixture.Publisher.PublishBatchAsync(messages, m => m.TenantId, Token);
         Assert.True(published > 0);
     }
 

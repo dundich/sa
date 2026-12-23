@@ -19,7 +19,7 @@ Rules for high-volume publishing and what to measure in production: COPY batches
    group commit stops amortizing fsync: 8 producers into one part give 14.8k rows/s against 55.3k
    without the lock (−67 %). With one producer per part the cost is zero; 8 parts give 43.7k rows/s
    and p50 32 ms against 23.5k/77 ms over three.
-3. **Do not mix parts/tenants in one `Publish` call** — otherwise a single `COPY` takes N locks and
+3. **Do not mix parts/tenants in one `PublishBatchAsync` call** — otherwise a single `COPY` takes N locks and
    holds all of them until commit.
 4. **Keep transactions short.** Publishing inside a business transaction holds the part lock for its
    whole duration. Atomicity requires the same transaction context — which means the business

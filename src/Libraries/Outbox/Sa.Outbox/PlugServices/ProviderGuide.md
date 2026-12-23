@@ -338,7 +338,7 @@ Your job is one sentence: **make rent/return/extend durable and correct under co
 | 5 | `ExtendDelivery` returns the count actually renewed; `0` means the lease is lost | the core raises `LockRenewalException` and stops the batch |
 | 6 | A stale outcome never overwrites a newer rent | otherwise a late worker acknowledges someone else's batch |
 | 7 | The rent token is stable and lets you find the message again | it is the only identity returned to you |
-| 8 | Publish checks cancellation before the first write and returns the stored count | the caller must not get success for work that never happened |
+| 8 | PublishBatchAsync checks cancellation before the first write and returns the stored count | the caller must not get success for work that never happened |
 | 9 | `PayloadType` is `typeof(TMessage).Name` | the filter matches on exactly that |
 | 10 | No cross-message dedupe is attempted | the outbox is at-least-once by design |
 

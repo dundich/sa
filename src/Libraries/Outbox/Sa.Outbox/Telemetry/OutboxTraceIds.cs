@@ -8,12 +8,8 @@ namespace Sa.Outbox.Telemetry;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Both are 128 bits, so the conversion is lossless — but only through the hexadecimal
-/// representation. The W3C trace id is sixteen opaque bytes in big-endian order, while
-/// <see cref="Guid.ToByteArray()"/> returns a mixed-endian layout; converting through bytes silently
-/// reorders the id. <see cref="Guid.ToString(string)"/> with <c>"N"</c> produces exactly the
-/// 32-character form a trace backend expects, and the same form parses back into the same
-/// <see cref="Guid"/>.
+/// Both are 128 bits. Byte conversions explicitly use big-endian order to preserve
+/// the hexadecimal W3C representation across Guid and ActivityTraceId.
 /// </para>
 /// <para>
 /// A trace id that came from another system is not a UUID: it has no meaningful version or ordering,
@@ -37,7 +33,12 @@ public static class OutboxTraceIds
     /// <param name="traceId">The activity trace id.</param>
     /// <returns>The equivalent <see cref="Guid"/>, or <see cref="Guid.Empty"/> for an all-zero id.</returns>
     public static Guid ToGuid(ActivityTraceId traceId)
-        => traceId == default ? Guid.Empty : Guid.ParseExact(traceId.ToHexString(), "N");
+    {
+        if (traceId == default) return Guid.Empty;
+        Span<byte> bytes = stackalloc byte[16];
+        traceId.CopyTo(bytes);
+        return new Guid(bytes, bigEndian: true);
+    }
 
     /// <summary>
     /// Converts the outbox <see cref="Guid"/> back to an activity trace id (W3C).
@@ -46,9 +47,12 @@ public static class OutboxTraceIds
     /// <returns>The equivalent <see cref="ActivityTraceId"/>, or <c>default</c> for
     /// <see cref="Guid.Empty"/> (an all-zero trace id is invalid in W3C).</returns>
     public static ActivityTraceId ToActivityTraceId(Guid traceId)
-        => traceId == Guid.Empty
-            ? default
-            : ActivityTraceId.CreateFromString(ToHex(traceId).AsSpan());
+    {
+        if (traceId == Guid.Empty) return default;
+        Span<byte> bytes = stackalloc byte[16];
+        traceId.TryWriteBytes(bytes, bigEndian: true, out _);
+        return ActivityTraceId.CreateFromBytes(bytes);
+    }
 
     /// <summary>
     /// Reads the W3C trace id of an activity.

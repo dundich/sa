@@ -1,5 +1,29 @@
 # Sa.Outbox.Redis
 
+## Миграция на 0.23
+
+Публикация использует `IOutboxMessagePublisher.PublishAsync` для одного сообщения и
+`PublishBatchAsync` для коллекции. Оба метода принимают `OutboxPublishOptions` и возвращают
+`ValueTask<ulong>` с количеством принятых сообщений. Во внешней транзакции это количество
+ещё не подтверждает commit. Группировка по tenant доступна через extensions.
+
+```csharp
+await publisher.PublishAsync(message, tenantId: 1, cancellationToken: ct);
+await publisher.PublishBatchAsync(messages, tenantId: 1,
+    options: new(TraceId: traceId), cancellationToken: ct);
+```
+
+`PublishSingle`, `Publish`, `PublishSingleWithTrace` и `IOutboxMessagePublisherWithTrace`
+удалены. `AddMetadataWithTraceId` заменён на `AddMetadata` с необязательным `getTraceId`.
+В PostgreSQL транзакция передаётся через `PgOutboxPublishOptions.InTransaction(tx, traceId)`.
+Redis отклоняет ненулевой `Context` до записи.
+
+Приоритет TraceId — параметры вызова, metadata, активная W3C Activity, UUID v7.
+`Guid.Empty` означает отсутствие переопределения. ASP.NET Core Activity наследуется автоматически,
+в том числе при отключённой телеметрии Outbox. TraceId может объединять несколько сообщений.
+Явный TraceId задаёт корреляцию сообщения и не меняет Activity HTTP-запроса.
+
+
 **Русский** | [English](Readme.md)
 
 Минимальная реализация Outbox-провайдера для `Sa.Outbox` поверх Redis Streams. Контракт
@@ -72,7 +96,7 @@ IHost host = Host.CreateDefaultBuilder()
     .Build();
 
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
-await publisher.Publish([new OrderCreated("order-42")], tenantId: 1);
+await publisher.PublishBatchAsync([new OrderCreated("order-42")], tenantId: 1);
 
 await host.RunAsync();
 ```
@@ -122,7 +146,7 @@ consumer-группы, ни задачи `Sa.Schedule`. `Enabled` по умол�
 ## Публикация: алгоритм
 
 ```
-Publish<TMessage>(messages, tenantId)
+PublishBatchAsync<TMessage>(messages, tenantId)
   1. метаданные: part (AddMetadata<TMessage>) + PayloadId + CreatedAt = TimeProvider.GetUtcNow()
   2. ключ stream = sa:outbox:stream:{tenantId}:{part}:{typeof(TMessage).Name}
   3. XADD каждого сообщения (один пайплайн IBatch, не MULTI/EXEC)
@@ -143,7 +167,7 @@ Publish<TMessage>(messages, tenantId)
    Обрезка никогда не трогает pending- и ещё не доставленные записи.
 
 Контекст публикации **не** поддерживается: `InsertBulk(..., context)` бросает
-`NotSupportedException`, а не молча теряет транзакцию вызывающего. `Publish` возвращает число
+`NotSupportedException`, а не молча теряет транзакцию вызывающего. `PublishBatchAsync` возвращает число
 добавленных записей.
 
 ## Доставка: алгоритм

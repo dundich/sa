@@ -168,7 +168,7 @@ public class OutboxParallelMessagingTests(OutboxParallelMessagingTests.Fixture f
                 messages.Add(new T());
             }
 
-            await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+            await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
         });
 
 

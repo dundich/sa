@@ -32,7 +32,7 @@ public class OutboxPublishCancellationTests(OutboxPublishCancellationTests.Fixtu
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Publisher.Publish(
+            () => Publisher.PublishBatchAsync(
                 [PublishCancelMessages.Msg("c1", 701), PublishCancelMessages.Msg("c2", 701)],
                 701,
                 cts.Token).AsTask());
@@ -47,7 +47,7 @@ public class OutboxPublishCancellationTests(OutboxPublishCancellationTests.Fixtu
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Publisher.PublishSingle(
+            () => Publisher.PublishAsync(
                 PublishCancelMessages.Msg("c3", 702), 702, cts.Token).AsTask());
 
         Assert.Equal(0, await PublishCancelMessages.Count(fixture.DataSource, 702));
@@ -69,7 +69,7 @@ public class OutboxPublishCancellationTests(OutboxPublishCancellationTests.Fixtu
         await using NpgsqlTransaction tx = await conn.BeginTransactionAsync(testToken);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Publisher.Publish([PublishCancelMessages.Msg("c4", 703)], 703, tx, cts.Token).AsTask());
+            () => Publisher.PublishBatchAsync([PublishCancelMessages.Msg("c4", 703)], 703, new(Context: tx), cts.Token).AsTask());
 
         // The write never started, so the transaction is not aborted and the caller can still use it.
         await tx.RollbackAsync(testToken);
@@ -113,7 +113,7 @@ public class OutboxPublishCancellationBetweenChunksTests(
         const int tenantId = 704;
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => fixture.Sub.Publish(
+            () => fixture.Sub.PublishBatchAsync(
                 [
                     PublishCancelMessages.Msg("first", tenantId),
                     PublishCancelMessages.Msg("second", tenantId),

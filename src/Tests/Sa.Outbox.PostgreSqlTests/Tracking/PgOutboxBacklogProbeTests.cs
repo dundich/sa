@@ -52,7 +52,7 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
             Services
                 .AddSaOutbox(builder => builder
                     .WithTenants((_, tenants) => tenants.WithTenantIds(TenantId))
-                    .WithMetadata((_, metadata) => metadata.AddMetadataWithTraceId<TestMessage>(
+                    .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>(
                         "backlog",
                         message => message.PayloadId,
                         message => message.TraceId))
@@ -321,7 +321,7 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
     {
         ulong published = await fixture.ServiceProvider
             .GetRequiredService<IOutboxMessagePublisher>()
-            .Publish(
+            .PublishBatchAsync(
                 [.. payloadIds.Select(id => new TestMessage
                 {
                     PayloadId = id,

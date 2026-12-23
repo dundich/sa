@@ -88,9 +88,9 @@ public class MultiProviderTests(MultiProviderTests.Fixture fixture)
     {
         IOutboxPublisherResolver resolver = fixture.ServiceProvider.GetRequiredService<IOutboxPublisherResolver>();
 
-        Assert.Equal(1UL, await resolver.GetPublisher(ProviderA).PublishSingle(
+        Assert.Equal(1UL, await resolver.GetPublisher(ProviderA).PublishAsync(
             new TestMessage { PayloadId = "a-1" }, tenantId: 1, TestToken));
-        Assert.Equal(1UL, await resolver.GetPublisher(ProviderB).PublishSingle(
+        Assert.Equal(1UL, await resolver.GetPublisher(ProviderB).PublishAsync(
             new TestMessage { PayloadId = "b-1" }, tenantId: 1, TestToken));
 
         Assert.Equal(1L, await CountMessages(SchemaA, "a-1"));

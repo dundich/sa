@@ -111,11 +111,11 @@ public sealed class PublishPartLockTests(PublishPartLockTests.Fixture fixture)
         await using NpgsqlConnection connectionA = await DataSource.OpenDbConnectionAsync(Token);
         await using NpgsqlTransaction txA = await connectionA.BeginTransactionAsync(Token);
 
-        ulong sentA = await Publisher.Publish(Batch("t1a-", 10), TenantId, txA, Token);
+        ulong sentA = await Publisher.PublishBatchAsync(Batch("t1a-", 10), TenantId, new(Context: txA), Token);
         Assert.Equal(10UL, sentA);
 
         // B: publish without an ambient transaction → own transaction, same (tenant, part).
-        Task<ulong> publishB = Publisher.Publish(Batch("t1b-", 10), TenantId, context: null, Token).AsTask();
+        Task<ulong> publishB = Publisher.PublishBatchAsync(Batch("t1b-", 10), TenantId, options: default, Token).AsTask();
 
         await Task.Delay(500, Token);
         Assert.False(
@@ -147,15 +147,15 @@ public sealed class PublishPartLockTests(PublishPartLockTests.Fixture fixture)
         // Warm the second part first: creating its partition is a DDL that takes ACCESS EXCLUSIVE on
         // the parent table and would otherwise block on the open transaction below — that is partition
         // management, not the publish lock this test is about.
-        await Publisher.Publish(OtherBatch("t2warm-", 1), TenantId, context: null, Token);
+        await Publisher.PublishBatchAsync(OtherBatch("t2warm-", 1), TenantId, options: default, Token);
 
         // A holds the lock of (tenant 1, part root_1).
         await using NpgsqlConnection connectionA = await DataSource.OpenDbConnectionAsync(Token);
         await using NpgsqlTransaction txA = await connectionA.BeginTransactionAsync(Token);
-        await Publisher.Publish(Batch("t2a-", 5), TenantId, txA, Token);
+        await Publisher.PublishBatchAsync(Batch("t2a-", 5), TenantId, new(Context: txA), Token);
 
         // A different part must not wait for it: the lock is per (tenant, part), not global.
-        Task<ulong> other = Publisher.Publish(OtherBatch("t2c-", 5), TenantId, context: null, Token).AsTask();
+        Task<ulong> other = Publisher.PublishBatchAsync(OtherBatch("t2c-", 5), TenantId, options: default, Token).AsTask();
 
         Task completed = await Task.WhenAny(other, Task.Delay(TimeSpan.FromSeconds(10), Token));
         Assert.True(ReferenceEquals(other, completed), "publishing another part must not wait for this lock");

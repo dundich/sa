@@ -107,7 +107,7 @@ public class OutboxTwoGroupsTests(OutboxTwoGroupsTests.Fixture fixture)
             new SomeMessage { TenantId = 1 }
         };
 
-        ulong total = await publisher.Publish(messages, m => m.TenantId, TestContext.Current.CancellationToken);
+        ulong total = await publisher.PublishBatchAsync(messages, m => m.TenantId, TestContext.Current.CancellationToken);
 
 
         int attempts = 0;

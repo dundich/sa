@@ -71,7 +71,7 @@ public class DeliveryCancellationRetryTests(DeliveryCancellationRetryTests.Fixtu
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
 
-        ulong published = await fixture.Publisher.Publish(
+        ulong published = await fixture.Publisher.PublishBatchAsync(
             [new TestMessage { PayloadId = "cancel-1", Content = "cancel-1", TenantId = TenantId }],
             TenantId,
             ct);

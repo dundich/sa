@@ -83,7 +83,7 @@ public class OutBoxTests(OutBoxTests.Fixture fixture) : IClassFixture<OutBoxTest
         // start delivery message
         var publisher = ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
 
-        ulong total = await publisher.Publish(
+        ulong total = await publisher.PublishBatchAsync(
         [
             new SomeMessage { TenantId = 1 },
             new SomeMessage { TenantId = 1 },

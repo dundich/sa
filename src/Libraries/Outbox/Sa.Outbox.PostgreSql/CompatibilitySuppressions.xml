@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
-<!--
-  Intentional 0.22 changes against 0.21. Rebuild consumers after moving the PostgreSQL
-  registration key to the first argument. Remove the legacy serializer and shadowed
-  publication helpers in favor of the core interface and PublishInTransaction.
-  ErrorInfo, LoadGroupResult and SqlBuilder.Setup are implementation details.
-  RetryCountOnError was removed with the Sa.Schedule job retry policy.
--->
+<!-- Intentional 0.23 breaking changes unify publication options, metadata and DI. Baseline remains 0.22. -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
@@ -18,6 +11,13 @@
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
     <Target>T:Sa.Outbox.PostgreSql.PgOutboxPublishExtensions</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Outbox.PostgreSql.Publication.PgOutboxPublisherExtensions</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

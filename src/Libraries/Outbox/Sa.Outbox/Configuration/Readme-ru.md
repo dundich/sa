@@ -197,7 +197,7 @@ builder.Services.AddSaOutbox(builder => builder
 (сколько сообщений было **принято** до упавшего чанка) и `Items` (payload id и trace id каждого
 сообщения этого чанка). Повтор сохраняет тот же trace id только если его передал вызывающий; id,
 сгенерированный outbox, приходит для корреляции и идемпотентности, но вернуть его обратно через
-`Publish` нельзя. `Sent` и `Items` — best effort, а не точный реестр: предыдущие чанки остаются
+`PublishBatchAsync` нельзя. `Sent` и `Items` — best effort, а не точный реестр: предыдущие чанки остаются
 принятыми, а провайдер, который сначала пишет, а потом делает свою служебную запись (Redis добавляет
 записи стрима до обновления набора тенантов), может успеть сохранить часть сообщений из `Items`.
 Поэтому повтор — at-least-once и должен быть идемпотентен по payload id. Публикация внутри
@@ -205,7 +205,7 @@ builder.Services.AddSaOutbox(builder => builder
 чанки откатятся вместе с ней. Отмена, ошибки аргументов и неподдерживаемый контекст публикации не
 оборачиваются и доходят до вызывающего без изменений; всё остальное, включая неожиданную ошибку
 провайдера, считается ошибкой хранилища, чтобы упавший чанк не потерялся. Перегрузки с группировкой
-по тенантам (`Publish(messages, getTenantId)` и вариант для `IOutboxPublishable`) публикуют тенантов
+по тенантам (`PublishBatchAsync(messages, getTenantId)` и вариант для `IOutboxPublishable`) публикуют тенантов
 по очереди, но при сбое в поздней группе `Sent` всё равно содержит всё, что приняли предыдущие.
 
 ---
@@ -291,7 +291,7 @@ options.AddMetadata<MyMessage>(partName: "orders", getPayloadId: m => m.Id);
 options.AddMetadata<MyMessage>();
 
 // Вариант 3: также задать trace id на каждое сообщение
-options.AddMetadataWithTraceId<MyMessage>(
+options.AddMetadata<MyMessage>(
     partName: "orders",
     getPayloadId: m => m.Id,
     getTraceId: m => m.TraceId);
@@ -303,23 +303,19 @@ options.AddMetadataWithTraceId<MyMessage>(
 этого, получает `Guid` v7, сгенерированный при публикации. Поэтому сообщения, опубликованные вместе
 внутри одной activity, делят её trace id, и `GetByTraceIdAsync` вернёт их все; задавайте id на
 каждое сообщение, если нужно значение, уникальное для одного сообщения. Вызывающему, которому id
-нужен позже, следует задать свой: `Publish` возвращает число сообщений, а не сгенерированные id. Id
+нужен позже, следует задать свой: `PublishBatchAsync` возвращает число сообщений, а не сгенерированные id. Id
 сохраняется вместе с сообщением, доступен как `IOutboxContext.TraceId` при доставке и может быть
 найден через `IPgOutboxMessageTracker.GetByTraceIdAsync` в провайдере PostgreSQL.
 
-Одно сообщение можно пометить trace id прямо в вызове, не регистрируя метаданные типа. Возможность
-объявлена на `IOutboxMessagePublisherWithTrace` (встроенный publisher её реализует), поэтому publisher,
-который не умеет хранить id, остаётся валидным `IOutboxMessagePublisher`:
+Один интерфейс поддерживает явный TraceId для одиночной и пакетной публикации.
 
 ```csharp
-IOutboxMessagePublisherWithTrace publisher =
-    provider.GetRequiredService<IOutboxMessagePublisherWithTrace>();
-await publisher.PublishSingleWithTrace(order, tenantId: 1, traceId: myTrace, cancellationToken: ct);
+IOutboxMessagePublisher publisher = provider.GetRequiredService<IOutboxMessagePublisher>();
+await publisher.PublishAsync(order, tenantId: 1,
+    options: new(TraceId: myTrace), cancellationToken: ct);
 ```
 
-Непустой `traceId` имеет приоритет над `getTraceId` и `IOutboxPublishable.GetTraceId`; `Guid.Empty`
-означает «не передан» и передаёт решение им. У метода нет publish-контекста, поэтому внутри
-транзакции используйте метаданные или интерфейс сообщения.
+Параметры также принимают `Context` транзакции. Явный TraceId применяется ко всем сообщениям вызова.
 
 ## OpenTelemetry
 
@@ -395,8 +391,8 @@ foreach (IOutboxContextOperations<Order> ctx in messages.Span)
 
 Trace id сообщения резолвится в таком порядке:
 
-1. явный `traceId` из `PublishSingleWithTrace`;
-2. `AddMetadataWithTraceId`;
+1. явный `traceId` из `PublishAsync`;
+2. `AddMetadata`;
 3. `IOutboxPublishable.GetTraceId()`;
 4. W3C trace id спана публикации — или `Activity.Current`, если спан outbox не сэмплировался;
 5. сгенерированный `Guid` v7.

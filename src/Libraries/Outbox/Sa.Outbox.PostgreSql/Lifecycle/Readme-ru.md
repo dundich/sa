@@ -2,14 +2,14 @@
 
 **Русский** | [English](Readme.md)
 
-Путь сообщения от `Publish(...)` до `Ok()`: материализация в очереди групп, аренда, статусы и группы потребителей. Часть документации [`Sa.Outbox.PostgreSql`](../Readme-ru.md).
+Путь сообщения от `PublishBatchAsync(...)` до `Ok()`: материализация в очереди групп, аренда, статусы и группы потребителей. Часть документации [`Sa.Outbox.PostgreSql`](../Readme-ru.md).
 
 ## Содержание
 
 - [Группы потребителей](#группы-потребителей)
 
 ```
-Publish(messages)
+PublishBatchAsync(messages)
       │  COPY (BINARY) — одна транзакция + advisory-lock (tenant, part)
       ▼
   outbox__msg$          ← сообщение лежит здесь, msg_seq = nextval()

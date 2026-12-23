@@ -56,7 +56,7 @@ IHost host = Host.CreateDefaultBuilder().ConfigureServices(services => services
 
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
 
-await publisher.Publish([
+await publisher.PublishBatchAsync([
     new SomeMessage("01", "Hi 1"),
     new SomeMessage("02", "Hi 2"),
     new SomeMessage("03", "Hi 3")
@@ -174,7 +174,7 @@ namespace PgOutbox
                     var tenantId = Random.Shared.Next(1, 4);
                     await Task.Delay(TimeSpan.FromSeconds(tenantId), stoppingToken);
 
-                    await publisher.PublishSingle(
+                    await publisher.PublishAsync(
                         new SomeMessage(
                             i.ToString(),
                             DateTime.Now.ToString()),

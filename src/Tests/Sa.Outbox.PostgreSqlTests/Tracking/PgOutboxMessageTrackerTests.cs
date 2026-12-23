@@ -124,7 +124,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
                     .WithTenants((_, tenants) => tenants.WithTenantIds(TenantId))
                     // TestMessage is not IOutboxPublishable, so without this every row would carry an
                     // empty msg_payload_id and the tracker would have nothing to look up.
-                    .WithMetadata((_, metadata) => metadata.AddMetadataWithTraceId<TestMessage>(
+                    .WithMetadata((_, metadata) => metadata.AddMetadata<TestMessage>(
                         "status",
                         m => m.PayloadId,
                         m => m.TraceId))
@@ -167,7 +167,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
     {
         ulong published = await fixture.ServiceProvider
             .GetRequiredService<IOutboxMessagePublisher>()
-            .Publish(
+            .PublishBatchAsync(
                 [new TestMessage
                 {
                     PayloadId = payloadId,

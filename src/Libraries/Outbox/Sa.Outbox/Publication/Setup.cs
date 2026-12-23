@@ -51,20 +51,12 @@ internal static class Setup
         services.TryAddKeyedSingleton<IOutboxMessagePublisher>(scopeKey, (sp, _) =>
             CreatePublisher(sp, scopeKey));
 
-        // The explicit-trace capability is a separate interface so the base publisher contract stays
-        // implementable by a provider that cannot store the id. Both keys resolve the same instance;
-        // a publisher without the capability resolves to null (not a cast exception) so DI can probe it.
-        services.TryAddKeyedSingleton<IOutboxMessagePublisherWithTrace>(scopeKey, (sp, _) =>
-            (sp.GetKeyedService<IOutboxMessagePublisher>(scopeKey) as IOutboxMessagePublisherWithTrace)!);
-
         if (string.Equals(scopeKey, OutboxScope.DefaultKey, StringComparison.Ordinal))
         {
             // Backward compatibility: existing code injects the publisher (and its settings)
             // without a key. Both point at the default provider's keyed instance.
             services.TryAddSingleton<IOutboxMessagePublisher>(
                 sp => sp.GetRequiredKeyedService<IOutboxMessagePublisher>(OutboxScope.DefaultKey));
-            services.TryAddSingleton<IOutboxMessagePublisherWithTrace>(
-                sp => sp.GetKeyedService<IOutboxMessagePublisherWithTrace>(OutboxScope.DefaultKey)!);
             services.TryAddSingleton<OutboxPublishSettings>(
                 sp => sp.GetRequiredKeyedService<OutboxPublishSettings>(OutboxScope.DefaultKey));
         }
