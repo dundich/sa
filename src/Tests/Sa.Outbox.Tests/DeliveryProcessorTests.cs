@@ -200,6 +200,35 @@ public class DeliveryProcessorTests
         Assert.Equal(1, tenantsVisited);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task CancellationDuringLastSuccessfulTenant_ThrowsWithCallerToken(int degree)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        var processor = CreateProcessor([1], _ =>
+        {
+            cts.Cancel();
+            return Task.FromResult(1);
+        });
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => processor.ProcessMessages<TestMessage>(CreateSettings(degree), cts.Token));
+        Assert.Equal(cts.Token, error.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(16)]
+    public async Task PreCancelledEmptyCycle_ThrowsWithCallerToken(int size)
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var processor = CreateProcessor([], _ => Task.FromResult(0));
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            processor.ProcessMessages<TestMessage>(CreateSettings() with { MaxBatchSize = size }, cts.Token));
+        Assert.Equal(cts.Token, error.CancellationToken);
+    }
+
     private sealed class FakeDeliveryTenant(Func<int, Task<int>> onProcess) : IDeliveryTenant
     {
         public Task<int> ProcessInTenant<TMessage>(

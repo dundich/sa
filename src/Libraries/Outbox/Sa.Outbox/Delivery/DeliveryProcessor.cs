@@ -26,6 +26,7 @@ internal sealed class DeliveryProcessor(
         // batch in flight — rented tasks, an in-flight lock renewal and uncommitted statuses — and
         // trade a bounded wait for an unbounded recovery. Do not "fix" that by polling the manager
         // here.
+        cancellationToken.ThrowIfCancellationRequested();
         if (settings.Paused)
         {
             // Consumer group is paused — do not poll.
@@ -39,6 +40,7 @@ internal sealed class DeliveryProcessor(
         int[] tenantIds = await tenantProvider
             .GetTenantIdsAsync(settings.ProviderKey, cancellationToken)
             .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (tenantIds.Length == 0) return 0;
 
         long totalProcessed = 0;
@@ -74,8 +76,7 @@ internal sealed class DeliveryProcessor(
         OutboxConsumerSettings settings,
         CancellationToken cancellationToken)
     {
-        if (cancellationToken.IsCancellationRequested)
-            return false;
+        cancellationToken.ThrowIfCancellationRequested();
 
         // Driven by the number of messages handled, not successes: a batch where every message
         // failed is still work in flight and the backlog may not be drained yet.
