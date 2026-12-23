@@ -25,6 +25,23 @@ internal static class Setup
 
         var groupKey = new OutboxGroupKey(scopeKey, consumerGroupId);
 
+        bool single = typeof(TContract) == typeof(IConsumer<TMessage>);
+        RegisterConsumer<TConsumer, TMessage, TContract>(services, isSingleton, groupKey, single);
+        return services.ScheduleDelivery<TMessage>(groupKey, single, isSingleton, configure, jobId, configurationKey);
+    }
+
+    internal static IServiceCollection ScheduleDelivery<TMessage>(
+        this IServiceCollection services,
+        OutboxGroupKey groupKey,
+        bool single,
+        bool isSingleton,
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure,
+        Guid? jobId,
+        string? configurationKey)
+    {
+        var scopeKey = groupKey.ProviderKey;
+        var consumerGroupId = groupKey.GroupId;
+
         // A job id we own: the delivery job is registered below with a factory carrying the
         // composite group key, and AddJob's TryAddKeyedScoped must not replace it.
         Guid resolvedJobId = jobId ?? Guid.NewGuid();
@@ -35,12 +52,6 @@ internal static class Setup
             sp.GetRequiredService<IOutboxIdleStateRegistry>(),
             sp.GetRequiredService<OutboxProviderInitialization>(),
             groupKey));
-
-        // The consumer's DI lifetime is the registration identity and cannot be shaped by
-        // configuration. Both contracts support scoped and singleton registrations.
-        // (The settings' AsSingleton flag mirrors this and is deliberately not a tunable.)
-        bool single = typeof(TContract) == typeof(IConsumer<TMessage>);
-        RegisterConsumer<TConsumer, TMessage, TContract>(services, isSingleton, groupKey, single);
 
         services.AddSingleton(new DeliveryGroupSettingsRegistration(
             consumerGroupId,

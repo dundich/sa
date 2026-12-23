@@ -92,7 +92,12 @@ internal static class Setup
         services.TryAddSingleton<IOutboxConsumerGroupCatalog>(
             sp => sp.GetRequiredService<OutboxConsumerManager>());
 
-        configure?.Invoke(new DeliveryBuilder(services, scopeKey));
+        if (configure is not null)
+        {
+            var builder = new DeliveryBuilder(services, scopeKey);
+            configure(builder);
+            builder.ValidateHandlers();
+        }
 
         return services;
     }

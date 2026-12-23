@@ -11,6 +11,34 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
 
     private IConsumerGroupNamingStrategy _defaultNamingStrategy = new DefaultConsumerGroupNamingStrategy();
 
+    private HashSet<string>? _pendingHandlers;
+
+    internal ConsumerHandlerBuilder<TInput> BeginHandler<TMessage, TInput>(
+        string groupId, bool single, Guid? jobId, string? configurationKey,
+        Action<IServiceCollection, OutboxGroupKey, ConsumerHandler<TInput>> register)
+    {
+        EnsureValidConsumerGroupId(groupId);
+        var key = new OutboxGroupKey(scopeKey, groupId);
+        _pendingHandlers ??= [];
+        if (!_pendingHandlers.Add(groupId))
+            throw new InvalidOperationException($"Consumer group '{key}' already has a pending handler.");
+
+        return new ConsumerHandlerBuilder<TInput>((handler, configure) =>
+        {
+            // The keyed adapter is shared. Only its invocation owns a dependency scope.
+            register(services, key, handler);
+            services.ScheduleDelivery<TMessage>(key, single, true, configure, jobId, configurationKey);
+            _pendingHandlers.Remove(groupId);
+            return this;
+        });
+    }
+
+    internal void ValidateHandlers()
+    {
+        if (_pendingHandlers is { Count: > 0 })
+            throw new InvalidOperationException($"Missing Run() for consumer group(s) in '{scopeKey}': {string.Join(", ", _pendingHandlers)}.");
+    }
+
     public IDeliveryBuilder AddConsumer<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConsumer, TMessage>(
         string consumerGroupId,

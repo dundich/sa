@@ -42,10 +42,14 @@ builder.Services.AddSaOutboxUsingPostgreSql(
     configureOutbox: outbox => outbox
         .WithTenants((_, tenants) => tenants.WithTenantIds(1))
         .WithMetadata((_, types) => types.AddMetadata<OrderCreated>("orders", m => m.Id))
-        .WithDeliveries(groups => groups.AddConsumer<OrderConsumer, OrderCreated>(
-            "print", (_, group) => group
-                .WithInterval(TimeSpan.FromSeconds(1))
-                .StartImmediately())));
+        .WithDeliveries(groups => groups.AddConsumer<OrderCreated>("print")
+            .WithInterval(TimeSpan.FromSeconds(1))
+            .StartImmediately()
+            .Run(static (message, ct) =>
+            {
+                Console.WriteLine(message.Id);
+                return ValueTask.CompletedTask;
+            })));
 
 using var host = builder.Build();
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
@@ -53,18 +57,9 @@ await publisher.PublishAsync(new OrderCreated("order-42"), tenantId: 1);
 await host.RunAsync();
 
 public sealed record OrderCreated(string Id);
-
-public sealed class OrderConsumer : IConsumer<OrderCreated>
-{
-    public ValueTask ConsumeAsync(OrderCreated message, CancellationToken ct)
-    {
-        Console.WriteLine(message.Id);
-        return ValueTask.CompletedTask;
-    }
-}
 ```
 
-`PublishAsync` сообщает, что провайдер принял сообщение. Outbox подтверждает сообщение после успешного завершения `ConsumeAsync`. Исключение запускает повторную попытку. При повторной доставке обработчик должен безопасно принять то же сообщение ещё раз.
+`PublishAsync` сообщает, что провайдер принял сообщение. Outbox подтверждает сообщение после успешного завершения обработчика. Обычное исключение приводит к повтору, пока остаются попытки. При повторной доставке обработчик должен безопасно принять то же сообщение ещё раз.
 
 Для Native AOT передайте сериализатор с генерацией кода через `WithMessageSerializer`.
 
@@ -73,6 +68,7 @@ public sealed class OrderConsumer : IConsumer<OrderCreated>
 
 ## Оглавление
 
+- [Обработчики Run, DI и пачки](../Sa.Outbox/Configuration/Handlers-ru.md)
 - [Справочник параметров](Configuration/Readme-ru.md)
 - [DI и группы обработчиков](Setup/Readme-ru.md)
 - [Полный пример с Host и обработчиком](Registration-ru.md)

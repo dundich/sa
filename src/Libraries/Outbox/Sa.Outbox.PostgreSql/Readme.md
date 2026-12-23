@@ -42,10 +42,14 @@ builder.Services.AddSaOutboxUsingPostgreSql(
     configureOutbox: outbox => outbox
         .WithTenants((_, tenants) => tenants.WithTenantIds(1))
         .WithMetadata((_, types) => types.AddMetadata<OrderCreated>("orders", m => m.Id))
-        .WithDeliveries(groups => groups.AddConsumer<OrderConsumer, OrderCreated>(
-            "print", (_, group) => group
-                .WithInterval(TimeSpan.FromSeconds(1))
-                .StartImmediately())));
+        .WithDeliveries(groups => groups.AddConsumer<OrderCreated>("print")
+            .WithInterval(TimeSpan.FromSeconds(1))
+            .StartImmediately()
+            .Run(static (message, ct) =>
+            {
+                Console.WriteLine(message.Id);
+                return ValueTask.CompletedTask;
+            })));
 
 using var host = builder.Build();
 var publisher = host.Services.GetRequiredService<IOutboxMessagePublisher>();
@@ -53,18 +57,9 @@ await publisher.PublishAsync(new OrderCreated("order-42"), tenantId: 1);
 await host.RunAsync();
 
 public sealed record OrderCreated(string Id);
-
-public sealed class OrderConsumer : IConsumer<OrderCreated>
-{
-    public ValueTask ConsumeAsync(OrderCreated message, CancellationToken ct)
-    {
-        Console.WriteLine(message.Id);
-        return ValueTask.CompletedTask;
-    }
-}
 ```
 
-`PublishAsync` reports acceptance by the provider. Outbox acknowledges successful completion of `ConsumeAsync` and retries exceptions. A retry can deliver the same message again, so make the handler idempotent.
+`PublishAsync` reports acceptance by the provider. Outbox acknowledges a successful handler call and retries ordinary failures while attempts remain. A retry can deliver the same message again, so make the handler idempotent.
 
 For Native AOT, register a source-generated serializer with `WithMessageSerializer`.
 
@@ -75,6 +70,7 @@ For Native AOT, register a source-generated serializer with `WithMessageSerializ
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Outbox/Sa.Outbox.PostgreSql)
 
+- [Run handlers, DI and batches](../Sa.Outbox/Configuration/Handlers.md)
 - [Settings reference](Configuration/Readme.md)
 - [DI and consumer groups](Setup/Readme.md)
 - [Full host and consumer example](Registration.md)

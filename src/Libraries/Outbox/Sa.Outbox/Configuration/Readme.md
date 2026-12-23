@@ -17,6 +17,8 @@ Start with one group. Tune the batch size for throughput, the polling interval f
 
 ## Choose a consumer
 
+For a short handler use [`Run` with injected parameters](Handlers.md). For a separate consumer class choose a lifetime below.
+
 | Registration | Input | Lifetime |
 |---|---|---|
 | `AddConsumer` | One payload | DI scope per message |

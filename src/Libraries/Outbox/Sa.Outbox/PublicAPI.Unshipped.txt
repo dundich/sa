@@ -152,3 +152,17 @@ Sa.Outbox.Delivery.IDeliveryBuilder.AddConsumerSingleton<TConsumer, TMessage>(Sy
 *REMOVED*Sa.Outbox.Delivery.IDeliveryBuilder.AddDeliveryScoped<TConsumer, TMessage>(System.Action<System.IServiceProvider!, Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!>? configure = null, System.Guid? jobId = null, string? configurationKey = null) -> Sa.Outbox.Delivery.IDeliveryBuilder!
 Sa.Outbox.Delivery.IDeliveryBuilder.AddBatchConsumer<TConsumer, TMessage>(System.Action<System.IServiceProvider!, Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!>? configure = null, System.Guid? jobId = null, string? configurationKey = null) -> Sa.Outbox.Delivery.IDeliveryBuilder!
 Sa.Outbox.Delivery.IDeliveryBuilder.AddConsumer<TConsumer, TMessage>(System.Action<System.IServiceProvider!, Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!>? configure = null, System.Guid? jobId = null, string? configurationKey = null) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>
+Sa.Outbox.Delivery.ConsumerHandlerExtensions
+static Sa.Outbox.Delivery.ConsumerHandlerExtensions.AddConsumer<TMessage>(this Sa.Outbox.Delivery.IDeliveryBuilder! builder, string! consumerGroupId, System.Guid? jobId = null, string? configurationKey = null) -> Sa.Outbox.Delivery.ConsumerHandlerBuilder<TMessage>!
+static Sa.Outbox.Delivery.ConsumerHandlerExtensions.AddBatchConsumer<TMessage>(this Sa.Outbox.Delivery.IDeliveryBuilder! builder, string! consumerGroupId, System.Guid? jobId = null, string? configurationKey = null) -> Sa.Outbox.Delivery.ConsumerHandlerBuilder<System.ReadOnlyMemory<Sa.Outbox.IOutboxContextOperations<TMessage>!>>!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Configure(System.Action<System.IServiceProvider!, Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!>! configure) -> Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.WithMaxBatchSize(int maxBatchSize) -> Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.WithMaxDeliveryAttempts(int maxDeliveryAttempts) -> Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.WithInterval(System.TimeSpan interval) -> Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.StartImmediately() -> Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run(System.Func<TInput, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run<T1>(System.Func<TInput, T1, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run<T1, T2>(System.Func<TInput, T1, T2, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run<T1, T2, T3>(System.Func<TInput, T1, T2, T3, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.Run<T1, T2, T3, T4>(System.Func<TInput, T1, T2, T3, T4, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!

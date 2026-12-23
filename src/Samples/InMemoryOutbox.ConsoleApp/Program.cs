@@ -26,10 +26,16 @@ IHost host = Host.CreateDefaultBuilder()
                 .WithMessageSerializer(OutboxMessageSerializer.Instance)
                 .WithTenants((_, tenants) => tenants.WithTenantIds(1, 2))
                 .WithMetadata((_, metadata) => metadata.AddMetadata<SomeMessage>("some", getPayloadId: m => m.PayloadId))
-                .WithDeliveries(deliveries => deliveries.AddConsumer<PrintConsumer, SomeMessage>("print", (_, consumer) => consumer
+                .WithDeliveries(deliveries => deliveries.AddConsumer<SomeMessage>("print")
                     .WithInterval(TimeSpan.FromMilliseconds(200))
                     .WithMaxBatchSize(16)
-                    .StartImmediately())))
+                    .StartImmediately()
+                    .Run<ILogger<SomeMessage>, DeliverySignal>(static (message, logger, signal, ct) =>
+                    {
+                        SampleLog.MessageConsumed(logger, message.PayloadId, message.Message);
+                        signal.Report(1);
+                        return ValueTask.CompletedTask;
+                    })))
         .AddSingleton(new DeliverySignal(Expected)))
     .Build();
 
@@ -72,16 +78,6 @@ namespace InMemoryOutbox
         {
             if (Interlocked.Add(ref _seen, count) >= expected)
                 _done.TrySetResult();
-        }
-    }
-
-    public sealed class PrintConsumer(ILogger<PrintConsumer> logger, DeliverySignal signal) : IConsumer<SomeMessage>
-    {
-        public ValueTask ConsumeAsync(SomeMessage message, CancellationToken cancellationToken)
-        {
-            SampleLog.MessageConsumed(logger, message.PayloadId, message.Message);
-            signal.Report(1);
-            return ValueTask.CompletedTask;
         }
     }
 
