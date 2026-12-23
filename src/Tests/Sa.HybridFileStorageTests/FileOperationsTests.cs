@@ -23,6 +23,42 @@ public sealed class FileOperationsTests
     }
 
     [Fact]
+    public async Task Move_DeleteVeto_ReportsCommittedDestination()
+    {
+        using var provider = new ServiceCollection()
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "docs" })
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "archive" })
+            .AddSaHybridFileStorage(b => b.ConfigureInterceptors((_, c) =>
+                c.AddDeleteInterceptor(new CountingDeleteInterceptor(() => { }))))
+            .BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var first = await storage.GetBasket("docs").UploadAsync("a.txt", Stream.Null, TestToken);
+        var failure = await Assert.ThrowsAsync<HybridFileStorageNoAvailableException>(() =>
+            storage.MoveAsync(first.Id, "archive", TestToken));
+        var copy = Assert.IsType<StorageResult>(failure.Data["Destination"]);
+        Assert.True(await storage.ExistsAsync(first.Id, TestToken));
+        Assert.True(await storage.ExistsAsync(copy.Id, TestToken));
+    }
+
+    [Fact]
+    public async Task Move_OnlyDeletesAfterSuccessfulCopy()
+    {
+        using var provider = new ServiceCollection()
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "docs" })
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "archive" })
+            .AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        using var source = new MemoryStream("abc"u8.ToArray());
+        var first = await storage.GetBasket("docs").UploadAsync("a.txt", source, TestToken);
+        await Assert.ThrowsAsync<HybridFileStorageNoAvailableException>(() => storage.MoveAsync(first.Id, "missing", TestToken));
+        Assert.True(await storage.ExistsAsync(first.Id, TestToken));
+        var moved = await storage.MoveAsync(first.Id, "archive", TestToken);
+        Assert.True(moved.SourceDeleted);
+        Assert.False(await storage.ExistsAsync(first.Id, TestToken));
+        Assert.Equal("abc", await storage.ReadAllTextAsync(moved.Destination.Id, 3, TestToken));
+    }
+
+    [Fact]
     public async Task CreateNew_DuplicateDoesNotFallThroughToAnotherProvider()
     {
         using var provider = new ServiceCollection()
@@ -35,6 +71,7 @@ public sealed class FileOperationsTests
         var first = await storage.UploadAsync("docs", input, source, TestToken);
         await Assert.ThrowsAsync<IOException>(() => storage.UploadAsync("docs", input, Stream.Null, TestToken));
         Assert.Equal("abc", await storage.ReadAllTextAsync(first.Id, 3, TestToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => storage.MoveAsync(first.Id, "archive", TestToken));
         var unique = await storage.UploadAsync("docs", input with { Mode = FileWriteMode.CreateUnique }, Stream.Null, TestToken);
         Assert.NotEqual(first.Id, unique.Id);
         Assert.EndsWith(".txt", unique.Id.FileName, StringComparison.Ordinal);

@@ -1,3 +1,4 @@
+using Sa.HybridFileStorage.Domain;
 using System.Text;
 
 namespace Sa.HybridFileStorage;
@@ -94,6 +95,49 @@ public static class FileOperations
     /// <summary>Reads UTF-8 text with a mandatory byte limit.</summary>
     public static async Task<string> ReadAllTextAsync(this IHybridFileStorage storage, string fileId, int maxBytes, CancellationToken cancellationToken = default)
         => Encoding.UTF8.GetString(await storage.ReadAllBytesAsync(fileId, maxBytes, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>Copies to another basket, preserving tenant and name.</summary>
+    public static Task<StorageResult> CopyAsync(this IHybridFileStorage storage, string fileId, string basket, CancellationToken cancellationToken = default)
+        => storage.CopyToBasketAsync(fileId, basket, ct: cancellationToken);
+
+    /// <summary>Copies then deletes a single unambiguous source. Callers must exclude concurrent writes.
+    /// After a successful copy a failed delete leaves the destination intact.</summary>
+    public static Task<FileMoveResult> MoveAsync(this IHybridFileStorage storage, string fileId, string basket, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentNullException.ThrowIfNull(fileId);
+        ArgumentNullException.ThrowIfNull(basket);
+        cancellationToken.ThrowIfCancellationRequested();
+        // Memory providers recognize the whole scheme, but their dictionaries are per basket.
+        string? sourceBasket = FileId.TryParse(fileId, out var key) ? key.Basket : null;
+        var sources = storage.Storages
+            .Where(s => s.CanProcess(fileId) && (s is not InMemoryFileStorage || s.Basket == sourceBasket))
+            .Take(2).ToArray();
+        if (sources.Length > 1)
+            throw new InvalidOperationException("Multiple providers recognize the source. Move requires an unambiguous source.");
+        if (sources.Length == 0) throw new HybridFileStorageNoAvailableException();
+        if (sources[0].IsReadOnly) throw new HybridFileStorageWritableException();
+        return MoveCoreAsync(storage, fileId, basket, cancellationToken);
+    }
+
+    private static async Task<FileMoveResult> MoveCoreAsync(IHybridFileStorage storage, string fileId, string basket, CancellationToken ct)
+    {
+        var copy = await storage.CopyAsync(fileId, basket, ct).ConfigureAwait(false);
+        if (string.Equals(copy.FileId, fileId, StringComparison.Ordinal))
+            return new(copy, false);
+
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            return new(copy, await storage.DeleteAsync(fileId, ct).ConfigureAwait(false));
+        }
+        catch (Exception error)
+        {
+            // Recover the committed destination even on cancellation without changing the exception type.
+            error.Data[nameof(FileMoveResult.Destination)] = copy;
+            throw;
+        }
+    }
 
     private static FileNotFoundException Missing(string fileId) => new("File not found.", fileId);
 }

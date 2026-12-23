@@ -36,7 +36,7 @@ Directly supplied streams remain caller-owned. `Disabled` propagates the first p
 `OnTransientError` retries timeouts, transient database failures, HTTP transport errors and
 HTTP 408, 429 or 5xx. The default is `OnAnyError`. Caller cancellation stops the operation.
 
-### Writes
+### Writes and moves
 
 `UploadFileInput.Mode` defaults to `Overwrite`, subject to folder policy.
 `CreateUnique` adds a random suffix before the extension once per upload.
@@ -44,6 +44,11 @@ HTTP 408, 429 or 5xx. The default is `OnAnyError`. Caller cancellation stops the
 Memory and PostgreSQL support it. Filesystem and S3 throw `NotSupportedException` before
 reading the stream. Check `IFileStorage.SupportsCreateNew` for availability.
 PostgreSQL keys include the UTC upload day. S3 supports an explicit `ContentType`.
+
+`CopyAsync(id, basket, ct)` retains tenant and name. `MoveAsync` copies and then deletes the source.
+The destination may overwrite an existing file. Moves are non-atomic. Exclude concurrent writes
+and use an unambiguous source. Check `SourceDeleted` on the result. If deletion throws,
+including cancellation, recover the committed copy from `exception.Data["Destination"]`.
 
 ## CRUD Examples
 

@@ -54,3 +54,19 @@ Sa.HybridFileStorage.Domain.UploadFileInput.Prepare() -> Sa.HybridFileStorage.Do
 Sa.HybridFileStorage.IFileUrlProvider
 Sa.HybridFileStorage.IFileUrlProvider.GetDownloadUrlAsync(string! fileId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
 Sa.HybridFileStorage.InMemoryFileStorage.SupportsCreateNew.get -> bool
+Sa.HybridFileStorage.FileMoveResult
+Sa.HybridFileStorage.FileMoveResult.<Clone>$() -> Sa.HybridFileStorage.FileMoveResult!
+Sa.HybridFileStorage.FileMoveResult.Deconstruct(out Sa.HybridFileStorage.Domain.StorageResult! Destination, out bool SourceDeleted) -> void
+Sa.HybridFileStorage.FileMoveResult.Destination.get -> Sa.HybridFileStorage.Domain.StorageResult!
+Sa.HybridFileStorage.FileMoveResult.Destination.init -> void
+Sa.HybridFileStorage.FileMoveResult.Equals(Sa.HybridFileStorage.FileMoveResult? other) -> bool
+Sa.HybridFileStorage.FileMoveResult.FileMoveResult(Sa.HybridFileStorage.Domain.StorageResult! Destination, bool SourceDeleted) -> void
+Sa.HybridFileStorage.FileMoveResult.SourceDeleted.get -> bool
+Sa.HybridFileStorage.FileMoveResult.SourceDeleted.init -> void
+override Sa.HybridFileStorage.FileMoveResult.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.FileMoveResult.GetHashCode() -> int
+override Sa.HybridFileStorage.FileMoveResult.ToString() -> string!
+static Sa.HybridFileStorage.FileMoveResult.operator !=(Sa.HybridFileStorage.FileMoveResult? left, Sa.HybridFileStorage.FileMoveResult? right) -> bool
+static Sa.HybridFileStorage.FileMoveResult.operator ==(Sa.HybridFileStorage.FileMoveResult? left, Sa.HybridFileStorage.FileMoveResult? right) -> bool
+static Sa.HybridFileStorage.FileOperations.CopyAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+static Sa.HybridFileStorage.FileOperations.MoveAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMoveResult!>!
