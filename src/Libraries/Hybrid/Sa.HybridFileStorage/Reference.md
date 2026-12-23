@@ -65,10 +65,25 @@ public sealed class FileMetadata
 | `BatchOperationException<T>` | Thrown by `BatchResult.ThrowIfHasErrors()` when at least one batch item failed |
 
 
-## Metadata sources
+## Metadata and telemetry
 
 S3 reads length, content type, ETag and last modification time from HEAD. Filesystem reports
 length and file timestamps. Memory retains size, type and timestamps. PostgreSQL reads
 the stored size. Its partition day cannot establish the exact creation time.
 Missing timestamps and ETags remain null. Content type falls back to the file extension
 and then `application/octet-stream`.
+
+Subscribe with `HybridStorageTelemetry.Name` (`Sa.HybridFileStorage`) via
+`AddSource` for tracing and `AddMeter` for metrics in the application.
+Each provider attempt emits a `file.upload`, `file.download`, `file.metadata` or `file.delete`
+span. Copies appear as reads and writes.
+
+| Metric | Meaning |
+|---|---|
+| `sa.hybrid.operations` | Attempts including misses and cancellations |
+| `sa.hybrid.duration` | Attempt duration in seconds |
+| `sa.hybrid.bytes` | Bytes read, including partial reads and retries |
+| `sa.hybrid.failovers` | Attempts after an error or miss |
+| `sa.hybrid.errors` | Errors excluding caller cancellation |
+
+Metric tags are limited to `operation`, `storage.type` and, where applicable, `outcome`.

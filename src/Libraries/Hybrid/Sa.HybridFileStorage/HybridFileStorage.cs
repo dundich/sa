@@ -73,7 +73,10 @@ internal sealed class HybridFileStorage(
                 if (!await interceptors.ExecuteBeforeUploadAsync(storage, input, source, ct).ConfigureAwait(false))
                     continue;
 
-                result = await storage.UploadAsync(input, source, ct).ConfigureAwait(false);
+                using var attempt = HybridStorageTelemetry.Begin("upload", storage.StorageType, errors.Count != 0, ct);
+                using var observed = HybridStorageTelemetry.CountBytes(source, "upload", storage.StorageType);
+                result = await storage.UploadAsync(input, observed ?? source, ct).ConfigureAwait(false);
+                attempt?.Complete(false);
             }
             catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -122,13 +125,15 @@ internal sealed class HybridFileStorage(
             async (storage, ct) =>
             {
                 consumed = true;
-                return await storage.UploadAsync(input, fileStream, ct).ConfigureAwait(false);
+                using var observed = HybridStorageTelemetry.CountBytes(fileStream, "upload", storage.StorageType);
+                return await storage.UploadAsync(input, observed ?? fileStream, ct).ConfigureAwait(false);
             },
             async (storage, result, ct) => await interceptors.ExecuteAfterUploadAsync(storage, result, ct).ConfigureAwait(false),
             async (storage, e, ct) => await interceptors.ExecuteOnUploadErrorAsync(storage, e, ct).ConfigureAwait(false),
             // A non-throwing upload result is definitive: the chain stops at the first storage
             // that accepted the file (upload-first-wins).
             new StorageMissPolicy<StorageResult>(
+                "upload",
                 static _ => false,
                 static () => throw new HybridFileStorageNoAvailableException(),
                 input.CanFailOver),
@@ -190,19 +195,23 @@ internal sealed class HybridFileStorage(
     {
         bool started = false;
 
+        string provider = fileId.StorageType;
+
         async Task ConsumeAsync(Stream stream, CancellationToken ct)
         {
             if (started)
                 throw new InvalidOperationException("The download consumer has already been called.");
 
             started = true;
-            await loadStream(stream, ct).ConfigureAwait(false);
+            using var observed = HybridStorageTelemetry.CountBytes(stream, "download", provider);
+            await loadStream(observed ?? stream, ct).ConfigureAwait(false);
         }
 
         return await ExecuteStorageOperationAsync(
             ReadCandidates(fileId).Where(static s => Supports(s, StorageCapabilities.Read)),
             async (storage, ct) =>
             {
+                provider = storage.StorageType;
                 return await interceptors.ExecuteBeforeDownloadAsync(storage, fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
             },
             async (storage, ct) => await storage.DownloadAsync(fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false),
@@ -210,6 +219,7 @@ internal sealed class HybridFileStorage(
             async (storage, e, ct) => await interceptors.ExecuteOnDownloadErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
             // `false` means "this storage has no such file" — the probing continues.
             new StorageMissPolicy<bool>(
+                "download",
                 static result => !result,
                 static () => throw new HybridFileStorageNoAvailableException(),
                 _ => !started),
@@ -250,6 +260,7 @@ internal sealed class HybridFileStorage(
             async (storage, result, ct) => await interceptors.ExecuteAfterDeleteAsync(storage, fileId.ToString(), result, ct).ConfigureAwait(false),
             async (storage, e, ct) => await interceptors.ExecuteOnDeleteErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
             new StorageMissPolicy<bool>(
+                "delete",
                 static result => !result,
                 static () => throw new HybridFileStorageNoAvailableException()),
             cancellationToken
@@ -278,6 +289,7 @@ internal sealed class HybridFileStorage(
             static (_, _, _) => Task.CompletedTask,
             static (_, _, _) => Task.CompletedTask,
             new StorageMissPolicy<FileMetadata?>(
+                "metadata",
                 static metadata => metadata is null,
                 static () => throw new HybridFileStorageNoAvailableException()),
             cancellationToken
@@ -336,7 +348,10 @@ internal sealed class HybridFileStorage(
             {
                 if (!await beforeOperation(storage, cancellationToken).ConfigureAwait(false)) continue;
 
+                using var attempt = HybridStorageTelemetry.Begin(missPolicy.Name, storage.StorageType,
+                    exceptions.Count != 0 || missedType is not null, cancellationToken);
                 result = await operation(storage, cancellationToken).ConfigureAwait(false);
+                attempt?.Complete(missPolicy.IsNotFound(result));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -386,10 +401,12 @@ internal sealed class HybridFileStorage(
     /// (the chain keeps probing inside the same storage type), and what to return when no storage
     /// answered at all. Bundled so the failover loop stays within the parameter budget.
     /// </summary>
+    /// <param name="Name">Low-cardinality provider operation name.</param>
     /// <param name="IsNotFound">Classifies one storage answer as "this storage does not have it".</param>
     /// <param name="OnUnavailable">Produces the result when the chain is exhausted without an answer.</param>
     /// <param name="CanFailOver">Whether this failure permits another attempt.</param>
     private readonly record struct StorageMissPolicy<T>(
+        string Name,
         Func<T, bool> IsNotFound,
         Func<T> OnUnavailable,
         Func<Exception, bool>? CanFailOver = null);

@@ -127,4 +127,6 @@ Sa.HybridFileStorage.FileMetadata.LastModifiedAt.get -> System.DateTimeOffset?
 Sa.HybridFileStorage.FileMetadata.LastModifiedAt.init -> void
 Sa.HybridFileStorage.IFileUrlProvider.TryGetDownloadUrlAsync(Sa.HybridFileStorage.FileId! fileId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
 Sa.HybridFileStorage.InMemoryFileStorage.Capabilities.get -> Sa.HybridFileStorage.StorageCapabilities
+const Sa.HybridFileStorage.HybridStorageTelemetry.Name = "Sa.HybridFileStorage" -> string!
+Sa.HybridFileStorage.HybridStorageTelemetry
 Sa.HybridFileStorage.IFileUrlProvider.GetDownloadUrlAsync(Sa.HybridFileStorage.FileId! fileId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri!>!
