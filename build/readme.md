@@ -1,14 +1,13 @@
-# build packages
+# Build packages on Windows
 
-sa\build>
+From the repository root, build and test before packing. Use PowerShell with the .NET 10 SDK and Docker running.
 
-```bash
-Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
-
-dotnet nuget add source "C:\source\nuget" --name "local"
-
+```powershell
+Set-Location build
+.\do_build.ps1
+.\do_test.ps1
 .\do_package.ps1
-
-.\do_push_local.ps1
-
 ```
+
+Run `.\do_push_local.ps1` only when you want to publish to your configured local feed.
+See the [Bash scripts](../build-sh/readme.md) for Linux and macOS.

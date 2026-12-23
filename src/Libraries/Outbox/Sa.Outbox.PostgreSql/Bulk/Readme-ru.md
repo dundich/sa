@@ -1,5 +1,7 @@
 # Массовая вставка
 
+[← Sa.Outbox.PostgreSql](../Readme-ru.md)
+
 **Русский** | [English](Readme.md)
 
 Правила публикации на больших объёмах и что мерить в проде: COPY-батчи, fan-out по партициям, нагрузка миграции и метрики, показывающие конкуренцию. Часть документации [`Sa.Outbox.PostgreSql`](../Readme-ru.md); справочник настроек — в [`Configuration/Readme-ru.md`](../Configuration/Readme-ru.md).

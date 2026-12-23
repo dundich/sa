@@ -1,5 +1,9 @@
 # ffmpeg-7.1.5
 
+[← Sa.Media.FFmpeg](../Readme.md)
+
+These instructions rebuild FFmpeg from source. The NuGet package already includes binaries for supported platforms.
+
 ## Ubuntu/Debian:
 
 ```bash

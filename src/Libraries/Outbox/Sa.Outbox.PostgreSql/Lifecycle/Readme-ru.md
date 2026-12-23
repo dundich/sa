@@ -1,5 +1,7 @@
 # Жизненный цикл сообщения
 
+[← Sa.Outbox.PostgreSql](../Readme-ru.md)
+
 **Русский** | [English](Readme.md)
 
 Путь сообщения от `PublishBatchAsync(...)` до `Ok()`: материализация в очереди групп, аренда, статусы и группы потребителей. Часть документации [`Sa.Outbox.PostgreSql`](../Readme-ru.md).

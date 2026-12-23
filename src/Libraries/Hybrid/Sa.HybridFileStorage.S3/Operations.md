@@ -1,0 +1,94 @@
+# Upload and retrieve objects
+
+[← Sa.HybridFileStorage.S3](Readme.md) · [Русский](Operations-ru.md)
+
+## Overview
+
+`S3FileStorage` implements `IFileStorage` backed by any S3-compatible service (AWS S3, MinIO, DigitalOcean Spaces, etc.). Key characteristics:
+
+- **Auto bucket creation** — creates the target bucket on first upload if it doesn't exist (thread-safe, single-flight)
+- **MIME type detection** — resolves content type from file extension using `MimeTypeMap`
+- **Streaming uploads/downloads** — uses `IS3BucketClient` for memory-efficient transfers
+- **Thread-safe initialization** — concurrent `EnsureBucket` calls are deduplicated via `Interlocked.CompareExchange`
+
+## File ID Format
+
+```
+s3://{basket}/{tenantId}/{fileName}
+```
+
+**Examples:**
+- `s3://uploads/42/document.pdf`
+- `s3://avatars/7/profile.png`
+- `s3://backups/100/database.sql`
+
+## CRUD Examples
+
+### Upload from Stream
+
+```csharp
+using var stream = new MemoryStream(Encoding.UTF8.GetBytes("Hello, S3!"));
+var result = await storage.UploadAsync(
+    new UploadFileInput { FileName = "hello.txt", TenantId = 1 },
+    stream, ct);
+
+// File stored at: mybucket/uploads/1/hello.txt
+// Content-Type: text/plain (auto-detected from extension)
+```
+
+### Upload Large Files
+
+```csharp
+// Streaming large files without loading into memory
+await using var fs = new FileStream(@"C:\large\data.zip", new FileStreamOptions
+{
+    Mode = FileMode.Open,
+    Access = FileAccess.Read,
+    Share = FileShare.Read,
+    Options = FileOptions.Asynchronous | FileOptions.SequentialScan
+});
+
+var result = await storage.UploadAsync(
+    new UploadFileInput { FileName = "data.zip", TenantId = 5 },
+    fs, ct);
+```
+
+### Download to Memory
+
+```csharp
+byte[]? downloaded = default;
+await storage.DownloadAsync(result.FileId, async (stream, token) =>
+{
+    downloaded = await stream.ReadAllBytesAsync(token);
+}, ct);
+```
+
+### Download to Disk
+
+```csharp
+await using var destination = new FileStream(@"C:\output\downloaded.pdf", FileMode.Create);
+await storage.DownloadAsync(result.FileId, async (source, token) =>
+    await source.CopyToAsync(destination, 1024 * 1024, token),  // 1 MB buffer
+    ct);
+```
+
+### Get Metadata
+
+```csharp
+var metadata = await storage.GetMetadataAsync(result.FileId, ct);
+if (metadata != null)
+{
+    Console.WriteLine($"Basket: {metadata.Basket}");       // uploads
+    Console.WriteLine($"Tenant: {metadata.TenantId}");      // 42
+    Console.WriteLine($"Name: {metadata.FileName}");        // document.pdf
+    Console.WriteLine($"Type: {metadata.StorageType}");     // s3
+}
+```
+
+### Delete
+
+```csharp
+bool deleted = await storage.DeleteAsync(result.FileId, ct);
+// Returns true for any fileId this storage accepts — S3 deletes silently ignore missing objects.
+// Set CheckFileExistsOnDelete = true to send a HEAD first and return false for a missing object.
+```

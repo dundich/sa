@@ -1,5 +1,7 @@
 # AsLink — shared sources linked into Sa.Partitional.PostgreSql
 
+[← Sa.Partitional.PostgreSql](../Readme.md)
+
 This folder contains no sources of its own. It is the `Link` target for the shared `Sa` files that
 `Sa.Partitional.PostgreSql` compiles directly:
 

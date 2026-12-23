@@ -1,0 +1,103 @@
+# Бакеты и параметры доступа
+
+[← Sa.HybridFileStorage.S3](Readme-ru.md) · [English](Registration.md)
+
+## Конвейер опций
+
+`AddSaS3FileStorage` принимает стандартный колбэк опций, поэтому конфигурация идёт через
+`Configure` / `PostConfigure` / `Validate` как у любого другого типа опций:
+
+```csharp
+using Sa.HybridFileStorage.S3;
+
+builder.Services.AddSaS3FileStorage(o => o.Options(ob => ob.Configure(x =>
+{
+    x.Endpoint = "http://localhost:9000";
+    x.AccessKey = "ROOTUSER";
+    x.SecretKey = "ChangeMe123";
+    x.Bucket = "mybucket";
+    x.Basket = "uploads";
+})));
+
+// AddSaS3FileStorage автоматически регистрирует именованный IS3BucketClient под именем регистрации
+```
+
+Настройки транспорта здесь не вложенный объект: `TotalRequestTimeout`, `ConnectionPoolLifetime`
+и `HandlerLifetime` — свойства того же экземпляра опций, из которого строится bucket-клиент.
+
+## Из секции конфигурации
+
+```csharp
+// appsettings.json:
+// { "S3FileStorage": { "Endpoint": "http://localhost:9000", "AccessKey": "…", "SecretKey": "…", "Bucket": "mybucket", "Basket": "uploads" } }
+builder.Services.AddSaS3FileStorage(b => b.FromConfiguration("S3FileStorage"));
+```
+
+Секция привязывается в фиксированном слоте **первой**, поэтому `Configure` из `Options(...)`
+имеет последнее слово. Действия `Options(...)` воспроизводятся после собственных `PostConfigure`
+и `Validate` регистрации, так что ваши проверки дополняют встроенные, а не заменяют их.
+
+## Справочник настроек
+
+### S3FileStorageOptions
+
+| Свойство | Описание | По умолчанию |
+|----------|----------|-------------|
+| `Endpoint` | URL S3-совместимого эндпоинта | *(обязательно)* |
+| `AccessKey` | Ключ доступа | *(обязательно)* |
+| `SecretKey` | Секретный ключ | *(обязательно)* |
+| `Bucket` | Имя целевого бакета | *(обязательно)* |
+| `Basket` | Префикс области/контейнера внутри бакета | `"share"` |
+| `Region` | Регион AWS для SigV4 подписи | `"eu-central-1"` |
+| `StorageType` | Префикс схемы в File ID | `"s3"` |
+| `IsReadOnly` | Запрет операций записи/удаления | `false` |
+| `CheckFileExistsOnDelete` | Делать HEAD перед DELETE, чтобы отсутствующий файл возвращал `false`; требует `s3:GetObject` и добавляет лишний запрос | `false` |
+| `TotalRequestTimeout` | Таймаут одного запроса | `180 сек` |
+| `ConnectionPoolLifetime` | Время жизни пула соединений | `15 мин` |
+| `HandlerLifetime` | Время жизни handler'а HttpClient | `∞` (бесконечность) |
+| `Service`, `UseHttp2` | Имя сервиса для SigV4 / принудительный HTTP/2 | `"s3"` / `false` |
+
+`S3FileStorageOptions` — один изменяемый тип, обслуживаемый конвейером опций. Настройки
+подключения и транспорта он наследует от `S3BucketClientSetupOptions` — того самого типа, из
+которого строится bucket-клиент. Второй копии и ручной проекции нет — именно так `UseHttp2`
+раньше можно было настроить и при этом никогда не применить.
+
+### Валидация опций
+
+Сначала значения нормализуются (`PostConfigure`), затем проверяются. `ValidateOnStart()`
+превращает неверную конфигурацию в `OptionsValidationException` на старте хоста, а не в голый
+`UriFormatException` посреди первой загрузки:
+
+| Свойство | Требование |
+|----------|------------|
+| `Endpoint` | абсолютный `http(s)`-URL, не пустой |
+| `AccessKey`, `SecretKey`, `Bucket` | не null и не пустые |
+| `StorageType` | не длиннее 10 символов, без `:`, `/` и `\` (становится схемой file ID) |
+| `Basket` | 3-63 символа, начинается с буквы или `_`, без разделителя пути |
+| `TotalRequestTimeout`, `ConnectionPoolLifetime` | положительные |
+| `HandlerLifetime` | положительное либо `Timeout.InfiniteTimeSpan` |
+
+Те же проверки остаются доступными и вне DI:
+
+```csharp
+options.Validate(); // бросает DataAnnotations.ValidationException с именем виновной опции
+```
+
+### Одна регистрация на коллекцию сервисов
+
+Второй вызов `AddSaS3FileStorage` бросает `InvalidOperationException`. Провайдер владеет
+безымянным экземпляром опций: второй вызов зарегистрировал бы поверх него ещё один
+`IFileStorage`, и оба `Configure`-колбэка применились бы — storage молча работал бы со
+слитыми настройками.
+
+Креденшелы или целевой бакет меняются правкой единственной регистрации, а не добавлением
+второй.
+
+## Зависимости
+
+| Пакет | Назначение |
+|-------|-----------|
+| `Sa.Data.S3` | S3 клиент (`IS3BucketClient`, `S3BucketClient`) |
+| `Sa` | Общие утилиты (`MimeTypeMap`) |
+
+Метод расширения `AddSaS3FileStorage` автоматически регистрирует `IS3BucketClient` под именем регистрации — через ту же внутреннюю HTTP-обвязку (пул, resilience, время жизни handler'а), которую использует публичный `AddSaS3BucketClient(name, ...)`.

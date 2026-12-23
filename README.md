@@ -6,55 +6,52 @@ Reusable building blocks for distributed .NET services: configuration, data acce
 
 > ⚠️ **Pre-1.0.** Every package is still on `0.x.y`, so its public API may change between releases without notice.
 
-Each library name below links to its folder, and every folder has a `Readme.md` with the API, DI registration, options and examples. The one-liners here only say *what problem a library solves*.
+Choose a package below for installation, a first example and links to detailed settings.
 
-## Contents
+## Try a sample
 
-- [Configuration](#configuration)
-- [Data](#data)
-- [Outbox](#outbox)
-- [File storage](#file-storage)
-- [Media](#media)
-- [Scheduling & concurrency](#scheduling--concurrency)
-- [Samples](#samples)
-- [Building & testing](#building--testing)
-- [Deep dives](#deep-dives)
-- [License](#license)
+From the repository root with the .NET 10 SDK
+
+```bash
+dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp
+```
+
+No database or Docker required. Look for `All messages delivered`. [Choose another example](src/Samples/README.md).
 
 ## Configuration
 
-- **[Sa.Configuration](src/Libraries/Configuration/Sa.Configuration)** — typed access to command-line arguments, and to secrets kept in files, environment variables or host-key files.
-- **[Sa.Configuration.PostgreSql](src/Libraries/Configuration/Sa.Configuration.PostgreSql)** — keeps configuration in a PostgreSQL table, so a change applies at runtime without a redeploy.
+- **[Sa.Configuration](src/Libraries/Configuration/Sa.Configuration/Readme.md)** — typed access to command-line arguments, and to secrets kept in files, environment variables or host-key files.
+- **[Sa.Configuration.PostgreSql](src/Libraries/Configuration/Sa.Configuration.PostgreSql/Readme.md)** — keeps configuration in a PostgreSQL table, so a change applies at runtime without a redeploy.
 
 ## Data
 
-- **[Sa.Data.PostgreSql](src/Libraries/Data/Sa.Data.PostgreSql)** — a thin Npgsql wrapper: keyed data sources, query helpers, typed row mapping, transactions; no ORM.
-- **[Sa.Data.S3](src/Libraries/Data/Sa.Data.S3)** — an S3-compatible client for bucket and object operations.
-- **[Sa.Data.TempFolder](src/Libraries/Data/Sa.Data.TempFolder)** — one controlled temp directory per purpose: safe subfolders, cleanup by age, free-space monitoring.
-- **[Sa.Partitional.PostgreSql](src/Libraries/Misc/Sa.Partitional.PostgreSql)** — declarative table partitioning: partitions are created ahead of time, old data is dropped by retention policy.
+- **[Sa.Data.PostgreSql](src/Libraries/Data/Sa.Data.PostgreSql/Readme.md)** — a thin Npgsql wrapper: keyed data sources, query helpers, typed row mapping, transactions; no ORM.
+- **[Sa.Data.S3](src/Libraries/Data/Sa.Data.S3/Readme.md)** — an S3-compatible client for bucket and object operations.
+- **[Sa.Data.TempFolder](src/Libraries/Data/Sa.Data.TempFolder/Readme.md)** — one controlled temp directory per purpose: safe subfolders, cleanup by age, free-space monitoring.
+- **[Sa.Partitional.PostgreSql](src/Libraries/Misc/Sa.Partitional.PostgreSql/Readme.md)** — declarative table partitioning: partitions are created ahead of time, old data is dropped by retention policy.
 
 ## Outbox
 
 The [transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html) pattern: a message is written in the same transaction as the business change, then delivered with retries.
 
-- **[Sa.Outbox](src/Libraries/Outbox/Sa.Outbox)** — provider-agnostic core: contracts, batching, retries, delivery status. Ships an in-memory provider for development and tests.
-- **[Sa.Outbox.PostgreSql](src/Libraries/Outbox/Sa.Outbox.PostgreSql)** — the production-ready PostgreSQL provider.
-- **[Sa.Outbox.Redis](src/Libraries/Outbox/Sa.Outbox.Redis)** — a Redis provider: packaged and usable, but its API may still change.
+- **[Sa.Outbox](src/Libraries/Outbox/Sa.Outbox/Readme.md)** — provider-agnostic core: contracts, batching, retries, delivery status. Ships an in-memory provider for development and tests.
+- **[Sa.Outbox.PostgreSql](src/Libraries/Outbox/Sa.Outbox.PostgreSql/Readme.md)** — the production-ready PostgreSQL provider.
+- **[Sa.Outbox.Redis](src/Libraries/Outbox/Sa.Outbox.Redis/Readme.md)** — a Redis provider: packaged and usable, but its API may still change.
 
 ## File storage
 
-- **[Sa.HybridFileStorage](src/Libraries/Hybrid/Sa.HybridFileStorage)** — one upload/download/delete interface over several backends, with automatic sequential failover between them.
-  - Providers: **[FileSystem](src/Libraries/Hybrid/Sa.HybridFileStorage.FileSystem)**, **[S3](src/Libraries/Hybrid/Sa.HybridFileStorage.S3)**, **[PostgreSQL](src/Libraries/Hybrid/Sa.HybridFileStorage.Postgres)**.
+- **[Sa.HybridFileStorage](src/Libraries/Hybrid/Sa.HybridFileStorage/Readme.md)** — one upload/download/delete interface over several backends, with automatic sequential failover between them.
+  - Providers: **[FileSystem](src/Libraries/Hybrid/Sa.HybridFileStorage.FileSystem/Readme.md)**, **[S3](src/Libraries/Hybrid/Sa.HybridFileStorage.S3/Readme.md)**, **[PostgreSQL](src/Libraries/Hybrid/Sa.HybridFileStorage.Postgres/Readme.md)**.
 
 ## Media
 
-- **[Sa.Media](src/Libraries/Media/Sa.Media)** — a memory-efficient, fully async WAV reader: header parsing, per-channel samples, PCM16/24/32 and IEEE float.
-- **[Sa.Media.FFmpeg](src/Libraries/Media/Sa.Media.FFmpeg)** — an FFmpeg wrapper with bundled static binaries (win-x64, linux-x64), so there is nothing to install: metadata, audio conversion, channel split/join, stream I/O.
+- **[Sa.Media](src/Libraries/Media/Sa.Media/Readme.md)** — a memory-efficient, fully async WAV reader: header parsing, per-channel samples, PCM16/24/32 and IEEE float.
+- **[Sa.Media.FFmpeg](src/Libraries/Media/Sa.Media.FFmpeg/Readme.md)** — an FFmpeg wrapper with bundled static binaries (win-x64, linux-x64), so there is nothing to install: metadata, audio conversion, channel split/join, stream I/O.
 
 ## Scheduling & concurrency
 
-- **[Sa.Schedule](src/Libraries/Misc/Sa.Schedule)** — runs tasks on cron expressions, fixed intervals or one-shot delays, with error-handling policies, concurrency limits and start/stop at runtime.
-- **[Sa.Utils.WorkQueue](src/Libraries/Misc/Sa.Utils.WorkQueue)** — a bounded async work queue with back-pressure and a concurrency limit that can be changed at runtime.
+- **[Sa.Schedule](src/Libraries/Misc/Sa.Schedule/Readme.md)** — runs tasks on cron expressions, fixed intervals or one-shot delays, with error-handling policies, concurrency limits and start/stop at runtime.
+- **[Sa.Utils.WorkQueue](src/Libraries/Misc/Sa.Utils.WorkQueue/Readme.md)** — a bounded async work queue with back-pressure and a concurrency limit that can be changed at runtime.
 
 ## Samples
 
@@ -70,7 +67,7 @@ Requires the **.NET 10 SDK**; integration tests also need a running **Docker**.
 ./build-sh/do-package.sh   # produce the NuGet packages
 ```
 
-Plain `dotnet` works too: `dotnet build src/Sa.slnx -c Release`, then `dotnet test --solution src/Sa.slnx -c Release --no-build --no-restore`.
+Plain `dotnet` works too: `dotnet build src/Sa.slnx -c Release`, then `MSBUILDDISABLENODEREUSE=1 dotnet test --max-parallel-test-modules 2 --solution src/Sa.slnx -c Release --no-build --no-restore`.
 
 Note for contributors: the suites start real PostgreSQL and SeaweedFS containers, so how they are built, filtered and throttled is covered in [`AGENTS.md`](AGENTS.md).
 

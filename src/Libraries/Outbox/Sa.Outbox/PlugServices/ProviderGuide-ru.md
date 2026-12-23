@@ -379,5 +379,5 @@ public static IServiceCollection AddSaOutboxUsingMyStore(
 - [`Readme-ru.md`](Readme-ru.md) — точка подключения, контракты и их XML-документация
 - [`../InMemory/Readme-ru.md`](../InMemory/Readme-ru.md) — эталонная реализация с явной семантикой
   отмены и ретраев
-- [`../Delivery/Readme-ru.md`](../Delivery/Readme-ru.md#отмена) — что конвейер делает с записанными
+- [`../Delivery/Cancellation-ru.md`](../Delivery/Cancellation-ru.md#отмена) — что конвейер делает с записанными
   вами статусами

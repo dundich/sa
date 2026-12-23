@@ -375,5 +375,5 @@ services should be keyed the same way, and the factories in §6 are what makes t
 - [`Readme.md`](Readme.md) — the plug point, the contracts and their XML docs
 - [`../InMemory/Readme.md`](../InMemory/Readme.md) — the reference implementation, with cancellation
   and retry semantics spelled out
-- [`../Delivery/Readme.md`](../Delivery/Readme.md#cancellation) — what the pipeline does with the
+- [`../Delivery/Cancellation.md`](../Delivery/Cancellation.md#cancellation) — what the pipeline does with the
   statuses you write

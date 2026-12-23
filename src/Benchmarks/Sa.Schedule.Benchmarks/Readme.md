@@ -1,5 +1,7 @@
 # Sa.Schedule iteration allocations
 
+[← Sa.Schedule](../../Libraries/Misc/Sa.Schedule/Readme.md)
+
 Run from the repository root with the .NET 10 SDK.
 
 ```bash

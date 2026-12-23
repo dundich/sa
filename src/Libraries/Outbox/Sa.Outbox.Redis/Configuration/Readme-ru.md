@@ -1,5 +1,7 @@
 # Настройки
 
+[← Sa.Outbox.Redis](../Readme-ru.md)
+
 **Русский** | [English](Readme.md)
 
 Слои настроек, ключи, обрезка и обработка «ядовитых» сообщений у Redis-провайдера. Часть документации [`Sa.Outbox.Redis`](../Readme-ru.md).

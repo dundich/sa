@@ -1,5 +1,7 @@
 # WorkQueue stress test
 
+[← Sa.Utils.WorkQueue](../../Libraries/Misc/Sa.Utils.WorkQueue/Readme.md)
+
 Run from the repository root in a separate process.
 
 ```bash

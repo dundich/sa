@@ -1,5 +1,7 @@
 # Outbox allocation measurements
 
+[← Sa.Outbox](../../Libraries/Outbox/Sa.Outbox/Readme.md)
+
 Run a Release build and execute the benchmark without concurrent builds or integration tests.
 
 ```bash

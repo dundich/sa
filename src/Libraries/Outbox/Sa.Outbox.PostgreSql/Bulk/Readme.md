@@ -1,5 +1,7 @@
 # Bulk publishing
 
+[← Sa.Outbox.PostgreSql](../Readme.md)
+
 **English** | [Русский](Readme-ru.md)
 
 Rules for high-volume publishing and what to measure in production: COPY batches, partition fan-out, migration load and the metrics that reveal contention. Part of the [`Sa.Outbox.PostgreSql`](../Readme.md) documentation; the settings reference is in [`Configuration/Readme.md`](../Configuration/Readme.md).

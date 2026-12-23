@@ -1,5 +1,7 @@
 # Settings
 
+[← Sa.Outbox.Redis](../Readme.md)
+
 **English** | [Русский](Readme-ru.md)
 
 Settings layers, keys, retention and poison-message handling for the Redis provider. Part of the [`Sa.Outbox.Redis`](../Readme.md) documentation.
