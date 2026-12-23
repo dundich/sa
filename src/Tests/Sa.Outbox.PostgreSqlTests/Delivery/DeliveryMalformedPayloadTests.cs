@@ -31,6 +31,49 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rent_OnlyBuffersPayloadForCustomPoisonHandler(bool custom)
+    {
+        DateTimeOffset now = new(2026, 5, 6, 12, 0, 0, TimeSpan.Zero);
+        var serializer = new StreamProbe();
+        var handler = custom ? new RecordingPgPoisonHandler() : null;
+        await using var provider = TestOutboxHost.Build(fixture.ConnectionString,
+            custom ? "rent_buffered" : "rent_streamed", new FixedTimeProvider(now), handler, serializer: serializer);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        string content = new('x', 100_000);
+        await TestOutboxHost.PublishAsync(provider,
+            [new TestMessage { PayloadId = "bad" }, new TestMessage { PayloadId = "good", Content = content }],
+            m => m.PayloadId, TenantId, Part, now.AddMinutes(-1), Ct);
+        byte[] bad = "}"u8.ToArray();
+        await CorruptPayloadAsync(tables, "bad", bad);
+
+        var buffer = new IOutboxContextOperations<TestMessage>[2];
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        int rented = await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30),
+            TestOutboxHost.Filter(Group, "stream", now), Ct);
+        Assert.Equal(1, rented);
+        Assert.Equal(content, buffer[0].Payload.Content);
+        Assert.Equal([custom, custom], serializer.Buffered);
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, (await ReadMalformedTaskAsync(tables, "bad")).Status);
+        if (handler is not null)
+            Assert.Equal(bad, Assert.Single(handler.Messages).Payload.ToArray());
+    }
+
+    private sealed class StreamProbe : Sa.Outbox.Serialization.IOutboxMessageSerializer
+    {
+        public List<bool> Buffered { get; } = [];
+
+        public T? Deserialize<T>(Stream stream)
+        {
+            Buffered.Add(stream is MemoryStream);
+            return OutboxMessageSerializer.Instance.Deserialize<T>(stream);
+        }
+
+        public void Serialize<T>(Stream stream, T value) => OutboxMessageSerializer.Instance.Serialize(stream, value);
+    }
+
     [Fact]
     public async Task DefaultAction_FreshSchema_FinalizesTaskWithLogAndError()
     {

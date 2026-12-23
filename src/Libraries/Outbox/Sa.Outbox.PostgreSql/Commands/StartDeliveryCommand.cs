@@ -59,7 +59,7 @@ internal sealed class StartDeliveryCommand(
                     haveOrdinals = true;
                 }
 
-                // Row identity and raw payload are read before deserialization: a serializer failure
+                // Open the payload outside the serializer catch: a serializer failure
                 // is the poison case, while a malformed database row or a failed column read is an
                 // infrastructure failure and must abort the statement.
                 Guid outboxId = NpgsqlOutboxReader.TaskQueueReader.GetMgsId(reader, in ordinals);
@@ -69,13 +69,18 @@ internal sealed class StartDeliveryCommand(
                 string part = NpgsqlOutboxReader.TaskQueueReader.GetMsgPart(reader, in ordinals);
                 int attempt = NpgsqlOutboxReader.TaskQueueReader.GetDeliveryAttempt(reader, in ordinals);
                 Guid traceId = NpgsqlOutboxReader.MsgReader.GetTraceId(reader, in msgOrdinals);
-                byte[] payloadBytes = NpgsqlOutboxReader.MsgReader.GetPayloadBytes(reader, in msgOrdinals);
-
+                // Only a custom poison handler needs the original bytes after the reader advances.
+                byte[]? payloadBytes = state.KeepOriginals
+                    ? NpgsqlOutboxReader.MsgReader.GetPayloadBytes(reader, in msgOrdinals)
+                    : null;
+                Stream stream = payloadBytes is null
+                    ? NpgsqlOutboxReader.MsgReader.GetMgsPayload(reader, in msgOrdinals)
+                    : new MemoryStream(payloadBytes, writable: false);
                 TMessage payload;
                 try
                 {
-                    using var stream = new MemoryStream(payloadBytes, writable: false);
-                    payload = serializer.Deserialize<TMessage>(stream)!;
+                    using (stream)
+                        payload = serializer.Deserialize<TMessage>(stream)!;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && !ex.IsCritical())
                 {
@@ -89,7 +94,7 @@ internal sealed class StartDeliveryCommand(
                         TenantId: tenantId,
                         Part: part,
                         Attempt: attempt,
-                        Payload: payloadBytes,
+                        Payload: payloadBytes ?? [],
                         Exception: ex));
                     return;
                 }
@@ -105,7 +110,8 @@ internal sealed class StartDeliveryCommand(
                 // of producing a poison task. The buffer is published only after Create succeeds so
                 // a returned count can never include an uninitialized slot.
                 IOutboxContextOperations<TMessage> context = contextFactory.Create<TMessage>(deliveryMessage);
-                state.Remember(context, payloadBytes);
+                if (payloadBytes is not null)
+                    state.Remember(context, payloadBytes);
                 writeBuffer.Span[written] = context;
                 written++;
             }

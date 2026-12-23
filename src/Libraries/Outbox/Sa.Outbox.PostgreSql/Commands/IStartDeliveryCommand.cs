@@ -14,6 +14,7 @@ internal sealed class RentState(
     TimeProvider clock,
     System.Runtime.CompilerServices.ConditionalWeakTable<IOutboxContext, byte[]>? originals)
 {
+    public bool KeepOriginals => originals is not null;
     public TimeProvider Clock { get; } = clock;
     public List<RentFailure>? Failures { get; private set; }
 
