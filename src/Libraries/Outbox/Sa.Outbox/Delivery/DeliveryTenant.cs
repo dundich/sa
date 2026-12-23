@@ -71,9 +71,14 @@ internal sealed class DeliveryTenant(
         // tick races ReturnDelivery and aborts a pass that had already delivered its whole batch.
         renewal.MarkCompleting();
 
-        await ReleaseMessagesAsync(deliveryMan, messages, filter, cancellationToken);
+        int confirmed = await ReleaseMessagesAsync(deliveryMan, messages, filter, cancellationToken);
 
-        metrics?.RecordDelivery(settings.ProviderKey, settings.ConsumerGroupId, counts);
+        // A partial write gives us a count, but no mapping to the per-message outcomes.
+        if (confirmed == messages.Length)
+            metrics?.RecordDelivery(settings.ProviderKey, settings.ConsumerGroupId, counts);
+        else
+            metrics?.RecordUnconfirmed(settings.ProviderKey, settings.ConsumerGroupId, messages.Length - confirmed);
+
         metrics?.RecordDeliveryDuration(
             settings.ProviderKey,
             settings.ConsumerGroupId,

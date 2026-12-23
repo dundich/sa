@@ -190,6 +190,51 @@ public sealed class OutboxMetricsTests
     }
 
     [Fact]
+    public async Task ProbeFactoryFailure_IsIsolatedAndRetried()
+    {
+        int attempts = 0;
+        var healthy = new Probe(new OutboxBacklogEntry("g_b", 2, TimeSpan.Zero));
+        var recovered = new Probe(new OutboxBacklogEntry("g_a", 1, TimeSpan.Zero));
+        using var services = new ServiceCollection()
+            .AddKeyedSingleton<IOutboxBacklogProbe>("a", (_, _) => ++attempts == 1
+                ? throw new InvalidOperationException("offline") : recovered)
+            .AddKeyedSingleton<IOutboxBacklogProbe>("b", healthy)
+            .BuildServiceProvider();
+        using var metrics = CreateMetrics(services, new Catalog(Settings("g_a", "a"), Settings("g_b", "b")),
+            Registration("a"), Registration("b"));
+
+        await metrics.RefreshAsync(TestToken);
+        Assert.Equal(1, healthy.Calls);
+        await metrics.RefreshAsync(TestToken);
+        Assert.Equal(2, healthy.Calls);
+        Assert.Equal(1, recovered.Calls);
+    }
+
+    [Theory]
+    [InlineData(OutboxMetrics.BacklogInstrumentName)]
+    [InlineData(OutboxMetrics.DeliveryAgeInstrumentName)]
+    public async Task RefreshStopsWithoutListenersAndResumesWithEitherGauge(string name)
+    {
+        var probe = new Probe();
+        using var services = Services(probe);
+        using var metrics = CreateMetrics(services, new Catalog(Settings()), Registration());
+        for (int i = 0; i < 2; i++)
+        {
+            await metrics.RefreshIfObservedAsync();
+            Assert.Equal(i, probe.Calls);
+            using var listener = new MeterListener();
+            listener.InstrumentPublished = (instrument, current) =>
+            {
+                if (instrument.Meter.Name == MeterName && instrument.Name == name)
+                    current.EnableMeasurementEvents(instrument);
+            };
+            listener.Start();
+            await metrics.RefreshIfObservedAsync();
+            Assert.Equal(i + 1, probe.Calls);
+        }
+    }
+
+    [Fact]
     public void Publish_RecordsTheInsertedCountWithProviderAndPart()
     {
         using ServiceProvider services = Services(probe: null);

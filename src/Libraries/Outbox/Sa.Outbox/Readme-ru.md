@@ -167,7 +167,8 @@ builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
 | Инструмент | Тип | Единица | Атрибуты | Смысл |
 |---|---|---|---|---|
 | `outbox.publish.messages` | Counter | `{message}` | `outbox.provider`, `outbox.part` | Сколько сообщений провайдер реально записал, по чанкам |
-| `outbox.deliver.messages` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group`, `outbox.outcome` | Завершённые доставки по финальному статусу |
+| `outbox.deliver.messages` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group`, `outbox.outcome` | Завершённые доставки по финальному статусу (только полностью подтверждённые пакеты) |
+| `outbox.deliver.unconfirmed` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group` | Число сообщений без подтверждения при возврате пакета |
 | `outbox.deliver.duration` | Histogram | `s` | `outbox.provider`, `outbox.consumer_group` | Время непустого прохода от вызова аренды до записи статусов |
 | `outbox.backlog.messages` | ObservableGauge | `{message}` | `outbox.provider`, `outbox.consumer_group` | Задачи, которые цикл доставки арендует на следующем опросе |
 | `outbox.delivery.age` | ObservableGauge | `s` | `outbox.provider`, `outbox.consumer_group` | Возраст самой старой арендуемой задачи от создания сообщения |

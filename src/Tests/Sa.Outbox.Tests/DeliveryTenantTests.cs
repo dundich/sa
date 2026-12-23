@@ -175,6 +175,24 @@ public sealed class DeliveryTenantTests
         Assert.Empty(collector.Of(OutboxMetrics.DeliveryDurationInstrumentName));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task PartialRelease_ReportsOnlyUnconfirmedCount(int confirmed)
+    {
+        const string meterName = "Delivery.Tenant.Partial";
+        using ServiceProvider services = new ServiceCollection().BuildServiceProvider();
+        using var metrics = CreateMetrics(services, meterName);
+        using var collector = new MetricCollector(meterName);
+        var manager = new FakeManager(_ => Task.FromResult(1)) { RentedCount = 2, ConfirmedCount = confirmed };
+        var tenant = CreateTenant(manager, new FakeOkCourier(), metrics);
+
+        Assert.Equal(2, await tenant.ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken));
+        Assert.Empty(collector.Of(OutboxMetrics.DeliveredInstrumentName));
+        Assert.Equal(2 - confirmed, Assert.Single(collector.Of(OutboxMetrics.UnconfirmedInstrumentName)).Value);
+        Assert.Single(collector.Of(OutboxMetrics.DeliveryDurationInstrumentName));
+    }
+
     private static OutboxMetrics CreateMetrics(IServiceProvider services, string meterName)
         => new(
             services,
@@ -237,6 +255,9 @@ public sealed class DeliveryTenantTests
         /// <summary>When set, the statuses are never persisted and the pass fails after consuming.</summary>
         public Exception? ReturnFailure { get; init; }
 
+        public int RentedCount { get; init; } = 1;
+        public int? ConfirmedCount { get; init; }
+
         public int Renewals { get; private set; }
 
         public int Returns { get; private set; }
@@ -247,8 +268,9 @@ public sealed class DeliveryTenantTests
             OutboxMessageFilter filter,
             CancellationToken cancellationToken)
         {
-            writeBuffer.Span[0] = new FakeOutboxContext<TMessage>(payloadId: "msg-1");
-            return Task.FromResult(1);
+            for (int i = 0; i < RentedCount; i++)
+                writeBuffer.Span[i] = new FakeOutboxContext<TMessage>(payloadId: $"msg-{i + 1}");
+            return Task.FromResult(RentedCount);
         }
 
         public async Task<int> ReturnDelivery<TMessage>(
@@ -263,7 +285,7 @@ public sealed class DeliveryTenantTests
                 throw ReturnFailure;
 
             Returns += messages.Length;
-            return messages.Length;
+            return ConfirmedCount ?? messages.Length;
         }
 
         public Task<int> ExtendDeliveryAsync(

@@ -35,6 +35,7 @@ internal sealed class OutboxMetrics : IDisposable
 {
     internal const string PublishedInstrumentName = "outbox.publish.messages";
     internal const string DeliveredInstrumentName = "outbox.deliver.messages";
+    internal const string UnconfirmedInstrumentName = "outbox.deliver.unconfirmed";
     internal const string DeliveryDurationInstrumentName = "outbox.deliver.duration";
     internal const string BacklogInstrumentName = "outbox.backlog.messages";
     internal const string DeliveryAgeInstrumentName = "outbox.delivery.age";
@@ -62,6 +63,9 @@ internal sealed class OutboxMetrics : IDisposable
     private readonly Meter _meter;
     private readonly Counter<long> _published;
     private readonly Counter<long> _delivered;
+    private readonly Counter<long> _unconfirmed;
+    private readonly ObservableGauge<long> _backlog;
+    private readonly ObservableGauge<double> _age;
     private readonly Histogram<double> _deliveryDuration;
 
     /// <summary>Resolved probe per provider key; <see langword="null"/> is cached as "no probe".</summary>
@@ -76,7 +80,7 @@ internal sealed class OutboxMetrics : IDisposable
 
     private BacklogSample[] _sample = [];
     private Task? _loop;
-    private int _started;
+    private readonly Lock _loopLock = new();
     private int _disposed;
 
     public OutboxMetrics(
@@ -112,18 +116,23 @@ internal sealed class OutboxMetrics : IDisposable
             unit: "{message}",
             description: "Messages the delivery pipeline finished, by final outcome.");
 
+        _unconfirmed = _meter.CreateCounter<long>(
+            UnconfirmedInstrumentName,
+            unit: "{message}",
+            description: "Messages whose final status was not confirmed by storage.");
+
         _deliveryDuration = _meter.CreateHistogram<double>(
             DeliveryDurationInstrumentName,
             unit: "s",
             description: "Time one delivery pass spends from the rent call to the persisted statuses.");
 
-        _meter.CreateObservableGauge(
+        _backlog = _meter.CreateObservableGauge(
             BacklogInstrumentName,
             ObserveBacklog,
             unit: "{message}",
             description: "Tasks the delivery loop would rent on its next poll.");
 
-        _meter.CreateObservableGauge(
+        _age = _meter.CreateObservableGauge(
             DeliveryAgeInstrumentName,
             ObserveDeliveryAge,
             unit: "s",
@@ -166,6 +175,15 @@ internal sealed class OutboxMetrics : IDisposable
         }
     }
 
+    internal void RecordUnconfirmed(string providerKey, string consumerGroup, int count)
+    {
+        if (count <= 0) return;
+        TagList tags = default;
+        tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
+        tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
+        _unconfirmed.Add(count, tags);
+    }
+
     /// <summary>Records how long one delivery pass took, rent query included.</summary>
     /// <param name="providerKey">The provider key the batch was rented from.</param>
     /// <param name="consumerGroup">The consumer group that handled the batch.</param>
@@ -202,12 +220,11 @@ internal sealed class OutboxMetrics : IDisposable
                 continue;
             }
 
-            IOutboxBacklogProbe? probe = ResolveProbe(provider.ProviderKey);
-
-            if (probe is null) continue;
-
             try
             {
+                IOutboxBacklogProbe? probe = ResolveProbe(provider.ProviderKey);
+                if (probe is null) continue;
+
                 IReadOnlyList<OutboxBacklogEntry> entries = await probe
                     .GetBacklogAsync(groups, cancellationToken)
                     .ConfigureAwait(false);
@@ -241,11 +258,15 @@ internal sealed class OutboxMetrics : IDisposable
     /// <summary>Cancels the refresh loop, waits for it within a bound and disposes the meter.</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        Task? loop;
+        lock (_loopLock)
+        {
+            if (_disposed != 0) return;
+            _disposed = 1;
+            loop = _loop;
+        }
 
         _cts.Cancel();
-
-        Task? loop = Volatile.Read(ref _loop);
         bool stopped = true;
 
         if (loop is not null)
@@ -407,18 +428,16 @@ internal sealed class OutboxMetrics : IDisposable
     /// </summary>
     private void EnsureRefreshing()
     {
-        // A scrape that lands after disposal must not resurrect the loop: the token source is gone,
-        // and registering on it would throw inside the background task.
-        if (Volatile.Read(ref _disposed) != 0) return;
-
-        if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
-
-        // The loop catches every exception it can handle (a probe failure is logged and the previous
-        // sample kept) and exits on cancellation only, so there is nothing to observe here. The task
-        // is kept so Dispose can bound-wait for it: an in-flight probe query must not outlive the
-        // container that owns the data source.
-        Volatile.Write(ref _loop, Task.Run(RefreshLoopAsync, _token));
+        // A concurrent Dispose must see the task as soon as the first scrape starts it.
+        lock (_loopLock)
+        {
+            if (_disposed != 0 || _loop is not null) return;
+            _loop = Task.Run(RefreshLoopAsync, _token);
+        }
     }
+
+    internal Task RefreshIfObservedAsync()
+        => _backlog.Enabled || _age.Enabled ? RefreshAsync(_token) : Task.CompletedTask;
 
     private async Task RefreshLoopAsync()
     {
@@ -430,7 +449,7 @@ internal sealed class OutboxMetrics : IDisposable
             {
                 try
                 {
-                    await RefreshAsync(_token).ConfigureAwait(false);
+                    await RefreshIfObservedAsync().ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (_token.IsCancellationRequested)
                 {

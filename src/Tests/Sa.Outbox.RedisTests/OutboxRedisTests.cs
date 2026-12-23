@@ -113,6 +113,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
 
         int finished = await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, rented), filter, ct);
         Assert.Equal(3, finished);
+        Assert.Equal(0, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, rented), filter, ct));
 
         // The group cursor has moved past every entry and none is due, so a second poll finds nothing.
         OutboxMessageFilter next = filter with { TransactId = Guid.CreateVersion7().ToString("N"), NowDate = DateTimeOffset.UtcNow };

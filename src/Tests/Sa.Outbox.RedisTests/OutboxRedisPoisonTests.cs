@@ -175,7 +175,7 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
             Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
 
             buffer[0].Fail(new InvalidOperationException("boom"), "permanent");
-            await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), filter, ct);
+            Assert.Equal(0, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), filter, ct));
 
             // The handler threw, so the provider must not acknowledge: the message stays available.
             Assert.Empty(fixture.Handler.Messages);

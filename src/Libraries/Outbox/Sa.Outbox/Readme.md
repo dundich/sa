@@ -168,7 +168,8 @@ builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
 | Instrument | Type | Unit | Attributes | Meaning |
 |---|---|---|---|---|
 | `outbox.publish.messages` | Counter | `{message}` | `outbox.provider`, `outbox.part` | Messages the provider reported as inserted, per chunk |
-| `outbox.deliver.messages` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group`, `outbox.outcome` | Messages finished by the delivery pipeline, by final status |
+| `outbox.deliver.messages` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group`, `outbox.outcome` | Messages finished by the delivery pipeline, by final status (fully confirmed batches only) |
+| `outbox.deliver.unconfirmed` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group` | Messages left unconfirmed when returning a batch |
 | `outbox.deliver.duration` | Histogram | `s` | `outbox.provider`, `outbox.consumer_group` | Time one non-empty pass spends from the rent call to its persisted statuses |
 | `outbox.backlog.messages` | ObservableGauge | `{message}` | `outbox.provider`, `outbox.consumer_group` | Tasks the delivery loop would rent on its next poll |
 | `outbox.delivery.age` | ObservableGauge | `s` | `outbox.provider`, `outbox.consumer_group` | Age of the oldest rentable task, from the message's creation |

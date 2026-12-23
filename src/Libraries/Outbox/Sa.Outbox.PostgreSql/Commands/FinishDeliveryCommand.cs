@@ -42,9 +42,8 @@ internal sealed partial class FinishDeliveryCommand(
         // for a WITH ... UPDATE, PostgreSQL reports the top-level statement's tag. A shortfall
         // therefore means some task rows no longer matched the WHERE — in practice the batch's
         // lock had already expired and been taken by another worker, which rewrote
-        // task_transact_id. That is at-least-once doing its job, not a lost message, but it is
-        // invisible without this line: DeliveryTenant discards the return value, so a client
-        // that stalls past LockDuration re-delivers with no trace anywhere.
+        // task_transact_id. That is at-least-once doing its job, not a lost message, so log the
+        // affected transaction alongside the aggregate unconfirmed message counter.
         if (total != messages.Length)
         {
             LogStolenBatch(

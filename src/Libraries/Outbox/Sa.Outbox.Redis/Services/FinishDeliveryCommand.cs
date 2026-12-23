@@ -39,7 +39,7 @@ internal sealed partial class FinishDeliveryCommand(
         RedisKey streamKey = settings.KeySettings.StreamKey(filter.TenantId, filter.Part, filter.PayloadType);
 
         IBatch batch = database.CreateBatch();
-        List<Task> operations = [];
+        List<Task<long>> operations = [];
         int applied = 0;
 
         for (int i = 0; i < messages.Length; i++)
@@ -50,7 +50,6 @@ internal sealed partial class FinishDeliveryCommand(
             if (streamId.IsNull)
                 continue;
 
-            applied++;
             Outcome outcome = Outcome.Of(context);
 
             if (outcome.Kind == OutcomeKind.Settled)
@@ -78,13 +77,20 @@ internal sealed partial class FinishDeliveryCommand(
 
                 operations.Add(batch.StreamAcknowledgeAsync(streamKey, filter.ConsumerGroupId, streamId));
             }
-
-            // Retryable (Warn/Retry/Postpone/Pending) and Postpone need no command: the entry stays
-            // in the PEL and becomes claimable again after PendingClaimIdle.
+            else
+            {
+                // Retryable outcomes are applied by leaving the entry pending.
+                applied++;
+            }
         }
 
         batch.Execute();
-        await Task.WhenAll(operations).ConfigureAwait(false);
+        // Each XACK targets one entry. A duplicate acknowledgment confirms no new outcome.
+        await Task.WhenAll((IEnumerable<Task>)operations).ConfigureAwait(false);
+        foreach (Task<long> operation in operations)
+        {
+            if (await operation.ConfigureAwait(false) > 0) applied++;
+        }
 
         return applied;
     }
