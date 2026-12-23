@@ -163,8 +163,28 @@ public static class Setup
 
         // Snapshot for rollback: a rejected configuring call must not leave half of its
         // registrations (core services and jobs) behind in the collection.
-        int serviceCount = services.Count;
+        // A callback can replace an existing delegate registration as well as append services.
+        var before = configure is null ? null : services.ToArray();
+        try
+        {
+            return Register(services, scheduleKey, configure);
+        }
+        catch
+        {
+            if (before is not null && !services.IsReadOnly)
+            {
+                services.Clear();
+                foreach (var descriptor in before) services.Add(descriptor);
+            }
+            throw;
+        }
+    }
 
+    private static IServiceCollection Register(
+        IServiceCollection services,
+        string? scheduleKey,
+        Action<IScheduleBuilder>? configure)
+    {
         bool markerExists = HasConfigurationMarker(services, scheduleKey);
 
         // Registered before `configure` so a caller can Replace any of them from inside the
@@ -195,7 +215,6 @@ public static class Setup
             // registrations, jobs and any services the configure callback registered.
             // Leaving them behind would make the container differ from what the caller
             // sees, and a later job-only call would silently inherit them.
-            RollbackRegistrations(services, serviceCount);
 
             throw SecondConfiguringCall(scheduleKey);
         }
@@ -216,11 +235,6 @@ public static class Setup
     /// </summary>
     private static bool HasConfigurationMarker(IServiceCollection services, string? scheduleKey)
     {
-        if (scheduleKey is null)
-        {
-            return services.Any(d => d.ServiceType == typeof(ScheduleOptionsConfigurationMarker));
-        }
-
         return services.Any(d =>
             d.ServiceType == typeof(ScheduleOptionsConfigurationMarker)
             && Equals(d.ServiceKey, scheduleKey));
@@ -291,14 +305,6 @@ public static class Setup
     /// Removes everything a rejected call appended, newest first, so the collection is exactly as
     /// it was before the call.
     /// </summary>
-    private static void RollbackRegistrations(IServiceCollection services, int serviceCount)
-    {
-        while (services.Count > serviceCount)
-        {
-            services.RemoveAt(services.Count - 1);
-        }
-    }
-
     private static InvalidOperationException SecondConfiguringCall(string? scheduleKey) => new(
         scheduleKey is null
             ? "AddSaSchedule options have already been configured in this service collection. " +

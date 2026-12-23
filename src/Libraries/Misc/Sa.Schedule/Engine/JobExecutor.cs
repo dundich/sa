@@ -29,7 +29,10 @@ internal sealed class JobExecutor : IJob, IDisposable
 
         try
         {
-            IJob originalJob = (IJob)_scope.ServiceProvider.GetRequiredKeyedService(settings.JobType, settings.JobId);
+            object key = settings.JobType == typeof(FuncJob)
+                ? FuncJob.Key((settings as JobSettings)?.ScheduleKey, settings.JobId)
+                : settings.JobId;
+            IJob originalJob = (IJob)_scope.ServiceProvider.GetRequiredKeyedService(settings.JobType, key);
 
             _job = interceptorSettings.Interceptors.Count > 0
                 ? interceptorSettings

@@ -126,6 +126,7 @@ internal sealed class JobProperties : IJobProperties
     public JobProperties WithShutdownTimeout(TimeSpan timeout)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout, TimeSpan.FromMilliseconds(uint.MaxValue - 1));
         ShutdownTimeout = timeout;
         return this;
     }

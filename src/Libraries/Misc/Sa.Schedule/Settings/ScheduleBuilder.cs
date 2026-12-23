@@ -66,6 +66,7 @@ internal sealed class ScheduleBuilder : IScheduleBuilder
         Guid? jobId = null)
             where T : class, IJob
     {
+        ArgumentNullException.ThrowIfNull(configure);
         Guid id = GetId(jobId);
         RegisterJob(id, typeof(T), nameof(jobId));
         _services.TryAddKeyedScoped<T>(id);
@@ -82,16 +83,13 @@ internal sealed class ScheduleBuilder : IScheduleBuilder
 
     public IJobBuilder AddJob(Func<IJobContext, CancellationToken, Task> action, Guid? jobId = null)
     {
+        ArgumentNullException.ThrowIfNull(action);
         Guid id = GetId(jobId);
         RegisterJob(id, typeof(FuncJob), nameof(jobId));
 
-        // Remove by the actual key being registered (id), not by the raw
-        // parameter: with a null jobId the parameter can never match the
-        // generated key, and the removal would be a silent no-op instead of
-        // replacing a previous registration of the same job.
-        _services
-            .RemoveAllKeyed<FuncJob>(id)
-            .AddKeyedScoped(id, (_, __) => new FuncJob(action));
+        object key = FuncJob.Key(_scheduleKey, id);
+        _services.RemoveAllKeyed<FuncJob>(key)
+            .AddKeyedScoped(key, (_, _) => new FuncJob(action));
 
         JobSettings jobSettings = JobSettings.Create<FuncJob>(id);
         AddJobSettings(jobSettings);
@@ -141,7 +139,7 @@ internal sealed class ScheduleBuilder : IScheduleBuilder
         {
             if (descriptor.ServiceType != typeof(JobRegistration)) continue;
             if (!Equals(descriptor.ServiceKey, _scheduleKey)) continue;
-            if (descriptor.ImplementationInstance is not JobRegistration existing) continue;
+            if (GetRegistration(descriptor) is not JobRegistration existing) continue;
             if (existing.JobId != id) continue;
 
             if (existing.JobType != jobType)
@@ -163,6 +161,9 @@ internal sealed class ScheduleBuilder : IScheduleBuilder
             _services.AddKeyedSingleton(_scheduleKey, new JobRegistration(id, jobType));
         }
     }
+
+    private static JobRegistration? GetRegistration(ServiceDescriptor descriptor)
+        => (descriptor.IsKeyedService ? descriptor.KeyedImplementationInstance : descriptor.ImplementationInstance) as JobRegistration;
 
     public IScheduleBuilder UseHostedService()
     {
