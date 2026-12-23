@@ -44,3 +44,19 @@ variation. The allocation result applies to this optimized, synchronous writer s
 Default tiered execution showed transient allocations in the struct case during optimization.
 Provider serialization, network I/O and allocations from asynchronous completion are outside
 these measurements.
+
+## Follow-up with span propagation
+
+Two further runs used the same runtime and GC settings. The single-tenant struct array took
+1130–1175 ns/message immediately before the array traversal change and 1130–1184 ns/message
+afterward. Both reported 0.0 B/message. The earlier slowdown did not reproduce consistently.
+
+| Scenario | ns/message | B/message |
+|---|---:|---:|
+| Eight tenants in one batch | 1150–1233 | 19.3 |
+| Telemetry disabled | 1450–1582 | 0.0 |
+| Listener recording publish and store spans | 2560–3276 | 1336.0 |
+| Async writer with one Task.Yield and telemetry disabled | 4094–5135 | 535.5–536.0 |
+
+The listener records all spans without an exporter. The async case includes scheduling
+and continuation costs. Neither case includes network or serialization work.

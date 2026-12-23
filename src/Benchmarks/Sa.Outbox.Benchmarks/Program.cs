@@ -4,6 +4,7 @@ using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
+using Sa.Outbox.Telemetry;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime;
@@ -143,6 +144,49 @@ internal static class Program
                 await tenantPublisher.PublishBatchAsync(publishableMessages, None);
             }
         });
+
+        var mixed = publishableMessages.Select(static m => m with { TenantId = m.Id % 8 }).ToArray();
+        await MeasureAsync("publish/batch/mixed-8", PublishBatches * mixed.Length, async () =>
+        {
+            for (int i = 0; i < PublishBatches; i++)
+                await tenantPublisher.PublishBatchAsync(mixed, None);
+        });
+
+        await MeasureWriterAsync("publish/single/disabled", writer, false, metadata);
+        await MeasureWriterAsync("publish/single/listener", writer, true, metadata);
+        await MeasureWriterAsync("publish/single/async", new AsyncWriter(), false, metadata);
+    }
+
+    private static async Task MeasureWriterAsync(string name, IOutboxBulkWriter writer,
+        bool enabled, MetadataConfiguration metadata)
+    {
+        using var telemetry = new OutboxTelemetry(new OutboxTelemetryOptions { Enabled = enabled });
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source == telemetry.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var publisher = new OutboxMessagePublisher(TimeProvider.System, new OutboxIdGenerator(),
+            writer, new OutboxPublishSettings(), metadata, new OutboxPublisherEnvironment(Telemetry: telemetry));
+        var payload = new RefPayload(1);
+        await publisher.PublishAsync(payload, 1, cancellationToken: None);
+        const int count = 100_000;
+        await MeasureAsync(name, count, async () =>
+        {
+            for (int i = 0; i < count; i++)
+                await publisher.PublishAsync(payload, 1, cancellationToken: None);
+        });
+    }
+
+    private sealed class AsyncWriter : IOutboxBulkWriter
+    {
+        public async ValueTask<ulong> InsertBulk<TMessage>(OutboxMessageBatch<TMessage> batch,
+            object? context, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            return (ulong)batch.Count;
+        }
     }
 
     private static void RunDelivery()
