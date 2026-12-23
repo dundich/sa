@@ -8,7 +8,7 @@ public readonly record struct BatchOperationProgress(
     int Completed,
     int Succeeded,
     int Failed,
-    string? FileId = null,
+    FileId? FileId = null,
     Exception? Error = null)
 {
     /// <summary>Completed share of the batch, in the range 0-100.</summary>

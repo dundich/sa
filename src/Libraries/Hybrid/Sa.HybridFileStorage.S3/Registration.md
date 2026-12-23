@@ -56,7 +56,6 @@ your checks add to the built-in ones instead of replacing them.
 | `Region` | AWS region for SigV4 signing | `"eu-central-1"` |
 | `StorageType` | Scheme prefix in File ID | `"s3"` |
 | `IsReadOnly` | Prevent write/delete operations | `false` |
-| `CheckFileExistsOnDelete` | HEAD the object before DELETE so a missing file returns `false`; requires `s3:GetObject` and adds a round trip | `false` |
 | `TotalRequestTimeout` | Per-request timeout | `180 sec` |
 | `ConnectionPoolLifetime` | Connection pool lifetime | `15 min` |
 | `HandlerLifetime` | HttpClient handler lifetime | `∞` (infinite) |

@@ -68,10 +68,10 @@ var result = await storage.UploadAsync("черновик", input, stream, ct);
 // File ID: fs://черновик/42/мои-заметки.txt
 
 // Скачивание из "документы" — маршрутизируется в PostgreSQL прозрачно
-await storage.DownloadAsync(result.FileId, processStream, ct);
+await storage.DownloadAsync(result.Id, processStream, ct);
 
 // Копирование из "черновик" в "архив" — беспрепятственно пересекает границу FS → S3
-await storage.CopyToBasketAsync(result.FileId, "архив", ct: ct);
+await storage.CopyToBasketAsync(result.Id, "архив", ct: ct);
 ```
 
 ## Формат File ID

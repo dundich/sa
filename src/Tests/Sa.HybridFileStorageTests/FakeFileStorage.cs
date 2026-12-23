@@ -37,9 +37,7 @@ internal sealed class FakeFileStorage(
         string fileId = $"{storageType}://{basket}/{metadata.TenantId}/{metadata.FileName}";
         return Task.FromResult(new StorageResult
         {
-            FileId = fileId,
-            AbsoluteUrl = fileId,
-            StorageType = storageType,
+            Id = FileId.Parse(fileId),
             UploadedAt = DateTimeOffset.UtcNow,
         });
     }

@@ -51,17 +51,17 @@ var result = await storage.UploadAsync(
     fileStream: stream,
     cancellationToken: ct);
 
-Console.WriteLine(result.FileId);  // mem://share/42/hello.txt
+Console.WriteLine(result.Id);  // mem://share/42/hello.txt
 
 // 4. Скачивание — поток отдаётся вашему колбэку, гибридный слой его не буферизует.
-bool wasFound = await storage.DownloadAsync(result.FileId, async (fileStream, token) =>
+bool wasFound = await storage.TryDownloadAsync(result.Id, async (fileStream, token) =>
 {
     using var reader = new StreamReader(fileStream, Encoding.UTF8);
     Console.WriteLine(await reader.ReadToEndAsync(token));   // Hello, HybridFileStorage!
 }, ct);
 
 // 5. Удаление — это запись, поэтому read-only провайдеры пропускаются.
-bool deleted = await storage.DeleteAsync(result.FileId, ct);
+bool deleted = await storage.TryDeleteAsync(result.Id, ct);
 ```
 
 `IHybridFileStorage` — синглтон: внедряйте его в свои сервисы, а не резолвьте внутри

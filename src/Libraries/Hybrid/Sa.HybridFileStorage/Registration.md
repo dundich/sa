@@ -51,17 +51,17 @@ var result = await storage.UploadAsync(
     fileStream: stream,
     cancellationToken: ct);
 
-Console.WriteLine(result.FileId);  // mem://share/42/hello.txt
+Console.WriteLine(result.Id);  // mem://share/42/hello.txt
 
 // 4. Download — the stream is handed to your callback, never buffered by the hybrid layer.
-bool wasFound = await storage.DownloadAsync(result.FileId, async (fileStream, token) =>
+bool wasFound = await storage.TryDownloadAsync(result.Id, async (fileStream, token) =>
 {
     using var reader = new StreamReader(fileStream, Encoding.UTF8);
     Console.WriteLine(await reader.ReadToEndAsync(token));   // Hello, HybridFileStorage!
 }, ct);
 
 // 5. Delete — a write, so read-only providers are skipped.
-bool deleted = await storage.DeleteAsync(result.FileId, ct);
+bool deleted = await storage.TryDeleteAsync(result.Id, ct);
 ```
 
 `IHybridFileStorage` is a singleton, so inject it into your own services instead of resolving it

@@ -148,7 +148,7 @@ public sealed class OrderingTests
 
         await Assert.ThrowsAsync<HybridFileStorageNoAvailableException>(
             () => provider.GetRequiredService<IHybridFileStorage>().DownloadAsync(
-                "mem://share/1/missing.txt",
+                FileId.Parse("mem://share/1/missing.txt"),
                 static (_, _) => Task.CompletedTask,
                 TestToken));
     }

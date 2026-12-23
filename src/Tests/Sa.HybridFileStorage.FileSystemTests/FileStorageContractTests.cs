@@ -65,7 +65,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
 
         // Assert
         Assert.NotNull(result);
-        Assert.NotEmpty(result.FileId);
+        Assert.NotEmpty(result.Id.ToString());
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
 
         // Act — download and verify content
         byte[]? downloaded = null;
-        var success = await storage.DownloadAsync(result.FileId, async (s, ct) =>
+        var success = await storage.DownloadAsync(result.Id.ToString(), async (s, ct) =>
         {
             downloaded = await s.ReadAllBytesAsync(ct);
         }, _cts.Token);
@@ -121,7 +121,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
             _cts.Token);
 
         // Act
-        var deleted = await storage.DeleteAsync(uploadResult.FileId, _cts.Token);
+        var deleted = await storage.DeleteAsync(uploadResult.Id.ToString(), _cts.Token);
 
         // Assert
         Assert.True(deleted);
@@ -165,7 +165,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
             _cts.Token);
 
         // Act
-        var metadata = await storage.GetMetadataAsync(uploadResult.FileId, _cts.Token);
+        var metadata = await storage.GetMetadataAsync(uploadResult.Id.ToString(), _cts.Token);
 
         // Assert
         Assert.NotNull(metadata);
@@ -195,7 +195,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
             _cts.Token);
 
         // Act
-        var metadata = await storage.GetMetadataAsync(uploadResult.FileId, _cts.Token);
+        var metadata = await storage.GetMetadataAsync(uploadResult.Id.ToString(), _cts.Token);
 
         // Assert
         Assert.NotNull(metadata);
@@ -251,11 +251,8 @@ public sealed class FileStorageContractTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DeleteAsync_UndeletableFile_ReturnsFalse()
+    public async Task DeleteAsync_UndeletableFile_PropagatesError()
     {
-        // The temp folder retries a transient I/O failure and rethrows it; the storage maps the
-        // survivor to "not deleted", which is the contract this provider had when it deleted files
-        // itself. Made deterministic with a real permission denial rather than a mock.
         using var provider = BuildStorage();
         var storage = provider.GetRequiredService<IFileStorage>();
 
@@ -264,11 +261,11 @@ public sealed class FileStorageContractTests : IAsyncLifetime
             FixtureHelper.GetByteStream(),
             _cts.Token);
 
-        var parent = Path.GetDirectoryName(upload.AbsoluteUrl)!;
+        var parent = Path.GetDirectoryName(upload.LocalPath!)!;
 
         if (OperatingSystem.IsWindows())
         {
-            File.SetAttributes(upload.AbsoluteUrl, FileAttributes.ReadOnly);
+            File.SetAttributes(upload.LocalPath!, FileAttributes.ReadOnly);
         }
         else
         {
@@ -277,23 +274,23 @@ public sealed class FileStorageContractTests : IAsyncLifetime
 
         try
         {
-            var deleted = await storage.DeleteAsync(upload.FileId, _cts.Token);
+            var error = await Record.ExceptionAsync(() => storage.DeleteAsync(upload.Id.ToString(), _cts.Token));
 
-            if (!File.Exists(upload.AbsoluteUrl))
+            if (!File.Exists(upload.LocalPath!))
             {
                 // A superuser or a filesystem with permission checking off cannot produce the
                 // failure this branch exists for.
                 Assert.Skip("the platform did not enforce the write permission");
             }
 
-            Assert.False(deleted);
-            Assert.True(File.Exists(upload.AbsoluteUrl));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+            Assert.True(File.Exists(upload.LocalPath!));
         }
         finally
         {
             if (OperatingSystem.IsWindows())
             {
-                File.SetAttributes(upload.AbsoluteUrl, FileAttributes.Normal);
+                File.SetAttributes(upload.LocalPath!, FileAttributes.Normal);
             }
             else
             {

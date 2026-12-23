@@ -25,7 +25,7 @@ var result = await storage.UploadAsync(
     new UploadFileInput { FileName = "hello.txt", TenantId = 42 },
     stream, ct);
 
-Console.WriteLine(result.FileId);
+Console.WriteLine(result.Id.ToString());
 // pg://files/42/1751347200/hello.txt
 // (timestamp = today's UTC midnight as Unix seconds)
 ```
@@ -51,7 +51,7 @@ var result = await storage.UploadAsync(
 
 ```csharp
 byte[]? downloaded = default;
-await storage.DownloadAsync(result.FileId, async (stream, token) =>
+await storage.DownloadAsync(result.Id.ToString(), async (stream, token) =>
 {
     downloaded = await stream.ReadAllBytesAsync(token);
 }, ct);
@@ -60,7 +60,7 @@ await storage.DownloadAsync(result.FileId, async (stream, token) =>
 ### Download Direct Processing
 
 ```csharp
-await storage.DownloadAsync(result.FileId, async (stream, token) =>
+await storage.DownloadAsync(result.Id.ToString(), async (stream, token) =>
 {
     // Process stream directly — no intermediate buffering
     using var reader = new BinaryReader(stream);
@@ -74,7 +74,7 @@ await storage.DownloadAsync(result.FileId, async (stream, token) =>
 ### Get Metadata
 
 ```csharp
-var metadata = await storage.GetMetadataAsync(result.FileId, ct);
+var metadata = await storage.GetMetadataAsync(result.Id.ToString(), ct);
 if (metadata != null)
 {
     Console.WriteLine($"Basket: {metadata.Basket}");          // files
@@ -95,6 +95,6 @@ by the migration schedule, so a read that runs before either answers "not found"
 ### Delete
 
 ```csharp
-bool deleted = await storage.DeleteAsync(result.FileId, ct);
+bool deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
 // Parses tenantId and timestamp from File ID for targeted DELETE
 ```

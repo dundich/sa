@@ -57,7 +57,7 @@ var result = await hybridStorage.CopyFromFileAsync(
 
 ```csharp
 byte[]? downloaded = default;
-await storage.DownloadAsync(result.FileId, async (stream, token) =>
+await storage.DownloadAsync(result.Id.ToString(), async (stream, token) =>
 {
     downloaded = await stream.ReadAllBytesAsync(token);
 }, ct);
@@ -67,7 +67,7 @@ await storage.DownloadAsync(result.FileId, async (stream, token) =>
 
 ```csharp
 using var destination = new FileStream(@"C:\output\downloaded.pdf", FileMode.Create);
-await storage.DownloadAsync(result.FileId, async (source, token) =>
+await storage.DownloadAsync(result.Id.ToString(), async (source, token) =>
     await source.CopyToAsync(destination, 81920, token),
     ct);
 ```
@@ -75,15 +75,15 @@ await storage.DownloadAsync(result.FileId, async (source, token) =>
 ### Delete
 
 ```csharp
-var deleted = await storage.DeleteAsync(result.FileId, ct);
+var deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
 // true  — a file existed and was removed
-// false — no file there, or a transient failure survived the temp folder's retries
+// false — no file there. Errors propagate after retries.
 ```
 
 ### Get Metadata
 
 ```csharp
-var metadata = await storage.GetMetadataAsync(result.FileId, ct);
+var metadata = await storage.GetMetadataAsync(result.Id.ToString(), ct);
 if (metadata != null)
 {
     Console.WriteLine($"Basket: {metadata.Basket}");

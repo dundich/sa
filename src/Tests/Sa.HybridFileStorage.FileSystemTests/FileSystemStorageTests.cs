@@ -36,23 +36,23 @@ public class FileSystemStorageTests(FileSystemStorageTests.Fixture fixture)
         var result = await Storage.UploadAsync(metadata, fileContent, fixture.CancellationToken);
 
         Assert.NotNull(result);
-        Assert.NotEmpty(result.FileId);
+        Assert.NotEmpty(result.Id.ToString());
 
-        bool canProcessed = Storage.CanProcess(result.FileId);
+        bool canProcessed = Storage.CanProcess(result.Id.ToString());
         Assert.True(canProcessed);
 
-        var meta = await Storage.GetMetadataAsync(result.FileId, fixture.CancellationToken);
+        var meta = await Storage.GetMetadataAsync(result.Id.ToString(), fixture.CancellationToken);
         Assert.NotNull(meta);
 
 
-        var isSame = await EnsureFileSame(result.FileId, fileContent);
+        var isSame = await EnsureFileSame(result.Id.ToString(), fileContent);
         Assert.True(isSame);
 
-        var isDeleted = await Storage.DeleteAsync(result.FileId, fixture.CancellationToken);
+        var isDeleted = await Storage.DeleteAsync(result.Id.ToString(), fixture.CancellationToken);
 
         Assert.True(isDeleted);
 
-        isSame = await EnsureFileSame(result.FileId, fileContent);
+        isSame = await EnsureFileSame(result.Id.ToString(), fileContent);
 
         Assert.False(isSame);
     }
@@ -90,18 +90,18 @@ public class FileSystemStorageTests(FileSystemStorageTests.Fixture fixture)
         var result = await Storage.UploadAsync(metadata, fileContent, fixture.CancellationToken);
 
         Assert.NotNull(result);
-        Assert.NotEmpty(result.FileId);
+        Assert.NotEmpty(result.Id.ToString());
 
-        bool canProcessed = Storage.CanProcess(result.FileId);
+        bool canProcessed = Storage.CanProcess(result.Id.ToString());
         Assert.True(canProcessed);
 
-        var meta = await Storage.GetMetadataAsync(result.FileId, fixture.CancellationToken);
+        var meta = await Storage.GetMetadataAsync(result.Id.ToString(), fixture.CancellationToken);
         Assert.NotNull(meta);
 
-        var isSame = await EnsureFileSame(result.FileId, fileContent);
+        var isSame = await EnsureFileSame(result.Id.ToString(), fileContent);
         Assert.True(isSame);
 
-        var isDeleted = await Storage.DeleteAsync(result.FileId, fixture.CancellationToken);
+        var isDeleted = await Storage.DeleteAsync(result.Id.ToString(), fixture.CancellationToken);
 
         Assert.True(isDeleted);
     }

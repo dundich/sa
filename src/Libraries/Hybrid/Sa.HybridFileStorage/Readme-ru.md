@@ -10,6 +10,36 @@
 dotnet add package Sa.HybridFileStorage
 ```
 
+## Переход на 0.23
+
+Вместо `result.FileId` используйте `result.Id`. Для сохранения ключа вызовите
+`result.Id.ToString()`, для восстановления — `FileId.Parse(key)`. Формат сохранённых строк прежний.
+У нестандартной схемы PostgreSQL укажите `FileIdFormat.WithTimestamp`.
+Путь на диске доступен в `LocalPath`, HTTP-адрес — в `DownloadUrl`.
+
+В DI можно запросить только нужный контракт. Все четыре интерфейса используют один экземпляр
+`IHybridFileStorage`. Методы без префикса `Try` при отсутствии файла выбрасывают `FileNotFoundException`.
+
+| Контракт | Операции | Если файла нет |
+|---|---|---|
+| `IFileReader` | `DownloadAsync`, `TryDownloadAsync`, чтение в поток и память | `TryDownloadAsync` возвращает false |
+| `IFileWriter` | `GetBasket`, загрузка и удаление | `TryDeleteAsync` возвращает false |
+| `IFileInfoProvider` | `GetInfoAsync`, `TryGetInfoAsync`, `ExistsAsync` | null или false для проверки |
+| `IFileCopier` | `CopyAsync`, `CopyToBasketAsync`, `MoveAsync`, пакетное копирование | В пакете ошибка записывается для конкретного элемента |
+
+`Try` не скрывает отмену или сбой всех провайдеров. При отсутствии маршрута возникает
+`HybridFileStorageNoAvailableException`. Низкоуровневый `IFileStorage` и перехватчики продолжают
+работать со строковым ключом. Возможности конкретного провайдера доступны в `Capabilities`.
+Проверка `CreateNew` происходит до открытия потока. S3 выполняет HEAD перед DELETE и требует
+прав на проверку объекта.
+
+```csharp
+var file = await storage.GetBasket("docs").ForTenant(42).UploadAsync("report.pdf", source, ct);
+var id = FileId.Parse(file.Id.ToString());
+await storage.DownloadToAsync(id, destination, ct);
+bool deleted = await storage.TryDeleteAsync(id, ct);
+```
+
 ## Проверка без внешнего хранилища
 
 Из корня репозитория с .NET 10 SDK

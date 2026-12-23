@@ -50,7 +50,7 @@ new UploadFileInput { FileName = "/api/files/var/www/report.pdf" }
 | `TempFolderOptions.ReadOnly = true` + upload/delete | Throws `InvalidOperationException` (the temp folder owns the switch; set `FileSystemStorageOptions.IsReadOnly` too so the hybrid chain skips this storage) |
 | File not found during download/delete | Returns `false` (no exception) |
 | Path points at a directory during download/delete | Throws `InvalidOperationException` |
-| `IOException` / `UnauthorizedAccessException` on delete | Retried by the temp folder; returns `false` if all retries fail |
+| `IOException` / `UnauthorizedAccessException` on delete | Propagates after the temp folder exhausts its retries |
 | Permission failure on upload | Throws `UnauthorizedAccessException` from the temp folder (not retried away) |
 | Path escape or injection attempt | Throws `SecurityException` |
 | Reserved device name (`NUL`, `COM1`, …) or a segment ending with a dot | Throws `SecurityException` |

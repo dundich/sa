@@ -49,7 +49,7 @@ new UploadFileInput { FileName = "/api/files/var/www/report.pdf" }
 | `TempFolderOptions.ReadOnly = true` + загрузка/удаление | Выбрасывает `InvalidOperationException` (переключателем владеет temp-folder; ставьте и `FileSystemStorageOptions.IsReadOnly`, чтобы гибридная цепочка пропускала это хранилище) |
 | Файл не найден при скачивании/удалении | Возвращает `false` (без исключения) |
 | Путь указывает на директорию при скачивании/удалении | Выбрасывает `InvalidOperationException` |
-| `IOException` / `UnauthorizedAccessException` при удалении | Повторяется temp-folder; возвращает `false`, если все повторы неудачны |
+| `IOException` / `UnauthorizedAccessException` при удалении | Исключение передаётся вызывающему коду после исчерпания повторов |
 | Нет прав при загрузке | `UnauthorizedAccessException` из temp-folder (повторы не спасают) |
 | Попытка обхода пути или инъекции | Выбрасывает `SecurityException` |
 | Зарезервированное имя устройства (`NUL`, `COM1`, …) или сегмент с точкой на конце | Выбрасывает `SecurityException` |

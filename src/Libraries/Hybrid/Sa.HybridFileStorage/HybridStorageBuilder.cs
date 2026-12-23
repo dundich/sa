@@ -138,6 +138,10 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
 
             return new HybridFileStorage(storageContainer, interceptorContainer);
         });
+        services.TryAddSingleton<IFileReader>(sp => sp.GetRequiredService<IHybridFileStorage>());
+        services.TryAddSingleton<IFileWriter>(sp => sp.GetRequiredService<IHybridFileStorage>());
+        services.TryAddSingleton<IFileInfoProvider>(sp => sp.GetRequiredService<IHybridFileStorage>());
+        services.TryAddSingleton<IFileCopier>(sp => sp.GetRequiredService<IHybridFileStorage>());
     }
 
     /// <summary>

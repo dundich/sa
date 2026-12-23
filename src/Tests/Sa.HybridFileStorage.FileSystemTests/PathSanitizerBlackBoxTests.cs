@@ -185,8 +185,8 @@ public sealed class PathSanitizerBlackBoxTests : IAsyncLifetime
 
         // Assert — the ID is the portable shape: forward slashes on every OS, no rewrite of the
         // segments the caller supplied.
-        Assert.Equal("fs://share/1/nested/path/file.txt", result.FileId);
-        Assert.DoesNotContain('\\', result.FileId);
+        Assert.Equal("fs://share/1/nested/path/file.txt", result.Id.ToString());
+        Assert.DoesNotContain('\\', result.Id.ToString());
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public sealed class PathSanitizerBlackBoxTests : IAsyncLifetime
             FixtureHelper.GetByteStream(),
             _cts.Token);
 
-        Assert.EndsWith($"/1/{expected}", result.FileId, StringComparison.Ordinal);
+        Assert.EndsWith($"/1/{expected}", result.Id.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -336,6 +336,6 @@ public sealed class PathSanitizerBlackBoxTests : IAsyncLifetime
             FixtureHelper.GetByteStream(),
             _cts.Token);
 
-        Assert.EndsWith($"/1/{fileName}", result.FileId, StringComparison.Ordinal);
+        Assert.EndsWith($"/1/{fileName}", result.Id.ToString(), StringComparison.Ordinal);
     }
 }

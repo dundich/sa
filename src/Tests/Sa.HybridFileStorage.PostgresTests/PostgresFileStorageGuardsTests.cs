@@ -128,7 +128,7 @@ public sealed class PostgresFileStorageGuardsTests(PostgresFileStorageGuardsTest
 
         long size = await fixture.DataSource.ExecuteScalarAsync<long>(
             $"SELECT size FROM public.{LimitedKey} WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)),
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())),
             fixture.CancellationToken);
 
         Assert.Equal((long)MaxBytes, size);

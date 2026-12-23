@@ -5,8 +5,9 @@ namespace Sa.HybridFileStorage.Domain;
 /// </summary>
 public interface IFileStorage
 {
-    /// <summary>Whether this provider can atomically reject a duplicate key.</summary>
-    bool SupportsCreateNew => false;
+    /// <summary>Effective operations. Custom providers may narrow the default set.</summary>
+    StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.Metadata
+        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);
 
     /// <summary>
     /// BL - scope domain

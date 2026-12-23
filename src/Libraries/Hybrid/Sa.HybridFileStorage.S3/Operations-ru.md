@@ -62,7 +62,7 @@ var result = await storage.UploadAsync(
 
 ```csharp
 byte[]? downloaded = default;
-await storage.DownloadAsync(result.FileId, async (stream, token) =>
+await storage.DownloadAsync(result.Id.ToString(), async (stream, token) =>
 {
     downloaded = await stream.ReadAllBytesAsync(token);
 }, ct);
@@ -72,7 +72,7 @@ await storage.DownloadAsync(result.FileId, async (stream, token) =>
 
 ```csharp
 await using var destination = new FileStream(@"C:\output\downloaded.pdf", FileMode.Create);
-await storage.DownloadAsync(result.FileId, async (source, token) =>
+await storage.DownloadAsync(result.Id.ToString(), async (source, token) =>
     await source.CopyToAsync(destination, 1024 * 1024, token),  // 1 MB буфер
     ct);
 ```
@@ -80,7 +80,7 @@ await storage.DownloadAsync(result.FileId, async (source, token) =>
 ### Получение метаданных
 
 ```csharp
-var metadata = await storage.GetMetadataAsync(result.FileId, ct);
+var metadata = await storage.GetMetadataAsync(result.Id.ToString(), ct);
 if (metadata != null)
 {
     Console.WriteLine($"Корзина: {metadata.Basket}");       // uploads
@@ -95,9 +95,8 @@ if (metadata != null)
 ### Удаление
 
 ```csharp
-bool deleted = await storage.DeleteAsync(result.FileId, ct);
-// Возвращает true для любого принимаемого fileId — S3 игнорирует отсутствие объектов.
-// Установите CheckFileExistsOnDelete = true, чтобы перед DELETE отправлялся HEAD и отсутствующий файл возвращал false.
+bool deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
+// HEAD перед DELETE требует разрешения на чтение объекта. Если ключа нет, возвращается false.
 ```
 
 ### Временная ссылка
@@ -108,6 +107,6 @@ bool deleted = await storage.DeleteAsync(result.FileId, ct);
 ```csharp
 if (storage is IFileUrlProvider links)
 {
-    Uri? url = await links.GetDownloadUrlAsync(result.FileId, TimeSpan.FromMinutes(5), ct);
+    Uri? url = await links.TryGetDownloadUrlAsync(result.Id, TimeSpan.FromMinutes(5), ct);
 }
 ```

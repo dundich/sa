@@ -67,7 +67,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
 
         // Act & Assert — copy to same basket should fail
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            storage.CopyToBasketAsync(result.FileId, "share", ct: _cts.Token));
+            storage.CopyToBasketAsync(result.Id, "share", ct: _cts.Token));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
 
         // Act
         var result = await storage.CopyToScopeBatchAsync(
-            Array.Empty<string>(),
+            Array.Empty<FileId>(),
             string.Empty,
             cancellationToken: _cts.Token);
 
@@ -117,10 +117,10 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
 
         // Assert
         Assert.NotNull(result);
-        Assert.NotEmpty(result.FileId);
+        Assert.NotEmpty(result.Id.ToString());
 
         // Verify content was copied correctly
-        var downloaded = await storage.DownloadAsync(result.FileId, async (s, ct) =>
+        var downloaded = await storage.TryDownloadAsync(result.Id, async (s, ct) =>
         {
             using var reader = new StreamReader(s, leaveOpen: true);
             var content = await reader.ReadToEndAsync();
@@ -160,12 +160,12 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
 
         // Verify upload landed in FileSystem
         Assert.NotNull(uploadResult);
-        Assert.Contains("share", uploadResult.FileId);
-        Assert.StartsWith("fs://", uploadResult.FileId);
+        Assert.Contains("share", uploadResult.Id.ToString());
+        Assert.StartsWith("fs://", uploadResult.Id.ToString());
 
         // Act — copy from FileSystem ("share" basket) to InMemory ("mem_basket")
         var copyResult = await storage.CopyToBasketAsync(
-            uploadResult.FileId,
+            uploadResult.Id,
             "mem_basket",
             configure: metadata => new UploadFileInput
             {
@@ -177,11 +177,11 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
         // Assert — should land in InMemory (storage type "mem")
         Assert.NotNull(copyResult);
         Assert.Equal(InMemoryFileStorage.DefaultStorageType, copyResult.StorageType);
-        Assert.Contains("mem_basket", copyResult.FileId);
-        Assert.Contains("copied_", copyResult.FileId);
+        Assert.Contains("mem_basket", copyResult.Id.ToString());
+        Assert.Contains("copied_", copyResult.Id.ToString());
 
         // Verify the copied file content matches
-        var downloaded = await storage.DownloadAsync(copyResult.FileId, async (stream, ct) =>
+        var downloaded = await storage.TryDownloadAsync(copyResult.Id, async (stream, ct) =>
         {
             using var reader = new StreamReader(stream, leaveOpen: true);
             var content = await reader.ReadToEndAsync(ct);
@@ -212,7 +212,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
 
         // Act — copy with custom rename
         var copyResult = await storage.CopyToBasketAsync(
-            uploadResult.FileId,
+            uploadResult.Id,
             "target_basket",
             configure: metadata => new UploadFileInput
             {
@@ -225,7 +225,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
         Assert.NotNull(copyResult);
 
         // Verify metadata reflects the custom configuration
-        var metadata = await storage.GetMetadataAsync(copyResult.FileId, _cts.Token);
+        var metadata = await storage.TryGetInfoAsync(copyResult.Id, _cts.Token);
         Assert.NotNull(metadata);
         Assert.Equal(99, metadata.TenantId);
         Assert.Equal("renamed.bin", metadata.FileName);
@@ -246,7 +246,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
 
         // Act & Assert — copy non-existent file
         await Assert.ThrowsAsync<FileNotFoundException>(() =>
-            storage.CopyToBasketAsync("mem://nonexistent/file.txt", "target", ct: _cts.Token));
+            storage.CopyToBasketAsync(FileId.Parse("mem://nonexistent/1/file.txt"), "target", ct: _cts.Token));
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
         using var stream = FixtureHelper.GetByteStream();
         var uploadResult = await storage.UploadAsync("batch_src", input, stream, _cts.Token);
 
-        var fileIds = new[] { uploadResult.FileId, "invalid://missing1", uploadResult.FileId, "invalid://missing2" };
+        var fileIds = new[] { uploadResult.Id, FileId.Parse("missing://share/1/missing1"), uploadResult.Id, FileId.Parse("missing://share/1/missing2") };
 
         // Act
         var result = await storage.CopyToScopeBatchAsync(

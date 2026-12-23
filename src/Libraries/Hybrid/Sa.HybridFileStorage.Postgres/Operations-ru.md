@@ -25,7 +25,7 @@ var result = await storage.UploadAsync(
     new UploadFileInput { FileName = "hello.txt", TenantId = 42 },
     stream, ct);
 
-Console.WriteLine(result.FileId);
+Console.WriteLine(result.Id.ToString());
 // pg://files/42/1751347200/hello.txt
 // (timestamp = полуночь UTC сегодняшнего дня в Unix-секундах)
 ```
@@ -51,7 +51,7 @@ var result = await storage.UploadAsync(
 
 ```csharp
 byte[]? downloaded = default;
-await storage.DownloadAsync(result.FileId, async (stream, token) =>
+await storage.DownloadAsync(result.Id.ToString(), async (stream, token) =>
 {
     downloaded = await stream.ReadAllBytesAsync(token);
 }, ct);
@@ -60,7 +60,7 @@ await storage.DownloadAsync(result.FileId, async (stream, token) =>
 ### Прямая обработка при скачивании
 
 ```csharp
-await storage.DownloadAsync(result.FileId, async (stream, token) =>
+await storage.DownloadAsync(result.Id.ToString(), async (stream, token) =>
 {
     // Обрабатываем поток напрямую — без промежуточной буферизации
     using var reader = new BinaryReader(stream);
@@ -74,7 +74,7 @@ await storage.DownloadAsync(result.FileId, async (stream, token) =>
 ### Получение метаданных
 
 ```csharp
-var metadata = await storage.GetMetadataAsync(result.FileId, ct);
+var metadata = await storage.GetMetadataAsync(result.Id.ToString(), ct);
 if (metadata != null)
 {
     Console.WriteLine($"Корзина: {metadata.Basket}");       // files
@@ -94,6 +94,6 @@ if (metadata != null)
 ### Удаление
 
 ```csharp
-bool deleted = await storage.DeleteAsync(result.FileId, ct);
+bool deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
 // Парсит tenantId и timestamp из File ID для таргетированного DELETE
 ```

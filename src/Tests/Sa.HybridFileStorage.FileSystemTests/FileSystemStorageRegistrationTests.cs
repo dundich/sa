@@ -400,8 +400,8 @@ public sealed class FileSystemStorageRegistrationTests : IDisposable
             content,
             TestContext.Current.CancellationToken);
 
-        Assert.True(File.Exists(result.AbsoluteUrl));
-        Assert.StartsWith(Path.GetFullPath(_testDir), result.AbsoluteUrl, StringComparison.Ordinal);
+        Assert.True(File.Exists(result.LocalPath!));
+        Assert.StartsWith(Path.GetFullPath(_testDir), result.LocalPath!, StringComparison.Ordinal);
     }
 
     // ---------- storage TTL carried by the temp folder ----------
@@ -686,7 +686,7 @@ public sealed class FileSystemStorageRegistrationTests : IDisposable
             content,
             TestContext.Current.CancellationToken);
 
-        return result.FileId;
+        return result.Id.ToString();
     }
 
     private static async Task<bool> ExistsAsync(IServiceProvider provider, string fileId)

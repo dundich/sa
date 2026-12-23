@@ -83,7 +83,8 @@ internal sealed class PostgresFileStorage(
     private static string Qualify(PostgresFileStorageOptions options)
         => $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\".\"{options.TableName}\"";
 
-    public bool SupportsCreateNew => true;
+    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.Metadata
+        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete | StorageCapabilities.CreateNew);
     public string StorageType => options.StorageType;
 
     public bool IsReadOnly => options.IsReadOnly;
@@ -217,6 +218,7 @@ internal sealed class PostgresFileStorage(
         string fileId = FileIdParser.FormatToFileId(
             StorageType, _partName, plan.TenantId, plan.CreatedAtDay, plan.FileName);
 
+        var id = FileId.Parse(fileId, FileIdFormat.WithTimestamp);
         long uploadSize = plan.UploadSize;
 
         // If stream isn't seekable, copy into a pooled PooledMemoryStream first. Npgsql writes a
@@ -267,10 +269,7 @@ internal sealed class PostgresFileStorage(
 
         return new StorageResult
         {
-            FileId = fileId,
-            AbsoluteUrl = fileId,
-            Format = FileIdFormat.WithTimestamp,
-            StorageType = StorageType,
+            Id = id,
             UploadedAt = _timeProvider.GetUtcNow(),
         };
     }

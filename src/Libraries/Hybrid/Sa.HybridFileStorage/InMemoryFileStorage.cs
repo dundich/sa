@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 namespace Sa.HybridFileStorage;
 
 /// <summary>
-/// An in-memory implementation of <see cref="IFileStorage"/> that stores file data as byte arrays in a <c>ConcurrentDictionary&lt;string, byte[]&gt;</c>.
+/// An in-memory implementation of <see cref="IFileStorage"/> that stores file data as byte arrays in a <c>ConcurrentDictionary</c>.
 /// Suitable for testing, caching, or small-scale scenarios where persistence is not required.
 /// </summary>
 public sealed class InMemoryFileStorage(
@@ -20,7 +20,8 @@ public sealed class InMemoryFileStorage(
     /// </summary>
     public const string DefaultStorageType = "mem";
 
-    private readonly ConcurrentDictionary<string, byte[]> _storage = [];
+    private readonly record struct Entry(byte[] Data, string? ContentType, DateTimeOffset Created, DateTimeOffset Modified);
+    private readonly ConcurrentDictionary<string, Entry> _storage = [];
 
     // Guards the read-check-write sequence of an upload and the remove-and-subtract of a delete,
     // so the dictionary and _totalSizeBytes always agree. Reads (download, metadata) stay lock-free.
@@ -44,7 +45,8 @@ public sealed class InMemoryFileStorage(
     public bool IsReadOnly => _options.IsReadOnly;
 
     /// <inheritdoc />
-    public bool SupportsCreateNew => true;
+    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.Metadata
+        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete | StorageCapabilities.CreateNew);
 
     /// <summary>
     /// Gets the scheme separator used to construct file IDs in the format <c>"storageType://basket/tenant/filename"</c>.
@@ -98,6 +100,8 @@ public sealed class InMemoryFileStorage(
         //"storageType://basket/tenant/filename"
         string fileId = $"{StorageType}{SchemeSeparator}{path}";
 
+        var id = FileId.Parse(fileId, FileIdFormat.WithoutTimestamp);
+        DateTimeOffset now;
         // Check the size limit and insert under one gate. A re-upload replaces the payload under
         // the same file ID, so only the delta is charged: charging the full length again would
         // make repeated uploads of one file trip the limit while a single file's worth of data is
@@ -106,14 +110,17 @@ public sealed class InMemoryFileStorage(
         // a size this upload has already accounted for.
         lock (_gate)
         {
+            now = _timeProvider.GetUtcNow();
+            var created = now;
             long delta = fileData.Length;
 
-            if (_storage.TryGetValue(fileId, out byte[]? previous))
+            if (_storage.TryGetValue(fileId, out var previous))
             {
                 if (metadata.Mode == FileWriteMode.CreateNew)
                     throw new IOException("The file already exists.");
 
-                delta -= previous.LongLength;
+                created = previous.Created;
+                delta -= previous.Data.LongLength;
             }
 
             long newSize = _totalSizeBytes + delta;
@@ -124,16 +131,14 @@ public sealed class InMemoryFileStorage(
                     $"In-memory storage size limit ({_options.MaxSizeBytes} bytes) exceeded.");
             }
 
-            _storage[fileId] = fileData;
+            _storage[fileId] = new(fileData, metadata.ContentType, created, now);
             _totalSizeBytes = newSize;
         }
 
         return new StorageResult
         {
-            FileId = fileId,
-            AbsoluteUrl = fileId,
-            StorageType = StorageType,
-            UploadedAt = _timeProvider.GetUtcNow(),
+            Id = id,
+            UploadedAt = now,
         };
     }
 
@@ -161,7 +166,7 @@ public sealed class InMemoryFileStorage(
     {
         if (_storage.TryGetValue(fileId, out var fileData))
         {
-            using var memoryStream = new MemoryStream(fileData);
+            using var memoryStream = new MemoryStream(fileData.Data, writable: false);
             await loadStream(memoryStream, cancellationToken)
                 .ConfigureAwait(false);
             return true;
@@ -184,7 +189,7 @@ public sealed class InMemoryFileStorage(
         {
             if (_storage.TryRemove(fileId, out var fileData))
             {
-                _totalSizeBytes -= fileData.Length;
+                _totalSizeBytes -= fileData.Data.Length;
                 return Task.FromResult(true);
             }
         }
@@ -211,7 +216,10 @@ public sealed class InMemoryFileStorage(
         var metadata = new FileMetadata
         {
             StorageType = StorageType,
-            Length = bytes.LongLength,
+            Length = bytes.Data.LongLength,
+            ContentType = bytes.ContentType,
+            CreatedAt = bytes.Created,
+            LastModifiedAt = bytes.Modified,
             Basket = id.Basket,
             FileName = id.FileName,
             TenantId = id.TenantId

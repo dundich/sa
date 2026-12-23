@@ -5,6 +5,22 @@ namespace Sa.HybridFileStorage;
 /// </summary>
 public sealed class FileMetadata
 {
+    /// <summary>Provider content type, falling back to the file extension or application/octet-stream.</summary>
+    public string? ContentType
+    {
+        get => field ?? Sa.Classes.MimeTypeMap.GetMimeType(Path.GetExtension(FileName));
+        init;
+    }
+
+    /// <summary>Opaque provider entity tag, including any quotes.</summary>
+    public string? ETag { get; init; }
+
+    /// <summary>Creation time if recorded by this provider.</summary>
+    public DateTimeOffset? CreatedAt { get; init; }
+
+    /// <summary>Last modification time if recorded by this provider.</summary>
+    public DateTimeOffset? LastModifiedAt { get; init; }
+
     /// <summary>Size in bytes when reported by the provider.</summary>
     public long? Length { get; init; }
 

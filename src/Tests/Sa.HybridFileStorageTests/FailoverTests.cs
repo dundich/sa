@@ -34,7 +34,7 @@ public sealed class FailoverTests : IAsyncLifetime
         var failure = new IOException("Destination closed");
 
         var error = await Assert.ThrowsAsync<IOException>(() =>
-            storage.DownloadAsync("mem://docs/1/x", (_, _) => Task.FromException(failure), _cts.Token));
+            storage.TryDownloadAsync(FileId.Parse("mem://docs/1/x"), (_, _) => Task.FromException(failure), _cts.Token));
 
         Assert.Same(failure, error);
         Assert.Equal(1, first.DownloadCount);
@@ -141,7 +141,7 @@ public sealed class FailoverTests : IAsyncLifetime
         var result = await storage.UploadAsync("basket-a", input, stream, _cts.Token);
 
         // Act — GetMetadata should parse correctly regardless of which storage handled it
-        var metadata = await storage.GetMetadataAsync(result.FileId, _cts.Token);
+        var metadata = await storage.TryGetInfoAsync(result.Id, _cts.Token);
 
         // Assert
         Assert.NotNull(metadata);
@@ -171,8 +171,8 @@ public sealed class FailoverTests : IAsyncLifetime
 
         // Act — download should find and retrieve from the correct storage
         byte[]? downloadedData = null;
-        var downloaded = await storage.DownloadAsync(
-            result.FileId,
+        var downloaded = await storage.TryDownloadAsync(
+            result.Id,
             async (s, ct) => downloadedData = await s.ReadAllBytesAsync(ct),
             _cts.Token);
 
@@ -205,8 +205,8 @@ public sealed class FailoverTests : IAsyncLifetime
         // Act — the first storage returns false; the probing must continue inside "mem"
         // instead of handing the miss back to the caller.
         byte[]? downloadedData = null;
-        var downloaded = await storage.DownloadAsync(
-            result.FileId,
+        var downloaded = await storage.TryDownloadAsync(
+            result.Id,
             async (s, ct) => downloadedData = await s.ReadAllBytesAsync(ct),
             _cts.Token);
 
@@ -236,11 +236,11 @@ public sealed class FailoverTests : IAsyncLifetime
         var result = await storage.UploadAsync("shared", input, stream, _cts.Token);
 
         // Act — the first storage has no such file: false must not end the delete chain.
-        var deleted = await storage.DeleteAsync(result.FileId, _cts.Token);
+        var deleted = await storage.TryDeleteAsync(result.Id, _cts.Token);
 
         // Assert
         Assert.True(deleted);
-        Assert.Null(await second.GetMetadataAsync(result.FileId, _cts.Token));
+        Assert.Null(await second.GetMetadataAsync(result.Id.ToString(), _cts.Token));
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public sealed class FailoverTests : IAsyncLifetime
         var result = await storage.UploadAsync("shared", input, stream, _cts.Token);
 
         // Act
-        var metadata = await storage.GetMetadataAsync(result.FileId, _cts.Token);
+        var metadata = await storage.TryGetInfoAsync(result.Id, _cts.Token);
 
         // Assert
         Assert.NotNull(metadata);
@@ -287,8 +287,8 @@ public sealed class FailoverTests : IAsyncLifetime
         var storage = provider.GetRequiredService<IHybridFileStorage>();
 
         // Act
-        var downloaded = await storage.DownloadAsync(
-            "mem://share/1/missing.txt",
+        var downloaded = await storage.TryDownloadAsync(
+            FileId.Parse("mem://share/1/missing.txt"),
             static (_, _) => Task.CompletedTask,
             _cts.Token);
 
@@ -327,22 +327,21 @@ public sealed class FailoverTests : IAsyncLifetime
     [Fact]
     public async Task HybridFileStorage_UploadAsync_ExceptionFailsOverToTheNextType()
     {
-        // Arrange — the first storage throws (an empty file name is rejected by the in-memory
-        // provider); the exception must fail over to the next storage whatever its type.
+        // A provider-local capacity failure must allow a different type to handle a valid key.
         var second = new FakeFileStorage("share", "fake");
 
         var services = new ServiceCollection()
-            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "share" })
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "share", MaxSizeBytes = 1 })
             .AddSaHybridFileStorage(b => b.ConfigureStorage((_, c) => c.AddStorage(second)));
 
         using var provider = services.BuildServiceProvider();
         var storage = provider.GetRequiredService<IHybridFileStorage>();
 
         // Act
-        using var stream = FixtureHelper.GetByteStream();
+        using var stream = FixtureHelper.GetByteStream(8);
         var result = await storage.UploadAsync(
             "share",
-            new UploadFileInput { FileName = string.Empty, TenantId = 1 },
+            new UploadFileInput { FileName = "valid.txt", TenantId = 1 },
             stream,
             _cts.Token);
 
@@ -391,8 +390,8 @@ public sealed class FailoverTests : IAsyncLifetime
         int consumerCalls = 0;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            storage.DownloadAsync(
-                "fake://share/1/file.txt",
+            storage.TryDownloadAsync(
+                FileId.Parse("fake://share/1/file.txt"),
                 (_, _) =>
                 {
                     consumerCalls++;
@@ -446,7 +445,7 @@ public sealed class FailoverTests : IAsyncLifetime
 
         // Act & Assert
         await Assert.ThrowsAsync<HybridFileStorageWritableException>(() =>
-            storage.DeleteAsync("mem://share/1/x.txt", _cts.Token));
+            storage.DeleteAsync(FileId.Parse("mem://share/1/x.txt"), _cts.Token));
     }
 
     [Fact]
@@ -469,11 +468,11 @@ public sealed class FailoverTests : IAsyncLifetime
         var result = await storage.UploadAsync("share", input, stream, _cts.Token);
 
         // Act
-        var deleted = await storage.DeleteAsync(result.FileId, _cts.Token);
+        var deleted = await storage.TryDeleteAsync(result.Id, _cts.Token);
 
         // Assert
         Assert.True(deleted);
-        Assert.Null(await writable.GetMetadataAsync(result.FileId, _cts.Token));
+        Assert.Null(await writable.GetMetadataAsync(result.Id.ToString(), _cts.Token));
     }
 }
 

@@ -214,7 +214,6 @@ public sealed class S3FileStorageOptionsTests
         Assert.Equal(Sa.HybridFileStorage.StorageNaming.DefaultBasket, options.Basket);
         Assert.Equal(S3Defaults.DefaultRegion, options.Region);
         Assert.False(options.IsReadOnly);
-        Assert.False(options.CheckFileExistsOnDelete);
 
         // Inherited transport defaults, unchanged from the previous S3BucketClientSetupSettings.
         Assert.Equal(TimeSpan.FromSeconds(180), options.TotalRequestTimeout);

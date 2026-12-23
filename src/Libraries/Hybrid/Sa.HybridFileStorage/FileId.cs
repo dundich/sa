@@ -72,7 +72,4 @@ public sealed record FileId
 
     /// <summary>Returns the original key, suitable for persistence.</summary>
     public override string ToString() => _value;
-
-    /// <summary>Passes the original key to string-based provider APIs.</summary>
-    public static implicit operator string(FileId id) => id.ToString();
 }

@@ -46,19 +46,18 @@ namespace HybridFileStorage.Console
             using var stream = expected.ToStream();
 
             var result = await storage.UploadAsync(
-                string.Empty,
+                "share",
                 new UploadFileInput { FileName = "file.txt" },
                 stream,
                 cancellationToken);
 
             string? actual = default;
 
-            var isDowload = await storage.DownloadAsync(
-                result.FileId,
+            await storage.DownloadAsync(
+                result.Id,
                 async (fs, t) => actual = await fs.ToStrAsync(t),
                 cancellationToken);
 
-            Debug.Assert(isDowload);
 
             System.Console.WriteLine("completed:{0}", actual ?? string.Empty);
 

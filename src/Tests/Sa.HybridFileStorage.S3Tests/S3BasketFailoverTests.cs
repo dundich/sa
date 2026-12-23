@@ -25,9 +25,11 @@ public sealed class S3BasketFailoverTests(S3TwoBucketsFixture fixture) : IClassF
         var lifetime = TimeSpan.FromMinutes(5);
         var input = new UploadFileInput { FileName = "link.txt", Mode = FileWriteMode.CreateNew };
         await Assert.ThrowsAsync<NotSupportedException>(() => storage.UploadAsync(input, Stream.Null, CancellationToken));
-        Assert.Null(await urls.GetDownloadUrlAsync("s3://share/1/link.txt", lifetime, CancellationToken));
+        Assert.Null(await urls.TryGetDownloadUrlAsync(FileId.Parse("s3://share/1/link.txt"), lifetime, CancellationToken));
+        await Assert.ThrowsAsync<FileNotFoundException>(() =>
+            urls.GetDownloadUrlAsync(FileId.Parse("s3://share/1/link.txt"), lifetime, CancellationToken));
         await DirectPutInBucketAsync("bucket-a", "share/1/link.txt");
-        var url = await urls.GetDownloadUrlAsync("s3://share/1/link.txt", lifetime, CancellationToken);
+        var url = await urls.TryGetDownloadUrlAsync(FileId.Parse("s3://share/1/link.txt"), lifetime, CancellationToken);
         Assert.NotNull(url);
         Assert.Contains("X-Amz-Expires=300", url.Query, StringComparison.OrdinalIgnoreCase);
     }
@@ -50,9 +52,9 @@ public sealed class S3BasketFailoverTests(S3TwoBucketsFixture fixture) : IClassF
 
         var result = await Storage.UploadAsync("share", metadata, fileContent, CancellationToken);
 
-        Assert.StartsWith("s3://share/1/from-hybrid.txt", result.FileId, StringComparison.Ordinal);
-        Assert.True(await IsInBucketAsync("bucket-a", result.FileId));
-        Assert.False(await IsInBucketAsync("bucket-b", result.FileId));
+        Assert.StartsWith("s3://share/1/from-hybrid.txt", result.Id.ToString(), StringComparison.Ordinal);
+        Assert.True(await IsInBucketAsync("bucket-a", result.Id.ToString()));
+        Assert.False(await IsInBucketAsync("bucket-b", result.Id.ToString()));
     }
 
     [Fact]
@@ -62,8 +64,8 @@ public sealed class S3BasketFailoverTests(S3TwoBucketsFixture fixture) : IClassF
         await DirectPutInBucketAsync("bucket-a", "share/1/first-only.txt");
 
         using var downloaded = new MemoryStream();
-        var isDownloaded = await Storage.DownloadAsync(
-            "s3://share/1/first-only.txt",
+        var isDownloaded = await Storage.TryDownloadAsync(
+            FileId.Parse("s3://share/1/first-only.txt"),
             (stream, ct) => stream.CopyToAsync(downloaded, ct),
             CancellationToken);
 
@@ -81,8 +83,8 @@ public sealed class S3BasketFailoverTests(S3TwoBucketsFixture fixture) : IClassF
         await DirectPutInBucketAsync("bucket-b", "share/1/only-in-second.txt");
 
         using var downloaded = new MemoryStream();
-        var isDownloaded = await Storage.DownloadAsync(
-            "s3://share/1/only-in-second.txt",
+        var isDownloaded = await Storage.TryDownloadAsync(
+            FileId.Parse("s3://share/1/only-in-second.txt"),
             (stream, ct) => stream.CopyToAsync(downloaded, ct),
             CancellationToken);
 
@@ -95,10 +97,17 @@ public sealed class S3BasketFailoverTests(S3TwoBucketsFixture fixture) : IClassF
     {
         await EnsureBucketAsync("bucket-a");
         await EnsureBucketAsync("bucket-b");
-        const string Key = "share/1/metadata.txt";
-        Assert.Null(await Storage.GetMetadataAsync("s3://" + Key, CancellationToken));
-        await DirectPutInBucketAsync("bucket-b", Key);
-        Assert.NotNull(await Storage.GetMetadataAsync("s3://" + Key, CancellationToken));
+        const string Key = "share/1/metadata.bin";
+        Assert.Null(await Storage.TryGetInfoAsync(FileId.Parse("s3://" + Key), CancellationToken));
+        await DirectPutInBucketAsync("bucket-b", Key, "application/x-sa-test");
+        var info = await Storage.GetInfoAsync(FileId.Parse("s3://" + Key), CancellationToken);
+        Assert.Equal(1024, info.Length);
+        Assert.Equal("application/x-sa-test", info.ContentType);
+        Assert.NotNull(info.ETag);
+        Assert.NotNull(info.LastModifiedAt);
+        Assert.True(Storage.Storages.First().Capabilities.HasFlag(StorageCapabilities.SignedUrl));
+        Assert.True(await Storage.TryDeleteAsync(FileId.Parse("s3://" + Key), CancellationToken));
+        Assert.False(await Storage.TryDeleteAsync(FileId.Parse("s3://" + Key), CancellationToken));
     }
 
     private async Task EnsureBucketAsync(string bucket)
@@ -110,11 +119,11 @@ public sealed class S3BasketFailoverTests(S3TwoBucketsFixture fixture) : IClassF
         }
     }
 
-    private async Task DirectPutInBucketAsync(string bucket, string filePath)
+    private async Task DirectPutInBucketAsync(string bucket, string filePath, string contentType = FixtureHelper.StreamContentType)
     {
         using var client = new S3BucketClient(new HttpClient(), fixture.CreateSettings(bucket));
         using var data = FixtureHelper.GetByteStream(1024);
-        var uploaded = await client.UploadFileAsync(filePath, FixtureHelper.StreamContentType, data, CancellationToken);
+        var uploaded = await client.UploadFileAsync(filePath, contentType, data, CancellationToken);
         Assert.True(uploaded);
     }
 

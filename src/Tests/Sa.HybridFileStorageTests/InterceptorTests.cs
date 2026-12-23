@@ -44,7 +44,7 @@ public sealed class InterceptorTests : IAsyncLifetime
         // Act — download intercepted: interceptor blocks ALL storages
         // Since only one storage can CanProcess the fileId, and interceptor blocks it → NoAvailableException
         var ex = await Assert.ThrowsAsync<HybridFileStorageNoAvailableException>(() =>
-            storage.DownloadAsync(result.FileId, (_, _) => Task.CompletedTask, _cts.Token));
+            storage.TryDownloadAsync(result.Id, (_, _) => Task.CompletedTask, _cts.Token));
 
         // Assert — interceptor was called and blocked
         Assert.True(downloadBlocked);
@@ -73,7 +73,7 @@ public sealed class InterceptorTests : IAsyncLifetime
         var result = await storage.UploadAsync("share", input, stream, _cts.Token);
 
         // Act
-        await storage.DeleteAsync(result.FileId, _cts.Token);
+        await storage.DeleteAsync(result.Id, _cts.Token);
 
         // Assert
         Assert.True(afterDeleteCalled);
@@ -166,7 +166,7 @@ public sealed class InterceptorTests : IAsyncLifetime
 
         // Act — delete intercepted: interceptor blocks the only storage → NoAvailableException
         var ex = await Assert.ThrowsAsync<HybridFileStorageNoAvailableException>(() =>
-            storage.DeleteAsync(result.FileId, _cts.Token));
+            storage.DeleteAsync(result.Id, _cts.Token));
 
         // Assert — interceptor was called
         Assert.True(canDeleteChecked);

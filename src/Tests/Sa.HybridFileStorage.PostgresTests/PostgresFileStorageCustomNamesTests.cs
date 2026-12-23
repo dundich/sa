@@ -34,7 +34,7 @@ public sealed class PostgresFileStorageCustomNamesTests(PostgresFileStorageCusto
         using var source = new MemoryStream([1, 2]);
         var result = await Sub.UploadAsync(input, source, fixture.CancellationToken);
         await Assert.ThrowsAsync<IOException>(() => Sub.UploadAsync(input, Stream.Null, fixture.CancellationToken));
-        var info = await Sub.GetMetadataAsync(result.FileId, fixture.CancellationToken);
+        var info = await Sub.GetMetadataAsync(result.Id.ToString(), fixture.CancellationToken);
         Assert.Equal(2, info?.Length);
     }
 
@@ -56,27 +56,27 @@ public sealed class PostgresFileStorageCustomNamesTests(PostgresFileStorageCusto
 
         // The scheme must be exactly what StorageType reports — otherwise CanProcess, which
         // matches on the same value, would reject the storage's own file ID.
-        Assert.StartsWith("pgc://archive/5/", upload.FileId);
+        Assert.StartsWith("pgc://archive/5/", upload.Id.ToString());
         Assert.NotNull(upload.Id.Timestamp);
         Assert.Equal(input.FileName, upload.Id.FileName);
         Assert.Equal("pgc", upload.StorageType);
-        Assert.True(Sub.CanProcess(upload.FileId));
+        Assert.True(Sub.CanProcess(upload.Id.ToString()));
 
         // The row must be in the table that was registered, under the name that was configured.
         long count = await fixture.DataSource.ExecuteScalarAsync<long>(
             "SELECT COUNT(*) FROM public.custom_files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
         Assert.Equal(1, count);
 
         string? actual = null;
-        bool found = await Sub.DownloadAsync(upload.FileId,
+        bool found = await Sub.DownloadAsync(upload.Id.ToString(),
             async (s, _) => actual = await new StreamReader(s, Encoding.UTF8).ReadToEndAsync(),
             fixture.CancellationToken);
 
         Assert.True(found);
         Assert.Equal(DataContent, actual);
 
-        Assert.True(await Sub.DeleteAsync(upload.FileId, fixture.CancellationToken));
+        Assert.True(await Sub.DeleteAsync(upload.Id.ToString(), fixture.CancellationToken));
     }
 
     [Fact]
@@ -95,10 +95,10 @@ public sealed class PostgresFileStorageCustomNamesTests(PostgresFileStorageCusto
 
         long size = await fixture.DataSource.ExecuteScalarAsync<long>(
             "SELECT size FROM public.custom_files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
 
         Assert.Equal(payload.Length, size);
-        var metadata = await Sub.GetMetadataAsync(upload.FileId, fixture.CancellationToken);
+        var metadata = await Sub.GetMetadataAsync(upload.Id.ToString(), fixture.CancellationToken);
         Assert.Equal(size, metadata?.Length);
 
         string? dataType = await fixture.DataSource.ExecuteScalarAsync<string>(

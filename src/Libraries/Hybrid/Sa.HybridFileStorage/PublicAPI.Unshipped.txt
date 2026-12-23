@@ -2,8 +2,6 @@
 Sa.HybridFileStorage.FileMetadata.Length.get -> long?
 Sa.HybridFileStorage.FileMetadata.Length.init -> void
 Sa.HybridFileStorage.Domain.StorageResult.DownloadUrl.get -> System.Uri?
-Sa.HybridFileStorage.Domain.StorageResult.Format.get -> Sa.HybridFileStorage.FileIdFormat
-Sa.HybridFileStorage.Domain.StorageResult.Format.init -> void
 Sa.HybridFileStorage.Domain.StorageResult.Id.get -> Sa.HybridFileStorage.FileId!
 Sa.HybridFileStorage.FileBasket
 Sa.HybridFileStorage.FileBasket.ForTenant(int tenantId) -> Sa.HybridFileStorage.FileBasket!
@@ -22,38 +20,24 @@ override Sa.HybridFileStorage.FileId.GetHashCode() -> int
 override Sa.HybridFileStorage.FileId.ToString() -> string!
 static Sa.HybridFileStorage.FileId.Parse(string! value, Sa.HybridFileStorage.FileIdFormat format = Sa.HybridFileStorage.FileIdFormat.Auto) -> Sa.HybridFileStorage.FileId!
 static Sa.HybridFileStorage.FileId.TryParse(string? value, out Sa.HybridFileStorage.FileId? id, Sa.HybridFileStorage.FileIdFormat format = Sa.HybridFileStorage.FileIdFormat.Auto) -> bool
-static Sa.HybridFileStorage.FileId.implicit operator string!(Sa.HybridFileStorage.FileId! id) -> string!
 static Sa.HybridFileStorage.FileId.operator !=(Sa.HybridFileStorage.FileId? left, Sa.HybridFileStorage.FileId? right) -> bool
 static Sa.HybridFileStorage.FileId.operator ==(Sa.HybridFileStorage.FileId? left, Sa.HybridFileStorage.FileId? right) -> bool
-static Sa.HybridFileStorage.FileOperations.DownloadToAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-static Sa.HybridFileStorage.FileOperations.DownloadToFileAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, string! path, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-static Sa.HybridFileStorage.FileOperations.ExistsAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-static Sa.HybridFileStorage.FileOperations.GetBasket(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! basket) -> Sa.HybridFileStorage.FileBasket!
-static Sa.HybridFileStorage.FileOperations.GetInfoAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata!>!
-static Sa.HybridFileStorage.FileOperations.ReadAllBytesAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, int maxBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
-static Sa.HybridFileStorage.FileOperations.ReadAllTextAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, int maxBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
-static Sa.HybridFileStorage.FileOperations.ReadAsync<T>(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<T>>! reader, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
-static Sa.HybridFileStorage.FileOperations.TryDownloadToAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Sa.HybridFileStorage.Domain.FailoverMode
 Sa.HybridFileStorage.Domain.FailoverMode.Disabled = 0 -> Sa.HybridFileStorage.Domain.FailoverMode
 Sa.HybridFileStorage.Domain.FailoverMode.OnAnyError = 2 -> Sa.HybridFileStorage.Domain.FailoverMode
 Sa.HybridFileStorage.Domain.FailoverMode.OnTransientError = 1 -> Sa.HybridFileStorage.Domain.FailoverMode
 Sa.HybridFileStorage.Domain.UploadFileInput.Failover.get -> Sa.HybridFileStorage.Domain.FailoverMode
 Sa.HybridFileStorage.Domain.UploadFileInput.Failover.init -> void
-Sa.HybridFileStorage.IHybridFileStorage.UploadFromFactoryAsync(string! basket, Sa.HybridFileStorage.Domain.UploadFileInput! input, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream!>>! openStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
 Sa.HybridFileStorage.Domain.FileWriteMode
 Sa.HybridFileStorage.Domain.FileWriteMode.CreateNew = 1 -> Sa.HybridFileStorage.Domain.FileWriteMode
 Sa.HybridFileStorage.Domain.FileWriteMode.CreateUnique = 2 -> Sa.HybridFileStorage.Domain.FileWriteMode
 Sa.HybridFileStorage.Domain.FileWriteMode.Overwrite = 0 -> Sa.HybridFileStorage.Domain.FileWriteMode
-Sa.HybridFileStorage.Domain.IFileStorage.SupportsCreateNew.get -> bool
 Sa.HybridFileStorage.Domain.UploadFileInput.ContentType.get -> string?
 Sa.HybridFileStorage.Domain.UploadFileInput.ContentType.init -> void
 Sa.HybridFileStorage.Domain.UploadFileInput.Mode.get -> Sa.HybridFileStorage.Domain.FileWriteMode
 Sa.HybridFileStorage.Domain.UploadFileInput.Mode.init -> void
 Sa.HybridFileStorage.Domain.UploadFileInput.Prepare() -> Sa.HybridFileStorage.Domain.UploadFileInput!
 Sa.HybridFileStorage.IFileUrlProvider
-Sa.HybridFileStorage.IFileUrlProvider.GetDownloadUrlAsync(string! fileId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
-Sa.HybridFileStorage.InMemoryFileStorage.SupportsCreateNew.get -> bool
 Sa.HybridFileStorage.FileMoveResult
 Sa.HybridFileStorage.FileMoveResult.<Clone>$() -> Sa.HybridFileStorage.FileMoveResult!
 Sa.HybridFileStorage.FileMoveResult.Deconstruct(out Sa.HybridFileStorage.Domain.StorageResult! Destination, out bool SourceDeleted) -> void
@@ -68,5 +52,79 @@ override Sa.HybridFileStorage.FileMoveResult.GetHashCode() -> int
 override Sa.HybridFileStorage.FileMoveResult.ToString() -> string!
 static Sa.HybridFileStorage.FileMoveResult.operator !=(Sa.HybridFileStorage.FileMoveResult? left, Sa.HybridFileStorage.FileMoveResult? right) -> bool
 static Sa.HybridFileStorage.FileMoveResult.operator ==(Sa.HybridFileStorage.FileMoveResult? left, Sa.HybridFileStorage.FileMoveResult? right) -> bool
-static Sa.HybridFileStorage.FileOperations.CopyAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
-static Sa.HybridFileStorage.FileOperations.MoveAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMoveResult!>!
+Sa.HybridFileStorage.BatchError.Deconstruct(out Sa.HybridFileStorage.FileId! FileId, out System.Exception! Exception, out int Index) -> void
+Sa.HybridFileStorage.BatchError.FileId.get -> Sa.HybridFileStorage.FileId!
+Sa.HybridFileStorage.IFileReader
+Sa.HybridFileStorage.IFileWriter
+Sa.HybridFileStorage.IFileInfoProvider
+Sa.HybridFileStorage.BatchOperationProgress.Deconstruct(out int Total, out int Completed, out int Succeeded, out int Failed, out Sa.HybridFileStorage.FileId? FileId, out System.Exception? Error) -> void
+Sa.HybridFileStorage.BatchOperationProgress.FileId.get -> Sa.HybridFileStorage.FileId?
+Sa.HybridFileStorage.IFileCopier
+Sa.HybridFileStorage.BatchOperationProgress.BatchOperationProgress(int Total, int Completed, int Succeeded, int Failed, Sa.HybridFileStorage.FileId? FileId = null, System.Exception? Error = null) -> void
+Sa.HybridFileStorage.BatchError.BatchError(Sa.HybridFileStorage.FileId! FileId, System.Exception! Exception, int Index) -> void
+static Sa.HybridFileStorage.FileOperations.TryDownloadToAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+static Sa.HybridFileStorage.FileOperations.DownloadToAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.HybridFileStorageExtensions.CopyFromFileAsync(this Sa.HybridFileStorage.IFileWriter! storage, string! filePath, string! basket, Sa.HybridFileStorage.Domain.UploadFileInput! input, int bufferSize = 81920, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+static Sa.HybridFileStorage.HybridFileStorageExtensions.CopyToScopeBatchAsync(this Sa.HybridFileStorage.IFileCopier! storage, System.Collections.Generic.IEnumerable<Sa.HybridFileStorage.FileId!>! fileIds, string! basket, System.Func<Sa.HybridFileStorage.FileMetadata!, Sa.HybridFileStorage.Domain.UploadFileInput!>? configure = null, Sa.HybridFileStorage.BatchOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
+static Sa.HybridFileStorage.FileOperations.DownloadToFileAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, string! path, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.FileOperations.ReadAsync<T>(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<T>>! reader, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+Sa.HybridFileStorage.Domain.StorageResult.Id.init -> void
+Sa.HybridFileStorage.Domain.StorageResult.DownloadUrl.init -> void
+Sa.HybridFileStorage.Domain.StorageResult.LocalPath.get -> string?
+Sa.HybridFileStorage.Domain.StorageResult.LocalPath.init -> void
+Sa.HybridFileStorage.IFileReader.DownloadAsync(Sa.HybridFileStorage.FileId! fileId, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! loadStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.IFileReader.TryDownloadAsync(Sa.HybridFileStorage.FileId! fileId, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! loadStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Sa.HybridFileStorage.IFileWriter.GetBasket(string! basket) -> Sa.HybridFileStorage.FileBasket!
+Sa.HybridFileStorage.IFileWriter.UploadAsync(string! basket, Sa.HybridFileStorage.Domain.UploadFileInput! input, System.IO.Stream! fileStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+Sa.HybridFileStorage.IFileWriter.UploadFromFactoryAsync(string! basket, Sa.HybridFileStorage.Domain.UploadFileInput! input, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream!>>! openStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+Sa.HybridFileStorage.IFileWriter.DeleteAsync(Sa.HybridFileStorage.FileId! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.IFileWriter.TryDeleteAsync(Sa.HybridFileStorage.FileId! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Sa.HybridFileStorage.IFileInfoProvider.GetInfoAsync(Sa.HybridFileStorage.FileId! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata!>!
+Sa.HybridFileStorage.IFileInfoProvider.ExistsAsync(Sa.HybridFileStorage.FileId! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Sa.HybridFileStorage.IFileInfoProvider.TryGetInfoAsync(Sa.HybridFileStorage.FileId! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata?>!
+Sa.HybridFileStorage.IFileCopier.CopyAsync(Sa.HybridFileStorage.FileId! fileId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+Sa.HybridFileStorage.IFileCopier.CopyToBasketAsync(Sa.HybridFileStorage.FileId! fileId, string! basket, System.Func<Sa.HybridFileStorage.FileMetadata!, Sa.HybridFileStorage.Domain.UploadFileInput!>? configure = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+Sa.HybridFileStorage.IFileCopier.MoveAsync(Sa.HybridFileStorage.FileId! fileId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMoveResult!>!
+static Sa.HybridFileStorage.FileOperations.ReadAllBytesAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, int maxBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
+static Sa.HybridFileStorage.FileOperations.ReadAllTextAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, int maxBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+*REMOVED*Sa.HybridFileStorage.BatchError.FileId.get -> string!
+*REMOVED*Sa.HybridFileStorage.BatchOperationProgress.Deconstruct(out int Total, out int Completed, out int Succeeded, out int Failed, out string? FileId, out System.Exception? Error) -> void
+*REMOVED*Sa.HybridFileStorage.BatchError.Deconstruct(out string! FileId, out System.Exception! Exception, out int Index) -> void
+*REMOVED*Sa.HybridFileStorage.BatchOperationProgress.FileId.get -> string?
+*REMOVED*Sa.HybridFileStorage.BatchError.BatchError(string! FileId, System.Exception! Exception, int Index) -> void
+*REMOVED*Sa.HybridFileStorage.BatchOperationProgress.BatchOperationProgress(int Total, int Completed, int Succeeded, int Failed, string? FileId = null, System.Exception? Error = null) -> void
+*REMOVED*Sa.HybridFileStorage.Domain.StorageResult.FileId.get -> string!
+*REMOVED*Sa.HybridFileStorage.Domain.StorageResult.FileId.init -> void
+*REMOVED*Sa.HybridFileStorage.Domain.StorageResult.AbsoluteUrl.get -> string!
+*REMOVED*Sa.HybridFileStorage.Domain.StorageResult.AbsoluteUrl.init -> void
+*REMOVED*Sa.HybridFileStorage.Domain.StorageResult.StorageType.init -> void
+*REMOVED*static Sa.HybridFileStorage.HybridFileStorageExtensions.CopyFromFileAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! filePath, string! basket, Sa.HybridFileStorage.Domain.UploadFileInput! input, int bufferSize = 81920, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+*REMOVED*static Sa.HybridFileStorage.HybridFileStorageExtensions.CopyToBasketAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, string! basket, System.Func<Sa.HybridFileStorage.FileMetadata!, Sa.HybridFileStorage.Domain.UploadFileInput!>? configure = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+*REMOVED*Sa.HybridFileStorage.IHybridFileStorage.DownloadAsync(string! fileId, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! loadStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+*REMOVED*Sa.HybridFileStorage.IHybridFileStorage.UploadAsync(string! basket, Sa.HybridFileStorage.Domain.UploadFileInput! input, System.IO.Stream! fileStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+*REMOVED*Sa.HybridFileStorage.IHybridFileStorage.DeleteAsync(string! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+*REMOVED*Sa.HybridFileStorage.IHybridFileStorage.GetMetadataAsync(string! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata?>!
+*REMOVED*static Sa.HybridFileStorage.HybridFileStorageExtensions.CopyToScopeBatchAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, System.Collections.Generic.IEnumerable<string!>! fileIds, string! basket, System.Func<Sa.HybridFileStorage.FileMetadata!, Sa.HybridFileStorage.Domain.UploadFileInput!>? configure = null, Sa.HybridFileStorage.BatchOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
+Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.Write = 2 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.CreateNew = 8 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.None = 0 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.Delete = 4 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.NativeCopy = 32 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.RangeRead = 16 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.SignedUrl = 64 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.List = 128 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.Metadata = 256 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.StorageCapabilities.Read = 1 -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.Domain.IFileStorage.Capabilities.get -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.FileMetadata.ContentType.get -> string?
+Sa.HybridFileStorage.FileMetadata.ETag.get -> string?
+Sa.HybridFileStorage.FileMetadata.ContentType.init -> void
+Sa.HybridFileStorage.FileMetadata.ETag.init -> void
+Sa.HybridFileStorage.FileMetadata.CreatedAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.FileMetadata.CreatedAt.init -> void
+Sa.HybridFileStorage.FileMetadata.LastModifiedAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.FileMetadata.LastModifiedAt.init -> void
+Sa.HybridFileStorage.IFileUrlProvider.TryGetDownloadUrlAsync(Sa.HybridFileStorage.FileId! fileId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
+Sa.HybridFileStorage.InMemoryFileStorage.Capabilities.get -> Sa.HybridFileStorage.StorageCapabilities
+Sa.HybridFileStorage.IFileUrlProvider.GetDownloadUrlAsync(Sa.HybridFileStorage.FileId! fileId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri!>!

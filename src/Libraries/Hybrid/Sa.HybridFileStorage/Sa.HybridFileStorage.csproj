@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\Sa\Classes\MimeTypeMap.cs" Link="AsLink\MimeTypeMap.cs" />
     <!--
       Options + Options.ConfigurationExtensions дают AddOptions/Configure/IOptionsMonitor/
       BindConfiguration для канала InMemory-настроек и секции порядка типов.

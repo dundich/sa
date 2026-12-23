@@ -29,19 +29,19 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         // Assert
         Assert.NotNull(result);
-        Assert.NotEmpty(result.FileId);
-        Assert.StartsWith("pg://share/1/", result.FileId);
+        Assert.NotEmpty(result.Id.ToString());
+        Assert.StartsWith("pg://share/1/", result.Id.ToString());
 
         object? v = await fixture.DataSource.ExecuteScalarAsync("SELECT COUNT(*) FROM public.files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", result.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", result.Id.ToString())), fixture.CancellationToken);
         var count = (long)v!;
 
         Assert.Equal(1, count);
 
 
-        Assert.True(Sub.CanProcess(result.FileId));
+        Assert.True(Sub.CanProcess(result.Id.ToString()));
 
-        var meta = await Sub.GetMetadataAsync(result.FileId, fixture.CancellationToken);
+        var meta = await Sub.GetMetadataAsync(result.Id.ToString(), fixture.CancellationToken);
         Assert.NotNull(meta);
         Assert.Equal("test.txt", meta.FileName);
         Assert.Equal(1, meta.TenantId);
@@ -59,14 +59,14 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
             new UploadFileInput { FileName = "test17.txt", TenantId = 17 }, fileContent, CancellationToken.None);
 
         // Act
-        var result = await Sub.DeleteAsync(upload.FileId, CancellationToken.None);
+        var result = await Sub.DeleteAsync(upload.Id.ToString(), CancellationToken.None);
 
         // Assert
         Assert.True(result);
 
         object? v = await fixture.DataSource
             .ExecuteScalarAsync("SELECT COUNT(*) FROM public.files WHERE id = @id",
-                cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+                cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
         var count = (long)v!;
 
         Assert.Equal(0, count);
@@ -84,7 +84,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         string? actual = null;
 
         // Act
-        var result = await Sub.DownloadAsync(upload.FileId,
+        var result = await Sub.DownloadAsync(upload.Id.ToString(),
             async (s, t) => actual = await StreamToStringAsync(s), CancellationToken.None);
 
         // Assert
@@ -132,7 +132,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
             new UploadFileInput { FileName = "some/data.bin", TenantId = 7 },
             fileContent, fixture.CancellationToken);
 
-        var metadata = await Sub.GetMetadataAsync(upload.FileId, CancellationToken.None);
+        var metadata = await Sub.GetMetadataAsync(upload.Id.ToString(), CancellationToken.None);
 
         Assert.NotNull(metadata);
         Assert.Equal("share", metadata.Basket);
@@ -194,7 +194,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         string? actual = null;
         bool completed = false;
 
-        Task<bool> download = Sub.DownloadAsync(upload.FileId, async (s, ct) =>
+        Task<bool> download = Sub.DownloadAsync(upload.Id.ToString(), async (s, ct) =>
         {
             started.SetResult();
             await release.Task.WaitAsync(ct);
@@ -247,11 +247,11 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         long size = await fixture.DataSource.ExecuteScalarAsync<long>(
             "SELECT size FROM public.files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
 
         byte[] stored = await fixture.DataSource.ExecuteScalarAsync<byte[]>(
             "SELECT data FROM public.files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
 
         Assert.Equal(payload.Length, size);
         Assert.Equal(payload, stored);
@@ -272,8 +272,8 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         await Task.WhenAll(t1, t2);
 
-        var fileId1 = (await t1).FileId;
-        var fileId2 = (await t2).FileId;
+        var fileId1 = (await t1).Id.ToString();
+        var fileId2 = (await t2).Id.ToString();
 
         Assert.Equal(fileId1, fileId2);
 
@@ -295,7 +295,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         var r = await Sub.UploadAsync(metadata, fileContent, fixture.CancellationToken);
 
-        Assert.NotEmpty(r.FileId);
+        Assert.NotEmpty(r.Id.ToString());
     }
 
 
@@ -339,11 +339,11 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         long size = await fixture.DataSource.ExecuteScalarAsync<long>(
             "SELECT size FROM public.files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
 
         byte[] stored = await fixture.DataSource.ExecuteScalarAsync<byte[]>(
             "SELECT data FROM public.files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
 
         Assert.Equal(7, size);
         Assert.Equal(Encoding.UTF8.GetBytes("payload"), stored);
@@ -364,7 +364,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         long size = await fixture.DataSource.ExecuteScalarAsync<long>(
             "SELECT size FROM public.files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
 
         Assert.Equal(0, size);
     }
@@ -379,22 +379,22 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
             content,
             fixture.CancellationToken);
 
-        Assert.EndsWith("/api/files/x.txt", upload.FileId);
+        Assert.EndsWith("/api/files/x.txt", upload.Id.ToString());
 
         string? rowName = await fixture.DataSource.ExecuteScalarAsync<string>(
             "SELECT name FROM public.files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
 
         Assert.Equal("api/files/x.txt", rowName);
 
-        var metadata = await Sub.GetMetadataAsync(upload.FileId, fixture.CancellationToken);
+        var metadata = await Sub.GetMetadataAsync(upload.Id.ToString(), fixture.CancellationToken);
         Assert.NotNull(metadata);
         Assert.Equal("api/files/x.txt", metadata.FileName);
 
         // The metadata name and the name inside the ID are the same string — a metadata row that
         // cannot be rebuilt into its own file ID is a trap for every caller.
         Assert.True(FileIdParser.TryParse(
-            upload.FileId, FileIdFormat.WithTimestamp, out _, out _, out _, out string parsedName));
+            upload.Id.ToString(), FileIdFormat.WithTimestamp, out _, out _, out _, out string parsedName));
         Assert.Equal(metadata.FileName, parsedName);
     }
 
@@ -430,7 +430,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         long createdAt = await fixture.DataSource.ExecuteScalarAsync<long>(
             "SELECT created_at FROM public.files WHERE id = @id",
-            cmd => cmd.Parameters.Add(new("id", upload.FileId)), fixture.CancellationToken);
+            cmd => cmd.Parameters.Add(new("id", upload.Id.ToString())), fixture.CancellationToken);
 
         long today = PostgresFileStorage.StartOfUtcDay(TimeProvider.System.GetUtcNow()).ToUnixTimeSeconds();
 
@@ -440,7 +440,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         // The stamp embedded in the ID is the same day the row records.
         Assert.True(FileIdParser.TryParse(
-            upload.FileId, FileIdFormat.WithTimestamp, out _, out _, out long idStamp, out _));
+            upload.Id.ToString(), FileIdFormat.WithTimestamp, out _, out _, out long idStamp, out _));
         Assert.Equal(createdAt, idStamp);
     }
 

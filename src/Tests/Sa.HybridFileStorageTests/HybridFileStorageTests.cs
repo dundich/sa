@@ -62,19 +62,19 @@ public class HybridFileStorageTests(HybridFileStorageTests.Fixture fixture)
         var result = await Storage.UploadAsync("share", input, fileContent, fixture.CancellationToken);
 
         Assert.NotNull(result);
-        Assert.NotEmpty(result.FileId);
+        Assert.NotEmpty(result.Id.ToString());
 
-        bool canProcessed = Storage.Storages.Any(c => c.CanProcess(result.FileId));
+        bool canProcessed = Storage.Storages.Any(c => c.CanProcess(result.Id.ToString()));
         Assert.True(canProcessed);
 
-        var isSame = await EnsureFileSame(result.FileId, fileContent);
+        var isSame = await EnsureFileSame(result.Id, fileContent);
         Assert.True(isSame);
 
-        var isDeleted = await Storage.DeleteAsync(result.FileId, fixture.CancellationToken);
+        var isDeleted = await Storage.TryDeleteAsync(result.Id, fixture.CancellationToken);
 
         Assert.True(isDeleted);
 
-        isSame = await EnsureFileSame(result.FileId, fileContent);
+        isSame = await EnsureFileSame(result.Id, fileContent);
 
         Assert.False(isSame);
     }
@@ -90,10 +90,10 @@ public class HybridFileStorageTests(HybridFileStorageTests.Fixture fixture)
         Assert.NotNull(result);
         Assert.Equal(InMemoryFileStorage.DefaultStorageType, result.StorageType);
 
-        var isSame = await EnsureFileSame(result.FileId, fileContent);
+        var isSame = await EnsureFileSame(result.Id, fileContent);
         Assert.True(isSame);
 
-        var isDeleted = await Storage.DeleteAsync(result.FileId, fixture.CancellationToken);
+        var isDeleted = await Storage.TryDeleteAsync(result.Id, fixture.CancellationToken);
         Assert.True(isDeleted);
     }
 
@@ -135,13 +135,13 @@ public class HybridFileStorageTests(HybridFileStorageTests.Fixture fixture)
     }
 
 
-    private async Task<bool> EnsureFileSame(string fileName, MemoryStream expectedBytes)
+    private async Task<bool> EnsureFileSame(FileId fileName, MemoryStream expectedBytes)
     {
         expectedBytes.Seek(0, SeekOrigin.Begin);
 
         using MemoryStream memoryStream = new();
 
-        var isDownloaded = await Storage.DownloadAsync(fileName
+        var isDownloaded = await Storage.TryDownloadAsync(fileName
             , (stream, ct) => stream.CopyToAsync(memoryStream, ct)
             , fixture.CancellationToken);
 

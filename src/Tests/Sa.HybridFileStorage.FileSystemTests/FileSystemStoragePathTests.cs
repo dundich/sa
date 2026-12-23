@@ -93,13 +93,13 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
             Token);
 
         // Forward slashes on every OS: the sanitizer emits the platform separator, the ID does not.
-        Assert.Equal($"fs://{Basket}/7/sub/dir/file.txt", result.FileId);
+        Assert.Equal($"fs://{Basket}/7/sub/dir/file.txt", result.Id.ToString());
 
         // The on-disk layout mirrors the ID, under the temp folder's resolved root.
         var root = _provider.GetRequiredKeyedService<ITempFolder>(Name).RootPath;
         Assert.Equal(
             Path.Combine(root, Basket, "7", "sub", "dir", "file.txt"),
-            result.AbsoluteUrl);
+            result.LocalPath!);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
 
         using var target = new MemoryStream();
         var downloaded = await Storage.DownloadAsync(
-            result.FileId,
+            result.Id.ToString(),
             async (stream, ct) => await stream.CopyToAsync(target, ct),
             Token);
 

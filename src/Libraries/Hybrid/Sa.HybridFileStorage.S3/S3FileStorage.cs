@@ -21,7 +21,6 @@ internal sealed class S3FileStorage(
     private readonly string _fileIdPrefix = $"{options.StorageType}{SchemeSeparator}{options.Basket}/";
     private readonly string _storageType = options.StorageType;
     private readonly bool _isReadOnly = options.IsReadOnly;
-    private readonly bool _checkFileExistsOnDelete = options.CheckFileExistsOnDelete;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     // One bucket initialization per storage, retried after a failure. A cached Task (the previous
@@ -34,6 +33,8 @@ internal sealed class S3FileStorage(
 
     public string StorageType => _storageType;
     public bool IsReadOnly => _isReadOnly;
+    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.Metadata | StorageCapabilities.SignedUrl
+        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);
     public string Basket => _pathPrefix;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -70,8 +71,7 @@ internal sealed class S3FileStorage(
             return false;
 
         var filePath = GetFilePath(fileId);
-        if (_checkFileExistsOnDelete
-            && !await client.IsFileExistsAsync(filePath, cancellationToken).ConfigureAwait(false))
+        if (!await client.IsFileExistsAsync(filePath, cancellationToken).ConfigureAwait(false))
         {
             return false;
         }
@@ -121,23 +121,21 @@ internal sealed class S3FileStorage(
         Stream fileStream,
         CancellationToken cancellationToken)
     {
-        await EnsureBucketAsync(cancellationToken).ConfigureAwait(false);
-
         // Оптимизированная сборка пути без лишних аллокаций
         var filePath = string.Concat(_pathPrefix, "/", metadata.TenantId.ToString(System.Globalization.CultureInfo.InvariantCulture), "/", metadata.FileName);
 
         var extension = Path.GetExtension(filePath);
         var contentType = metadata.ContentType ?? MimeTypeMap.GetMimeType(extension);
 
-        await client.UploadFileAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false);
-
-        var fileId = string.Concat(_schemePrefix, filePath);
+        var id = FileId.Parse(string.Concat(_schemePrefix, filePath), FileIdFormat.WithoutTimestamp);
+        await EnsureBucketAsync(cancellationToken).ConfigureAwait(false);
+        if (!await client.UploadFileAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false))
+            throw new IOException("S3 did not acknowledge the upload.");
 
         return new StorageResult
         {
-            FileId = fileId,
-            AbsoluteUrl = client.BuildFileUrl(filePath),
-            StorageType = _storageType,
+            Id = id,
+            DownloadUrl = Uri.TryCreate(client.BuildFileUrl(filePath), UriKind.Absolute, out var url) ? url : null,
             UploadedAt = _timeProvider.GetUtcNow(),
         };
     }
@@ -200,10 +198,10 @@ internal sealed class S3FileStorage(
         return span[(separatorIndex + SchemeSeparator.Length)..].ToString();
     }
 
-    public async Task<Uri?> GetDownloadUrlAsync(string fileId, TimeSpan lifetime, CancellationToken cancellationToken = default)
+    public async Task<Uri?> TryGetDownloadUrlAsync(FileId fileId, TimeSpan lifetime, CancellationToken cancellationToken = default)
     {
-        if (!CanProcess(fileId)) return null;
-        var url = await client.GetFileUrlAsync(GetFilePath(fileId), lifetime, cancellationToken).ConfigureAwait(false);
+        if (!CanProcess(fileId.ToString())) return null;
+        var url = await client.GetFileUrlAsync(GetFilePath(fileId.ToString()), lifetime, cancellationToken).ConfigureAwait(false);
         return url is null ? null : new Uri(url, UriKind.Absolute);
     }
 
@@ -216,11 +214,24 @@ internal sealed class S3FileStorage(
         if (!FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp, out var basket, out var tenantId, out _, out var fileName))
             return null;
 
-        if (!await client.IsFileExistsAsync(GetFilePath(fileId), cancellationToken).ConfigureAwait(false))
+        var path = GetFilePath(fileId);
+        S3ObjectMetadata? headers = null;
+        if (client is IS3ObjectMetadataProvider provider)
+        {
+            headers = await provider.HeadObjectAsync(path, cancellationToken).ConfigureAwait(false);
+            if (headers is null) return null;
+        }
+        else if (!await client.IsFileExistsAsync(path, cancellationToken).ConfigureAwait(false))
+        {
             return null;
+        }
 
         return new FileMetadata
         {
+            ContentType = headers?.ContentType,
+            Length = headers?.Length,
+            ETag = headers?.ETag,
+            LastModifiedAt = headers?.LastModifiedAt,
             Basket = basket,
             StorageType = StorageType,
             FileName = fileName,

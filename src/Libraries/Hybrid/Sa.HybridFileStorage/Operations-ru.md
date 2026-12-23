@@ -25,7 +25,7 @@ await storage.UploadFromFactoryAsync("documents", input,
 передайте `FileIdFormat.WithTimestamp`. В именах S3 и файловой системы каталог `2024/` сохраняется.
 
 В версии 0.23 файловый провайдер открывает файл при запросе метаданных, S3 выполняет HEAD.
-Если файла нет, `GetMetadataAsync` возвращает null, `ExistsAsync` и `TryDownloadToAsync` возвращают false.
+Если файла нет, `TryGetInfoAsync` возвращает null, `ExistsAsync` и `TryDownloadToAsync` возвращают false.
 При отсутствии файла `GetInfoAsync` и `DownloadToAsync` выбрасывают `FileNotFoundException`.
 Размер `Length` может быть неизвестен. После начала обработки потока callback повторно не вызывается.
 `DownloadToFileAsync` создаёт новый файл, при сбое возможна неполная запись.
@@ -43,7 +43,7 @@ await storage.UploadFromFactoryAsync("documents", input,
 `CreateUnique` один раз добавляет случайный суффикс перед расширением.
 `CreateNew` проверяет уникальность ключа внутри одного провайдера и отключает повтор при ошибке.
 InMemory и PostgreSQL поддерживают этот режим. Файловая система и S3 выбрасывают
-`NotSupportedException` до чтения потока. Поддержку можно проверить через `IFileStorage.SupportsCreateNew`.
+`NotSupportedException` до чтения потока. Поддержку можно проверить через `storage.Capabilities.HasFlag(StorageCapabilities.CreateNew)`.
 Для PostgreSQL в ключ входит день загрузки по UTC. В S3 можно задать `ContentType`.
 
 `CopyAsync(id, basket, ct)` сохраняет арендатора и имя файла. `MoveAsync` копирует файл
@@ -67,7 +67,7 @@ var result = await storage.UploadAsync(
     fileStream: stream,
     cancellationToken: ct);
 
-Console.WriteLine($"Загружено: {result.FileId}");
+Console.WriteLine($"Загружено: {result.Id}");
 // Вывод: fs://documents/42/document.pdf
 ```
 
@@ -87,7 +87,7 @@ Download делегирует поток файла колбэку `Func<Stream,
 
 ```csharp
 // Обработка потока inline
-bool found = await storage.DownloadAsync(result.FileId, async (stream, token) =>
+bool found = await storage.TryDownloadAsync(result.Id, async (stream, token) =>
 {
     using var reader = new StreamReader(stream, Encoding.UTF8);
     string content = await reader.ReadToEndAsync(token);
@@ -96,7 +96,7 @@ bool found = await storage.DownloadAsync(result.FileId, async (stream, token) =>
 
 // Копирование в другой поток
 using var destination = new FileStream(@"C:\output\copy.pdf", FileMode.Create);
-await storage.DownloadAsync(result.FileId, async (source, token) =>
+await storage.DownloadAsync(result.Id, async (source, token) =>
     await source.CopyToAsync(destination, 81920, token),
     ct);
 ```
@@ -104,7 +104,7 @@ await storage.DownloadAsync(result.FileId, async (source, token) =>
 ### Удаление
 
 ```csharp
-bool deleted = await storage.DeleteAsync(result.FileId, ct);
+bool deleted = await storage.TryDeleteAsync(result.Id, ct);
 if (deleted)
     Console.WriteLine("Файл удалён.");
 else
@@ -114,7 +114,7 @@ else
 ### Получение метаданных
 
 ```csharp
-var metadata = await storage.GetMetadataAsync(result.FileId, ct);
+var metadata = await storage.TryGetInfoAsync(result.Id, ct);
 if (metadata != null)
 {
     Console.WriteLine($"Корзина: {metadata.Basket}");
@@ -131,13 +131,13 @@ if (metadata != null)
 ```csharp
 // Копирование в пределах одной корзины
 var copied = await storage.CopyToBasketAsync(
-    fileId: "fs://documents/42/report.pdf",
+    fileId: FileId.Parse("fs://documents/42/report.pdf"),
     basket: "archive",
     ct: ct);
 
 // Кастомизация метаданных при копировании
 var renamed = await storage.CopyToBasketAsync(
-    fileId: "fs://documents/42/report.pdf",
+    fileId: FileId.Parse("fs://documents/42/report.pdf"),
     basket: "backup",
     configure: meta => new UploadFileInput
     {
@@ -156,9 +156,9 @@ var renamed = await storage.CopyToBasketAsync(
 var batchResult = await storage.CopyToScopeBatchAsync(
     fileIds:
     [
-        "fs://documents/1/a.pdf",
-        "fs://documents/2/b.pdf",
-        "s3://uploads/3/c.pdf",
+        FileId.Parse("fs://documents/1/a.pdf"),
+        FileId.Parse("fs://documents/2/b.pdf"),
+        FileId.Parse("s3://uploads/3/c.pdf"),
     ],
     basket: "archive",
     options: new BatchOptions
@@ -174,7 +174,7 @@ var batchResult = await storage.CopyToScopeBatchAsync(
     ct: ct);
 
 foreach (var ok in batchResult.Succeeded)
-    Console.WriteLine($"Скопировано: {ok.FileId}");
+    Console.WriteLine($"Скопировано: {ok.Id}");
 
 foreach (var err in batchResult.Failed)
     Console.WriteLine($"Ошибка #{err.Index}: {err.FileId} — {err.Exception.Message}");

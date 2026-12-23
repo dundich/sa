@@ -23,6 +23,69 @@ public sealed class FileOperationsTests
     }
 
     [Fact]
+    public async Task SegregatedContracts_ShareStorageAndDistinguishMisses()
+    {
+        using var provider = new ServiceCollection()
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "docs" })
+            .AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var writer = provider.GetRequiredService<IFileWriter>();
+        var reader = provider.GetRequiredService<IFileReader>();
+        var info = provider.GetRequiredService<IFileInfoProvider>();
+        Assert.Same(storage, writer);
+        Assert.Same(storage, reader);
+        Assert.Same(storage, info);
+        Assert.Same(storage, provider.GetRequiredService<IFileCopier>());
+        using var content = new MemoryStream([1]);
+        var file = await writer.UploadAsync("docs", new UploadFileInput
+        {
+            FileName = "x.bin",
+            ContentType = "text/plain"
+        }, content, TestToken);
+        var id = FileId.Parse(file.Id.ToString());
+        var metadata = await info.GetInfoAsync(id, TestToken);
+        Assert.Equal("text/plain", metadata.ContentType);
+        Assert.Equal(file.UploadedAt, metadata.CreatedAt);
+        Assert.Equal(file.UploadedAt, metadata.LastModifiedAt);
+        await reader.DownloadAsync(id, (stream, ct) => stream.CopyToAsync(Stream.Null, ct), TestToken);
+        await writer.DeleteAsync(id, TestToken);
+        var unsupported = FileId.Parse("unknown://docs/1/x");
+        await Assert.ThrowsAsync<HybridFileStorageNoAvailableException>(() => info.TryGetInfoAsync(unsupported, TestToken));
+        Assert.Null(await info.TryGetInfoAsync(id, TestToken));
+        Assert.False(await writer.TryDeleteAsync(id, TestToken));
+        Assert.False(await reader.TryDownloadAsync(id, (_, _) => Task.CompletedTask, TestToken));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => writer.DeleteAsync(id, TestToken));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => info.GetInfoAsync(id, TestToken));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => reader.DownloadAsync(id, (_, _) => Task.CompletedTask, TestToken));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateNew_SkipsUnsupportedProviderBeforeOpeningSource(bool factory)
+    {
+        var first = new FakeFileStorage("docs", "fake");
+        using var provider = new ServiceCollection()
+            .AddSingleton<IFileStorage>(first)
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "docs" })
+            .AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var input = new UploadFileInput { FileName = "new.txt", Mode = FileWriteMode.CreateNew };
+        int opened = 0;
+        var file = factory
+            ? await storage.UploadFromFactoryAsync("docs", input, _ =>
+            {
+                opened++;
+                return ValueTask.FromResult<Stream>(new MemoryStream());
+            }, TestToken)
+            : await storage.UploadAsync("docs", input, Stream.Null, TestToken);
+        Assert.Equal("mem", file.StorageType);
+        Assert.Equal(0, first.UploadCount);
+        Assert.Equal(factory ? 1 : 0, opened);
+        Assert.True(storage.Storages.Last().Capabilities.HasFlag(StorageCapabilities.CreateNew));
+    }
+
+    [Fact]
     public async Task Move_DeleteVeto_ReportsCommittedDestination()
     {
         using var provider = new ServiceCollection()
@@ -108,7 +171,7 @@ public sealed class FileOperationsTests
         await storage.DownloadToAsync(id, destination, TestToken);
         Assert.True(destination.CanWrite);
         Assert.Equal(stream.ToArray(), destination.ToArray());
-        Assert.True(await storage.DeleteAsync(id, TestToken));
+        Assert.True(await storage.TryDeleteAsync(id, TestToken));
         Assert.False(await storage.ExistsAsync(id, TestToken));
         Assert.False(await storage.TryDownloadToAsync(id, destination, TestToken));
         await Assert.ThrowsAsync<FileNotFoundException>(() => storage.DownloadToAsync(id, destination, TestToken));

@@ -25,7 +25,7 @@ Pass `FileIdFormat.WithTimestamp` for custom PostgreSQL schemes. Numeric directo
 `2024/` are preserved in S3 and filesystem names.
 
 As of 0.23 filesystem metadata opens the file and S3 metadata performs HEAD. On a miss,
-`GetMetadataAsync` returns null, `ExistsAsync` and `TryDownloadToAsync` return false,
+`TryGetInfoAsync` returns null, `ExistsAsync` and `TryDownloadToAsync` return false,
 and `GetInfoAsync` and `DownloadToAsync` throw `FileNotFoundException`. Length may be unknown.
 Download callbacks are never replayed once started. `DownloadToFileAsync` creates a new file
 and can leave partial output on failure. `ReadAllBytesAsync` and `ReadAllTextAsync` throw
@@ -42,7 +42,7 @@ HTTP 408, 429 or 5xx. The default is `OnAnyError`. Caller cancellation stops the
 `CreateUnique` adds a random suffix before the extension once per upload.
 `CreateNew` checks key uniqueness within one provider and disables failover on error.
 Memory and PostgreSQL support it. Filesystem and S3 throw `NotSupportedException` before
-reading the stream. Check `IFileStorage.SupportsCreateNew` for availability.
+reading the stream. Check `storage.Capabilities.HasFlag(StorageCapabilities.CreateNew)` for availability.
 PostgreSQL keys include the UTC upload day. S3 supports an explicit `ContentType`.
 
 `CopyAsync(id, basket, ct)` retains tenant and name. `MoveAsync` copies and then deletes the source.
@@ -65,7 +65,7 @@ var result = await storage.UploadAsync(
     fileStream: stream,
     cancellationToken: ct);
 
-Console.WriteLine($"Uploaded: {result.FileId}");
+Console.WriteLine($"Uploaded: {result.Id}");
 // Output: fs://documents/42/document.pdf
 ```
 
@@ -85,7 +85,7 @@ Download delegates the file stream to a callback `Func<Stream, CancellationToken
 
 ```csharp
 // Process stream inline
-bool found = await storage.DownloadAsync(result.FileId, async (stream, token) =>
+bool found = await storage.TryDownloadAsync(result.Id, async (stream, token) =>
 {
     using var reader = new StreamReader(stream, Encoding.UTF8);
     string content = await reader.ReadToEndAsync(token);
@@ -94,7 +94,7 @@ bool found = await storage.DownloadAsync(result.FileId, async (stream, token) =>
 
 // Copy to another stream
 using var destination = new FileStream(@"C:\output\copy.pdf", FileMode.Create);
-await storage.DownloadAsync(result.FileId, async (source, token) =>
+await storage.DownloadAsync(result.Id, async (source, token) =>
     await source.CopyToAsync(destination, 81920, token),
     ct);
 ```
@@ -102,7 +102,7 @@ await storage.DownloadAsync(result.FileId, async (source, token) =>
 ### Delete
 
 ```csharp
-bool deleted = await storage.DeleteAsync(result.FileId, ct);
+bool deleted = await storage.TryDeleteAsync(result.Id, ct);
 if (deleted)
     Console.WriteLine("File removed.");
 else
@@ -112,7 +112,7 @@ else
 ### Get Metadata
 
 ```csharp
-var metadata = await storage.GetMetadataAsync(result.FileId, ct);
+var metadata = await storage.TryGetInfoAsync(result.Id, ct);
 if (metadata != null)
 {
     Console.WriteLine($"Basket: {metadata.Basket}");
@@ -127,15 +127,15 @@ if (metadata != null)
 Move or duplicate files between baskets (even across different providers):
 
 ```csharp
-// Copy within same basket
+// Copy to another basket
 var copied = await storage.CopyToBasketAsync(
-    fileId: "fs://documents/42/report.pdf",
+    fileId: FileId.Parse("fs://documents/42/report.pdf"),
     basket: "archive",
     ct: ct);
 
 // Customise upload metadata during copy
 var renamed = await storage.CopyToBasketAsync(
-    fileId: "fs://documents/42/report.pdf",
+    fileId: FileId.Parse("fs://documents/42/report.pdf"),
     basket: "backup",
     configure: meta => new UploadFileInput
     {
@@ -154,9 +154,9 @@ High-throughput parallel file operations with progress reporting and error handl
 var batchResult = await storage.CopyToScopeBatchAsync(
     fileIds:
     [
-        "fs://documents/1/a.pdf",
-        "fs://documents/2/b.pdf",
-        "s3://uploads/3/c.pdf",
+        FileId.Parse("fs://documents/1/a.pdf"),
+        FileId.Parse("fs://documents/2/b.pdf"),
+        FileId.Parse("s3://uploads/3/c.pdf"),
     ],
     basket: "archive",
     options: new BatchOptions
@@ -172,7 +172,7 @@ var batchResult = await storage.CopyToScopeBatchAsync(
     ct: ct);
 
 foreach (var ok in batchResult.Succeeded)
-    Console.WriteLine($"Copied: {ok.FileId}");
+    Console.WriteLine($"Copied: {ok.Id}");
 
 foreach (var err in batchResult.Failed)
     Console.WriteLine($"Failed #{err.Index}: {err.FileId} — {err.Exception.Message}");

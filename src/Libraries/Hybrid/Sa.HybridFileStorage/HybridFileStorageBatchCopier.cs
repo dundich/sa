@@ -12,8 +12,8 @@ namespace Sa.HybridFileStorage;
 internal static class HybridFileStorageBatchCopier
 {
     public static Task<BatchResult<StorageResult>> CopyToScopeBatchAsync(
-        IHybridFileStorage storage,
-        IEnumerable<string> fileIds,
+        IFileCopier storage,
+        IEnumerable<FileId> fileIds,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
         BatchOptions? options,
@@ -28,7 +28,7 @@ internal static class HybridFileStorageBatchCopier
         var opts = options ?? new BatchOptions();
         opts.Validate();
 
-        var fileList = fileIds as IList<string> ?? [.. fileIds];
+        var fileList = fileIds as IList<FileId> ?? [.. fileIds];
 
         if (fileList.Count == 0)
         {
@@ -43,8 +43,8 @@ internal static class HybridFileStorageBatchCopier
     }
 
     private static async Task<BatchResult<StorageResult>> CopyToScopeBatchCoreAsync(
-        IHybridFileStorage storage,
-        IList<string> fileList,
+        IFileCopier storage,
+        IList<FileId> fileList,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
         BatchOptions opts,
@@ -58,7 +58,7 @@ internal static class HybridFileStorageBatchCopier
         // Объект для синхронизации доступа к общим коллекциям и счетчикам
         Lock lockObj = new();
 
-        async Task<StorageResult?> ProcessFileAsync(string fileId, int index, CancellationToken ct)
+        async Task<StorageResult?> ProcessFileAsync(FileId fileId, int index, CancellationToken ct)
         {
             try
             {
@@ -77,6 +77,11 @@ internal static class HybridFileStorageBatchCopier
                     configure,
                     ct: operationCt)
                     .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw;
             }
             catch (Exception ex)
             {

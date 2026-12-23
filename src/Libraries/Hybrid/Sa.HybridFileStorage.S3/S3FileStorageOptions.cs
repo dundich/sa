@@ -37,19 +37,6 @@ public sealed class S3FileStorageOptions : S3BucketClientSetupOptions
     public bool IsReadOnly { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether <c>DeleteAsync</c> checks that the object exists
-    /// before issuing the delete. Defaults to <c>false</c>.
-    /// </summary>
-    /// <remarks>
-    /// S3 deletes a missing key silently (the request still returns <c>204 No Content</c>), so
-    /// without this check <c>DeleteAsync</c> returns <c>true</c> for every file ID this storage
-    /// accepts. Enabling it sends a <c>HEAD</c> request first so a missing object returns
-    /// <c>false</c>, at the cost of an extra round trip and a dependency on the
-    /// <c>s3:GetObject</c> permission.
-    /// </remarks>
-    public bool CheckFileExistsOnDelete { get; set; }
-
-    /// <summary>
     /// Initialises the options with the default region.
     /// </summary>
     /// <remarks>

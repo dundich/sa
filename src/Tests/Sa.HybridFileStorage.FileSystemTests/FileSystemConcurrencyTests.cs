@@ -69,7 +69,7 @@ public sealed class FileSystemConcurrencyTests : IAsyncLifetime
 
         // Assert — all should succeed with unique file IDs
         Assert.Equal(uploadCount, results.Length);
-        Assert.Equal(uploadCount, results.Select(r => r.FileId).Distinct().Count());
+        Assert.Equal(uploadCount, results.Select(r => r.Id.ToString()).Distinct().Count());
 
         // …and every file must come back byte-for-byte, under its own ID.
         for (var i = 0; i < uploadCount; i++)
@@ -77,7 +77,7 @@ public sealed class FileSystemConcurrencyTests : IAsyncLifetime
             using var target = new MemoryStream();
 
             Assert.True(await storage.DownloadAsync(
-                results[i].FileId,
+                results[i].Id.ToString(),
                 async (stream, ct) => await stream.CopyToAsync(target, ct),
                 _cts.Token));
 
@@ -106,7 +106,7 @@ public sealed class FileSystemConcurrencyTests : IAsyncLifetime
                 new UploadFileInput { FileName = $"delete_me_{i}.txt", TenantId = 1 },
                 stream,
                 _cts.Token);
-            fileIds.Add(result.FileId);
+            fileIds.Add(result.Id.ToString());
         }
 
         // Act — concurrent deletes
@@ -146,11 +146,11 @@ public sealed class FileSystemConcurrencyTests : IAsyncLifetime
                     _cts.Token);
 
                 // Immediately download
-                var downloaded = await storage.DownloadAsync(result.FileId, (_, _) => Task.CompletedTask, _cts.Token);
+                var downloaded = await storage.DownloadAsync(result.Id.ToString(), (_, _) => Task.CompletedTask, _cts.Token);
                 Assert.True(downloaded);
 
                 // Then delete
-                var deleted = await storage.DeleteAsync(result.FileId, _cts.Token);
+                var deleted = await storage.DeleteAsync(result.Id.ToString(), _cts.Token);
                 Assert.True(deleted);
             }, _cts.Token));
         }

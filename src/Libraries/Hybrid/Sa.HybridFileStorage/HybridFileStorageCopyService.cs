@@ -13,7 +13,7 @@ namespace Sa.HybridFileStorage;
 internal static class HybridFileStorageCopyService
 {
     public static Task<StorageResult> CopyFromFileAsync(
-        IHybridFileStorage storage,
+        IFileWriter storage,
         string filePath,
         string basket,
         UploadFileInput input,
@@ -32,7 +32,7 @@ internal static class HybridFileStorageCopyService
     }
 
     private static async Task<StorageResult> CopyFromFileCoreAsync(
-        IHybridFileStorage storage,
+        IFileWriter storage,
         string filePath,
         string basket,
         UploadFileInput input,
@@ -58,7 +58,7 @@ internal static class HybridFileStorageCopyService
 
     public static Task<StorageResult> CopyToBasketAsync(
         IHybridFileStorage storage,
-        string fileId,
+        FileId fileId,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
         CancellationToken ct)
@@ -74,12 +74,12 @@ internal static class HybridFileStorageCopyService
 
     private static async Task<StorageResult> CopyToBasketCoreAsync(
         IHybridFileStorage storage,
-        string fileId,
+        FileId fileId,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
         CancellationToken ct)
     {
-        var metadata = await storage.GetMetadataAsync(fileId, ct)
+        var metadata = await storage.TryGetInfoAsync(fileId, ct)
             .ConfigureAwait(false);
 
         if (metadata is null)
@@ -101,7 +101,7 @@ internal static class HybridFileStorageCopyService
         }
 
         StorageResult? result = null;
-        bool downloaded = await storage.DownloadAsync(
+        bool downloaded = await storage.TryDownloadAsync(
             fileId,
             async (sourceStream, downloadCt) =>
             {
@@ -135,11 +135,11 @@ internal static class HybridFileStorageCopyService
         throw new InvalidOperationException("File already in target scope");
 
     [DoesNotReturn]
-    private static void ThrowStorageDidNotStream(string fileId) =>
+    private static void ThrowStorageDidNotStream(FileId fileId) =>
         throw new InvalidOperationException(
             $"The storage reported success for '{fileId}' without streaming the file.");
 
     [DoesNotReturn]
-    private static void ThrowSourceFileNotFound(string fileId) =>
+    private static void ThrowSourceFileNotFound(FileId fileId) =>
         throw new FileNotFoundException($"Source file not found: {fileId}");
 }

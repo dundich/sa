@@ -51,7 +51,6 @@ builder.Services.AddSaS3FileStorage(b => b.FromConfiguration("S3FileStorage"));
 | `Region` | Регион AWS для SigV4 подписи | `"eu-central-1"` |
 | `StorageType` | Префикс схемы в File ID | `"s3"` |
 | `IsReadOnly` | Запрет операций записи/удаления | `false` |
-| `CheckFileExistsOnDelete` | Делать HEAD перед DELETE, чтобы отсутствующий файл возвращал `false`; требует `s3:GetObject` и добавляет лишний запрос | `false` |
 | `TotalRequestTimeout` | Таймаут одного запроса | `180 сек` |
 | `ConnectionPoolLifetime` | Время жизни пула соединений | `15 мин` |
 | `HandlerLifetime` | Время жизни handler'а HttpClient | `∞` (бесконечность) |

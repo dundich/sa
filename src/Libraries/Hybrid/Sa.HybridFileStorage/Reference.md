@@ -6,19 +6,16 @@
 
 ### StorageResult
 
-Persist the original `FileId` string. The `Id` property parses it using the provider layout.
-`AbsoluteUrl` may contain a disk path, an identifier or an object address.
-`DownloadUrl` returns only an HTTP(S) address, which may require authentication.
+Persist `Id.ToString()`. An HTTP(S) address may require authentication.
+For S3, use `IFileUrlProvider.TryGetDownloadUrlAsync` for expiring links.
 
 ```csharp
 public sealed record StorageResult
 {
-    public required string FileId { get; init; }
-    public FileIdFormat Format { get; init; }
-    public FileId Id { get; }
-    public required string AbsoluteUrl { get; init; }
-    public Uri? DownloadUrl { get; }
-    public required string StorageType { get; init; }
+    public required FileId Id { get; init; }
+    public string StorageType => Id.StorageType;
+    public string? LocalPath { get; init; }
+    public Uri? DownloadUrl { get; init; }
     public DateTimeOffset UploadedAt { get; init; }
 }
 ```
@@ -41,12 +38,16 @@ public sealed record UploadFileInput
 
 ### FileMetadata
 
-Read-only metadata retrieved via `GetMetadataAsync`.
+Read-only metadata retrieved via `TryGetInfoAsync`.
 
 ```csharp
 public sealed class FileMetadata
 {
     public long? Length { get; init; }
+    public string? ContentType { get; init; }
+    public string? ETag { get; init; }
+    public DateTimeOffset? CreatedAt { get; init; }
+    public DateTimeOffset? LastModifiedAt { get; init; }
     public required string Basket { get; init; }
     public required string FileName { get; init; }
     public int TenantId { get; init; }
@@ -62,3 +63,12 @@ public sealed class FileMetadata
 | `HybridFileStorageWritableException` | A write (upload or delete) was attempted while every candidate storage is read-only |
 | `HybridFileStorageAggregateException` | Provider errors were collected during failover and no storage produced an answer |
 | `BatchOperationException<T>` | Thrown by `BatchResult.ThrowIfHasErrors()` when at least one batch item failed |
+
+
+## Metadata sources
+
+S3 reads length, content type, ETag and last modification time from HEAD. Filesystem reports
+length and file timestamps. Memory retains size, type and timestamps. PostgreSQL reads
+the stored size. Its partition day cannot establish the exact creation time.
+Missing timestamps and ETags remain null. Content type falls back to the file extension
+and then `application/octet-stream`.

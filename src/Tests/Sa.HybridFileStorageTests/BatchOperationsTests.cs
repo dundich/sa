@@ -52,8 +52,8 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         var input = new UploadFileInput { FileName = "valid.txt", TenantId = 1 };
         using var stream = FixtureHelper.GetByteStream();
         var result = await _storage!.UploadAsync("share", input, stream, _cts.Token);
-        var validFileId = result.FileId;
-        var invalidFileId = "nonexistent://file";
+        var validFileId = result.Id;
+        var invalidFileId = FileId.Parse("missing://share/1/file");
 
         var fileIds = new[] { validFileId, invalidFileId, validFileId };
 
@@ -81,7 +81,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         using var stream = FixtureHelper.GetByteStream();
         var result = await _storage!.UploadAsync("share", input, stream, _cts.Token);
 
-        var fileIds = new[] { result.FileId, result.FileId, result.FileId };
+        var fileIds = new[] { result.Id, result.Id, result.Id };
         var progressReports = new List<BatchOperationProgress>();
         // A plain <see cref="Progress{T}"/> marshals callbacks onto the captured
         // SynchronizationContext, which under heavy parallel load can arrive after
@@ -129,7 +129,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         // Arrange
         var errors = new List<BatchError>
         {
-            new BatchError("file1.txt", new InvalidOperationException("fail"), 0)
+            new BatchError(FileId.Parse("mem://share/1/file1.txt"), new InvalidOperationException("fail"), 0)
         };
         var result = new BatchResult<StorageResult>
         {
@@ -164,7 +164,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
     {
         // Act
         var result = await _storage!.CopyToScopeBatchAsync(
-            Array.Empty<string>().ToArray(),
+            Array.Empty<FileId>().ToArray(),
             "memory",
             cancellationToken: _cts.Token);
 
@@ -179,7 +179,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
     public async Task CopyToScopeBatchAsync_AllFail_HasAllErrors()
     {
         // Arrange — all invalid file IDs
-        var fileIds = new[] { "invalid1://x", "invalid2://y", "invalid3://z" };
+        var fileIds = new[] { FileId.Parse("missing://share/1/x"), FileId.Parse("missing://share/1/y"), FileId.Parse("missing://share/1/z") };
 
         // Act
         var result = await _storage!.CopyToScopeBatchAsync(
@@ -203,7 +203,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         using var stream = FixtureHelper.GetByteStream();
         var result = await _storage!.UploadAsync("share", input, stream, _cts.Token);
 
-        var fileIds = new[] { result.FileId };
+        var fileIds = new[] { result.Id };
 
         // Act — very short timeout should cause cancellation
         var options = new BatchOptions
@@ -226,13 +226,13 @@ public sealed class BatchOperationsTests : IAsyncLifetime
     public async Task CopyToScopeBatchAsync_MaxDegreeOfParallelism_LimitedConcurrency()
     {
         // Arrange — upload several files
-        var fileIds = new List<string>();
+        var fileIds = new List<FileId>();
         for (var i = 0; i < 5; i++)
         {
             var input = new UploadFileInput { FileName = $"parallel_{i}.txt", TenantId = 1 };
             using var stream = FixtureHelper.GetByteStream();
             var r = await _storage!.UploadAsync("share", input, stream, _cts.Token);
-            fileIds.Add(r.FileId);
+            fileIds.Add(r.Id);
         }
 
         var progress = new Progress<BatchOperationProgress>(p =>

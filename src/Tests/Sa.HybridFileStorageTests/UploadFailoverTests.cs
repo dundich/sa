@@ -195,9 +195,7 @@ public sealed class UploadFailoverTests
 
             return new StorageResult
             {
-                FileId = $"capture://share/1/{metadata.FileName}",
-                AbsoluteUrl = "capture://share/1/file",
-                StorageType = StorageType,
+                Id = FileId.Parse($"capture://share/1/{metadata.FileName}"),
             };
         }
     }

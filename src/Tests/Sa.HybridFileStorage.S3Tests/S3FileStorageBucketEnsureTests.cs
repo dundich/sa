@@ -14,6 +14,15 @@ public sealed class S3FileStorageBucketEnsureTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Upload_RequiresAcknowledgement()
+    {
+        var client = new FakeS3BucketClient { RejectUpload = true };
+        var storage = new S3FileStorage(client, new S3FileStorageOptions());
+        var input = new UploadFileInput { FileName = "rejected.txt" };
+        await Assert.ThrowsAsync<IOException>(() => storage.UploadAsync(input, Stream.Null, Token));
+    }
+
+    [Fact]
     public async Task Upload_RetriesBucketInitialization_AfterTransientFailure()
     {
         // Arrange — the first bucket check fails the way a transient S3 outage would.
@@ -28,7 +37,7 @@ public sealed class S3FileStorageBucketEnsureTests
         // ...and the second one retries the initialization instead of replaying the failure.
         StorageResult result = await storage.UploadAsync(input, new MemoryStream([1, 2, 3]), Token);
 
-        Assert.Equal("s3://share/1/x.txt", result.FileId);
+        Assert.Equal("s3://share/1/x.txt", result.Id.ToString());
         Assert.Equal(2, client.BucketChecks);
         Assert.True(client.BucketCreated);
     }
@@ -51,7 +60,7 @@ public sealed class S3FileStorageBucketEnsureTests
         // ...and the next upload is not stuck on the cancelled attempt.
         StorageResult result = await storage.UploadAsync(input, new MemoryStream([1, 2, 3]), Token);
 
-        Assert.Equal("s3://share/1/x.txt", result.FileId);
+        Assert.Equal("s3://share/1/x.txt", result.Id.ToString());
         Assert.Equal(2, client.BucketChecks);
         Assert.True(client.BucketCreated);
     }
@@ -71,25 +80,12 @@ public sealed class S3FileStorageBucketEnsureTests
     }
 
     [Fact]
-    public async Task Delete_ByDefault_DoesNotProbeExistence()
-    {
-        var client = new FakeS3BucketClient { FileExists = false };
-        var storage = new S3FileStorage(client, new S3FileStorageOptions());
-
-        bool deleted = await storage.DeleteAsync("s3://share/1/missing.txt", Token);
-
-        Assert.True(deleted);
-        Assert.Equal(0, client.FileExistenceChecks);
-        Assert.Equal(1, client.DeleteCalls);
-    }
-
-    [Fact]
-    public async Task Delete_MissingObject_ReturnsFalse_WhenExistenceCheckEnabled()
+    public async Task Delete_MissingObject_ReturnsFalse()
     {
         var client = new FakeS3BucketClient { FileExists = false };
         var storage = new S3FileStorage(
             client,
-            new S3FileStorageOptions { CheckFileExistsOnDelete = true });
+            new S3FileStorageOptions());
 
         bool deleted = await storage.DeleteAsync("s3://share/1/missing.txt", Token);
 
@@ -99,12 +95,12 @@ public sealed class S3FileStorageBucketEnsureTests
     }
 
     [Fact]
-    public async Task Delete_ExistingObject_ReturnsTrue_WhenExistenceCheckEnabled()
+    public async Task Delete_ExistingObject_ReturnsTrue()
     {
         var client = new FakeS3BucketClient { FileExists = true };
         var storage = new S3FileStorage(
             client,
-            new S3FileStorageOptions { CheckFileExistsOnDelete = true });
+            new S3FileStorageOptions());
 
         bool deleted = await storage.DeleteAsync("s3://share/1/existing.txt", Token);
 
@@ -164,8 +160,10 @@ public sealed class S3FileStorageBucketEnsureTests
             return Task.FromResult(true);
         }
 
+        public bool RejectUpload { get; init; }
+
         public Task<bool> UploadFileAsync(string fileName, string contentType, Stream data, CancellationToken ct)
-            => Task.FromResult(true);
+            => Task.FromResult(!RejectUpload);
 
         public string BuildFileUrl(string fileName) => $"http://localhost:9000/mybucket/{fileName}";
 

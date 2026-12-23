@@ -10,6 +10,34 @@ Hybrid file storage abstraction with automatic provider failover. Unifies multip
 dotnet add package Sa.HybridFileStorage
 ```
 
+## Migrating to 0.23
+
+Replace `result.FileId` with `result.Id`. Persist `result.Id.ToString()` and restore with
+`FileId.Parse(key)`. Existing keys keep their wire format. Use `FileIdFormat.WithTimestamp`
+for custom PostgreSQL schemes. Use `LocalPath` for local paths and `DownloadUrl` for HTTP addresses.
+
+Inject any of the four interfaces below. They resolve to the same `IHybridFileStorage` singleton.
+Strict methods throw `FileNotFoundException` on a miss.
+
+| Contract | Operations | On a miss |
+|---|---|---|
+| `IFileReader` | `DownloadAsync`, `TryDownloadAsync`, stream and memory helpers | `TryDownloadAsync` returns false |
+| `IFileWriter` | `GetBasket`, uploads and deletion | `TryDeleteAsync` returns false |
+| `IFileInfoProvider` | `GetInfoAsync`, `TryGetInfoAsync`, `ExistsAsync` | null or false for probes |
+| `IFileCopier` | `CopyAsync`, `CopyToBasketAsync`, `MoveAsync`, batch copy | Batches capture individual failures |
+
+`Try` preserves cancellation and provider failures when no provider answers. An unavailable route throws
+`HybridFileStorageNoAvailableException`. The low-level `IFileStorage` and interceptors still use raw keys.
+Check effective operations via `Capabilities`. The chain selects a `CreateNew` provider before opening
+the stream. S3 now issues HEAD before DELETE and requires permission to check the object.
+
+```csharp
+var file = await storage.GetBasket("docs").ForTenant(42).UploadAsync("report.pdf", source, ct);
+var id = FileId.Parse(file.Id.ToString());
+await storage.DownloadToAsync(id, destination, ct);
+bool deleted = await storage.TryDeleteAsync(id, ct);
+```
+
 ## Test without external storage
 
 From the repository root with the .NET 10 SDK

@@ -54,12 +54,12 @@ public sealed class FileSystemStorageNamingTests : IAsyncLifetime
             content,
             Token);
 
-        Assert.Equal("fsx://documents/5/photo.jpg", result.FileId);
+        Assert.Equal("fsx://documents/5/photo.jpg", result.Id.ToString());
         Assert.Equal(CustomType, result.StorageType);
         Assert.Equal(
             Path.Combine(Path.GetFullPath(_root), CustomBasket, "5", "photo.jpg"),
-            result.AbsoluteUrl);
-        Assert.True(File.Exists(result.AbsoluteUrl));
+            result.LocalPath!);
+        Assert.True(File.Exists(result.LocalPath!));
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class FileSystemStorageNamingTests : IAsyncLifetime
 
         using var target = new MemoryStream();
         Assert.True(await Storage.DownloadAsync(
-            result.FileId,
+            result.Id.ToString(),
             async (stream, ct) => await stream.CopyToAsync(target, ct),
             Token));
 
@@ -99,7 +99,7 @@ public sealed class FileSystemStorageNamingTests : IAsyncLifetime
             new MemoryStream("x"u8.ToArray()),
             Token);
 
-        var metadata = await Storage.GetMetadataAsync(result.FileId, Token);
+        var metadata = await Storage.GetMetadataAsync(result.Id.ToString(), Token);
 
         Assert.NotNull(metadata);
         Assert.Equal(CustomBasket, metadata.Basket);

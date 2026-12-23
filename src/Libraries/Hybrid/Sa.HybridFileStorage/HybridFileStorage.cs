@@ -11,25 +11,22 @@ internal sealed class HybridFileStorage(
 
     public IEnumerable<IFileStorage> Storages => container.Storages;
 
-    private static void EnsureWritable(IReadOnlyList<IFileStorage> chain)
+    private static bool Supports(IFileStorage storage, StorageCapabilities required)
+        => (storage.Capabilities & required) == required;
+
+    private IEnumerable<IFileStorage> WriteCandidates(string basket, UploadFileInput input)
     {
-        // The chain, not the raw registry: a type excluded by the basket's order does not
-        // participate, so a basket whose chain is empty has no available storage at all —
-        // even when excluded storages are registered for it.
-        if (chain.Count == 0)
-        {
-            throw new HybridFileStorageNoAvailableException();
-        }
+        var chain = container.GetBasket(basket);
+        if (chain.Count == 0) throw new HybridFileStorageNoAvailableException();
+        if (!chain.Any(static s => !s.IsReadOnly && Supports(s, StorageCapabilities.Write)))
+            throw new HybridFileStorageWritableException();
 
-        foreach (var storage in chain)
-        {
-            if (!storage.IsReadOnly)
-            {
-                return;
-            }
-        }
-
-        throw new HybridFileStorageWritableException();
+        var required = input.Mode == FileWriteMode.CreateNew
+            ? StorageCapabilities.Write | StorageCapabilities.CreateNew
+            : StorageCapabilities.Write;
+        var candidates = chain.Where(s => !s.IsReadOnly && Supports(s, required));
+        if (!candidates.Any()) throw new NotSupportedException("No writable provider supports the requested write mode.");
+        return candidates;
     }
 
     public Task<StorageResult> UploadAsync(
@@ -43,8 +40,7 @@ internal sealed class HybridFileStorage(
         ArgumentNullException.ThrowIfNull(fileStream);
 
         // One snapshot for the writability check and for the operation itself.
-        IReadOnlyList<IFileStorage> chain = container.GetBasket(basket);
-        EnsureWritable(chain);
+        var chain = WriteCandidates(basket, input);
 
         return UploadCoreAsync(chain, input.Prepare(), fileStream, cancellationToken);
     }
@@ -55,19 +51,17 @@ internal sealed class HybridFileStorage(
         ArgumentNullException.ThrowIfNull(basket);
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(openStream);
-        var chain = container.GetBasket(basket);
-        EnsureWritable(chain);
+        var chain = WriteCandidates(basket, input);
         return UploadFromFactoryCoreAsync(chain, input.Prepare(), openStream, cancellationToken);
     }
 
-    private async Task<StorageResult> UploadFromFactoryCoreAsync(IReadOnlyList<IFileStorage> chain,
+    private async Task<StorageResult> UploadFromFactoryCoreAsync(IEnumerable<IFileStorage> chain,
         UploadFileInput input, Func<CancellationToken, ValueTask<Stream>> openStream, CancellationToken ct)
     {
         List<Exception> errors = [];
         foreach (var storage in chain)
         {
             ct.ThrowIfCancellationRequested();
-            if (storage.IsReadOnly) continue;
 
             // Both opening and disposal belong to the source. A disposal failure after a
             // successful write must never replay that write in another provider.
@@ -79,7 +73,6 @@ internal sealed class HybridFileStorage(
                 if (!await interceptors.ExecuteBeforeUploadAsync(storage, input, source, ct).ConfigureAwait(false))
                     continue;
 
-                EnsureMode(storage, input);
                 result = await storage.UploadAsync(input, source, ct).ConfigureAwait(false);
             }
             catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -98,14 +91,8 @@ internal sealed class HybridFileStorage(
         throw new HybridFileStorageNoAvailableException();
     }
 
-    private static void EnsureMode(IFileStorage storage, UploadFileInput input)
-    {
-        if (input.Mode == FileWriteMode.CreateNew && !storage.SupportsCreateNew)
-            throw new NotSupportedException("The selected storage does not support atomic creation.");
-    }
-
     private async Task<StorageResult> UploadCoreAsync(
-        IReadOnlyList<IFileStorage> chain,
+        IEnumerable<IFileStorage> chain,
         UploadFileInput input,
         Stream fileStream,
         CancellationToken cancellationToken)
@@ -119,7 +106,7 @@ internal sealed class HybridFileStorage(
         bool consumed = false;
 
         return await ExecuteStorageOperationAsync(
-            chain.Where(static c => !c.IsReadOnly),
+            chain,
             async (storage, ct) =>
             {
                 if (consumed)
@@ -134,7 +121,6 @@ internal sealed class HybridFileStorage(
             },
             async (storage, ct) =>
             {
-                EnsureMode(storage, input);
                 consumed = true;
                 return await storage.UploadAsync(input, fileStream, ct).ConfigureAwait(false);
             },
@@ -150,8 +136,44 @@ internal sealed class HybridFileStorage(
         ).ConfigureAwait(false);
     }
 
-    public Task<bool> DownloadAsync(
-        string fileId,
+    public FileBasket GetBasket(string basket)
+    {
+        ArgumentNullException.ThrowIfNull(basket);
+        if (basket.Length != 0) StorageNaming.ValidateBasket(basket, nameof(basket));
+        return new(this, basket, 0);
+    }
+
+    public Task<StorageResult> CopyAsync(FileId fileId, string basket, CancellationToken cancellationToken = default)
+        => CopyToBasketAsync(fileId, basket, ct: cancellationToken);
+
+    public Task<StorageResult> CopyToBasketAsync(FileId fileId, string basket, Func<FileMetadata, UploadFileInput>? configure = null, CancellationToken ct = default)
+        => HybridFileStorageCopyService.CopyToBasketAsync(this, fileId, basket, configure, ct);
+
+    public Task<FileMoveResult> MoveAsync(FileId fileId, string basket, CancellationToken cancellationToken = default)
+        => FileOperations.MoveAsync(this, fileId, basket, cancellationToken);
+
+    public async Task DownloadAsync(FileId fileId, Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken = default)
+    {
+        if (!await TryDownloadAsync(fileId, loadStream, cancellationToken).ConfigureAwait(false))
+            throw Missing(fileId);
+    }
+
+    public async Task DeleteAsync(FileId fileId, CancellationToken cancellationToken = default)
+    {
+        if (!await TryDeleteAsync(fileId, cancellationToken).ConfigureAwait(false))
+            throw Missing(fileId);
+    }
+
+    public async Task<FileMetadata> GetInfoAsync(FileId fileId, CancellationToken cancellationToken = default)
+        => await TryGetInfoAsync(fileId, cancellationToken).ConfigureAwait(false) ?? throw Missing(fileId);
+
+    public async Task<bool> ExistsAsync(FileId fileId, CancellationToken cancellationToken = default)
+        => await TryGetInfoAsync(fileId, cancellationToken).ConfigureAwait(false) is not null;
+
+    private static FileNotFoundException Missing(FileId id) => new("File not found.", id.ToString());
+
+    public Task<bool> TryDownloadAsync(
+        FileId fileId,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken = default)
     {
@@ -162,27 +184,30 @@ internal sealed class HybridFileStorage(
     }
 
     private async Task<bool> DownloadCoreAsync(
-        string fileId,
+        FileId fileId,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
     {
         bool started = false;
 
-        Task ConsumeAsync(Stream stream, CancellationToken ct)
+        async Task ConsumeAsync(Stream stream, CancellationToken ct)
         {
             if (started)
                 throw new InvalidOperationException("The download consumer has already been called.");
 
             started = true;
-            return loadStream(stream, ct);
+            await loadStream(stream, ct).ConfigureAwait(false);
         }
 
         return await ExecuteStorageOperationAsync(
-            ReadCandidates(fileId),
-            async (storage, ct) => await interceptors.ExecuteBeforeDownloadAsync(storage, fileId, ConsumeAsync, ct).ConfigureAwait(false),
-            async (storage, ct) => await storage.DownloadAsync(fileId, ConsumeAsync, ct).ConfigureAwait(false),
-            async (storage, result, ct) => await interceptors.ExecuteAfterDownloadAsync(storage, fileId, result, ct).ConfigureAwait(false),
-            async (storage, e, ct) => await interceptors.ExecuteOnDownloadErrorAsync(storage, fileId, e, ct).ConfigureAwait(false),
+            ReadCandidates(fileId).Where(static s => Supports(s, StorageCapabilities.Read)),
+            async (storage, ct) =>
+            {
+                return await interceptors.ExecuteBeforeDownloadAsync(storage, fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
+            },
+            async (storage, ct) => await storage.DownloadAsync(fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false),
+            async (storage, result, ct) => await interceptors.ExecuteAfterDownloadAsync(storage, fileId.ToString(), result, ct).ConfigureAwait(false),
+            async (storage, e, ct) => await interceptors.ExecuteOnDownloadErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
             // `false` means "this storage has no such file" — the probing continues.
             new StorageMissPolicy<bool>(
                 static result => !result,
@@ -192,8 +217,8 @@ internal sealed class HybridFileStorage(
         ).ConfigureAwait(false);
     }
 
-    public Task<bool> DeleteAsync(
-        string fileId,
+    public Task<bool> TryDeleteAsync(
+        FileId fileId,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(fileId);
@@ -205,7 +230,7 @@ internal sealed class HybridFileStorage(
         // is the same mistake an upload against read-only storages is, and it gets the same
         // exception — "no storage available" would blame a missing registration instead.
         // (Zero candidates keeps the historical HybridFileStorageNoAvailableException below.)
-        if (candidates.Count > 0 && candidates.All(static c => c.IsReadOnly))
+        if (candidates.Count > 0 && candidates.All(static c => c.IsReadOnly || !Supports(c, StorageCapabilities.Delete)))
         {
             throw new HybridFileStorageWritableException();
         }
@@ -215,15 +240,15 @@ internal sealed class HybridFileStorage(
 
     private async Task<bool> DeleteCoreAsync(
         IReadOnlyList<IFileStorage> candidates,
-        string fileId,
+        FileId fileId,
         CancellationToken cancellationToken)
     {
         return await ExecuteStorageOperationAsync(
-            candidates.Where(static c => !c.IsReadOnly),
-            async (storage, ct) => await interceptors.ExecuteBeforeDeleteAsync(storage, fileId, ct).ConfigureAwait(false),
-            async (storage, ct) => await storage.DeleteAsync(fileId, ct).ConfigureAwait(false),
-            async (storage, result, ct) => await interceptors.ExecuteAfterDeleteAsync(storage, fileId, result, ct).ConfigureAwait(false),
-            async (storage, e, ct) => await interceptors.ExecuteOnDeleteErrorAsync(storage, fileId, e, ct).ConfigureAwait(false),
+            candidates.Where(static c => !c.IsReadOnly && Supports(c, StorageCapabilities.Delete)),
+            async (storage, ct) => await interceptors.ExecuteBeforeDeleteAsync(storage, fileId.ToString(), ct).ConfigureAwait(false),
+            async (storage, ct) => await storage.DeleteAsync(fileId.ToString(), ct).ConfigureAwait(false),
+            async (storage, result, ct) => await interceptors.ExecuteAfterDeleteAsync(storage, fileId.ToString(), result, ct).ConfigureAwait(false),
+            async (storage, e, ct) => await interceptors.ExecuteOnDeleteErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
             new StorageMissPolicy<bool>(
                 static result => !result,
                 static () => throw new HybridFileStorageNoAvailableException()),
@@ -231,8 +256,8 @@ internal sealed class HybridFileStorage(
         ).ConfigureAwait(false);
     }
 
-    public Task<FileMetadata?> GetMetadataAsync(
-        string fileId,
+    public Task<FileMetadata?> TryGetInfoAsync(
+        FileId fileId,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(fileId);
@@ -241,45 +266,27 @@ internal sealed class HybridFileStorage(
     }
 
     private async Task<FileMetadata?> GetMetadataCoreAsync(
-        string fileId,
+        FileId fileId,
         CancellationToken cancellationToken)
     {
         // The same probing as download: `null` means "not here" and the chain keeps going
-        // inside the storage type. A lookup has no availability requirement, so zero candidates
-        // is a plain `null` rather than an exception.
+        // inside the storage type. No provider is a routing error, not a confirmed miss.
         return await ExecuteStorageOperationAsync(
-            ReadCandidates(fileId),
+            ReadCandidates(fileId).Where(static s => Supports(s, StorageCapabilities.Metadata)),
             static (_, _) => Task.FromResult(true),
-            (storage, ct) => storage.GetMetadataAsync(fileId, ct),
+            (storage, ct) => storage.GetMetadataAsync(fileId.ToString(), ct),
             static (_, _, _) => Task.CompletedTask,
             static (_, _, _) => Task.CompletedTask,
             new StorageMissPolicy<FileMetadata?>(
                 static metadata => metadata is null,
-                static () => (FileMetadata?)null),
+                static () => throw new HybridFileStorageNoAvailableException()),
             cancellationToken
         ).ConfigureAwait(false);
     }
 
 
-    /// <summary>
-    /// Candidates for a read operation: every storage that recognizes the file ID (the file ID
-    /// scheme is what ties a read to a storage type), ordered by the effective type order of the
-    /// file's basket — the basket parsed out of the file ID, or the global order when the file ID
-    /// does not parse. An order that exists but does not list the recognizing type leaves no
-    /// candidates: an excluded type is never probed.
-    /// </summary>
-    private IEnumerable<IFileStorage> ReadCandidates(string fileId)
-    {
-        // Only the basket is read here, and it is the first path segment in both layouts, so the
-        // heuristic ("a numeric second segment is a timestamp") cannot mislead this call.
-        string? basket = FileIdParser.TryParse(fileId, out var parsedBasket, out _, out _, out _)
-            ? parsedBasket
-            : null;
-
-        return container.OrderCandidates(
-            basket,
-            container.Storages.Where(c => c.CanProcess(fileId)));
-    }
+    private IEnumerable<IFileStorage> ReadCandidates(FileId id)
+        => container.OrderCandidates(id.Basket, container.Storages.Where(c => c.CanProcess(id.ToString())));
 
     /// <summary>
     /// Runs an operation over the chain until it produces a definitive answer.
@@ -295,8 +302,8 @@ internal sealed class HybridFileStorage(
     /// are thrown as <see cref="HybridFileStorageAggregateException"/>. Caller cancellation is the
     /// one exception that is not fuel: it is rethrown as-is, because the remaining storages would
     /// only repeat it. No candidates and no errors reach
-    /// <see cref="StorageMissPolicy{T}.OnUnavailable"/>: the operations throw
-    /// <see cref="HybridFileStorageNoAvailableException"/>, the lookup returns its not-found value.
+    /// <see cref="StorageMissPolicy{T}.OnUnavailable"/>: all operations throw
+    /// <see cref="HybridFileStorageNoAvailableException"/>.
     /// </remarks>
     private static async Task<T> ExecuteStorageOperationAsync<T>(
         IEnumerable<IFileStorage> storages,
@@ -307,6 +314,7 @@ internal sealed class HybridFileStorage(
         StorageMissPolicy<T> missPolicy,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var exceptions = new List<Exception>();
         string? missedType = null;
         T notFound = default!;

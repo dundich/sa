@@ -36,7 +36,7 @@ public sealed class EdgeCasesTests
 
         // Assert
         Assert.NotNull(result);
-        Assert.NotEmpty(result.FileId);
+        Assert.NotEmpty(result.Id.ToString());
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class EdgeCasesTests
         var result = await storage.UploadAsync(input, stream, CancellationToken.None);
 
         // Act
-        var metadata = await storage.GetMetadataAsync(result.FileId, CancellationToken.None);
+        var metadata = await storage.GetMetadataAsync(result.Id.ToString(), CancellationToken.None);
 
         // Assert
         Assert.NotNull(metadata);

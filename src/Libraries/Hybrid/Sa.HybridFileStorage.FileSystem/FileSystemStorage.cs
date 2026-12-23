@@ -101,15 +101,15 @@ internal sealed class FileSystemStorage(
             "/",
             filename.Replace(Path.DirectorySeparatorChar, '/'));
 
+        var id = FileId.Parse(string.Concat(_schemePrefix, relativePath), FileIdFormat.WithoutTimestamp);
         var (_, absolutePath) = await tempFolder
             .WriteAsync(fileStream, relativePath, cancellationToken)
             .ConfigureAwait(false);
 
         return new StorageResult
         {
-            FileId = string.Concat(_schemePrefix, relativePath),
-            AbsoluteUrl = absolutePath,
-            StorageType = _storageType,
+            Id = id,
+            LocalPath = absolutePath,
             UploadedAt = _timeProvider.GetUtcNow(),
         };
     }
@@ -138,25 +138,7 @@ internal sealed class FileSystemStorage(
         if (!CanProcess(fileId) || !NamesAFile(fileId))
             return Task.FromResult(false);
 
-        return DeleteCoreAsync(fileId, cancellationToken);
-    }
-
-    private async Task<bool> DeleteCoreAsync(string fileId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await tempFolder
-                .DeleteFileAsync(FileIdToPath(fileId), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A transient failure that survived the temp folder's retries reads as "not deleted"
-            // here — the same contract the provider had when it deleted files itself. The temp
-            // folder retries both exception types (a permission denial is as transient as a lock
-            // on Windows), so both have to be swallowed on the way out.
-            return false;
-        }
+        return tempFolder.DeleteFileAsync(FileIdToPath(fileId), cancellationToken);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -238,9 +220,16 @@ internal sealed class FileSystemStorage(
             return null;
 
         long? length = null;
+        DateTimeOffset? created = null;
+        DateTimeOffset? modified = null;
         bool found = await DownloadAsync(fileId, (stream, _) =>
         {
             length = stream.CanSeek ? stream.Length : null;
+            if (stream is FileStream file)
+            {
+                created = File.GetCreationTimeUtc(file.SafeFileHandle);
+                modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
+            }
             return Task.CompletedTask;
         }, cancellationToken).ConfigureAwait(false);
 
@@ -250,6 +239,8 @@ internal sealed class FileSystemStorage(
         {
             StorageType = StorageType,
             Length = length,
+            CreatedAt = created,
+            LastModifiedAt = modified,
             // The configured basket, not the one spelled in the file ID: an ID only reaches this
             // point when CanProcess mapped it inside {RootPath}/{Basket}, and reporting the
             // configured value keeps the metadata consistent with Basket even for the odd IDs the
