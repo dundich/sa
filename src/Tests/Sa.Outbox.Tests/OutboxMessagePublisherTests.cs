@@ -339,6 +339,38 @@ public class OutboxMessagePublisherTests
         Assert.Equal(["c", "d"], ex.Items.Select(i => i.PayloadId));
     }
 
+    [Theory]
+    [InlineData("array")]
+    [InlineData("list")]
+    [InlineData("enumerable")]
+    public async Task Publish_GroupsInEncounterOrderAndResolvesEachMessageOnce(string kind)
+    {
+        var writer = new CapturingBulkWriter();
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadata<string>("part", m => m);
+        IOutboxMessagePublisher publisher = new OutboxMessagePublisher(
+            TimeProvider.System, new OutboxIdGenerator(), writer,
+            new OutboxPublishSettings { MaxBatchSize = 2 }, metadata);
+        string[] input = ["a", "b", "c", "d", "e"];
+        IReadOnlyCollection<string> messages = kind switch
+        {
+            "list" => input.ToList(),
+            "enumerable" => new LyingCollection(input),
+            _ => input
+        };
+        var calls = new List<string>();
+        var sent = await publisher.Publish(messages, message =>
+        {
+            calls.Add(message);
+            return message is "c" or "e" ? 1 : 2;
+        }, TestToken);
+
+        Assert.Equal(5UL, sent);
+        Assert.Equal(input, calls);
+        Assert.Equal(["a", "b", "d", "c", "e"], writer.Seen.Select(x => (string)x.Payload!));
+        Assert.Equal([2, 2, 2, 1, 1], writer.Seen.Select(x => x.TenantId));
+    }
+
     [Fact]
     public async Task Publish_MultiTenant_LaterTenantFails_ReportsEveryAcceptedMessage()
     {

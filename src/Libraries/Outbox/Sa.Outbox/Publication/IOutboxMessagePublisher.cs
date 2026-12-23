@@ -83,12 +83,16 @@ public interface IOutboxMessagePublisher
         object? context,
         CancellationToken cancellationToken = default)
     {
+        var groups = TenantBatches<TMessage>.Split(messages, getTenantId, cancellationToken, out int tenantId);
+        if (groups is null)
+            return await Publish(messages, tenantId, context, cancellationToken);
+
         ulong totals = 0;
-        foreach (IGrouping<int, TMessage> group in messages.ToLookup(getTenantId))
+        foreach (var group in groups)
         {
             try
             {
-                totals += await Publish<TMessage>([.. group], group.Key, context, cancellationToken);
+                totals += await Publish(group.Messages, group.TenantId, context, cancellationToken);
             }
             catch (Sa.Outbox.Exceptions.OutboxPublishException ex) when (totals > 0)
             {
@@ -120,27 +124,12 @@ public interface IOutboxMessagePublisher
     /// <see cref="Sa.Outbox.Exceptions.OutboxPublishException.Sent"/> carries the messages published
     /// by every earlier tenant plus those accepted before the failing chunk.
     /// </remarks>
-    async ValueTask<ulong> Publish<TMessage>(
+    ValueTask<ulong> Publish<TMessage>(
         IReadOnlyCollection<TMessage> messages,
         object? context,
         CancellationToken cancellationToken = default)
             where TMessage : IOutboxPublishable
-    {
-        ulong totals = 0;
-        foreach (var group in messages.ToLookup(m => m.GetTenantId()))
-        {
-            try
-            {
-                totals += await Publish<TMessage>([.. group], group.Key, context, cancellationToken);
-            }
-            catch (Sa.Outbox.Exceptions.OutboxPublishException ex) when (totals > 0)
-            {
-                throw ex.WithAcceptedBefore(totals + ex.Sent);
-            }
-        }
-
-        return totals;
-    }
+        => Publish(messages, static message => message.GetTenantId(), context, cancellationToken);
 
 
     /// <summary>
