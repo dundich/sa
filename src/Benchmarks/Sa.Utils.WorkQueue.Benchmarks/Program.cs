@@ -20,8 +20,14 @@ internal static class Program
 {
     private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
 
-    private static async Task Main()
+    private static async Task Main(string[] args)
     {
+        if (args.Contains("--stress", StringComparer.Ordinal))
+        {
+            await RunStressAsync().WaitAsync(TimeSpan.FromMinutes(2));
+            return;
+        }
+
         Console.WriteLine($"Runtime : {RuntimeInformation.FrameworkDescription}");
         Console.WriteLine($"GC      : server={GCSettings.IsServerGC}, latency={GCSettings.LatencyMode}");
         Console.WriteLine($"Cores   : {Environment.ProcessorCount}");
@@ -57,6 +63,53 @@ internal static class Program
 
         await MeasureProducerAllocations(512, report: false);
         await MeasureProducerAllocations(20_000, report: true);
+    }
+
+    private static async Task RunStressAsync()
+    {
+        ThreadPool.GetMinThreads(out _, out int minIo);
+        ThreadPool.GetMaxThreads(out _, out int maxIo);
+        if (!ThreadPool.SetMinThreads(1, minIo) || !ThreadPool.SetMaxThreads(2, maxIo))
+            throw new InvalidOperationException("Cannot limit worker threads.");
+        const int rounds = 200;
+        const int items = 128;
+        int processed = 0;
+        var options = SaWorkQueueOptions.Create<int>(async (_, _) =>
+        {
+            await Task.Yield();
+            Interlocked.Increment(ref processed);
+        }).WithMaxConcurrency(8).WithConcurrencyLimit(0).WithQueueCapacity(items)
+            .WithReaderCancelMode(SaReaderCancelMode.Soft);
+        await using var queue = new SaWorkChannel<int>(options);
+        long before = GC.GetTotalAllocatedBytes(true);
+        var timer = Stopwatch.StartNew();
+        for (int round = 0; round < rounds; round++)
+        {
+            for (int i = 0; i < items; i++)
+                if (!queue.TryEnqueue(i)) throw new InvalidOperationException("Unexpected full buffer.");
+            queue.ConcurrencyLimit = 8;
+            queue.ConcurrencyLimit = 0;
+            queue.ConcurrencyLimit = 8;
+            await queue.WaitForIdleAsync(failIfNoProgress: true).WaitAsync(TimeSpan.FromSeconds(5));
+            queue.ConcurrencyLimit = 0;
+            if (processed != (round + 1) * items) throw new InvalidOperationException("Lost work.");
+        }
+        long bytes = GC.GetTotalAllocatedBytes(true) - before;
+        Console.WriteLine($"Resume: {processed} items, {rounds} rounds, {timer.ElapsedMilliseconds} ms, {bytes / rounds} B/round");
+        for (int i = 0; i < rounds; i++)
+        {
+            await using var q = new SaWorkChannel<int>(options);
+            q.ConcurrencyLimit = 8;
+            var write = Task.Run(() =>
+            {
+                try { q.TryEnqueue(1); }
+                catch (InvalidOperationException) when (!q.IsEnabled) { }
+            });
+            await Task.WhenAll(write, Task.Run(q.ShutdownAsync), Task.Run(async () => await q.DisposeAsync()))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            if (q.IsEnabled) throw new InvalidOperationException("Queue still enabled.");
+        }
+        Console.WriteLine($"Concurrent write/shutdown/dispose: {rounds} rounds passed");
     }
 
     // Only the producer thread is measured here. No await inside either sampling interval.
