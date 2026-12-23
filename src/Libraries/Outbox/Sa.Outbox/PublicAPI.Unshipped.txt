@@ -132,3 +132,7 @@ Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.ParentSpanId.get -> long
 Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.TraceFlags.get -> byte
 Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.ParentSpanId.init -> void
 Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>.TraceFlags.init -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.AutoStartConsumerSpan.get -> bool
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.AutoStartConsumerSpan.set -> void
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.PropagateWithoutListener.get -> bool
+Sa.Outbox.Telemetry.OutboxTelemetryOptions.PropagateWithoutListener.set -> void

@@ -7,8 +7,13 @@
 
 При публикации из ASP.NET Core Outbox автоматически берёт W3C TraceId из текущей Activity.
 Если итоговый TraceId совпадает с активным, провайдер сохраняет SpanId и флаги Activity
-публикации или окружающей Activity. В цикле обработки вызывайте
-`using var span = telemetry.StartConsume(message);` для каждого сообщения.
+публикации или окружающей Activity.
+При `WithMaxBatchSize(1)` Outbox автоматически открывает Activity на время `ConsumeAsync`.
+Если вы уже вызываете `StartConsume` вручную, уберите вызов или задайте
+`AutoStartConsumerSpan = false`, чтобы не получить два спана на сообщение.
+В пакетном режиме вызывайте `using var span = telemetry.StartConsume(message);` в цикле.
+Для передачи TraceId в `HttpClient` и повторный `PublishAsync` без слушателя включите
+`services.AddOutboxTelemetry(o => o.PropagateWithoutListener = true);`.
 Для старых записей и при несовпадении TraceId используется условный родитель в том же трейсе.
 Outbox не переносит `tracestate` и baggage.
 

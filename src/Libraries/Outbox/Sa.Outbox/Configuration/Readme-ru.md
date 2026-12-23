@@ -320,8 +320,8 @@ await publisher.PublishAsync(order, tenantId: 1,
 ## OpenTelemetry
 
 Outbox пишет activities в собственный `ActivitySource`. Зависимости на OpenTelemetry нет:
-`ActivitySource` входит в фреймворк, экспортёр живёт в приложении. Без listener'а каждый старт
-возвращает `null`, и публикация с доставкой работают ровно как раньше.
+`ActivitySource` входит в фреймворк, экспортёр живёт в приложении. По умолчанию без слушателя
+Outbox не создаёт Activity.
 
 Любое имя можно не задавать. Незаданное имя собирается в рантайме как `{ApplicationName}.<суффикс>`,
 где `ApplicationName` — имя entry assembly (или имя application domain, если entry assembly нет).
@@ -367,18 +367,27 @@ builder.Services.AddOpenTelemetry()
 |---|---|---|---|
 | publish | `Producer` | один на вызов публикации | `outbox.part`, `outbox.tenant_id`, `messaging.batch.message_count` |
 | store | `Client` | один на чанк bulk-записи | `outbox.operation` (`insert`), `outbox.provider`, `messaging.batch.message_count` |
-| message | `Consumer` | на сообщение, из вашего цикла consumer'а | `messaging.message.id`, `outbox.trace_id`, `outbox.attempt` |
+| message | `Consumer` | автоматически при MaxBatchSize = 1, вручную для пакетов | `messaging.message.id`, `outbox.trace_id`, `outbox.attempt` |
 
 Тик планировщика и вызовы rent / settle по тенантам намеренно **не** спаны: один тик на группу на
 каждый интервал, умноженный на число тенантов, утопил бы реальные трейсы сообщений. Их сигнал —
 число взятых и обработанных сообщений, латентность хранилища — место в метриках, а не в трейсах.
 
-Спан **message** библиотека не создаёт: consumer получает батч, и только ваш цикл знает границы
-сообщений. Продолжайте трейс публикации внутри цикла:
+Для групп с `WithMaxBatchSize(1)` Outbox автоматически устанавливает `Activity.Current`
+на время `ConsumeAsync`. Стандартный `HttpClient` передаёт W3C `traceparent` без ручной
+установки заголовков. После завершения или исключения прежняя Activity восстанавливается.
+
+Для передачи контекста без слушателя или при `Enabled = false` включите
+`PropagateWithoutListener`. Если спан не создан, Outbox создаст отдельную Activity
+для сообщения с TraceId. По умолчанию эта опция выключена.
+
+Пакетный обработчик управляет контекстом каждого сообщения сам, даже когда в пакете
+оказалось только одно сообщение.
 
 ```csharp
-foreach (IOutboxContextOperations<Order> ctx in messages.Span)
+for (int i = 0; i < messages.Length; i++)
 {
+    var ctx = messages.Span[i];
     using Activity? span = telemetry.StartConsume(ctx);   // трейс, в котором сообщение опубликовано
     await HandleAsync(ctx, ct);
     ctx.Ok();
@@ -416,8 +425,13 @@ ActivityTraceId id = OutboxTraceIds.ToActivityTraceId(traceId);
 
 При публикации из ASP.NET Core Outbox автоматически берёт W3C TraceId из текущей Activity.
 Если итоговый TraceId совпадает с активным, провайдер сохраняет SpanId и флаги Activity
-публикации или окружающей Activity. В цикле обработки вызывайте
-`using var span = telemetry.StartConsume(message);` для каждого сообщения.
+публикации или окружающей Activity.
+При `WithMaxBatchSize(1)` Outbox автоматически открывает Activity на время `ConsumeAsync`.
+Если вы уже вызываете `StartConsume` вручную, уберите вызов или задайте
+`AutoStartConsumerSpan = false`, чтобы не получить два спана на сообщение.
+В пакетном режиме вызывайте `using var span = telemetry.StartConsume(message);` в цикле.
+Для передачи TraceId в `HttpClient` и повторный `PublishAsync` без слушателя включите
+`services.AddOutboxTelemetry(o => o.PropagateWithoutListener = true);`.
 Для старых записей и при несовпадении TraceId используется условный родитель в том же трейсе.
 Outbox не переносит `tracestate` и baggage.
 

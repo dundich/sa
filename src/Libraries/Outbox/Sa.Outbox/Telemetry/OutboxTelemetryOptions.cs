@@ -18,8 +18,7 @@ namespace Sa.Outbox.Telemetry;
 /// <para>
 /// The resolved source name must also be passed to the tracer provider
 /// (<c>AddSource("Billing.Api.Sa.Outbox")</c> or <c>AddSource(telemetry.Names.SourceName)</c>);
-/// without a listener the activity source returns <see langword="null"/> and the outbox runs exactly
-/// as before telemetry existed.
+/// without a listener consumer propagation requires <see cref="PropagateWithoutListener"/>.
 /// </para>
 /// </remarks>
 public sealed class OutboxTelemetryOptions
@@ -67,10 +66,22 @@ public sealed class OutboxTelemetryOptions
     public string? MessageSpanName { get; set; }
 
     /// <summary>
-    /// Whether the outbox emits activities at all. Defaults to <see langword="true"/>. Turning it
+    /// Whether the outbox emits spans through its activity source. Defaults to <see langword="true"/>. Turning it
     /// off keeps the listener (and its sampling cost) away from the publish and delivery paths.
     /// </summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Starts a consumer activity around ConsumeAsync for groups configured with MaxBatchSize = 1.
+    /// Set to false if those consumers already call StartConsume manually.
+    /// </summary>
+    public bool AutoStartConsumerSpan { get; set; } = true;
+
+    /// <summary>
+    /// Restore a persisted trace for HTTP and republishing even when no consumer span is created
+    /// (including when Enabled is false). Opting in allocates a fallback Activity per message.
+    /// </summary>
+    public bool PropagateWithoutListener { get; set; }
 
     /// <summary>
     /// Sets the one prefix every derived name is composed from — the shorthand for

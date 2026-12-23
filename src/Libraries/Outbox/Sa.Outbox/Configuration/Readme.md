@@ -321,8 +321,8 @@ Options also accept a transaction `Context`. An explicit trace id applies to eve
 ## OpenTelemetry
 
 The outbox emits activities on its own `ActivitySource`. It does not reference OpenTelemetry:
-`ActivitySource` is part of the framework and the exporter lives in the application. Without a
-listener every start call returns `null` and the publish / delivery paths behave exactly as before.
+`ActivitySource` is part of the framework and the exporter lives in the application. By default,
+Outbox creates no Activity without a listener.
 
 Every name is optional. A name you leave unset is composed at runtime as
 `{ApplicationName}.<suffix>`, where `ApplicationName` is the entry assembly name (or the application
@@ -368,18 +368,27 @@ builder.Services.AddOpenTelemetry()
 |---|---|---|---|
 | publish | `Producer` | one per publish call | `outbox.part`, `outbox.tenant_id`, `messaging.batch.message_count` |
 | store | `Client` | one per bulk write chunk | `outbox.operation` (`insert`), `outbox.provider`, `messaging.batch.message_count` |
-| message | `Consumer` | per message, from your consumer loop | `messaging.message.id`, `outbox.trace_id`, `outbox.attempt` |
+| message | `Consumer` | automatic for single-message groups, manual for batches | `messaging.message.id`, `outbox.trace_id`, `outbox.attempt` |
 
 The scheduled delivery tick and the per-tenant rent / settle calls are deliberately **not** spans:
 one tick per consumer group per poll interval, times every tenant, would bury the real message traces.
 Their signal — rented and processed counts, storage latency — belongs in metrics, not in trace data.
 
-The **message** span is not started by the library: a consumer receives a batch, so only your loop
-knows the message boundaries. Continue the publish trace inside the loop:
+For groups configured with `WithMaxBatchSize(1)`, Outbox sets `Activity.Current` for the
+duration of `ConsumeAsync`. The standard `HttpClient` forwards W3C `traceparent` automatically.
+The previous Activity is restored on completion or failure.
+
+Enable `PropagateWithoutListener` to propagate context without a listener or with
+`Enabled = false`. When no span is created, this allocates a fallback Activity for each
+message with a TraceId. The option defaults to false.
+
+Batch consumers manage each message's context explicitly, even when a batch happens to
+contain only one message.
 
 ```csharp
-foreach (IOutboxContextOperations<Order> ctx in messages.Span)
+for (int i = 0; i < messages.Length; i++)
 {
+    var ctx = messages.Span[i];
     using Activity? span = telemetry.StartConsume(ctx);   // the trace the message was published in
     await HandleAsync(ctx, ct);
     ctx.Ok();
@@ -417,8 +426,14 @@ system that emitted it.
 
 When publishing from ASP.NET Core, Outbox automatically inherits the current W3C Activity's TraceId.
 If the resolved TraceId matches, the provider stores the SpanId and flags of the publish Activity
-or the ambient Activity. Call `using var span = telemetry.StartConsume(message);` inside the loop
-for each message. Legacy records and mismatched TraceIds use a placeholder parent in the message's
+or the ambient Activity.
+With `WithMaxBatchSize(1)`, Outbox automatically opens an Activity around `ConsumeAsync`.
+If the consumer already calls `StartConsume`, remove that call or set
+`AutoStartConsumerSpan = false` to avoid duplicate spans.
+Batch consumers call `using var span = telemetry.StartConsume(message);` inside their loop.
+To propagate TraceId to `HttpClient` and subsequent `PublishAsync` calls without a listener,
+use `services.AddOutboxTelemetry(o => o.PropagateWithoutListener = true);`.
+Legacy records and mismatched TraceIds use a placeholder parent in the message's
 trace. Outbox does not propagate `tracestate` or baggage.
 
 

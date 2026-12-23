@@ -10,16 +10,9 @@ namespace Sa.Outbox.Telemetry;
 /// <remarks>
 /// <para>
 /// Registered as a singleton by <c>AddSaOutbox</c>; configure the names with
-/// <see cref="OutboxTelemetryExtensions.AddOutboxTelemetry"/>. Without a listener on
-/// <see cref="OutboxTelemetryNames.SourceName"/> every start method returns <see langword="null"/>
-/// and the delivery and publish paths run exactly as before.
-/// </para>
-/// <para>
-/// The consumer span is <b>not</b> started by the library: a consumer receives a batch and decides
-/// how to walk it, so wrapping it per message would either hide the loop or create one span for
-/// messages that belong to different traces. Call
-/// <see cref="StartConsume{TMessage}(IOutboxContext{TMessage})"/> inside the loop instead; the span
-/// continues the publish trace through <see cref="IOutboxContext.TraceId"/>.
+/// <see cref="OutboxTelemetryExtensions.AddOutboxTelemetry"/>. Single-message groups
+/// (MaxBatchSize = 1) start the consumer activity automatically by default. Batch consumers call
+/// <see cref="StartConsume{TMessage}(IOutboxContext{TMessage})"/> inside their loop.
 /// </para>
 /// </remarks>
 public sealed class OutboxTelemetry : IDisposable
@@ -104,7 +97,7 @@ public sealed class OutboxTelemetry : IDisposable
     /// </summary>
     /// <typeparam name="TMessage">The message type, recorded as a span attribute.</typeparam>
     /// <param name="context">The message context handed to the consumer.</param>
-    /// <returns>The span, or <see langword="null"/> when telemetry is disabled or not sampled.</returns>
+    /// <returns>The consumer or propagation activity, or <see langword="null"/> if neither is enabled for this message.</returns>
     /// <remarks>
     /// The persisted publishing span and flags are restored as a remote parent.
     /// Legacy messages and explicit unrelated trace ids use a placeholder parent.
@@ -119,7 +112,7 @@ public sealed class OutboxTelemetry : IDisposable
     /// Starts the consumer span for one message, continuing the trace the message was published in.
     /// </summary>
     /// <param name="context">The message context handed to the consumer.</param>
-    /// <returns>The span, or <see langword="null"/> when telemetry is disabled or not sampled.</returns>
+    /// <returns>The consumer or propagation activity, or <see langword="null"/> if neither is enabled for this message.</returns>
     public Activity? StartConsume(IOutboxContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -128,13 +121,25 @@ public sealed class OutboxTelemetry : IDisposable
 
     private Activity? StartConsumeCore(IOutboxContext context, string? payloadType)
     {
+        bool listen = Options.Enabled && Source.HasListeners();
+        if (!listen && !Options.PropagateWithoutListener) return null;
+
         Guid traceId = context.TraceId;
+        ActivityContext parent = traceId == Guid.Empty ? default : GetParent(context, traceId);
+        Activity? activity = listen ? Start(Names.MessageSpanName, ActivityKind.Consumer, parent) : null;
 
-        Activity? activity = traceId == Guid.Empty
-            ? Start(Names.MessageSpanName, ActivityKind.Consumer)
-            : Start(Names.MessageSpanName, ActivityKind.Consumer, GetParent(context, traceId));
+        if (activity is null)
+        {
+            if (!Options.PropagateWithoutListener || traceId == Guid.Empty) return null;
 
-        if (activity is null) return null;
+            // Activity.Current flows across await and drives HttpClient's W3C header injection.
+            return new Activity(Names.MessageSpanName)
+                .SetIdFormat(ActivityIdFormat.W3C)
+                .SetParentId(parent.TraceId, parent.SpanId, parent.TraceFlags)
+                .Start();
+        }
+
+        if (!activity.IsAllDataRequested) return activity;
 
         activity.SetTag(OutboxTelemetryTags.MessagingSystem, OutboxTelemetryTags.SystemValue);
         activity.SetTag(OutboxTelemetryTags.MessagingOperation, "receive");

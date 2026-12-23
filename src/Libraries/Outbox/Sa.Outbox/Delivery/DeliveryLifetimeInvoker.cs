@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Outbox.Telemetry;
 using System.Collections.Concurrent;
 
 namespace Sa.Outbox.Delivery;
@@ -6,7 +7,7 @@ namespace Sa.Outbox.Delivery;
 /// <summary>
 /// Processes messages using a consumer in scope
 /// </summary>
-internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider) : IDeliveryLifetimeInvoker
+internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, OutboxTelemetry? telemetry = null) : IDeliveryLifetimeInvoker
 {
 
     // Keyed by (message type, consumer group) rather than by group alone: a group id is only unique
@@ -63,13 +64,18 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider) 
             ?? sp.GetRequiredKeyedService<IConsumer<TMessage>>(settings.ConsumerGroupId);
     }
 
-    private static async Task ProcessMessages<TMessage>(
+    private async Task ProcessMessages<TMessage>(
         IConsumer<TMessage> consumer,
         OutboxConsumerSettings settings,
         OutboxMessageFilter filter,
         ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
         CancellationToken cancellationToken)
     {
+        // A short batch is still a batch. Its consumer owns the per-message activity scopes.
+        using var activity = settings.MaxBatchSize == 1 && messages.Length == 1
+            && telemetry?.Options.AutoStartConsumerSpan == true
+            ? telemetry.StartConsume(messages.Span[0])
+            : null;
         await consumer.ConsumeAsync(settings, filter, messages, cancellationToken).ConfigureAwait(false);
     }
 
