@@ -261,6 +261,7 @@ internal sealed class PostgresFileStorage(
         {
             FileId = fileId,
             AbsoluteUrl = fileId,
+            Format = FileIdFormat.WithTimestamp,
             StorageType = StorageType,
             UploadedAt = _timeProvider.GetUtcNow(),
         };

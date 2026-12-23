@@ -1,3 +1,36 @@
 #nullable enable
 Sa.HybridFileStorage.FileMetadata.Length.get -> long?
 Sa.HybridFileStorage.FileMetadata.Length.init -> void
+Sa.HybridFileStorage.Domain.StorageResult.DownloadUrl.get -> System.Uri?
+Sa.HybridFileStorage.Domain.StorageResult.Format.get -> Sa.HybridFileStorage.FileIdFormat
+Sa.HybridFileStorage.Domain.StorageResult.Format.init -> void
+Sa.HybridFileStorage.Domain.StorageResult.Id.get -> Sa.HybridFileStorage.FileId!
+Sa.HybridFileStorage.FileBasket
+Sa.HybridFileStorage.FileBasket.ForTenant(int tenantId) -> Sa.HybridFileStorage.FileBasket!
+Sa.HybridFileStorage.FileBasket.UploadAsync(string! fileName, System.IO.Stream! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+Sa.HybridFileStorage.FileId
+Sa.HybridFileStorage.FileId.<Clone>$() -> Sa.HybridFileStorage.FileId!
+Sa.HybridFileStorage.FileId.Basket.get -> string!
+Sa.HybridFileStorage.FileId.Equals(Sa.HybridFileStorage.FileId? other) -> bool
+Sa.HybridFileStorage.FileId.FileName.get -> string!
+Sa.HybridFileStorage.FileId.StorageType.get -> string!
+Sa.HybridFileStorage.FileId.TenantId.get -> int
+Sa.HybridFileStorage.FileId.Timestamp.get -> long?
+Sa.HybridFileStorage.FileOperations
+override Sa.HybridFileStorage.FileId.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.FileId.GetHashCode() -> int
+override Sa.HybridFileStorage.FileId.ToString() -> string!
+static Sa.HybridFileStorage.FileId.Parse(string! value, Sa.HybridFileStorage.FileIdFormat format = Sa.HybridFileStorage.FileIdFormat.Auto) -> Sa.HybridFileStorage.FileId!
+static Sa.HybridFileStorage.FileId.TryParse(string? value, out Sa.HybridFileStorage.FileId? id, Sa.HybridFileStorage.FileIdFormat format = Sa.HybridFileStorage.FileIdFormat.Auto) -> bool
+static Sa.HybridFileStorage.FileId.implicit operator string!(Sa.HybridFileStorage.FileId! id) -> string!
+static Sa.HybridFileStorage.FileId.operator !=(Sa.HybridFileStorage.FileId? left, Sa.HybridFileStorage.FileId? right) -> bool
+static Sa.HybridFileStorage.FileId.operator ==(Sa.HybridFileStorage.FileId? left, Sa.HybridFileStorage.FileId? right) -> bool
+static Sa.HybridFileStorage.FileOperations.DownloadToAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.FileOperations.DownloadToFileAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, string! path, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.FileOperations.ExistsAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+static Sa.HybridFileStorage.FileOperations.GetBasket(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! basket) -> Sa.HybridFileStorage.FileBasket!
+static Sa.HybridFileStorage.FileOperations.GetInfoAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata!>!
+static Sa.HybridFileStorage.FileOperations.ReadAllBytesAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, int maxBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
+static Sa.HybridFileStorage.FileOperations.ReadAllTextAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, int maxBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+static Sa.HybridFileStorage.FileOperations.ReadAsync<T>(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<T>>! reader, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static Sa.HybridFileStorage.FileOperations.TryDownloadToAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, string! fileId, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!

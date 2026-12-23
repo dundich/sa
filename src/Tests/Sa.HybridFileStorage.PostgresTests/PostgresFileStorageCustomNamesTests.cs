@@ -46,6 +46,8 @@ public sealed class PostgresFileStorageCustomNamesTests(PostgresFileStorageCusto
         // The scheme must be exactly what StorageType reports — otherwise CanProcess, which
         // matches on the same value, would reject the storage's own file ID.
         Assert.StartsWith("pgc://archive/5/", upload.FileId);
+        Assert.NotNull(upload.Id.Timestamp);
+        Assert.Equal(input.FileName, upload.Id.FileName);
         Assert.Equal("pgc", upload.StorageType);
         Assert.True(Sub.CanProcess(upload.FileId));
 
