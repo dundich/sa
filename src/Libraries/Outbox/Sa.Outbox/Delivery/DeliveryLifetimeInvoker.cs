@@ -45,9 +45,7 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
         {
             cancellationToken.ThrowIfCancellationRequested();
             var message = messages.Span[i];
-            using var activity = telemetry?.Options.AutoStartConsumerSpan == true
-                ? telemetry.StartConsume(message)
-                : null;
+            using var activity = ConsumerActivity.Start(telemetry, message);
             try
             {
                 if (contextual is not null)
@@ -128,9 +126,8 @@ internal sealed class DeliveryLifetimeInvoker(IServiceProvider serviceProvider, 
     {
         // A short batch is still a batch. Its consumer owns the per-message activity scopes.
         using var activity = settings.MaxBatchSize == 1 && messages.Length == 1
-            && telemetry?.Options.AutoStartConsumerSpan == true
-            ? telemetry.StartConsume(messages.Span[0])
-            : null;
+            ? ConsumerActivity.Start(telemetry, messages.Span[0])
+            : default;
         await consumer.ConsumeAsync(settings, filter, messages, cancellationToken).ConfigureAwait(false);
     }
 

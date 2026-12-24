@@ -74,6 +74,59 @@ public sealed class SingleConsumerTests
     private static FakeOutboxContext<string> Message(string payload, int attempt = 0)
         => new(payload, attempt) { Payload = payload, ParentSpanId = 1 };
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task BrokenTraceListener_DoesNotRetryOrSkipMessages(bool batch, bool failOnStart)
+    {
+        using var ambient = new Activity("worker").Start();
+        var calls = new List<Activity?>();
+        async ValueTask Handle()
+        {
+            await Task.Yield();
+            calls.Add(Activity.Current);
+        }
+
+        var services = new ServiceCollection();
+        services.AddSaOutbox(b => b.WithDeliveries(d =>
+        {
+            if (batch)
+                d.AddBatchConsumer<string>("demo").WithMaxBatchSize(1).Run((_, _) => Handle());
+            else
+                d.AddConsumer<string>("demo").WithMaxBatchSize(2).Run((_, _) => Handle());
+        }), "orders");
+        await using var sp = services.BuildServiceProvider();
+        var source = sp.GetRequiredService<OutboxTelemetry>().Source;
+        int failures = 0;
+        void Fail(Activity activity)
+        {
+            failures++;
+            throw new InvalidOperationException(activity.OperationName);
+        }
+
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = candidate => candidate == source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStarted = failOnStart ? Fail : null,
+            ActivityStopped = failOnStart ? null : Fail,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var settings = sp.GetRequiredService<IOutboxConsumerManager>()
+            .GetSettings(new OutboxGroupKey("orders", "demo"))!;
+        FakeOutboxContext<string>[] messages = batch ? [Message("one")] : [Message("one"), Message("two")];
+        await sp.GetRequiredService<IDeliveryCourier>().Deliver<string>(settings, Filter, messages, TestToken);
+
+        Assert.Equal(messages.Length, failures);
+        Assert.Equal(messages.Length, calls.Count);
+        Assert.All(messages, m => Assert.Equal(DeliveryStatusCode.Ok, m.DeliveryResult.Code));
+        if (failOnStart) Assert.All(calls, activity => Assert.Same(ambient, activity));
+        else Assert.Equal(messages.Select(m => OutboxTraceIds.ToActivityTraceId(m.TraceId)), calls.Select(a => a!.TraceId));
+        Assert.Same(ambient, Activity.Current);
+    }
+
     [Fact]
     public async Task ReplacingSettings_PreservesSingleDelivery()
     {
