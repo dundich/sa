@@ -151,7 +151,7 @@ internal sealed class OutboxMetrics : IDisposable
         tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
         tags.Add(OutboxTelemetryTags.OutboxPart, part);
 
-        _published.Add(count, tags);
+        AddMeasurement(_published, count, tags);
     }
 
     /// <summary>Records the final outcomes of one delivered batch.</summary>
@@ -171,7 +171,7 @@ internal sealed class OutboxMetrics : IDisposable
             tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
             tags.Add(OutboxTelemetryTags.OutboxOutcome, DeliveryOutcomeCounts.Tag(outcome));
 
-            _delivered.Add(count, tags);
+            AddMeasurement(_delivered, count, tags);
         }
     }
 
@@ -181,7 +181,7 @@ internal sealed class OutboxMetrics : IDisposable
         TagList tags = default;
         tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
         tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
-        _unconfirmed.Add(count, tags);
+        AddMeasurement(_unconfirmed, count, tags);
     }
 
     /// <summary>Records how long one delivery pass took, rent query included.</summary>
@@ -196,7 +196,40 @@ internal sealed class OutboxMetrics : IDisposable
         tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
         tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
 
-        _deliveryDuration.Record(duration.TotalSeconds, tags);
+        try
+        {
+            _deliveryDuration.Record(duration.TotalSeconds, tags);
+        }
+        catch (Exception ex)
+        {
+            ListenerFailed(_deliveryDuration.Name, ex);
+        }
+    }
+
+    // MeterListener callbacks run synchronously after the storage operation has succeeded.
+    private void AddMeasurement(Counter<long> counter, long count, in TagList tags)
+    {
+        try
+        {
+            counter.Add(count, tags);
+        }
+        catch (Exception ex)
+        {
+            ListenerFailed(counter.Name, ex);
+        }
+    }
+
+    private void ListenerFailed(string name, Exception error)
+    {
+        if (_logger is null) return;
+        try
+        {
+            OutboxMetricsLogMessages.ListenerFailed(_logger, name, error);
+        }
+        catch (Exception)
+        {
+            // A failing diagnostics pipeline must never turn a committed write into a retry.
+        }
     }
 
     /// <summary>

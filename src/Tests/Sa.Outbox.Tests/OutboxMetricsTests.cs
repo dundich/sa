@@ -235,6 +235,34 @@ public sealed class OutboxMetricsTests
     }
 
     [Fact]
+    public void FailingListener_DoesNotInterruptDeliveryMetrics()
+    {
+        using var services = Services(probe: null);
+        using var metrics = CreateMetrics(services, catalog: null);
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == MeterName && !instrument.IsObservable)
+                current.EnableMeasurementEvents(instrument);
+        };
+        var calls = new List<string>();
+        void Fail(Instrument instrument)
+        {
+            calls.Add(instrument.Name);
+            throw new InvalidOperationException("Listener failed");
+        }
+
+        listener.SetMeasurementEventCallback<long>((instrument, _, _, _) => Fail(instrument));
+        listener.SetMeasurementEventCallback<double>((instrument, _, _, _) => Fail(instrument));
+        listener.Start();
+        metrics.RecordDelivery("p", "g", new DeliveryOutcomeCounts { Ok = 1 });
+        metrics.RecordUnconfirmed("p", "g", 1);
+        metrics.RecordDeliveryDuration("p", "g", TimeSpan.FromSeconds(1));
+        Assert.Equal([OutboxMetrics.DeliveredInstrumentName, OutboxMetrics.UnconfirmedInstrumentName,
+            OutboxMetrics.DeliveryDurationInstrumentName], calls);
+    }
+
+    [Fact]
     public void Publish_RecordsTheInsertedCountWithProviderAndPart()
     {
         using ServiceProvider services = Services(probe: null);

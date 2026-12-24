@@ -4,6 +4,9 @@ using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
+using Sa.Outbox.Telemetry;
+using Microsoft.Extensions.DependencyInjection;
+using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.Tests;
 
@@ -15,6 +18,40 @@ namespace Sa.Outbox.Tests;
 public class OutboxMessagePublisherTests
 {
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ThrowingMeterListener_DoesNotChangeCommittedBatchCounts()
+    {
+        string meterName = Guid.NewGuid().ToString();
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var telemetry = new OutboxTelemetry(new OutboxTelemetryOptions { MeterName = meterName });
+        using var metrics = new OutboxMetrics(services, [], telemetry);
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == meterName && instrument.Name == OutboxMetrics.PublishedInstrumentName)
+                current.EnableMeasurementEvents(instrument);
+        };
+        var measurements = new List<long>();
+        listener.SetMeasurementEventCallback<long>((_, count, _, _) =>
+        {
+            measurements.Add(count);
+            throw new InvalidOperationException("Listener failed");
+        });
+        listener.Start();
+
+        var writer = new CapturingBulkWriter();
+        var publisher = new OutboxMessagePublisher(
+            TimeProvider.System, new OutboxIdGenerator(), writer,
+            new OutboxPublishSettings { MaxBatchSize = 2 }, new MetadataConfiguration(),
+            new OutboxPublisherEnvironment(Metrics: metrics));
+
+        ulong sent = await publisher.PublishBatchAsync(["a", "b", "c"], 1, default, TestToken);
+
+        Assert.Equal(3UL, sent);
+        Assert.Equal([2L, 1L], measurements);
+        Assert.Equal(["a", "b", "c"], writer.Seen.Select(m => m.Payload));
+    }
 
     [Fact]
     public async Task Publish_CollectionReportsMoreItemsThanItYields_WritesOnlyActualItems()

@@ -29,4 +29,10 @@ internal static partial class OutboxMetricsLogMessages
         Level = LogLevel.Warning,
         Message = "The outbox backlog refresh loop failed; retrying on the next tick.")]
     public static partial void BacklogRefreshFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(
+        EventId = 2106,
+        Level = LogLevel.Warning,
+        Message = "An outbox metric listener failed while recording '{Instrument}'.")]
+    public static partial void ListenerFailed(ILogger logger, string instrument, Exception exception);
 }
