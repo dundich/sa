@@ -9,12 +9,8 @@ namespace Sa.HybridFileStorage.FileSystem;
 /// fs://share/tenant/filename
 /// </summary>
 /// <remarks>
-/// All file I/O — writing, reading and deleting — is delegated to the keyed
-/// <see cref="ITempFolder"/> this storage was registered with (see
-/// <see cref="Setup.AddSaFileSystemFileStorage"/>), so the storage no longer opens
-/// <c>FileStream</c>s or calls <c>File.Delete</c> itself: path guarding, cleanup activity and
-/// retries belong to the temp folder, and this type only maps a file ID to a relative path and
-/// shapes the result.
+/// Content reads, writes and deletes use the configured temp folder. Listing and stat use
+/// PathGuard and filesystem attributes without opening the content stream.
 /// </remarks>
 internal sealed class FileSystemStorage(
     ITempFolder tempFolder,
@@ -212,62 +208,74 @@ internal sealed class FileSystemStorage(
             || full[scope.Length] == Path.AltDirectorySeparatorChar;
     }
 
-    public async Task<FileMetadata?> GetMetadataAsync(
-        string fileId,
-        CancellationToken cancellationToken = default)
+    public Task<FileMetadata?> GetMetadataAsync(string fileId, CancellationToken cancellationToken = default)
     {
-        if (!CanProcess(fileId))
-            return null;
-
-        if (!FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp, out _, out var tenantId, out _, out var fileName))
-            return null;
-
-        long? length = null;
-        DateTimeOffset? created = null;
-        DateTimeOffset? modified = null;
-        bool found = await DownloadAsync(fileId, (stream, _) =>
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!CanProcess(fileId) || !FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp,
+                out _, out int tenantId, out _, out string fileName))
         {
-            length = stream.CanSeek ? stream.Length : null;
-            if (stream is FileStream file)
-            {
-                created = File.GetCreationTimeUtc(file.SafeFileHandle);
-                modified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
-            }
-            return Task.CompletedTask;
-        }, cancellationToken).ConfigureAwait(false);
+            return Task.FromResult<FileMetadata?>(null);
+        }
+        string full = Guard(FileIdToPath(fileId));
+        return Task.FromResult(Describe(new FileInfo(full), tenantId, fileName));
+    }
 
-        if (!found) return null;
+    private string Guard(string path)
+    {
+        string full = PathGuard.Resolve(_root, path);
+        PathGuard.AssertNoSymlinkComponents(_root, full);
+        return full;
+    }
 
+    private FileMetadata? Describe(FileInfo file, int tenantId, string name)
+    {
+        file.Refresh();
+        if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0) return null;
         return new FileMetadata
         {
             StorageType = StorageType,
-            Length = length,
-            CreatedAt = created,
-            LastModifiedAt = modified,
-            // The configured basket, not the one spelled in the file ID: an ID only reaches this
-            // point when CanProcess mapped it inside {RootPath}/{Basket}, and reporting the
-            // configured value keeps the metadata consistent with Basket even for the odd IDs the
-            // parser legitimately accepts (the Postgres provider does the same).
+            Length = file.Length,
+            CreatedAt = file.CreationTimeUtc,
+            LastModifiedAt = file.LastWriteTimeUtc,
             Basket = Basket,
-            FileName = fileName,
+            FileName = name,
             TenantId = tenantId
         };
     }
 
-    async IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+    IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan, CancellationToken cancellationToken)
+        => Walk(scan, cancellationToken).ToAsyncEnumerable();
+
+    private IEnumerable<StorageCandidate> Walk(StorageScan scan, CancellationToken ct)
     {
-        int tenantId = scan.TenantId;
-        string prefix = scan.Prefix;
-        string directory = prefix[..(prefix.LastIndexOf('/') + 1)];
-        string root = FormattableString.Invariant($"{Basket}/{tenantId}/");
-        await foreach (var path in tempFolder.EnumerateFilesAsync("*", root + directory, scan.Query.View != FolderView.Files, cancellationToken).ConfigureAwait(false))
+        string relative = FormattableString.Invariant($"{Basket}/{scan.TenantId}/{scan.Prefix}");
+        var directory = new DirectoryInfo(Guard(relative));
+        if (!directory.Exists) yield break;
+        var settings = new EnumerationOptions
         {
-            string key = Path.GetRelativePath(_root, path).Replace(Path.DirectorySeparatorChar, '/');
-            if (!key.StartsWith(root + prefix, StringComparison.Ordinal)) continue;
-            var id = FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);
-            if (scan.MatchesPath(id.FileName)) yield return new StorageCandidate(id);
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = !scan.GroupFolders && scan.Query.View != FolderView.Files
+        };
+        foreach (var entry in directory.EnumerateFileSystemInfos("*", settings))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Candidate(scan, entry) is { } candidate) yield return candidate;
         }
+    }
+
+    private StorageCandidate? Candidate(StorageScan scan, FileSystemInfo entry)
+    {
+        if (entry is DirectoryInfo && !scan.GroupFolders) return null;
+        string key = Path.GetRelativePath(_root, entry.FullName).Replace(Path.DirectorySeparatorChar, '/');
+        if (entry is DirectoryInfo) key += "/";
+        var id = FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);
+        if (!scan.MatchesPath(id.FileName)) return null;
+        Guard(key);
+        if (entry is not FileInfo file) return new StorageCandidate(id);
+        var info = Describe(file, scan.TenantId, id.FileName);
+        if (info == null || info.Length < scan.Query.MinBytes || info.Length > scan.Query.MaxBytes) return null;
+        return new StorageCandidate(id, info);
     }
 
     /// <inheritdoc />

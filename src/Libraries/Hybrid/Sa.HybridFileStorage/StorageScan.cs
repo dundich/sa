@@ -30,6 +30,8 @@ public sealed class StorageScan
     /// <summary>Current fetch hint. Continue fetching until the consumer stops or candidates run out.</summary>
     public int FetchSize => Math.Min(Query.PageSize, _left ?? int.MaxValue);
 
+    internal bool Unfiltered { get; init; } = true;
+    internal bool GroupFolders => Unfiltered && Query.View is FolderView.Folders or FolderView.Entries;
     internal bool Complete => _left == 0;
 
     /// <summary>Tests the literal prefix, depth, leaf name or child folder mask before loading metadata.</summary>
@@ -86,22 +88,39 @@ public sealed class StorageScan
         int slash = path.IndexOf('/', Prefix.Length);
         bool folder = slash >= 0 && Query.View != FolderView.RecursiveFiles;
         if (folder && _folders.Contains(path[..slash])) return null;
+        if (folder && GroupFolders && path.Length == slash + 1) return Child(path, slash);
         if (access != null) TenantPolicy.ValidateKey(file.Id);
         var rule = access?.ListingRule(file.Id, Prefix);
         if (access != null && rule == null) return null;
-        bool expose = !folder && !keysOnly && (rule == null || rule.Permissions.HasFlag(StoragePermissions.Read));
+        bool expose = !folder && !keysOnly && CanRead(rule);
         var metadata = expose || rule?.MaxFileBytes != null
             ? await InspectAsync(provider, file, ct).ConfigureAwait(false) : null;
-        if (rule?.MaxFileBytes is { } max && (metadata?.Length is not >= 0 || metadata.Length > max)) return null;
-        if (folder) return new(StorageEntryKind.Folder, path[Prefix.Length..slash], path[..slash], null, null);
+        if (!Fits(rule, metadata)) return null;
+        if (folder) return Child(path, slash);
         return new(StorageEntryKind.File, path[(path.LastIndexOf('/') + 1)..], path, file.Id, expose ? metadata : null);
+    }
+
+    private static bool Fits(StorageAccessRule? rule, FileMetadata? metadata)
+        => rule?.MaxFileBytes is not { } max || (metadata?.Length >= 0 && metadata.Length <= max);
+
+    private static bool CanRead(StorageAccessRule? rule) => rule == null || rule.Permissions.HasFlag(StoragePermissions.Read);
+
+    private StorageEntry Child(string path, int slash)
+    {
+        string child = path[..slash];
+        if (FileBasket.Normalize(child) != child) throw new InvalidDataException("Invalid child folder.");
+        return new(StorageEntryKind.Folder, path[Prefix.Length..slash], child, null, null);
     }
 
     private async ValueTask<FileMetadata?> InspectAsync(IFileStorage provider, StorageCandidate file, CancellationToken ct)
     {
         var metadata = file.Metadata;
-        if (metadata == null && provider.Capabilities.HasFlag(StorageCapabilities.Metadata))
+        bool enrich = file.CanEnrich && (Query.IncludeExtendedMetadata || Query.ContentType != null);
+        if ((metadata == null || enrich)
+            && provider.Capabilities.HasFlag(StorageCapabilities.Metadata))
+        {
             metadata = await provider.GetMetadataAsync(file.Id.ToString(), ct).ConfigureAwait(false);
+        }
         if (metadata != null && (metadata.FileName != file.Id.FileName || metadata.Basket != provider.Basket || metadata.TenantId != TenantId))
             throw new InvalidDataException("Provider returned metadata outside the requested scope.");
         return metadata;

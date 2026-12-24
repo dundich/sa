@@ -256,4 +256,30 @@ public sealed class AccessLifetimeTests
         clock.Advance(TimeSpan.FromMinutes(2), fire: false);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => iterator.MoveNextAsync().AsTask());
     }
+
+    [Fact]
+    public async Task IdleCursorExpiresIndependentlyOfSession()
+    {
+        var clock = new Clock();
+        var policy = new TestPolicy();
+        using var root = new ServiceCollection()
+            .AddSingleton<TimeProvider>(clock)
+            .AddSingleton<IStorageAuthorization>(policy)
+            .AddSingleton<IStorageAudit>(policy)
+            .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "docs" })
+            .AddSaHybridFileStorage(b => b.EnableAccess()).BuildServiceProvider();
+        using var scope = root.CreateScope();
+        await using var access = await OpenAsync(scope);
+        var folder = access.GetBasket("docs").Folder();
+        await folder.File("a").UploadAsync(Stream.Null, TestToken);
+        await folder.File("b").UploadAsync(Stream.Null, TestToken);
+        var options = new FolderQuery { PageSize = 1 };
+        var first = await folder.EnumeratePagesAsync(options, TestToken).FirstAsync(TestToken);
+        Assert.NotNull(first.ContinuationToken);
+        clock.Advance(TimeSpan.FromMinutes(3));
+        var next = options with { ContinuationToken = first.ContinuationToken };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => folder.EnumeratePagesAsync(next, TestToken).FirstAsync(TestToken).AsTask());
+        Assert.Null(access.Usage.RemainingTtl);
+        Assert.True(await folder.File("b").ExistsAsync(TestToken));
+    }
 }

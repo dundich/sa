@@ -18,6 +18,8 @@ public sealed record StorageEntry(StorageEntryKind Kind, string Name, string Pat
     public DateTimeOffset? CreatedAt => Metadata?.CreatedAt;
     /// <summary>Last modification, when known.</summary>
     public DateTimeOffset? LastModifiedAt => Metadata?.LastModifiedAt;
+    /// <summary>Opaque provider entity tag, when available.</summary>
+    public string? ETag => Metadata?.ETag;
     /// <summary>Reported or inferred media type, when available.</summary>
     public string? ContentType => Metadata?.ContentType;
 }
@@ -25,11 +27,15 @@ public sealed record StorageEntry(StorageEntryKind Kind, string Name, string Pat
 /// <summary>Filters and window applied after access checks. Unknown values fail the corresponding filter.</summary>
 public sealed record FolderQuery
 {
+    /// <summary>Single-use local continuation from a previous page with the same query.</summary>
+    public string? ContinuationToken { get; init; }
+    /// <summary>Request provider-specific extended metadata, such as S3 Content-Type via HEAD.</summary>
+    public bool IncludeExtendedMetadata { get; init; }
     /// <summary>View for EnumeratePagesAsync. Named streams choose their own view.</summary>
     public FolderView View { get; init; }
     /// <summary>Page size and preferred provider fetch size.</summary>
     public int PageSize { get; init; } = 100;
-    /// <summary>Request a separate count of visible matches before the first page.</summary>
+    /// <summary>Request a count of visible matches before the first page. May require an additional scan.</summary>
     public bool IncludeTotalCount { get; init; }
     /// <summary>Case-insensitive leaf name mask using * and ?.</summary>
     public string Pattern { get; init; } = "*";
@@ -60,6 +66,9 @@ public sealed record FolderQuery
         if (ModifiedFrom >= ModifiedBefore) throw new ArgumentOutOfRangeException(nameof(ModifiedBefore));
     }
 
+    internal bool NeedsMetadata => MinBytes != null || MaxBytes != null || ModifiedFrom != null
+        || ModifiedBefore != null || ContentType != null;
+
     internal bool Matches(StorageEntry entry)
         => (MinBytes == null || entry.Length >= MinBytes)
             && (MaxBytes == null || entry.Length <= MaxBytes)
@@ -82,4 +91,8 @@ public enum FolderView
 }
 
 /// <summary>One bounded page of visible matches in provider order.</summary>
-public sealed record FolderPage(IReadOnlyList<StorageEntry> Items, int? NextOffset, int? TotalCount);
+public sealed record FolderPage(IReadOnlyList<StorageEntry> Items, int? NextOffset, int? TotalCount)
+{
+    /// <summary>Resume the same enumeration on this storage instance. Null on the last page.</summary>
+    public string? ContinuationToken { get; init; }
+}

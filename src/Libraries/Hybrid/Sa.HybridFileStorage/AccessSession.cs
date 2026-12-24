@@ -21,6 +21,8 @@ internal sealed partial class AccessSession(AccessFactory factory, AccessPlan gr
         }
     }
 
+    internal TimeProvider Clock => registry.Clock;
+    internal CancellationToken StopToken => _stop.Token;
     internal Guid Id { get; } = Guid.NewGuid();
     internal DateTimeOffset? ExpiresAt { get; private set; }
     internal AccessFactory Owner => factory;
@@ -103,6 +105,14 @@ internal sealed partial class AccessSession(AccessFactory factory, AccessPlan gr
     }
 
     internal long? FileLimit(FileId id) => grants.Match(id.TenantId, id.Basket, id.FileName)?.MaxFileBytes;
+
+    internal bool Unfiltered(int tenant, string basket, string prefix)
+    {
+        var rule = grants.Match(tenant, basket, prefix);
+        return rule is { MaxFileBytes: null, Extensions.Count: 0 } && rule.Permissions.HasFlag(StoragePermissions.List)
+            && !grants.Rules.Any(r => r.TenantId == tenant && r.Basket == basket && r.Folder.Length > prefix.Length
+                && r.Folder.StartsWith(prefix, StringComparison.Ordinal));
+    }
 
     internal StorageAccessRule? ListingRule(FileId id, string prefix)
     {

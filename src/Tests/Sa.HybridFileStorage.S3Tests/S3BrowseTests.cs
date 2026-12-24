@@ -1,0 +1,80 @@
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Data.S3;
+using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.S3;
+using System.Net;
+using System.Text;
+
+namespace Sa.HybridFileStorage.S3Tests;
+
+public sealed class S3BrowseTests
+{
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    private sealed class Handler : HttpMessageHandler
+    {
+        public List<Uri> Lists { get; } = [];
+        public int ObjectHeads { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            if (request.Method == HttpMethod.Head)
+            {
+                if (uri.AbsolutePath.Contains("docs/", StringComparison.Ordinal)) ObjectHeads++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("abc", Encoding.UTF8, "text/markdown")
+                });
+            }
+            Lists.Add(uri);
+            string body = uri.Query.Contains("continuation-token=", StringComparison.Ordinal)
+                ? Item("c") + Item("d") + "<CommonPrefixes><Prefix>docs/42/sub/</Prefix></CommonPrefixes>"
+                : Item("a") + Item("b") + Item("bb") + "<NextContinuationToken>n+/=</NextContinuationToken>";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<ListBucketResult xmlns='urn:s3'>" + body + "</ListBucketResult>")
+            });
+        }
+
+        private static string Item(string name) =>
+            $"<Contents><Key>docs/42/{name}.txt</Key><Size>3</Size><LastModified>2026-01-01T00:00:00Z</LastModified><ETag>abc</ETag></Contents>";
+    }
+
+    [Fact]
+    public async Task List_UsesBoundedRequestsAndResumesWithinResponseWithoutObjectHeads()
+    {
+        using var handler = new Handler();
+        var options = new S3FileStorageOptions
+        {
+            Endpoint = "https://example.test",
+            Basket = "docs",
+            Bucket = "bucket",
+            AccessKey = "test",
+            SecretKey = "test"
+        };
+        using var client = new S3BucketClient(new HttpClient(handler), options);
+        using var provider = new S3FileStorage(client, options);
+        using var root = new ServiceCollection().AddSingleton<IFileStorage>(provider).AddSaHybridFileStorage().BuildServiceProvider();
+        var folder = root.GetRequiredService<IHybridFileStorage>().GetBasket("docs").ForTenant(42).Folder();
+        var query = new FolderQuery { PageSize = 3 };
+        var page = await folder.EnumeratePagesAsync(query, TestToken).FirstAsync(TestToken);
+        Assert.Equal(2, handler.Lists.Count);
+        Assert.Contains("max-keys=3", handler.Lists[0].Query);
+        Assert.Contains("delimiter=%2F", handler.Lists[0].Query);
+        Assert.Contains("continuation-token=n%2B%2F%3D", handler.Lists[1].Query);
+        Assert.Equal(3, page.Items[0].Length);
+        Assert.NotNull(page.Items[0].LastModifiedAt);
+        Assert.Equal("abc", page.Items[0].ETag);
+        Assert.NotNull(page.ContinuationToken);
+        var next = query with { ContinuationToken = page.ContinuationToken };
+        var rest = await folder.EnumeratePagesAsync(next, TestToken).SingleAsync(TestToken);
+        Assert.Equal(["c.txt", "d.txt", "sub"], rest.Items.Select(e => e.Name));
+        Assert.Equal(StorageEntryKind.Folder, rest.Items[^1].Kind);
+        Assert.Equal(2, handler.Lists.Count);
+        Assert.Equal(0, handler.ObjectHeads);
+        var extended = await folder.EnumerateFilesAsync(query with { IncludeExtendedMetadata = true }, TestToken).FirstAsync(TestToken);
+        Assert.Equal(1, handler.ObjectHeads);
+        Assert.StartsWith("text/markdown", extended.ContentType);
+    }
+}

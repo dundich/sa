@@ -439,3 +439,10 @@ static Sa.HybridFileStorage.StorageEntry.operator !=(Sa.HybridFileStorage.Storag
 static Sa.HybridFileStorage.StorageEntry.operator ==(Sa.HybridFileStorage.StorageEntry? left, Sa.HybridFileStorage.StorageEntry? right) -> bool
 ~override Sa.HybridFileStorage.StorageCandidate.Equals(object obj) -> bool
 ~override Sa.HybridFileStorage.StorageCandidate.ToString() -> string
+Sa.HybridFileStorage.FolderPage.ContinuationToken.get -> string?
+Sa.HybridFileStorage.FolderPage.ContinuationToken.init -> void
+Sa.HybridFileStorage.FolderQuery.ContinuationToken.get -> string?
+Sa.HybridFileStorage.FolderQuery.ContinuationToken.init -> void
+Sa.HybridFileStorage.FolderQuery.IncludeExtendedMetadata.get -> bool
+Sa.HybridFileStorage.FolderQuery.IncludeExtendedMetadata.init -> void
+Sa.HybridFileStorage.StorageEntry.ETag.get -> string?

@@ -10,6 +10,7 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
     internal HybridFileStorage Nested => _nested ?? this;
     internal (string Name, bool Charge) Action(string name) => (name, _nested != null);
     internal AccessSession? Access { get; } = access;
+    internal PageCursors Cursors { get; } = new(access);
 
     public IEnumerable<IFileStorage> Storages
     {

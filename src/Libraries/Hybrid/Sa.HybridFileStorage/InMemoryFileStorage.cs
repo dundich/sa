@@ -10,7 +10,7 @@ namespace Sa.HybridFileStorage;
 /// </summary>
 public sealed class InMemoryFileStorage(
     InMemoryFileStorageOptions? options = null,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IStorageCounter
 {
     private readonly InMemoryFileStorageOptions _options = options ?? new();
 
@@ -248,13 +248,33 @@ public sealed class InMemoryFileStorage(
     IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan, CancellationToken ct)
         => MatchingFiles(scan, ct).ToAsyncEnumerable();
 
-    private IEnumerable<StorageCandidate> MatchingFiles(StorageScan scan, CancellationToken ct)
+    private string KeyPrefix(StorageScan scan)
     {
         string scope = Basket.Length == 0 ? "" : Basket + "/";
-        string prefix = FormattableString.Invariant($"{SchemePrefix}{scope}{scan.TenantId}/{scan.Prefix}");
-        var keys = _keys;
+        return FormattableString.Invariant($"{SchemePrefix}{scope}{scan.TenantId}/{scan.Prefix}");
+    }
+
+    private static int LowerBound(ImmutableSortedSet<string> keys, string prefix)
+    {
         int index = keys.IndexOf(prefix);
-        if (index < 0) index = ~index;
+        return index < 0 ? ~index : index;
+    }
+
+    ValueTask<int?> IStorageCounter.CountAsync(StorageScan scan, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (scan.Query is not { View: FolderView.RecursiveFiles, Pattern: "*", NeedsMetadata: false })
+            return ValueTask.FromResult<int?>(null);
+        var keys = _keys;
+        string prefix = KeyPrefix(scan);
+        return ValueTask.FromResult<int?>(LowerBound(keys, prefix[..^1] + "0") - LowerBound(keys, prefix));
+    }
+
+    private IEnumerable<StorageCandidate> MatchingFiles(StorageScan scan, CancellationToken ct)
+    {
+        string prefix = KeyPrefix(scan);
+        var keys = _keys;
+        int index = LowerBound(keys, prefix);
         for (; index < keys.Count; index++)
         {
             ct.ThrowIfCancellationRequested();

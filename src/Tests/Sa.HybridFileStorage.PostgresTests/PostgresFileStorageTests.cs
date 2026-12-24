@@ -521,9 +521,11 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         Assert.Equal(3, match.Length);
         Assert.Equal(source.Id, Assert.Single(await folder.SearchStreamAsync("*", ct).ToListAsync(ct)).FileId);
         var another = await docs.UploadAsync("transfer/sub/extra.txt", Stream.Null, ct);
-        var query = new FolderQuery { View = FolderView.RecursiveFiles, PageSize = 1 };
+        var query = new FolderQuery { View = FolderView.RecursiveFiles, PageSize = 1, IncludeTotalCount = true };
         var pages = await folder.EnumeratePagesAsync(query, ct).ToListAsync(ct);
         Assert.Equal(2, pages.Count);
+        Assert.Equal(2, pages[0].TotalCount);
+        Assert.Single(await folder.EnumerateFoldersAsync(ct).ToListAsync(ct));
         Assert.Equal(1, pages[0].NextOffset);
         Assert.Null(pages[1].NextOffset);
         Assert.Equal(source.Id, Assert.Single(await folder.SearchStreamAsync(query with { MinBytes = 1 }, ct).ToListAsync(ct)).FileId);

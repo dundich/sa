@@ -161,4 +161,52 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
         Assert.False(await Storage.DeleteAsync(fileId, Token));
         Assert.True(Directory.Exists(tenantDir), "a truncated ID must never delete a directory");
     }
+
+    [Fact]
+    public async Task ShallowPages_ResumeWithoutOpeningFilesOrFollowingLinks()
+    {
+        using var root = new ServiceCollection().AddSingleton(Storage).AddSaHybridFileStorage().BuildServiceProvider();
+        var folder = root.GetRequiredService<IHybridFileStorage>().GetBasket(Basket).ForTenant(42).Folder("reports");
+        var directory = Path.Combine(_root, Basket, "42", "reports");
+        Directory.CreateDirectory(Path.Combine(directory, "empty"));
+        Directory.CreateDirectory(Path.Combine(directory, "nested"));
+        await File.WriteAllTextAsync(Path.Combine(directory, "nested", "child"), "nested", Token);
+        var path = Path.Combine(directory, "locked.bin");
+        await File.WriteAllBytesAsync(path, [1, 2, 3], Token);
+        await using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var file = Assert.Single(await folder.EnumerateFilesAsync(Token).ToListAsync(Token));
+        Assert.Equal(3, file.Length);
+        Assert.Equal(3, (await Storage.GetMetadataAsync(file.FileId!.ToString(), Token))?.Length);
+        var options = new FolderQuery { PageSize = 1 };
+        List<string> names = [];
+        do
+        {
+            var page = await folder.EnumeratePagesAsync(options, Token).FirstAsync(Token);
+            names.Add(Assert.Single(page.Items).Name);
+            options = options with { ContinuationToken = page.ContinuationToken };
+        } while (options.ContinuationToken != null);
+        Assert.Equal(["empty", "locked.bin", "nested"], names.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task StatAndBrowsing_RejectSymbolicLinks()
+    {
+        string directory = Path.Combine(_root, Basket, "42");
+        Directory.CreateDirectory(directory);
+        string target = Path.Combine(_root, "outside.txt");
+        await File.WriteAllTextAsync(target, "outside", Token);
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(directory, "link.txt"), target);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or PlatformNotSupportedException or IOException)
+        {
+            Assert.Skip("Symbolic links unavailable.");
+        }
+        await Assert.ThrowsAsync<System.Security.SecurityException>(() =>
+            Storage.GetMetadataAsync($"fs://{Basket}/42/link.txt", Token));
+        using var root = new ServiceCollection().AddSingleton(Storage).AddSaHybridFileStorage().BuildServiceProvider();
+        var folder = root.GetRequiredService<IHybridFileStorage>().GetBasket(Basket).ForTenant(42).Folder();
+        Assert.Empty(await folder.EnumerateEntriesAsync(Token).ToListAsync(Token));
+    }
 }

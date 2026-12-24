@@ -17,18 +17,37 @@ internal sealed class PostgresFileStorage(
     IPgDataSource dataSource,
     IPartitionManager partManager,
     PostgresFileStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IStorageCounter
 {
 
-    // Fetch bounded batches so a slow consumer never holds a connection between yields.
+    private const string ScopeSql = """
+        tenant_id = @tenant_id AND basket = @basket
+        AND starts_with(name, @prefix) AND starts_with(id, @scheme)
+        """;
+    private const string FileFilter = """
+        AND size BETWEEN @min_size AND @max_size
+        AND (NOT @direct OR strpos(substr(name, char_length(@prefix) + 1), '/') = 0)
+        """;
+
+    // Match ASCII masks in SQL. Keep Unicode candidates for the exact .NET comparison.
     private readonly string _browseSql = $"""
         SELECT id, size FROM {Qualify(options)}
-        WHERE tenant_id = @tenant_id AND basket = @basket
-          AND starts_with(name, @prefix) AND starts_with(id, @scheme)
+        WHERE {ScopeSql} {FileFilter}
           AND id COLLATE "C" > @after
-          AND size BETWEEN @min_size AND @max_size
-          AND (NOT @direct OR strpos(substr(name, char_length(@prefix) + 1), '/') = 0)
+          AND (@mask = '%' OR octet_length(name) <> char_length(name)
+               OR reverse(split_part(reverse(name), '/', 1)) COLLATE "C" ILIKE @mask ESCAPE '!')
         ORDER BY id COLLATE "C" LIMIT @batch_size
+        """;
+
+    private readonly string _countSql = $"SELECT count(*) FROM {Qualify(options)} WHERE {ScopeSql} {FileFilter}";
+
+    // Seek past the entire child prefix after finding one representative, without a DISTINCT sort.
+    private readonly string _childSql = $"""
+        SELECT id FROM {Qualify(options)}
+        WHERE {ScopeSql}
+          AND name COLLATE "C" >= @lower
+          AND strpos(substr(name, char_length(@prefix) + 1), '/') > 0
+        ORDER BY name COLLATE "C" LIMIT 1
         """;
 
     private const string InsertSql =
@@ -554,8 +573,88 @@ internal sealed class PostgresFileStorage(
     async IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        int tenant = scan.TenantId;
-        string prefix = scan.Prefix;
+        if (scan.Query.View != FolderView.Folders || !scan.GroupFolders)
+        {
+            await foreach (var file in ReadFilesAsync(scan, ct).ConfigureAwait(false))
+                yield return file;
+        }
+        if (scan.GroupFolders && !scan.Query.NeedsMetadata)
+        {
+            await foreach (var child in ReadChildrenAsync(scan, ct).ConfigureAwait(false))
+                yield return child;
+        }
+    }
+
+    private NpgsqlParameter[] ScopeParameters(StorageScan scan) =>
+    [
+        new NpgsqlParameter<int>("tenant_id", scan.TenantId),
+        new NpgsqlParameter<string>("basket", _partName),
+        new NpgsqlParameter<string>("prefix", scan.Prefix),
+        new NpgsqlParameter<string>("scheme", _schemePrefix)
+    ];
+
+    private NpgsqlParameter[] FileParameters(StorageScan scan) =>
+    [
+        .. ScopeParameters(scan),
+        new NpgsqlParameter<long>("min_size", scan.Query.MinBytes ?? 0),
+        new NpgsqlParameter<long>("max_size", scan.Query.MaxBytes ?? long.MaxValue),
+        new NpgsqlParameter<bool>("direct", scan.Query.View == FolderView.Files || scan.GroupFolders)
+    ];
+
+    async ValueTask<int?> IStorageCounter.CountAsync(StorageScan scan, CancellationToken ct)
+    {
+        var query = scan.Query;
+        if (query.View is not (FolderView.Files or FolderView.RecursiveFiles) || query.Pattern != "*"
+            || query.ContentType != null || query.ModifiedBefore != null || query.ModifiedFrom != null)
+        {
+            return null;
+        }
+        try
+        {
+            var rows = await dataSource.ExecuteReaderListAsync(_countSql, static row => row.GetInt64(0),
+                FileParameters(scan), ct).ConfigureAwait(false);
+            return checked((int)rows.Single());
+        }
+        catch (PostgresException ex) when (IsMissingTable(ex))
+        {
+            return 0;
+        }
+    }
+
+    private async IAsyncEnumerable<StorageCandidate> ReadChildrenAsync(StorageScan scan, [EnumeratorCancellation] CancellationToken ct)
+    {
+        string lower = scan.Prefix;
+        while (true)
+        {
+            List<FileId> rows;
+            try
+            {
+                rows = await dataSource.ExecuteReaderListAsync(_childSql,
+                    static row => FileId.Parse(row.GetString(0), FileIdFormat.WithTimestamp),
+                    [.. ScopeParameters(scan), new NpgsqlParameter<string>("lower", lower)], ct).ConfigureAwait(false);
+            }
+            catch (PostgresException ex) when (IsMissingTable(ex))
+            {
+                yield break;
+            }
+            if (rows.Count == 0) yield break;
+            var id = rows[0];
+            int separator = id.FileName.IndexOf('/', scan.Prefix.Length);
+            lower = id.FileName[..separator] + "0"; // In C collation '0' immediately follows '/'.
+            if (scan.MatchesPath(id.FileName)) yield return new StorageCandidate(id);
+        }
+    }
+
+    private static string SqlMask(FolderQuery query)
+    {
+        if (query.View is FolderView.Folders or FolderView.Entries || !System.Text.Ascii.IsValid(query.Pattern)) return "%";
+        return query.Pattern.Replace("!", "!!", StringComparison.Ordinal).Replace("%", "!%", StringComparison.Ordinal)
+            .Replace("_", "!_", StringComparison.Ordinal).Replace('*', '%').Replace('?', '_');
+    }
+
+    private async IAsyncEnumerable<StorageCandidate> ReadFilesAsync(StorageScan scan, [EnumeratorCancellation] CancellationToken ct)
+    {
+        string mask = SqlMask(scan.Query);
         string after = "";
         while (true)
         {
@@ -570,19 +669,14 @@ internal sealed class PostgresFileStorage(
                     {
                         StorageType = StorageType,
                         Basket = Basket,
-                        TenantId = tenant,
+                        TenantId = scan.TenantId,
                         FileName = id.FileName,
                         Length = reader.GetInt64(1)
                     });
                 },
                 [
-                    new NpgsqlParameter<int>("tenant_id", tenant),
-                    new NpgsqlParameter<string>("basket", _partName),
-                    new NpgsqlParameter<string>("prefix", prefix),
-                    new NpgsqlParameter<string>("scheme", _schemePrefix),
-                    new NpgsqlParameter<long>("min_size", scan.Query.MinBytes ?? 0),
-                    new NpgsqlParameter<long>("max_size", scan.Query.MaxBytes ?? long.MaxValue),
-                    new NpgsqlParameter<bool>("direct", scan.Query.View == FolderView.Files),
+                    .. FileParameters(scan),
+                    new NpgsqlParameter<string>("mask", mask),
                     new NpgsqlParameter<int>("batch_size", fetch),
                     new NpgsqlParameter<string>("after", after)
                 ], ct).ConfigureAwait(false);

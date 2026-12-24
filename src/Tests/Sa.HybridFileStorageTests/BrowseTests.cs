@@ -35,7 +35,7 @@ public sealed partial class AccessTests
         var query = new FolderQuery { Pattern = "?.pdf", Limit = 2, MinBytes = 2, MaxBytes = 2 };
         var pages = query with { View = FolderView.RecursiveFiles, PageSize = 2, Limit = null };
         var firstPage = await folder.EnumeratePagesAsync(pages, TestToken).FirstAsync(TestToken);
-        var lastPage = await folder.EnumeratePagesAsync(pages with { Offset = firstPage.NextOffset!.Value }, TestToken).FirstAsync(TestToken);
+        var lastPage = await folder.EnumeratePagesAsync(pages with { ContinuationToken = firstPage.ContinuationToken }, TestToken).FirstAsync(TestToken);
         Assert.Null(firstPage.TotalCount);
         Assert.Null(lastPage.NextOffset);
         var first = firstPage.Items;
@@ -180,12 +180,48 @@ public sealed partial class AccessTests
         Assert.Equal(3, a.ReadCount);
         Assert.Equal(3, b.ReadCount);
         Assert.Equal(1, a.Disposals);
-        Assert.Equal(1, b.Disposals);
-        var next = query with { Offset = page.NextOffset!.Value, IncludeTotalCount = true };
+        Assert.Equal(0, b.Disposals);
+        Assert.NotNull(page.ContinuationToken);
+        var next = query with { ContinuationToken = page.ContinuationToken };
         var rest = await folder.EnumeratePagesAsync(next, TestToken).ToListAsync(TestToken);
-        Assert.Equal(5, rest[0].TotalCount);
+        Assert.Equal(3, a.ReadCount);
+        Assert.Equal(5, b.ReadCount);
+        Assert.Equal(1, b.Disposals);
+        Assert.Null(rest[0].TotalCount);
         Assert.Equal(["b.txt", "c.txt", "d.txt"], rest.SelectMany(p => p.Items).Select(e => e.Name));
         Assert.Null(rest[^1].NextOffset);
         Assert.Equal(2, access.Usage.OperationCount);
+    }
+
+    [Fact]
+    public async Task Continuation_BindsScopeAndSessionAndCanOnlyBeUsedOnce()
+    {
+        using var root = Create(new Policy());
+        using var scope = root.CreateScope();
+        var sp = scope.ServiceProvider;
+        var docs = sp.GetRequiredService<IHybridFileStorage>().GetBasket("docs");
+        foreach (string name in new[] { "a", "b", "c" })
+            await docs.UploadAsync(name, Stream.Null, TestToken);
+        var factory = sp.GetRequiredService<IStorageAccessFactory>();
+        var request = new StorageAccessRequest().ForTenant(42, ReadOnly).ForTenant(100, ReadOnly);
+        await using var access = await factory.CreateAsync(request, TestToken);
+        await using var other = await factory.CreateAsync(request, TestToken);
+        var folder = access.GetBasket("docs").Folder();
+        var query = new FolderQuery { PageSize = 1 };
+        var first = await folder.EnumeratePagesAsync(query, TestToken).FirstAsync(TestToken);
+        Assert.NotNull(first.ContinuationToken);
+        var next = query with { ContinuationToken = first.ContinuationToken };
+        Task<FolderPage> ReadPage(FolderReference target, FolderQuery options)
+            => target.EnumeratePagesAsync(options, TestToken).FirstAsync(TestToken).AsTask();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReadPage(folder.Folder("other"), next));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReadPage(access.GetBasket("archive").Folder(), next));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReadPage(access.ForTenant(100).GetBasket("docs").Folder(), next));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReadPage(other.GetBasket("docs").Folder(), next));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReadPage(folder, next with { Pattern = "b*" }));
+        var second = await ReadPage(folder, next);
+        Assert.Equal("b", Assert.Single(second.Items).Name);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReadPage(folder, next));
+        await access.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => ReadPage(folder, next with { ContinuationToken = second.ContinuationToken }));
     }
 }

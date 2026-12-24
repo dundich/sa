@@ -1,7 +1,10 @@
 namespace Sa.HybridFileStorage;
 
 /// <summary>A streamed provider key with optional inline metadata.</summary>
-public readonly record struct StorageCandidate(FileId Id, FileMetadata? Metadata = null);
+public readonly record struct StorageCandidate(FileId Id, FileMetadata? Metadata = null)
+{
+    internal bool CanEnrich { get; init; }
+}
 
 /// <summary>Provider support for streaming keys by literal prefix in one tenant.</summary>
 public interface IFileBrowser

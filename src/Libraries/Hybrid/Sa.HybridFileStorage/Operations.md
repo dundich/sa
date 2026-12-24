@@ -73,13 +73,13 @@ var query = new FolderQuery
     IncludeTotalCount = false
 };
 
-await foreach (var page in reports.EnumeratePagesAsync(query, ct))
+var first = await reports.EnumeratePagesAsync(query, ct).FirstOrDefaultAsync(ct);
+if (first?.ContinuationToken is { } token)
 {
-    foreach (var item in page.Items)
-        Console.WriteLine($"{item.Name} {item.ContentType} {item.LastModifiedAt}");
-    if (page.NextOffset is int next)
-        Console.WriteLine(next);
-    break;
+    var nextQuery = query with { ContinuationToken = token };
+    var second = await reports.EnumeratePagesAsync(nextQuery, ct).FirstAsync(ct);
+    foreach (var item in second.Items)
+        Console.WriteLine($"{item.Path} {item.Length} {item.LastModifiedAt} {item.ETag}");
 }
 ```
 
@@ -91,30 +91,54 @@ The first four methods also accept `FolderQuery` and select the view themselves.
 `Pattern` matches leaf names case-insensitively with `*` and `?`. `MinBytes` and `MaxBytes`
 are inclusive. `ModifiedFrom` is inclusive and `ModifiedBefore` is exclusive. `ContentType`
 is case-insensitive. Unknown values fail the corresponding filter. Paths are basket-relative.
-Each virtual folder appears once at the first visible descendant, with no key or metadata.
+Each folder appears once, with no key or metadata.
 Different keys sharing the same path remain distinct files.
 
-`Offset` skips visible matches. `Limit` caps the whole stream. `PageSize` defaults to 100.
-Pages look ahead one visible entry. Resume with `query with { Offset = next }`.
-`TotalCount` defaults to null. `IncludeTotalCount = true` requests a separate pass counting
-all visible matches before `Offset` and `Limit`. An empty result then includes one empty page
-carrying the count.
+### Pages and continuation
 
-Access charges one operation per started enumeration, including all pages and the optional count.
-Names require `List` and metadata also requires `Read`. Visibility, extensions and file size
-are checked before projecting folders, counting or paging. A size cap hides unknown lengths.
-Expiry and revocation are checked when the consumer resumes.
+`PageSize` defaults to 100. `Offset` skips visible matches initially. `Limit` caps the
+whole stream. Without `IncludeTotalCount` the reader requests a page and one visible
+entry of lookahead. Continue with `await foreach` or pass `FolderPage.ContinuationToken`
+in the original `FolderQuery` for a later call. The last token is null.
+`NextOffset` starts a new scan that skips earlier results.
 
-Providers run in chain order with their own native ordering. Continue the same enumerator
-to avoid replaying skipped entries. A new offset scan repeats earlier work. Concurrent changes
-can affect ordering, totals and pages. Deduplication retains the names of visible folders.
+Each token is single-use. Advancing the same iterator also consumes the token. It lasts
+two minutes from page delivery, including pauses inside a loop. Each facade or session
+allows up to 128 pending continuations. Cursors live in process memory. Use the same
+instance, tenant, basket, folder and query. Changed parameters, replay, expiry or another
+instance raise `InvalidOperationException`. Restart enumeration after a process restart.
+Pages are live. Gap-free continuation assumes unchanged keys and provider configuration.
 
-- Memory seeks to the prefix in its ordered key index.
-- PostgreSQL fetches up to 256 rows at a time after the last key. SQL filters by prefix,
-  direct file depth and size. Connections are released between batches.
-- Filesystem uses OS traversal order and disables recursion for direct files.
-- S3 uses the server prefix and continuation tokens. Metadata may need extra requests.
-  Direct entries and virtual folders can require scanning nested keys.
+Access charges one operation per started enumeration. Resuming in a separate call
+costs a new operation. Names require `List` and metadata also requires `Read`.
+Revocation and session expiry close pending continuations. Permissions, extensions
+and size are checked before exposing names, deriving folders or counting matches.
+A file size limit hides unknown lengths.
+
+`TotalCount` defaults to null. `IncludeTotalCount = true` counts all visible matches before
+`Offset` and `Limit`. An empty result then returns one empty page with the count. Exact
+single-provider counts use a native counter where possible. Other counts require an
+extra pass before the first page. Resuming reuses the computed count.
+
+### Provider behavior
+
+Results follow provider chain order and each provider's native order. Cursors retain
+the position, batch remainder, next visible entry and names of previously emitted folders.
+
+- Memory seeks to the prefix in its key index and counts unfiltered recursive ranges by index.
+- PostgreSQL fetches at most 256 rows by keyset. SQL applies prefix, size, depth and
+  supported name filters. .NET verifies exact mask semantics. Folder scans can seek past
+  an entire child prefix. Compatible file counts use `count(*)`. Connections are released
+  between batches.
+- Filesystem uses OS traversal order. A cursor can retain a directory handle until resumed
+  or expired. Unrestricted shallow scans include empty directories. Metadata reads use stat.
+- S3 sends `max-keys` up to 1000 and uses `delimiter=/` with `CommonPrefixes` for shallow scans.
+  LIST supplies size, modification time and `ETag`. The default content type is inferred.
+  `IncludeExtendedMetadata = true` or a `ContentType` filter requests headers through HEAD.
+  Clients without `IS3ObjectListing` fall back to listing keys and separate metadata requests.
+
+When Access hides parts of the tree, folders require a visible descendant. Rare patterns,
+empty results, checking visibility or finding the next match may require scanning to the end.
 
 Custom providers implement `IFileBrowser.EnumerateAsync`. Use `StorageScan.TenantId`,
 `Prefix`, `MatchesPath` and `FetchSize`. Return `StorageCandidate` with the key and available

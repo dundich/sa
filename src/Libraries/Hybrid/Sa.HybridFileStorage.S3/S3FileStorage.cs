@@ -246,12 +246,44 @@ internal sealed class S3FileStorage(
         string prefix = scan.Prefix;
         string keyPrefix = FormattableString.Invariant($"{Basket}/{tenantId}/{prefix}");
         if (!await client.IsBucketExistsAsync(cancellationToken).ConfigureAwait(false)) yield break;
+        if (client is IS3ObjectListing listing)
+        {
+            var delimiter = scan.GroupFolders || scan.Query.View == FolderView.Files ? "/" : null;
+            var options = new S3ListOptions(keyPrefix, delimiter, Math.Min(scan.FetchSize, 1000));
+            await foreach (var item in listing.ListEntriesAsync(options, cancellationToken).ConfigureAwait(false))
+            {
+                if (Candidate(scan, item) is { } file) yield return file;
+            }
+            yield break;
+        }
         await foreach (var key in client.List(keyPrefix, cancellationToken).ConfigureAwait(false))
         {
             if (key.EndsWith('/')) continue;
             var id = FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);
             if (scan.MatchesPath(id.FileName)) yield return new StorageCandidate(id);
         }
+    }
+
+    private StorageCandidate? Candidate(StorageScan scan, S3ListEntry item)
+    {
+        if (item.IsPrefix ? !scan.GroupFolders : item.Key.EndsWith('/')) return null;
+        var id = FileId.Parse(_schemePrefix + item.Key, FileIdFormat.WithoutTimestamp);
+        if (!scan.MatchesPath(id.FileName)) return null;
+        if (item.Metadata is not { } info) return new StorageCandidate(id);
+        if (info.Length < scan.Query.MinBytes || info.Length > scan.Query.MaxBytes) return null;
+        return new StorageCandidate(id, new FileMetadata
+        {
+            Basket = Basket,
+            TenantId = id.TenantId,
+            FileName = id.FileName,
+            StorageType = StorageType,
+            Length = info.Length,
+            LastModifiedAt = info.LastModifiedAt,
+            ETag = info.ETag
+        })
+        {
+            CanEnrich = true
+        };
     }
 
     /// <inheritdoc />
