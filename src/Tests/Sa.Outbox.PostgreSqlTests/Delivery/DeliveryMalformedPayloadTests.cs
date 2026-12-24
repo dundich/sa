@@ -9,6 +9,8 @@ using Sa.Outbox.PostgreSql.Commands;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Poison;
 using Sa.Outbox.PostgreSql.Tracking;
+using Sa.Outbox.Telemetry;
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 
 namespace Sa.Outbox.PostgreSqlTests.Delivery;
@@ -30,6 +32,66 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("default", false, false)]
+    [InlineData("handled", true, false)]
+    [InlineData("stolen", true, true)]
+    public async Task DeadMetric_OnlyCountsConfirmedMalformedTasks(string suffix, bool custom, bool steal)
+    {
+        string group = $"metric_{suffix}";
+        var now = DateTimeOffset.UtcNow;
+        var handler = custom ? new BlockingHandler() : null;
+        await using var provider = TestOutboxHost.Build(fixture.ConnectionString, group, new FixedTimeProvider(now), handler);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        await TestOutboxHost.PublishAsync(provider, [new TestMessage { PayloadId = "bad" }],
+            m => m.PayloadId, TenantId, Part, now.AddMinutes(-1), Ct);
+        await CorruptPayloadAsync(tables, "bad", "}"u8.ToArray());
+
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Name == OutboxMetrics.DeliveredInstrumentName) current.EnableMeasurementEvents(instrument);
+        };
+        var recorded = new List<(long Count, object? Provider, object? Outcome)>();
+        listener.SetMeasurementEventCallback<long>((_, count, tags, _) =>
+        {
+            var values = tags.ToArray().ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (Equals(values["outbox.consumer_group"], group))
+                recorded.Add((count, values["outbox.provider"], values["outbox.outcome"]));
+        });
+        listener.Start();
+
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        var rent = manager.RentDelivery<TestMessage>(new IOutboxContextOperations<TestMessage>[1],
+            TimeSpan.FromSeconds(30), TestOutboxHost.Filter(group, "metric", now), Ct);
+        if (handler is not null)
+        {
+            try
+            {
+                await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+                if (steal)
+                {
+                    await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+                    await connection.OpenAsync(Ct);
+                    await using var command = new NpgsqlCommand(
+                        $"UPDATE {tables.GetQualifiedTaskTableName()} SET {tables.TaskQueue.Fields.TaskTransactId}='other'",
+                        connection);
+                    Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+                }
+            }
+            finally
+            {
+                handler.Release.TrySetResult();
+            }
+        }
+
+        Assert.Equal(0, await rent);
+        var task = await ReadMalformedTaskAsync(tables, "bad");
+        Assert.Equal(steal ? DeliveryStatusCode.Processing : DeliveryStatusCode.MaximumAttemptsError, task.Status);
+        if (steal) Assert.Empty(recorded);
+        else Assert.Equal((1L, OutboxScope.DefaultKey, "dead"), Assert.Single(recorded));
+    }
 
     [Theory]
     [InlineData(false)]

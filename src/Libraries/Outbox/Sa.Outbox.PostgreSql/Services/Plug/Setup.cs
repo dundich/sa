@@ -8,6 +8,7 @@ using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Poison;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.Tracking;
+using Sa.Outbox.Telemetry;
 using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSql.Services.Plug;
@@ -91,6 +92,8 @@ internal static class Setup
                             ?? sp.GetRequiredService<IPgOutboxPoisonHandler>(),
                         sp.GetRequiredKeyedService<IFailRentedCommand>(providerKey),
                         sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey),
+                        sp.GetRequiredService<OutboxMetrics>(),
+                        providerKey,
                         sp.GetService<Microsoft.Extensions.Logging.ILogger<OutboxDeliveryManager>>())))
                 .WithTenantDetector(sp => new OutboxTenantDetector(
                     sp.GetRequiredKeyedService<ISelectTenantCommand>(providerKey))));

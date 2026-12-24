@@ -6,6 +6,7 @@ using Sa.Outbox.Delivery;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Commands;
 using Sa.Outbox.PostgreSql.Poison;
+using Sa.Outbox.Telemetry;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 
@@ -29,6 +30,8 @@ internal sealed partial class OutboxDeliveryManager(
         environment.PoisonHandler is NoOpPgOutboxPoisonHandler ? null : new();
     private readonly IPgOutboxPoisonHandler _poisonHandler = environment.PoisonHandler;
     private readonly IFailRentedCommand _failRentedCmd = environment.FailRentedCommand;
+    private readonly OutboxMetrics _metrics = environment.Metrics;
+    private readonly string _providerKey = environment.ProviderKey;
     private readonly ILogger _logger = environment.Logger ?? NullLogger<OutboxDeliveryManager>.Instance;
     public async Task<int> RentDelivery<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
@@ -127,9 +130,13 @@ internal sealed partial class OutboxDeliveryManager(
 
             try
             {
-                await _failRentedCmd
+                int confirmed = await _failRentedCmd
                     .ExecuteAsync(failure, persistError, filter, cancellationToken)
                     .ConfigureAwait(false);
+
+                // Malformed rows never reach DeliveryTenant. A lost lease updates zero rows.
+                if (confirmed > 0)
+                    _metrics.RecordDelivery(_providerKey, filter.ConsumerGroupId, new DeliveryOutcomeCounts { Dead = confirmed });
             }
             catch (Exception ex)
             {
@@ -319,10 +326,14 @@ internal sealed partial class OutboxDeliveryManager(
 /// <param name="PoisonHandler">Sink consulted before a permanent failure is finalized.</param>
 /// <param name="FailRentedCommand">Command that finalizes a task whose payload could not be materialized.</param>
 /// <param name="Schema">Provider readiness shared with the publisher.</param>
+/// <param name="Metrics">The shared delivery counters.</param>
+/// <param name="ProviderKey">The registered key of this PostgreSQL provider.</param>
 /// <param name="Logger">Logger of the manager; <see langword="null"/> keeps logging off for this instance.</param>
 internal sealed record OutboxDeliveryEnvironment(
     TimeProvider Clock,
     IPgOutboxPoisonHandler PoisonHandler,
     IFailRentedCommand FailRentedCommand,
     PgOutboxSchema Schema,
+    OutboxMetrics Metrics,
+    string ProviderKey,
     ILogger<OutboxDeliveryManager>? Logger = null);

@@ -17,11 +17,13 @@ builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
 | Инструмент | Тип | Единица | Атрибуты | Смысл |
 |---|---|---|---|---|
 | `outbox.publish.messages` | Counter | `{message}` | `outbox.provider`, `outbox.part` | Сколько сообщений провайдер реально записал, по чанкам |
-| `outbox.deliver.messages` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group`, `outbox.outcome` | Завершённые доставки по финальному статусу (только полностью подтверждённые пакеты) |
+| `outbox.deliver.messages` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group`, `outbox.outcome` | Подтверждённые доставки по итоговому статусу |
 | `outbox.deliver.unconfirmed` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group` | Число сообщений без подтверждения при возврате пакета |
 | `outbox.deliver.duration` | Histogram | `s` | `outbox.provider`, `outbox.consumer_group` | Время непустого прохода от вызова аренды до записи статусов |
 | `outbox.backlog.messages` | ObservableGauge | `{message}` | `outbox.provider`, `outbox.consumer_group` | Задачи, которые цикл доставки арендует на следующем опросе |
 | `outbox.delivery.age` | ObservableGauge | `s` | `outbox.provider`, `outbox.consumer_group` | Возраст самой старой арендуемой задачи от создания сообщения |
+
+Для обычных сообщений счётчик обновляется после подтверждения всей партии. В PostgreSQL повреждённые сообщения обрабатываются по одному до вызова консьюмера. Каждый подтверждённый переход в статус 508 увеличивает `dead` на единицу. При потере аренды или сбое обработчика повреждённых сообщений счётчик не меняется.
 
 `outbox.outcome` — ограниченный набор: `ok` (`Ok`..298), `aborted` (299 — консьюмер намеренно
 отказался от обработки сообщения), `postponed` (103), `retry` (`Retry` и 4xx), `dead` (5xx, включая
