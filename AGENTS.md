@@ -13,6 +13,7 @@ A monorepo of independent **Native AOT-compatible** .NET libraries (`Sa.*`) for 
 
 ## Source file conventions
 
+- **Human approval required for unsafe compilation.** Never enable `AllowUnsafeBlocks` without explicit prior human approval for the specific change. This includes project files, imported MSBuild properties, command-line overrides and equivalent compiler switches such as `/unsafe`, even for generated code. Keep it disabled by default. If required, explain why, identify the affected projects and request approval before enabling it.
 - Always put `CancellationToken` last in C# method signatures (CA1068), including private and internal helpers and async iterators. Put flags, options and progress before it. Keep required tokens required and pass explicit defaults for preceding arguments where needed.
 - Text files are UTF-8 **without a BOM** and use **LF** line endings. `.editorconfig` (`charset = utf-8`, `end_of_line = lf`) and `.gitattributes` (`* text=auto eol=lf` plus per-extension rules) enforce this — do not commit CRLF or a BOM (a BOM breaks shell shebangs).
 - The **root** `.editorconfig` is the only one: a nested `*.editorconfig` sets its own `root = true` and silently overrides every rule above it. Do not add one.
@@ -133,7 +134,7 @@ MSBUILDDISABLENODEREUSE=1 dotnet test --max-parallel-test-modules 2 --solution s
 Dependency graph (who references whom): `Sa.Utils.WorkQueue` → `Sa.Schedule` → `Sa.Outbox` → `Sa.Outbox.PostgreSql`; `Sa.Partitional.PostgreSql` → `Sa.Schedule` + `Sa.Data.PostgreSql`; `Sa.HybridFileStorage.S3` → `Sa.Data.S3` + base.
 
 ## Skills and tooling
-- Skills live in `.opencode/skills/<name>/SKILL.md` and are **git-ignored**. The local `dotnet-conventions` skill covers C# parameter order and cancellation. The four upstream skills are `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, vendored from <https://github.com/mattpocock/skills> (MIT, upstream commit and local deltas pinned in `.opencode/skills/_upstream.md`). There is no `xunit3`/migration skill here — use the official xUnit v3 docs instead.
+- Skills live in `.opencode/skills/<name>/SKILL.md` and are **git-ignored**. The local `dotnet-conventions` skill covers unsafe compilation, C# parameter order and cancellation. The four upstream skills are `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, vendored from <https://github.com/mattpocock/skills> (MIT, upstream commit and local deltas pinned in `.opencode/skills/_upstream.md`). There is no `xunit3`/migration skill here — use the official xUnit v3 docs instead.
 - `grill-me` / `grill-with-docs` are explicit-invocation only (`permission.skill.* = "ask"` in `opencode.jsonc`); `grilling` / `domain-modeling` stay auto-invocable.
 - `/grill-me` interviews about an idea and writes nothing; `/grill-with-docs` does the same and records terms in `GLOSSARY.md`. The repository keeps no `docs/`, `specs/` or ADR folder — decisions live in commit messages and the glossary. `grill-with-docs` needs Build mode — it writes files.
 - `.opencode/skills` and `.secrets/` are git-ignored. `opencode.jsonc` also wires a local **postgres MCP server** whose connection string is read from `.secrets/postgres-uri` (local dev database, never the shared/production one).
