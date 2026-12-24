@@ -450,7 +450,8 @@ public sealed class CleanupProtectionTests : IDisposable
             await cts.CancelAsync();
             BlockingStrategy.Release!.SetResult();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cleanup);
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cleanup);
+            Assert.Equal(cts.Token, error.CancellationToken);
             Assert.True(Directory.Exists(victim));
         }
         finally

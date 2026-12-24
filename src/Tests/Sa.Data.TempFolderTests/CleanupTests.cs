@@ -600,4 +600,34 @@ public sealed class CleanupTests : IDisposable
         public IReadOnlyList<string> SelectForDeletion(CleanupContext context)
             => [Path.Combine(context.RootPath, "link", "keep"), Path.Combine(context.RootPath, "victim")];
     }
+
+    [Fact]
+    public async Task Cleanup_PreCancelledEmptyRoot_PreservesCallerToken()
+    {
+        using var provider = Build();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Resolve(provider).CleanupExpiredAsync(cts.Token).AsTask());
+        Assert.Equal(cts.Token, error.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Cleanup_CancelledByVolumeCallback_PropagatesEvenWithDeletionDisabled()
+    {
+        using var cts = new CancellationTokenSource();
+        using var provider = Build(options: o =>
+        {
+            o.CleanupEnabled = false;
+            o.TrackVolume = true;
+            o.MaxTotalSize = 1;
+            o.OnVolumeExceeded = _ => cts.Cancel();
+        });
+        await File.WriteAllTextAsync(Path.Combine(_root, "data"), "large", TestTemp.Token);
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Resolve(provider).CleanupExpiredAsync(cts.Token).AsTask());
+        Assert.Equal(cts.Token, error.CancellationToken);
+    }
 }

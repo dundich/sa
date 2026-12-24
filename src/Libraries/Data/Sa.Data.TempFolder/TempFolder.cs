@@ -426,6 +426,7 @@ internal sealed partial class TempFolder : ITempFolder
     public async ValueTask<int> CleanupExpiredAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (_options.ReadOnly)
         {
@@ -434,6 +435,7 @@ internal sealed partial class TempFolder : ITempFolder
         }
 
         await ScanVolumeBeforeCleanupAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         // Deliberately *after* the scan: the measurement only reports and deletes nothing, so a
         // disabled cleanup must not switch volume tracking off (with the default
@@ -507,7 +509,9 @@ internal sealed partial class TempFolder : ITempFolder
 
         try
         {
-            if (!TrySelectCandidates(out var candidates))
+            var selected = TrySelectCandidates(out var candidates);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!selected)
             {
                 return 0;
             }
@@ -530,11 +534,13 @@ internal sealed partial class TempFolder : ITempFolder
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             LogCleanupResult(deleted, skipped, candidates.Count);
             return deleted;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // An arriving read or write interrupted the pass — the expected outcome, not an error.
             Log.CleanupInterrupted(_logger, Name, deleted, skipped);
             return deleted;
