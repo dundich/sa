@@ -10,7 +10,7 @@
 
 ## Первый запуск
 
-Из корня репозитория с .NET 10 SDK
+Из корня репозитория с .NET SDK 10 и 11
 
 ```bash
 dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp
@@ -59,7 +59,7 @@ dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp
 
 ## Сборка и тесты
 
-Нужен **.NET 10 SDK**, для интеграционных тестов — запущенный **Docker**.
+Установите **.NET SDK 10.0.404 и 11.0.100**. Библиотеки собираются для `net10.0`. Тесты запускаются на .NET 10 и .NET 11. Для интеграционных тестов нужен **Docker**.
 
 ```bash
 ./build-sh/do-build.sh     # clean, restore, build

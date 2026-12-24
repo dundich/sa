@@ -2,11 +2,11 @@
 
 [Русский](README-ru.md)
 
-Run these examples with the .NET 10 SDK. Commands in the detailed guides assume you are in `src/Samples`.
+Run these examples with the .NET 10 and 11 SDKs. Commands in the detailed guides assume you are in `src/Samples`.
 
 ## Start without Docker
 
-From the repository root with the .NET 10 SDK
+From the repository root with the .NET 10 and 11 SDKs
 
 ```bash
 dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp

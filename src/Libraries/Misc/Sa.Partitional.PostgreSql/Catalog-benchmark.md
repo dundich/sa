@@ -63,7 +63,7 @@ SCALE 100000 2 cold=3.1099 miss=2.8809 warm=0.001533 oldCold=431.3421 oldMiss=0.
 Изолированный Testcontainers, PostgreSQL 15.19, shared_buffers 128 МиБ, max_locks_per_transaction 64. Linux x86-64, 15,48 ГиБ памяти на общем хосте. Схема LIST(tenant) → RANGE(ts bigint), 100 дневных листьев в каждой ветке. Данные не вставлялись. DDL выполнялся порциями до 100 листьев. В каждом измерении очистки добавлялся один просроченный раздел. На каждом размере три повтора. Время в миллисекундах, медиана и диапазон. Результаты относятся к этому стенду.
 
 ~~~bash
-DOTNET_PROCESSOR_COUNT=2 dotnet run --no-restore --project src/Tests/Sa.Partitional.PostgreSqlTests -- -method '*CatalogScaleTests.Compare' -explicit only -showLiveOutput
+DOTNET_PROCESSOR_COUNT=2 dotnet run --no-restore --project src/Tests/Sa.Partitional.PostgreSqlTests -f net10.0 -- -method '*CatalogScaleTests.Compare' -explicit only -showLiveOutput
 ~~~
 
 ## Ensure

@@ -10,7 +10,7 @@ Choose a package below for installation, a first example and links to detailed s
 
 ## Try a sample
 
-From the repository root with the .NET 10 SDK
+From the repository root with the .NET 10 and 11 SDKs
 
 ```bash
 dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp
@@ -59,7 +59,7 @@ Ten runnable examples — one per library, each with its run command and expecte
 
 ## Building & testing
 
-Requires the **.NET 10 SDK**; integration tests also need a running **Docker**.
+Install **.NET SDKs 10.0.404 and 11.0.100**. Libraries target `net10.0`. Tests run on both .NET 10 and .NET 11. Integration tests require **Docker**.
 
 ```bash
 ./build-sh/do-build.sh     # clean, restore, build

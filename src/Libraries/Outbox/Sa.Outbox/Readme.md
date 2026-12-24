@@ -6,7 +6,7 @@ Publish a message now and let a consumer process it later. Start in memory to se
 
 ## First run
 
-From the repository root with the .NET 10 SDK
+From the repository root with the .NET 10 and 11 SDKs
 
 ```bash
 dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp

@@ -8,7 +8,7 @@ A monorepo of independent **Native AOT-compatible** .NET libraries (`Sa.*`) for 
 - Root solution: `src/Sa.slnx` (XML `.slnx`, not `.sln`).
 - `src/Libraries/` holds 18 projects: **17 packable packages** grouped by domain in `Configuration/`, `Data/`, `Hybrid/`, `Media/`, `Misc/`, `Outbox/`, plus the shared-source base `Sa` (not packed). The packaging list itself is `PROJECTS` in `build-sh/tasks.sh`.
 - `src/Samples/` — 10 runnable examples; `src/Tests/` — 19 test projects + 3 fixture projects; `src/Benchmarks/` — 2 benchmark projects. Shared props/config files stay directly in `src/` (MSBuild/NuGet discover them by walking up from each project).
-- Requires **.NET 10 SDK** 10.0.404 or newer in the same feature band (pinned in both `global.json` files and in CI). 10.0.404 ships ILCompiler 10.0.15; older SDKs (e.g. 10.0.401 with ILCompiler 10.0.12) fail restore with NU1903 / GHSA-p3jp-9v83-76w9 in AOT samples. Everything targets `net10.0` — a .NET 9 SDK cannot build it.
+- Install **.NET SDK 11.0.100** (or a newer patch in the same feature band) and **SDK 10.0.404** as in CI. Libraries, samples and benchmarks target `net10.0`. Tests and fixtures target both `net10.0` and `net11.0`. The MTP runner executes both by default.
 - **Central Package Management**: all versions live in `src/Directory.Packages.props`. In a `.csproj`, add `<PackageReference Include="X" />` with **no `<Version/>`**.
 
 ## Source file conventions
@@ -41,7 +41,7 @@ A monorepo of independent **Native AOT-compatible** .NET libraries (`Sa.*`) for 
 | Goal | Command |
 |------|---------|
 | Build solution | `dotnet build src/Sa.slnx -c Release`  ·  or `./build-sh/do-build.sh` (clean+restore+build) |
-| Run **one** test project | `dotnet run --project src/Tests/<Name>`  |
+| Run **one** test project | `dotnet run --project src/Tests/<Name> -f net10.0`  |
 | Check formatting | `dotnet format src/Sa.slnx --no-restore --verify-no-changes` |
 | Run **all** tests | `dotnet test --max-parallel-test-modules 2 --solution src/Sa.slnx --no-build --no-restore` (any cwd)  ·  or `./build-sh/do-test.sh` (builds first, then caps parallelism) |
 | **Full gate** (all tests, as CI sees them) | `dotnet build src/Sa.slnx -c Debug --no-restore` **then** the all-tests command above — the build configuration and the run must match, see *The full gate must build the configuration it tests* |
@@ -61,7 +61,7 @@ It now sits at the repository root, so it is discovered from any directory insid
 
 - From repo root: `dotnet test --project src/Tests/<Name> -c Release --no-build --no-restore` ✅
 - From `src/`: `dotnet test --project Tests/<Name> -c Release --no-build --no-restore` ✅
-- `dotnet run --project src/Tests/<Name>` ✅ (MTP exe; works from any cwd)
+- `dotnet run --project src/Tests/<Name> -f net10.0` ✅ (use -f net11.0 for .NET 11)
 - `./build-sh/do-test.sh` still `cd`s into `src/` before `dotnet test`; that is harmless.
 
 ⚠️ `src/Tests/global.json` is a leftover **identical copy** of the root file: it only ever applies when the working directory is inside `src/Tests`. Keep the two in sync, or delete the stray one — do not let them diverge, because the copy silently wins there.
@@ -102,7 +102,7 @@ Raise both on CI / beefier machines. `--max-parallel-test-modules` is only honou
 On SDK 10.0.112 a full `dotnet test --solution Sa.slnx` used to end with `Test run summary: Failed!`, `error: 3`, exit code 8 (MTP: "the session discovered no tests") although **every** real test assembly reported `passed` and the summary's `failed:` was 0. Cause: the three fixture projects under `src/Tests/Fixtures/` (`Sa.Fixture`, `Sa.Data.PostgreSql.Fixture`, `Sa.Data.S3.Fixture`) were discovered as test modules and each reported `Zero tests ran`. Fixed by `<IsTestingPlatformApplication>false</IsTestingPlatformApplication>` (and `<IsTestProject>false</IsTestProject>`) in `src/Tests/Fixtures/Directory.Build.props` — fixtures are referenced *by* test projects, they are not test modules themselves. Do not drop that property, and do not "fix" the symptom with `TESTINGPLATFORM_EXITCODE_IGNORE=8` in CI: that would also swallow an empty *real* test assembly, i.e. a whole suite silently not running. If exit 8 ever reappears, look for a project that has no tests but is still being discovered. (The .NET 11 SDK no longer fails the whole run for a single empty module.)
 
 ### ⚠️ The full gate must build the configuration it tests
-`dotnet test` defaults to **Debug**, and with `--no-build` it runs whatever binaries already sit in `src/artifacts/bin/<project>/debug`. A fix verified with `dotnet build -c Release` or `dotnet run -c Release --no-build` is therefore **not** in the bits the gate runs: it re-runs the old code, the same test fails on the same line, and the failure reads like a flaky test while it is a stale binary. A WorkQueue fix looked flaky for two consecutive full-suite runs this way before the Debug rebuild.
+`dotnet test` defaults to **Debug**, and with `--no-build` it runs whatever binaries already sit in `src/artifacts/bin/<project>/debug_<tfm>`. A fix verified with `dotnet build -c Release` or `dotnet run -c Release --no-build` is therefore **not** in the bits the gate runs: it re-runs the old code, the same test fails on the same line, and the failure reads like a flaky test while it is a stale binary. A WorkQueue fix looked flaky for two consecutive full-suite runs this way before the Debug rebuild.
 
 Gate recipe — build and test the same configuration:
 
@@ -111,7 +111,7 @@ dotnet build src/Sa.slnx -c Debug --no-restore
 MSBUILDDISABLENODEREUSE=1 dotnet test --max-parallel-test-modules 2 --solution src/Sa.slnx --no-build --no-restore
 ```
 
-`-c Release` is equally fine as long as **both** commands use it (the runner then looks under `artifacts/bin/<project>/release`). A green gate ends with `exit=0` and `failed: 0`; exit code 2 means test failures. A few skips are normal and by design: `Sa.Data.TempFolderTests.CleanupTests.Cleanup_PrefixMatch_FollowsThePlatformCaseRule` (`Assert.Skip` off Windows), plus `Assert.Skip` guards for symlinks and FFmpeg codec probes on platforms that lack them.
+`-c Release` is equally fine as long as **both** commands use it (the runner then looks under `artifacts/bin/<project>/release_<tfm>`). A green gate ends with `exit=0` and `failed: 0`; exit code 2 means test failures. A few skips are normal and by design: `Sa.Data.TempFolderTests.CleanupTests.Cleanup_PrefixMatch_FollowsThePlatformCaseRule` (`Assert.Skip` off Windows), plus `Assert.Skip` guards for symlinks and FFmpeg codec probes on platforms that lack them.
 
 ## MSBuild structure
 - Settings live in a `Directory.Build.props` hierarchy; projects do **not** import shared `.props` files manually:

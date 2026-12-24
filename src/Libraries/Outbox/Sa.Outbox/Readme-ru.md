@@ -6,7 +6,7 @@
 
 ## Первый запуск
 
-Из корня репозитория с .NET 10 SDK
+Из корня репозитория с .NET SDK 10 и 11
 
 ```bash
 dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp

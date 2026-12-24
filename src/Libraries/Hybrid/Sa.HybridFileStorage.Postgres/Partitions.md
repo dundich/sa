@@ -126,7 +126,7 @@ precision. There is no automatic conversion.
 From the repository root with Docker running, execute
 
 ```bash
-dotnet run --project src/Tests/Sa.HybridFileStorage.PostgresTests -- -method '*MonthlyStorageTests.CompareLayouts' -explicit only -showLiveOutput
+dotnet run --project src/Tests/Sa.HybridFileStorage.PostgresTests -f net10.0 -- -method '*MonthlyStorageTests.CompareLayouts' -explicit only -showLiveOutput
 ```
 
 The test writes 990 paths of 1 KiB across 99 tenants, overwrites them one month later and downloads

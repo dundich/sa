@@ -1,6 +1,6 @@
 # Build packages on Windows
 
-From the repository root, build and test before packing. Use PowerShell with the .NET 10 SDK and Docker running.
+From the repository root, build and test before packing. Use PowerShell with the .NET 10 and 11 SDKs and Docker running.
 
 ```powershell
 Set-Location build

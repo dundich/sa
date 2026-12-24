@@ -5,7 +5,7 @@ Reproduce in the repository root with .NET 10, Docker and restored packages. Exp
 ```bash
 export DOTNET_PROCESSOR_COUNT=3
 for test in LiveCleanupTests.Continuous LiveCleanupTests.Losses CleanupScaleTests.Million; do
-  dotnet run --no-restore --project src/Tests/Sa.Outbox.PostgreSqlTests -- -method "*$test" -explicit only -showLiveOutput
+  dotnet run --no-restore --project src/Tests/Sa.Outbox.PostgreSqlTests -f net10.0 -- -method "*$test" -explicit only -showLiveOutput
 done
 ```
 

@@ -2,7 +2,7 @@
 
 [← Sa.Schedule](../../Libraries/Misc/Sa.Schedule/Readme.md)
 
-Run from the repository root with the .NET 10 SDK.
+Run from the repository root with the .NET 10 and 11 SDKs.
 
 ```bash
 dotnet build src/Benchmarks/Sa.Schedule.Benchmarks -c Release

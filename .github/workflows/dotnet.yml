@@ -27,12 +27,13 @@ jobs:
       shell: bash
       run: sed -i 's/\r$//' build-sh/*.sh src/Libraries/Media/Sa.Media.FFmpeg/build/*.sh
 
-    # Keep in sync with the `sdk` pin in global.json: 10.0.404 ships ILCompiler 10.0.15;
-    # older 10.0.4xx patches (e.g. 10.0.401) fail restore with NU1903 in AOT samples.
+    # SDK 11 builds both test targets. SDK 10 supplies the .NET 10 runtime and targeting packs.
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: 10.0.404
+        dotnet-version: |
+          10.0.404
+          11.0.100
 
     - name: Build
       shell: bash

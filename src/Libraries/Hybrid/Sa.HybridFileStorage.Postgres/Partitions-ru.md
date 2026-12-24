@@ -159,7 +159,7 @@ Access могут завершиться. `ResumeAsync` снимает лока�
 Из корня репозитория при работающем Docker выполните
 
 ```bash
-dotnet run --project src/Tests/Sa.HybridFileStorage.PostgresTests -- -method '*MonthlyStorageTests.CompareLayouts' -explicit only -showLiveOutput
+dotnet run --project src/Tests/Sa.HybridFileStorage.PostgresTests -f net10.0 -- -method '*MonthlyStorageTests.CompareLayouts' -explicit only -showLiveOutput
 ```
 
 Сценарий записывает 990 путей по 1 КиБ для 99 тенантов, повторяет запись через месяц

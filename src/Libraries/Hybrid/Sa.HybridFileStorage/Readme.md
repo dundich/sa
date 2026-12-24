@@ -48,7 +48,7 @@ bool deleted = await storage.TryDeleteAsync(id, ct);
 
 ## Test without external storage
 
-From the repository root with the .NET 10 SDK
+From the repository root with the .NET 10 and 11 SDKs
 
 ```bash
 dotnet run --project src/Samples/HybridFileStorage.Console

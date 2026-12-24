@@ -1,8 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
+#if NET11_0_OR_GREATER
+using StartupValidator = Microsoft.Extensions.Options.IAsyncStartupValidator;
+#else
+using StartupValidator = Microsoft.Extensions.Options.IStartupValidator;
+#endif
 
 namespace Sa.Outbox.PostgreSqlTests.Configuration;
 
@@ -39,7 +43,7 @@ public class PgEnabledTests
         using ServiceProvider provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
-        Assert.Null(provider.GetService<IStartupValidator>());
+        Assert.Null(provider.GetService<StartupValidator>());
         Assert.Null(provider.GetService<IOutboxProviderRegistry>());
         Assert.Null(provider.GetService<IOutboxProviderHealth>());
         Assert.Null(provider.GetService<PgOutboxSettings>());
@@ -57,7 +61,7 @@ public class PgEnabledTests
 
         // The contrast that makes the disabled assertion meaningful: an enabled provider hands its
         // data-source options to the standard startup validator.
-        Assert.NotNull(provider.GetService<IStartupValidator>());
+        Assert.NotNull(provider.GetService<StartupValidator>());
         Assert.NotNull(provider.GetService<IOutboxProviderRegistry>());
     }
 

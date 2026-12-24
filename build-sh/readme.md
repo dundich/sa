@@ -52,7 +52,7 @@ sudo ./do-docker-bypass.sh off
 - All scripts use `set -euo pipefail` for strict error handling.
 - `./do-build.sh` really cleans: `dist/` is wiped and `dotnet clean` runs before `dotnet build`, so
   stale `bin/`/`obj/` cannot mask a broken tree. This makes a cold build slower by design.
-- `dotnet test` runs from the `src/` directory (required by .NET 10 MTP runner).
+- `dotnet test` runs both test targets (`net10.0` and `net11.0`) from the `src/` directory.
 - Projects to package are defined in `tasks.sh` — same list as the PowerShell version.
 - `./do-push-local.sh` pushes to `src/nupkgs` directly, so no machine-level NuGet source is needed;
   that folder is already the `Sa.*` source in the root `nuget.config`. A folder feed stores only

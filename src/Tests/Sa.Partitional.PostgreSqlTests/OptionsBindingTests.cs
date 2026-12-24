@@ -262,7 +262,11 @@ public sealed class OptionsBindingTests
     }
 
     [Fact]
+#if NET11_0_OR_GREATER
+    public async Task InvalidSection_FailsValidateOnStart()
+#else
     public void InvalidSection_FailsValidateOnStart()
+#endif
     {
         ServiceCollection services = NewServices(new Dictionary<string, string?>
         {
@@ -273,8 +277,14 @@ public sealed class OptionsBindingTests
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
+#if NET11_0_OR_GREATER
+        IAsyncStartupValidator validator = sp.GetRequiredService<IAsyncStartupValidator>();
+        OptionsValidationException ex = await Assert.ThrowsAsync<OptionsValidationException>(
+            async () => await validator.ValidateAsync(TestContext.Current.CancellationToken));
+#else
         IStartupValidator validator = sp.GetRequiredService<IStartupValidator>();
         OptionsValidationException ex = Assert.Throws<OptionsValidationException>(() => validator.Validate());
+#endif
         Assert.Contains("ExecutionInterval", ex.Message, StringComparison.Ordinal);
     }
 
