@@ -16,6 +16,7 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
     private bool _logged;
     private TenantMode? _mode;
     private int _tenantId;
+    internal bool ManagementEnabled { get; set; }
     internal bool AccessEnabled { get; set; }
     internal TimeSpan? AccessLifetime { get; set; }
 
@@ -121,7 +122,7 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
         string[]? codeTypeOrder = _typeOrder;
         Dictionary<string, IEnumerable<string>> codeBasketTypeOrder = _basketTypeOrder;
 
-        bool restricted = AccessEnabled || _mode is TenantMode.SingleTenant or TenantMode.StrictMultiTenant;
+        bool restricted = ManagementEnabled || AccessEnabled || _mode is TenantMode.SingleTenant or TenantMode.StrictMultiTenant;
         if (restricted) PrivateStorage.Protect(services);
         services.TryAddSingleton<HybridRuntime>(sp =>
         {
@@ -158,7 +159,7 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
                     "or add one explicitly via IHybridFileStorageConfiguration.ConfigureStorage.");
             }
 
-            return new HybridRuntime(storageContainer, interceptorContainer, restricted, _cursors);
+            return new HybridRuntime(storageContainer, interceptorContainer, restricted, _cursors) { Gate = ManagementEnabled ? new TenantGate() : null };
         });
         RegisterFacades(_mode ?? TenantMode.MultiTenant, _tenantId);
     }
@@ -180,6 +181,12 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
 
         foreach (var type in new[] { typeof(IFileReader), typeof(IFileWriter), typeof(IFileInfoProvider), typeof(IFileCopier) })
             services.TryAdd(ServiceDescriptor.Describe(type, sp => sp.GetRequiredService<IHybridFileStorage>(), lifetime));
+
+        if (ManagementEnabled)
+        {
+            services.TryAddScoped<ITenantStorageManager>(sp => new TenantStorageManager(sp.GetRequiredService<HybridRuntime>(),
+                sp.GetRequiredService<ITenantStorageAuthorization>(), sp.GetRequiredService<IStorageAudit>(), sp.GetService<AccessRegistry>()));
+        }
 
         if (AccessEnabled)
         {

@@ -2,7 +2,7 @@
 
 [English](Readme.md)
 
-Провайдер файловых хранилищ на базе PostgreSQL для `Sa.HybridFileStorage`. Хранит файлы как `BYTEA` в партиционированной таблице с автоматическим управлением партициями, запланированной миграцией и фоновой очисткой.
+Провайдер файловых хранилищ на базе PostgreSQL для `Sa.HybridFileStorage`. Хранит файлы как `BYTEA` в партиционированной таблице с одной партицией на тенанта и опциональной очисткой по сроку хранения.
 
 Возьмите тестовую БД, в которой приложение может создавать таблицы. Проверьте запись и чтение одного файла до включения очистки.
 
@@ -33,7 +33,8 @@ builder.Services.AddSaPostgreSqlFileStorageChained("files", b => b
         o.TableName = "files";
         o.StorageType = "pg";
         o.Basket = "share";
-        o.ExpireDays = 365 * 3;               // удалять партиции этого хранилища после 3 лет
+        o.ExpireDays = 30;
+        o.CleanupInterval = TimeSpan.FromMinutes(5);
     })))
     .AddDataSource(ds => ds
         .Options(ob => ob.Configure(o => o.ConnectionString =
@@ -54,7 +55,8 @@ builder.Services.AddSaPostgreSqlFileStorage("binary", b => b
     {
         o.TableName = "binary_data";
         o.SchemaName = "storage";
-        o.PartByRange = PartByRange.Month;
+        o.Basket = "binary";
+        o.PartitionByTenant = true;
     })));
 ```
 
@@ -67,6 +69,8 @@ IFileStorage binary = sp.GetRequiredKeyedService<IFileStorage>("binary");
 // `sp.GetServices<IFileStorage>()` возвращает по одному экземпляру на регистрацию,
 // в порядке регистрации — в этом порядке hybrid-failover пробует хранилища.
 ```
+
+При включении Access, защищённого режима или управления тенантами используйте только фасад Hybrid. Для перехода на стабильные ключи нужна новая таблица. См. [миграцию](Partitions-ru.md).
 
 ## Оглавление
 

@@ -13,8 +13,8 @@ dotnet add package Sa.HybridFileStorage
 ## Migrating to 0.23
 
 Replace `result.FileId` with `result.Id`. Persist `result.Id.ToString()` and restore with
-`FileId.Parse(key)`. Existing keys keep their wire format. Use `FileIdFormat.WithTimestamp`
-for custom PostgreSQL schemes. Use `LocalPath` for local paths and `DownloadUrl` for HTTP addresses.
+`FileId.Parse(key)`. PostgreSQL keys now omit the date. Use `FileIdFormat.WithTimestamp`
+when migrating legacy PostgreSQL IDs. Use `LocalPath` for local paths and `DownloadUrl` for HTTP addresses.
 
 The default mode is `MultiTenant`. For per-request isolation configure [tenants](Registration.md#tenants) with `StrictMultiTenant` and `ITenantContext`.
 

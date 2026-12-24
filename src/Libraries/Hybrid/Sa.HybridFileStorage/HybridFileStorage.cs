@@ -26,6 +26,8 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         }
     }
 
+    internal void CheckBasket(int tenantId, string basket) => runtime.Gate?.Check(tenantId, basket);
+
     internal void CheckTenant(int tenantId)
     {
         policy?.Check(tenantId);
@@ -35,6 +37,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
     internal IReadOnlyList<IFileStorage> Providers(string basket, int tenantId)
     {
         CheckTenant(tenantId);
+        CheckBasket(tenantId, basket);
         return runtime.Container.GetBasket(basket);
     }
 
@@ -48,6 +51,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
     private void CheckKey(FileId id)
     {
         policy?.Check(id);
+        CheckBasket(id.TenantId, id.Basket);
         if (Access is null) return;
         Access.EnsureActive();
         TenantPolicy.ValidateKey(id);
@@ -61,8 +65,14 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
 
     internal UploadFileInput Bind(UploadFileInput input, string basket)
     {
-        if (Access is null) return policy?.Bind(input) ?? input;
+        if (Access is null)
+        {
+            var bound = policy?.Bind(input) ?? input;
+            CheckBasket(bound.TenantId, basket);
+            return bound;
+        }
         int tenant = input.HasTenantId ? input.TenantId : Access.DefaultTenant;
+        CheckBasket(tenant, basket);
         string name = FileBasket.Normalize(input.FileName);
         var grant = Access.Demand(tenant, StoragePermissions.Write, "upload", basket, name);
         var mode = grant.HasFlag(StoragePermissions.CreateOnly) ? FileWriteMode.CreateNew : input.Mode;
@@ -79,6 +89,8 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         if (!chain.Any(static s => !s.IsReadOnly && Supports(s, StorageCapabilities.Write)))
             throw new HybridFileStorageWritableException();
 
+        if (input.RequiresAttributes && (chain.Count != 1 || chain[0] is not IVersionedStorage))
+            throw new NotSupportedException("Explicit expiration, metadata and conditions require a single compatible provider.");
         if (Access != null && input.Mode == FileWriteMode.CreateNew && chain.Count != 1)
             throw new NotSupportedException("Atomic creation requires a single provider for this basket.");
         var required = input.Mode == FileWriteMode.CreateNew
@@ -312,18 +324,23 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         FileId fileId,
         CancellationToken cancellationToken = default)
     {
+        return DeleteVersionAsync(fileId, null, cancellationToken);
+    }
+
+    internal Task<bool> DeleteVersionAsync(FileId fileId, string? tag, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(fileId);
         CheckKey(fileId);
 
         if (Access is not null)
         {
             return Access.RunAsync(Action("delete"), fileId.TenantId, StoragePermissions.Delete, fileId.Basket, fileId.FileName,
-                token => DeleteCheckedAsync(fileId, token), cancellationToken);
+                token => DeleteCheckedAsync(fileId, tag, token), cancellationToken);
         }
-        return DeleteCheckedAsync(fileId, cancellationToken);
+        return DeleteCheckedAsync(fileId, tag, cancellationToken);
     }
 
-    private Task<bool> DeleteCheckedAsync(FileId fileId, CancellationToken cancellationToken)
+    private Task<bool> DeleteCheckedAsync(FileId fileId, string? tag, CancellationToken cancellationToken)
     {
         // Materialised once: the writability check and the operation must see the same chain.
         IReadOnlyList<IFileStorage> candidates = [.. ReadCandidates(fileId)];
@@ -337,18 +354,22 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
             throw new HybridFileStorageWritableException();
         }
 
-        return DeleteCoreAsync(candidates, fileId, cancellationToken);
+        if (tag != null && candidates is not [IVersionedStorage])
+            throw new NotSupportedException("Conditional deletion requires a single compatible provider.");
+        return DeleteCoreAsync(candidates, fileId, tag, cancellationToken);
     }
 
     private async Task<bool> DeleteCoreAsync(
         IReadOnlyList<IFileStorage> candidates,
         FileId fileId,
+        string? tag,
         CancellationToken cancellationToken)
     {
         return await ExecuteStorageOperationAsync(
             candidates.Where(static c => !c.IsReadOnly && Supports(c, StorageCapabilities.Delete)),
             async (storage, ct) => await runtime.Interceptors.ExecuteBeforeDeleteAsync(storage, fileId.ToString(), ct).ConfigureAwait(false),
-            async (storage, ct) => await storage.DeleteAsync(fileId.ToString(), ct).ConfigureAwait(false),
+            (storage, ct) => tag == null ? storage.DeleteAsync(fileId.ToString(), ct)
+                : ((IVersionedStorage)storage).DeleteVersionAsync(fileId, tag, ct),
             async (storage, result, ct) => await runtime.Interceptors.ExecuteAfterDeleteAsync(storage, fileId.ToString(), result, ct).ConfigureAwait(false),
             async (storage, e, ct) => await runtime.Interceptors.ExecuteOnDeleteErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
             new StorageMissPolicy<bool>(

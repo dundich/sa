@@ -110,12 +110,12 @@ Flat options (no nested `PartOptions`/`CleanupOptions`/`StorageOptions`):
 | Property | Description | Default |
 |----------|-------------|---------|
 | `SchemaName` | PostgreSQL schema (auto-detected from search_path if not set) | `"public"` |
-| `TableName` | Table for file data | `"files"` |
+| `TableName` | Table for file data | required |
 | `StorageType` | Scheme prefix in File ID | `"pg"` |
 | `Basket` | Scope/container name | `"share"` |
-| `PgPartBy` | Partitioning granularity | `PgPartBy.Day` |
-| `MigrationScheduleForwardDays` | Days ahead to pre-create partitions | `2` |
-| `ExpireDays` | Auto-cleanup threshold (days) | `365 * 3` |
+| `PartitionByTenant` | One LIST partition per tenant | true |
+| `CleanupInterval` | Automatic expiry cleanup interval | null |
+| `ExpireDays` | Default lifetime in days, 0 permanent | 0 |
 | `IsReadOnly` | Prevent writes | `false` |
 
 ### InMemoryFileStorageOptions

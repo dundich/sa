@@ -10,38 +10,23 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IRangeSourc
     private long MaxBytes => options.MaxUploadSizeBytes;
     bool INativeTransfer.AtomicMove => true;
 
-    private readonly string _resolveSql = $"SELECT id, size FROM {Qualify(options)} WHERE {ScopeSql} AND name = @prefix LIMIT 2";
-
     async Task<StorageCandidate?> IResolveCandidate.ResolveAsync(int tenant, string path, CancellationToken ct)
     {
-        try
-        {
-            var rows = await dataSource.ExecuteReaderListAsync(_resolveSql, row =>
-                new StorageCandidate(FileId.Parse(row.GetString(0), FileIdFormat.WithTimestamp),
-                    new FileMetadata { Basket = Basket, TenantId = tenant, StorageType = StorageType, FileName = path, Length = row.GetInt64(1) }),
-                ScopeParameters(new StorageScan(tenant, path, new FolderQuery())), ct).ConfigureAwait(false);
-            if (rows.Count > 1) throw new InvalidOperationException("Multiple versions match the path.");
-            return rows.Count == 0 ? null : rows[0];
-        }
-        catch (PostgresException ex) when (IsMissingTable(ex))
-        {
-            return null;
-        }
+        var id = MakeId(tenant, path);
+        var info = await GetMetadataCoreAsync(id, ct).ConfigureAwait(false);
+        return info == null ? null : new StorageCandidate(id, info);
     }
 
     private readonly string _rangeSql = $"""
         SELECT size, substring(data from @start for @length) FROM {Qualify(options)}
-        WHERE tenant_id = @tenant AND basket = @basket AND created_at = @stamp AND id = @id
+        WHERE {Key}
         """;
 
     async Task IRangeSource.ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenDbConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(_rangeSql, connection);
-        cmd.Parameters.AddWithValue("tenant", id.TenantId);
-        cmd.Parameters.AddWithValue("basket", Basket);
-        cmd.Parameters.AddWithValue("stamp", id.Timestamp!.Value);
-        cmd.Parameters.AddWithValue("id", id.ToString());
+        cmd.Parameters.AddRange(Keys(id));
         cmd.Parameters.AddWithValue("start", (int)Math.Min(int.MaxValue - 1, offset) + 1);
         cmd.Parameters.AddWithValue("length", (int)Math.Min(length, 1L << 30));
         await using var reader = await cmd.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
@@ -55,44 +40,57 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IRangeSourc
         FileMetadata metadata, bool move, CancellationToken ct)
     {
         if (destination is not PostgresFileStorage target || !ReferenceEquals(dataSource, target.Database)) return null;
+        if (move && !await _table.OwnsTableAsync(ct).ConfigureAwait(false)) throw new FileNotFoundException();
         if (target.MaxBytes > 0 && metadata.Length > target.MaxBytes) ThrowUploadTooLarge(metadata.Length.Value, target.MaxBytes);
-        var day = StartOfUtcDay(target._timeProvider.GetUtcNow());
-        await target.EnsureDestinationAsync(input, day, ct).ConfigureAwait(false);
-        var key = FileIdParser.FormatToFileId(target.StorageType, target.Basket, input.TenantId, day, input.FileName);
-        var id = FileId.Parse(key, FileIdFormat.WithTimestamp);
-        string select = move ? "DELETE FROM" : "SELECT data, size FROM";
-        string returning = move ? "RETURNING data, size" : "";
-        string conflict = input.Mode == FileWriteMode.CreateNew ? "" :
-            "ON CONFLICT (id, tenant_id, basket, created_at) DO UPDATE SET data = EXCLUDED.data, size = EXCLUDED.size";
-        string sql = $"""
-            WITH original AS (
-                {select} {_qualifiedTableName}
-                WHERE id = @source AND basket = @scope AND tenant_id = @tenant AND created_at = @stamp
-                AND (@maximum <= 0 OR size <= @maximum) {returning}
-            )
-            INSERT INTO {target._qualifiedTableName} (id, name, file_ext, data, size, tenant_id, basket, created_at)
-            SELECT @id, @name, @ext, data, size, @dest, @basket, @created FROM original {conflict}
-            """;
+        var now = target._timeProvider.GetUtcNow();
+        var id = target.MakeId(input.TenantId, input.FileName);
+        await target._table.EnsureAsync(input.TenantId, ct).ConfigureAwait(false);
+        bool rename = move && source.TenantId == input.TenantId && _qualifiedTableName == target._qualifiedTableName;
+        bool overwrite = input.Mode == FileWriteMode.Overwrite;
+        await using var connection = await dataSource.OpenDbConnectionAsync(ct).ConfigureAwait(false);
+        await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand(null, connection, tx);
+        cmd.Parameters.AddRange(Keys(source));
+        cmd.Parameters.AddWithValue("dest", input.TenantId);
+        cmd.Parameters.AddWithValue("name", input.FileName);
+        cmd.Parameters.AddWithValue("ext", FileIdParser.GetFileExtension(input.FileName));
+        cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("version", Guid.NewGuid());
+        cmd.Parameters.AddWithValue("maximum", target.MaxBytes);
+        cmd.Parameters.Add(Optional("expected", NpgsqlTypes.NpgsqlDbType.Uuid, metadata.ETag == null ? null : Guid.Parse(metadata.ETag)));
+        cmd.Parameters.Add(Optional("expires", NpgsqlTypes.NpgsqlDbType.TimestampTz, target.DefaultExpiry(now)));
         try
         {
-            int rows = await dataSource.ExecuteNonQueryAsync(sql,
-            [
-                new NpgsqlParameter<string>("source", source.ToString()), new NpgsqlParameter<string>("scope", Basket),
-                new NpgsqlParameter<int>("tenant", source.TenantId), new NpgsqlParameter<long>("stamp", source.Timestamp!.Value),
-                new NpgsqlParameter<long>("maximum", target.MaxBytes), new NpgsqlParameter<string>("id", key),
-                new NpgsqlParameter<string>("name", input.FileName), new NpgsqlParameter<string>("ext", FileIdParser.GetFileExtension(input.FileName)),
-                new NpgsqlParameter<int>("dest", input.TenantId), new NpgsqlParameter<string>("basket", target.Basket),
-                new NpgsqlParameter<long>("created", day.ToUnixTimeSeconds())
-            ], ct).ConfigureAwait(false);
-            if (rows != 1) throw new IOException("Source missing or exceeds the destination size limit.");
+            if (rename && overwrite)
+            {
+                cmd.CommandText = $"DELETE FROM {_qualifiedTableName} WHERE tenant_id=@dest AND path=@name";
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+            cmd.CommandText = TransferSql(target, rename, move, overwrite);
+            if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
+                throw new IOException("Missing, oversized or changed source.");
+            await tx.CommitAsync(ct).ConfigureAwait(false);
         }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && input.Mode == FileWriteMode.CreateNew)
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && !overwrite)
         {
             throw TransferOperation.AlreadyExists();
         }
-        return new StorageResult { Id = id, UploadedAt = target._timeProvider.GetUtcNow() };
+        return new StorageResult { Id = id, UploadedAt = now };
     }
 
-    private async Task EnsureDestinationAsync(UploadFileInput input, DateTimeOffset day, CancellationToken ct)
-        => await partManager.EnsurePartsAsync(_qualifiedTableName, day, [input.TenantId, Basket], ct).ConfigureAwait(false);
+    private string TransferSql(PostgresFileStorage target, bool rename, bool move, bool overwrite)
+    {
+        const string condition = Key + " AND (@maximum <= 0 OR size <= @maximum) AND (@expected IS NULL OR version=@expected)";
+        if (rename)
+            return $"UPDATE {_qualifiedTableName} SET path=@name,extension=@ext,version=@version,modified_at=@now WHERE {condition}";
+        const string fields = "data,size,metadata,content_type";
+        string select = move ? "DELETE FROM" : $"SELECT {fields} FROM";
+        string returning = move ? $"RETURNING {fields}" : "";
+        string conflict = overwrite ? $"ON CONFLICT (tenant_id,path) DO UPDATE SET {Changes}" : "";
+        return $"""
+            WITH original AS ({select} {_qualifiedTableName} WHERE {condition} {returning})
+            INSERT INTO {target._qualifiedTableName} (tenant_id,path,extension,{fields},version,created_at,modified_at,expires_at)
+            SELECT @dest,@name,@ext,{fields},@version,@now,@now,@expires FROM original {conflict}
+            """;
+    }
 }

@@ -26,9 +26,7 @@ With no `IPgDataSource` and no `NpgsqlDataSource` at all, resolving the storage 
 
 ## Without a Generic Host
 
-There is no public constructor: the provider needs a partition manager, a recyclable memory-stream
-manager and (optionally) a time provider, and the registration wires all three — plus the
-migration and cleanup schedules. Without a `Generic Host`, build a container directly:
+Without a Generic Host, build a container directly.
 
 ```csharp
 var services = new ServiceCollection();
@@ -69,7 +67,7 @@ storage, the DDL or the schema resolver materialises them), or at host start wit
 | `TableName` empty/not set | `OptionsValidationException` |
 | `StorageType` > 10 chars, or containing `:`, `/` or `\` (it becomes the file ID scheme) | `OptionsValidationException` |
 | `Basket` outside 3–63 chars, not starting with a letter/`_`, or containing a path separator | `OptionsValidationException` |
-| `ExpireDays`, `MigrationScheduleForwardDays` `< 1` | `OptionsValidationException` |
+| `ExpireDays < 0`, `CleanupBatchSize < 1` | `OptionsValidationException` |
 | `MaxUploadSizeBytes` `< 0` | `OptionsValidationException` |
 | `FileName` longer than 512 characters, or containing a NUL byte | `ArgumentException` on upload |
 | Two registrations declaring the same `TableName` | `OptionsValidationException` naming both keys |
@@ -89,11 +87,13 @@ failed to find.
 | `SchemaName` | PostgreSQL schema; `null` means auto-detect (see above) | `null` → search path / `public` |
 | `TableName` | Table name for file data — **required**, unique per registration | — |
 | `StorageType` | Scheme prefix in File ID | `"pg"` |
-| `Basket` | Scope/container name (used as list partition key) | `"share"` |
+| `Basket` | Scope/container name | `"share"` |
 | `IsReadOnly` | Prevent write/delete operations | `false` |
-| `PartByRange` | Range partitioning granularity | `PartByRange.Day` |
-| `MigrationScheduleForwardDays` | Days ahead to pre-create partitions | `2` |
-| `ExpireDays` | Retention period before partition drop (days) | `365 * 3` |
+| `PartitionByTenant` | One leaf per tenant | true |
+| `ExpireDays` | Lifetime in days, 0 permanent | 0 |
+| `CleanupInterval` | Cleanup interval | null |
+| `CleanupBatchSize` | Deletes per transaction | 1000 |
+| `IndexFolders`, `IndexModifiedAt`, `IndexExtension` | Folder, modification time and extension indexes | true, true, false |
 | `MaxUploadSizeBytes` | Largest accepted upload in bytes; `0` means no limit | `0` |
 
 ### Registration extensions
@@ -116,7 +116,6 @@ partitional module and the keyed `IFileStorage`.
 | `IFileStorage` (keyed by registration key) | The provider itself (singleton per key) |
 | `IFileStorage` (unkeyed) | One alias per registration — what the hybrid container orders into the failover chain |
 | `PostgresFileStorageOptions` (named by the registration key) | The storage's live options; read via `IOptionsMonitor<...>.Get(key)` |
-| `IPartitionManager` (keyed) | This storage's partition maintenance, from `Sa.Partitional.PostgreSql` |
 | `TimeProvider` | Defaults to `TimeProvider.System`; register your own to control `UploadedAt` |
 
 ## Dependencies
@@ -124,4 +123,3 @@ partitional module and the keyed `IFileStorage`.
 | Package | Purpose |
 |---------|---------|
 | `Sa.Data.PostgreSql` | Npgsql client (`IPgDataSource`) |
-| `Sa.Partitional.PostgreSql` | Declarative partition management (`IPartitionManager`) |

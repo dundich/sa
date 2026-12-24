@@ -13,7 +13,7 @@
 | Имя корзины | Физический бэкенд | Организация данных | Пример File ID |
 |-------------|-------------------|--------------------|----------------|
 | `черновик` | **Файловая система** (`fs://`) | Обычная древовидная структура на диске | `fs://черновик/42/заметки.txt` |
-| `документы` | **PostgreSQL** (`pg://`) | Реляционная таблица с дата-партиционированием | `pg://документы/42/1751347200/договор.pdf` |
+| `документы` | **PostgreSQL** (`pg://`) | Реляционная таблица с партициями по тенантам | `pg://документы/42/договор.pdf` |
 | `архив` | **S3 / MinIO** (`s3://`) | Облачный бакет с плоским пространством имён | `s3://архив/42/старый-отчёт.zip` |
 
 За каждой корзиной может скрываться **одно хранилище или список хранилищ** — гибридный слой прозрачно управляет failover. Вам не нужно знать, какая физическая система хранит ваш файл — вы ссылаетесь на него только через File ID.
@@ -89,28 +89,24 @@ await storage.CopyToBasketAsync(result.Id, "архив", ct: ct);
 | **In-Memory** | `mem://share/42/document.pdf` | `{basket}/{tenantId}/{fileName}` |
 | **Файловая система** | `fs://documents/100/report.xlsx` | `{basket}/{tenantId}/{fileName}` |
 | **S3** | `s3://uploads/7/invoice.csv` | `{basket}/{tenantId}/{fileName}` |
-| **PostgreSQL** | `pg://files/12/1751347200/photo.jpg` | `{basket}/{tenantId}/{unixTimestamp}/{fileName}` |
+| **PostgreSQL** | `pg://files/12/photo.jpg` | `{basket}/{tenantId}/{fileName}` |
 
-> **Примечание:** PostgreSQL включает Unix-таймстамп в пути, потому что партиционирует по дате. Другие провайды таймстамп не включают.
 
 ### Парсинг File ID
 
 Используйте статический утилитный класс `FileIdParser`:
 
 ```csharp
-if (FileIdParser.TryParse("pg://files/42/1751347200/report.pdf", out var basket, out var tenantId, out var timestamp, out var fileName))
+if (FileIdParser.TryParse("pg://files/42/report.pdf", out var basket, out var tenantId, out var timestamp, out var fileName))
 {
     Console.WriteLine($"Basket={basket}, Tenant={tenantId}, TS={timestamp}, Name={fileName}");
-    // Basket=files, Tenant=42, TS=1751347200, Name=report.pdf
+    // Basket=files, Tenant=42, TS=0, Name=report.pdf
 }
 
-// Без формата раскладка угадывается: числовой второй сегмент читается как timestamp Postgres.
-// Указывайте раскладку провайдера — иначе путь с числовым каталогом
-// (`fs://documents/100/2024/report.pdf`) потеряет каталог в `fileName`.
 if (FileIdParser.TryParse(
     "fs://documents/100/2024/report.pdf",
     FileIdFormat.WithoutTimestamp,
-    out _, out var tenantId, out _, out var fullName))
+    out _, out tenantId, out _, out var fullName))
 {
     Console.WriteLine($"Tenant={tenantId}, Name={fullName}");   // Tenant=100, Name=2024/report.pdf
 }

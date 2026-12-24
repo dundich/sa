@@ -5,6 +5,16 @@ namespace Sa.HybridFileStorage.Domain;
 /// </summary>
 public sealed record UploadFileInput
 {
+    /// <summary>Optional UTC expiration, eligible for scheduled cleanup.</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
+    /// <summary>Optional JSON metadata. Provider must support the requested write.</summary>
+    public string? MetadataJson { get; init; }
+    /// <summary>Explicitly bypass the basket default lifetime.</summary>
+    public bool NeverExpire { get; init; }
+    /// <summary>Require the current ETag for a conditional overwrite.</summary>
+    public string? IfMatch { get; init; }
+    internal bool RequiresAttributes => ExpiresAt != null || NeverExpire || IfMatch != null || MetadataJson != null;
+
     private readonly int? _tenantId;
     internal bool HasTenantId => _tenantId.HasValue;
 
@@ -66,6 +76,9 @@ public sealed record UploadFileInput
     /// </summary>
     public void Validate()
     {
+        if (NeverExpire && ExpiresAt != null) throw new ArgumentException("Conflicting expiration options.");
+        if (IfMatch != null && (string.IsNullOrWhiteSpace(IfMatch) || Mode != FileWriteMode.Overwrite))
+            throw new ArgumentException("IfMatch requires an overwrite and a non-empty ETag.");
         if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Failover))
             throw new ArgumentException("Unknown write mode or failover policy.");
 

@@ -48,7 +48,7 @@ builder.Services.AddSaPostgreSqlFileStorage("files", b => b
 | `TableName` пуст/не задан | `OptionsValidationException` |
 | `StorageType` длиннее 10 символов или содержит `:`, `/`, `\` (становится схемой file ID) | `OptionsValidationException` |
 | `Basket` вне 3–63 символов, не начинается с буквы/`_`, или содержит разделитель пути | `OptionsValidationException` |
-| `ExpireDays`, `MigrationScheduleForwardDays` `< 1` | `OptionsValidationException` |
+| `ExpireDays < 0`, `CleanupBatchSize < 1` | `OptionsValidationException` |
 | `MaxUploadSizeBytes` `< 0` | `OptionsValidationException` |
 | `FileName` длиннее 512 символов или содержит NUL-байт | `ArgumentException` при загрузке |
 | Две регистрации объявляют один и тот же `TableName` | `OptionsValidationException`, называющий оба ключа |
@@ -70,10 +70,12 @@ builder.Services.AddSaPostgreSqlFileStorage("files", b => b
 | `TableName` | Имя таблицы для данных файлов — **обязательно**, уникально в рамках регистраций | — |
 | `StorageType` | Префикс схемы в File ID | `"pg"` |
 | `IsReadOnly` | Запрет операций записи/удаления | `false` |
-| `Basket` | Имя контейнера (ключ list-партиции) | `"share"` |
-| `PartByRange` | Гранулярность range-партиционирования | `PartByRange.Day` |
-| `MigrationScheduleForwardDays` | Дней заранее для предсоздания партиций | `2` |
-| `ExpireDays` | Период удержания перед удалением партиции (дни) | `365 * 3` |
+| `Basket` | Имя контейнера | `"share"` |
+| `PartitionByTenant` | Лист на клиента | true |
+| `ExpireDays` | Срок в днях, 0 бессрочно | 0 |
+| `CleanupInterval` | Интервал очистки | null |
+| `CleanupBatchSize` | Лимит удаления за транзакцию | 1000 |
+| `IndexFolders`, `IndexModifiedAt`, `IndexExtension` | Индексы каталога, времени изменения и расширения | true, true, false |
 | `MaxUploadSizeBytes` | Максимальный размер загрузки в байтах; `0` — без лимита | `0` |
 
 ### Методы регистрации
@@ -96,7 +98,6 @@ keyed-модуле партиционирования и на keyed `IFileStorag
 | `IFileStorage` (keyed по ключу регистрации) | Сам провайдер (singleton на ключ) |
 | `IFileStorage` (безымянный) | По одному alias на регистрацию — их hybrid-контейнер собирает в failover-цепочку |
 | `PostgresFileStorageOptions` (именованы по ключу регистрации) | Живые опции хранилища; читаются через `IOptionsMonitor<...>.Get(key)` |
-| `IPartitionManager` (keyed) | Обслуживание партиций этого хранилища, из `Sa.Partitional.PostgreSql` |
 | `TimeProvider` | По умолчанию `TimeProvider.System`; свой экземпляр влияет на `UploadedAt` |
 
 ## Зависимости
@@ -104,4 +105,3 @@ keyed-модуле партиционирования и на keyed `IFileStorag
 | Пакет | Назначение |
 |-------|-----------|
 | `Sa.Data.PostgreSql` | Npgsql клиент (`IPgDataSource`) |
-| `Sa.Partitional.PostgreSql` | Управление партициями (`IPartitionManager`) |

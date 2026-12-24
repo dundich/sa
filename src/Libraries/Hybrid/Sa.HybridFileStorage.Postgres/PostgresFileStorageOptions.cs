@@ -1,5 +1,3 @@
-using Sa.Partitional.PostgreSql;
-
 namespace Sa.HybridFileStorage.Postgres;
 
 /// <summary>
@@ -42,54 +40,27 @@ public sealed record PostgresFileStorageOptions
     /// Gets or sets the basket (container) name. Defaults to <c>"share"</c>.
     /// </summary>
     public string Basket { get; set; } = StorageNaming.DefaultBasket;
-
-    /// <summary>
-    /// Gets or sets the number of days after which file records are considered expired and eligible for cleanup. Defaults to 3 years (<c>1095</c>).
-    /// </summary>
-    public int ExpireDays { get; set; } = 365 * 3;
-
-    /// <summary>
-    /// Gets or sets the number of days in advance to generate the migration schedule for new partitions. Defaults to 2.
-    /// </summary>
-    public int MigrationScheduleForwardDays { get; set; } = 2;
-
-    /// <summary>
-    /// Gets or sets the largest upload this storage accepts, in bytes. <c>0</c> (the default) means
-    /// no limit.
-    /// </summary>
-    /// <remarks>
-    /// A non-seekable stream is buffered in memory before it is written (Npgsql needs the length up
-    /// front), so an unbounded upload is an unbounded allocation. The check runs before the insert
-    /// for a seekable stream and while buffering a non-seekable one.
-    /// </remarks>
+    /// <summary>Lifetime in days from writing. Zero keeps files indefinitely.</summary>
+    public int ExpireDays { get; set; }
+    /// <summary>Create one LIST partition per tenant. Set before provisioning.</summary>
+    public bool PartitionByTenant { get; set; } = true;
+    /// <summary>Create an index for direct folder listings.</summary>
+    public bool IndexFolders { get; set; } = true;
+    /// <summary>Create an extension index for reporting queries.</summary>
+    public bool IndexExtension { get; set; }
+    /// <summary>Create an index for modification time filters.</summary>
+    public bool IndexModifiedAt { get; set; } = true;
+    /// <summary>Delay between cleanup runs. Null disables background deletion.</summary>
+    public TimeSpan? CleanupInterval { get; set; }
+    /// <summary>Maximum rows deleted per transaction.</summary>
+    public int CleanupBatchSize { get; set; } = 1000;
+    /// <summary>Maximum payload bytes per upload. Zero disables the application limit.</summary>
     public long MaxUploadSizeBytes { get; set; }
 
-    /// <summary>
-    /// Gets or sets the range-partitioning granularity (day, month, or year). Defaults to
-    /// <see cref="PartByRange.Day"/>. This is the property the configuration binder reads: it is a
-    /// real enum, so <c>FromConfiguration</c> can bind it. (A <see cref="PgPartBy"/> value is not
-    /// constructible from a configuration string — the source-generated binder would emit
-    /// SYSLIB1100/SYSLIB1101 and silently ignore it — so the options surface only the enum; map it
-    /// to a <see cref="PgPartBy"/> with <see cref="PgPartBy.FromRange"/>.)
-    /// </summary>
-    public PartByRange PartByRange { get; set; } = PartByRange.Day;
-
-    /// <summary>
-    /// Validates the current configuration and throws an <see cref="ArgumentException"/> describing
-    /// the first offending property.
-    /// </summary>
-    /// <exception cref="ArgumentException">Thrown when any property is invalid.</exception>
-    /// <remarks>
-    /// Called through the standard options pipeline (<c>IValidateOptions</c>) when the options
-    /// materialise — the first read (storage, DDL or schema resolver), or host start with
-    /// <c>ValidateOnStart()</c>. Without it, an over-long or illegal <see cref="TableName"/>
-    /// reaches the DDL and the <c>Sanitize</c> rewrite in the provider produces a *different*
-    /// name than the one registered, and the mismatch only surfaces as <c>relation does not
-    /// exist</c> on the first upload. Callers holding their own instance may invoke it directly.
-    /// </remarks>
+    /// <summary>Validates identifiers, limits and scheduling.</summary>
     public void Validate()
     {
-        StorageNaming.RequireIdentifier(TableName, nameof(TableName));
+        ValidateIdentifier(TableName, nameof(TableName));
         StorageNaming.RequireStorageType(StorageType, nameof(StorageType));
         StorageNaming.ValidateBasket(Basket, nameof(Basket));
 
@@ -97,59 +68,40 @@ public sealed record PostgresFileStorageOptions
         {
             // Only the first schema of a search_path list is the effective one for table resolution,
             // so a comma here would silently register the table under a name nothing can query.
-            StorageNaming.RequireIdentifier(SchemaName, nameof(SchemaName));
+            ValidateIdentifier(SchemaName, nameof(SchemaName));
         }
 
-        if (ExpireDays < 1)
-        {
-            throw new ArgumentException(
-                $"ExpireDays must be greater than zero, but was {ExpireDays}.", nameof(ExpireDays));
-        }
-
-        if (MigrationScheduleForwardDays < 1)
-        {
-            throw new ArgumentException(
-                $"MigrationScheduleForwardDays must be greater than zero, but was {MigrationScheduleForwardDays}.",
-                nameof(MigrationScheduleForwardDays));
-        }
-
-        if (MaxUploadSizeBytes < 0)
-        {
-            throw new ArgumentException(
-                $"MaxUploadSizeBytes must not be negative (0 means no limit), but was {MaxUploadSizeBytes}.",
-                nameof(MaxUploadSizeBytes));
-        }
-
-        if (!Enum.IsDefined(PartByRange))
-        {
-            // The value is mapped to a PgPartBy at registration; an undefined one would either throw
-            // from there with no property name or produce a DDL the retention schedule cannot match.
-            throw new ArgumentException(
-                $"Unknown PartByRange value: {PartByRange}.", nameof(PartByRange));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegative(ExpireDays);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(CleanupBatchSize);
+        ArgumentOutOfRangeException.ThrowIfNegative(MaxUploadSizeBytes);
+        if (CleanupInterval is { } interval && (interval <= TimeSpan.Zero || interval.TotalMilliseconds > 4294967294))
+            throw new ArgumentOutOfRangeException(nameof(CleanupInterval));
     }
 
-    /// <summary>
-    /// Creates a copy of these options with identical values.
-    /// </summary>
+    private static void ValidateIdentifier(string name, string parameter)
+    {
+        StorageNaming.RequireIdentifier(name, parameter);
+        if (System.Text.Encoding.UTF8.GetByteCount(name) > StorageNaming.IdentifierMaxLength)
+            throw new ArgumentException("PostgreSQL identifiers must fit in 63 UTF-8 bytes.", parameter);
+    }
+
     internal PostgresFileStorageOptions Copy() => this with { };
 
-    /// <summary>
-    /// Writes every property of these options into <paramref name="target"/> — used to seed
-    /// the pipeline's fresh instance from an explicit instance without touching the caller's object.
-    /// </summary>
     internal void CopyTo(PostgresFileStorageOptions target)
     {
         ArgumentNullException.ThrowIfNull(target);
-
         target.SchemaName = SchemaName;
         target.TableName = TableName;
         target.StorageType = StorageType;
         target.IsReadOnly = IsReadOnly;
         target.Basket = Basket;
         target.ExpireDays = ExpireDays;
-        target.MigrationScheduleForwardDays = MigrationScheduleForwardDays;
-        target.PartByRange = PartByRange;
+        target.PartitionByTenant = PartitionByTenant;
+        target.IndexFolders = IndexFolders;
+        target.IndexExtension = IndexExtension;
+        target.IndexModifiedAt = IndexModifiedAt;
+        target.CleanupInterval = CleanupInterval;
+        target.CleanupBatchSize = CleanupBatchSize;
         target.MaxUploadSizeBytes = MaxUploadSizeBytes;
     }
 }

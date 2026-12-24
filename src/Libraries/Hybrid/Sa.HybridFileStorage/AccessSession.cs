@@ -26,6 +26,7 @@ internal sealed partial class AccessSession(AccessFactory factory, AccessPlan gr
     internal Guid Id { get; } = Guid.NewGuid();
     internal DateTimeOffset? ExpiresAt { get; private set; }
     internal AccessFactory Owner => factory;
+    internal bool Covers(int tenant, string basket) => grants.Rules.Any(r => r.TenantId == tenant && (r.Basket == null || r.Basket == basket));
 
     internal void Start()
     {

@@ -8,20 +8,18 @@ namespace Sa.HybridFileStorage;
 public enum FileIdFormat
 {
     /// <summary>
-    /// Guess the layout: a numeric second path segment is read as the PostgreSQL timestamp.
-    /// Convenient for tooling, but ambiguous when a no-timestamp provider stores a file in a
-    /// directory named with a number (<c>fs://share/1/2024/report.pdf</c>).
+    /// Default to a stable key. Numeric directory names are preserved.
     /// </summary>
     Auto = 0,
 
     /// <summary>
-    /// <c>{basket}/{tenantId}/{timestamp}/{fileName}</c> — the layout of the PostgreSQL provider.
+    /// <c>{basket}/{tenantId}/{timestamp}/{fileName}</c> — legacy PostgreSQL layout.
     /// The file ID is not parsed when the timestamp segment is missing or not a number.
     /// </summary>
     WithTimestamp = 1,
 
     /// <summary>
-    /// <c>{basket}/{tenantId}/{fileName}</c> — the layout of the in-memory, filesystem and S3
+    /// <c>{basket}/{tenantId}/{fileName}</c> — the layout of the built-in
     /// providers. Everything after the tenant segment is the file name, even when it contains
     /// numeric directories.
     /// </summary>

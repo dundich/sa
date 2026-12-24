@@ -87,13 +87,13 @@ public sealed class PostgresFileStorageRegistrationTests
     }
 
     [Fact]
-    public void Register_Rejects_NonPositiveExpireDays()
+    public void Register_Rejects_NegativeExpireDays()
     {
         var services = new ServiceCollection();
         services.AddSaPostgreSqlFileStorage(Key, b => b.Options(ob => ob.Configure(o =>
         {
             o.TableName = "files";
-            o.ExpireDays = 0;
+            o.ExpireDays = -1;
         })));
 
         using var provider = services.BuildServiceProvider();

@@ -13,7 +13,7 @@ Each basket is backed by one or more `IFileStorage` providers. The same basket n
 | Basket name | Physical backend | Organisation | Example File ID |
 |-------------|-------------------|--------------|-----------------|
 | `drafts` | **FileSystem** (`fs://`) | Plain directory tree on disk | `fs://drafts/42/notes.txt` |
-| `documents` | **PostgreSQL** (`pg://`) | Relational table with date partitioning | `pg://documents/42/1751347200/contract.pdf` |
+| `documents` | **PostgreSQL** (`pg://`) | Relational table with tenant partitions | `pg://documents/42/contract.pdf` |
 | `archive` | **S3 / MinIO** (`s3://`) | Cloud bucket with flat namespace | `s3://archive/42/old-report.zip` |
 
 Behind every basket may hide **a single storage or a list of stores** — the hybrid layer manages failover transparently. You never need to know which physical system holds your file; you only reference it by its File ID.
@@ -88,28 +88,24 @@ Each storage provider adds its own path depth:
 | **In-Memory** | `mem://share/42/document.pdf` | `{basket}/{tenantId}/{fileName}` |
 | **File System** | `fs://documents/100/report.xlsx` | `{basket}/{tenantId}/{fileName}` |
 | **S3** | `s3://uploads/7/invoice.csv` | `{basket}/{tenantId}/{fileName}` |
-| **PostgreSQL** | `pg://files/12/1751347200/photo.jpg` | `{basket}/{tenantId}/{unixTimestamp}/{fileName}` |
+| **PostgreSQL** | `pg://files/12/photo.jpg` | `{basket}/{tenantId}/{fileName}` |
 
-> **Note:** PostgreSQL includes a Unix timestamp in the path because it partitions by date. Other providers omit the timestamp.
 
 ### Parsing File IDs
 
 Use the static `FileIdParser` utility:
 
 ```csharp
-if (FileIdParser.TryParse("pg://files/42/1751347200/report.pdf", out var basket, out var tenantId, out var timestamp, out var fileName))
+if (FileIdParser.TryParse("pg://files/42/report.pdf", out var basket, out var tenantId, out var timestamp, out var fileName))
 {
     Console.WriteLine($"Basket={basket}, Tenant={tenantId}, TS={timestamp}, Name={fileName}");
-    // Basket=files, Tenant=42, TS=1751347200, Name=report.pdf
+    // Basket=files, Tenant=42, TS=0, Name=report.pdf
 }
 
-// The parameterless layout is guessed: a numeric second segment is read as the Postgres
-// timestamp. State the provider's layout when it is known — otherwise a filesystem name with a
-// numeric directory (`fs://documents/100/2024/report.pdf`) loses that directory from `fileName`.
 if (FileIdParser.TryParse(
     "fs://documents/100/2024/report.pdf",
     FileIdFormat.WithoutTimestamp,
-    out _, out var tenantId, out _, out var fullName))
+    out _, out tenantId, out _, out var fullName))
 {
     Console.WriteLine($"Tenant={tenantId}, Name={fullName}");   // Tenant=100, Name=2024/report.pdf
 }

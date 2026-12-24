@@ -11,7 +11,7 @@ public sealed class FileOperationsTests
     [Theory]
     [InlineData("mem://1/2024/x", "", "2024/x", null)]
     [InlineData("s3://docs/1/2024/x", "docs", "2024/x", null)]
-    [InlineData("pg://docs/1/0/x", "docs", "x", 0L)]
+    [InlineData("pg://docs/1/0/x", "docs", "0/x", null)]
     public void Parse_PreservesLayout(string key, string basket, string name, long? timestamp)
     {
         var id = FileId.Parse(key);
@@ -144,7 +144,7 @@ public sealed class FileOperationsTests
     public void Parse_ValidatesKeys()
     {
         Assert.False(FileId.TryParse("fs://docs/-1/test", out _));
-        Assert.False(FileId.TryParse("pg://docs/1/file", out _));
+        Assert.True(FileId.TryParse("pg://docs/1/file", out _));
         Assert.Throws<FormatException>(() => FileId.Parse("bad"));
         Assert.Equal(123, FileId.Parse("db://docs/1/123/x", FileIdFormat.WithTimestamp).Timestamp);
     }

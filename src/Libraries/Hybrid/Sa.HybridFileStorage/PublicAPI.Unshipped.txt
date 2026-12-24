@@ -592,3 +592,88 @@ Sa.HybridFileStorage.CursorConfiguration
 static Sa.HybridFileStorage.CursorConfiguration.ConfigureCursors(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, Sa.HybridFileStorage.CursorOptions! options) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
 static Sa.HybridFileStorage.KeyTransfers.CopyAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, System.Collections.Generic.IEnumerable<Sa.HybridFileStorage.FileId!>! files, string! basket, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
 static Sa.HybridFileStorage.KeyTransfers.MoveAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, System.Collections.Generic.IEnumerable<Sa.HybridFileStorage.FileId!>! files, string! basket, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
+Sa.HybridFileStorage.DeleteOptions
+Sa.HybridFileStorage.DeleteOptions.<Clone>$() -> Sa.HybridFileStorage.DeleteOptions!
+Sa.HybridFileStorage.DeleteOptions.DeleteOptions() -> void
+Sa.HybridFileStorage.DeleteOptions.Equals(Sa.HybridFileStorage.DeleteOptions? other) -> bool
+Sa.HybridFileStorage.DeleteOptions.IfMatch.get -> string!
+Sa.HybridFileStorage.DeleteOptions.IfMatch.init -> void
+Sa.HybridFileStorage.Domain.UploadFileInput.ExpiresAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.Domain.UploadFileInput.ExpiresAt.init -> void
+Sa.HybridFileStorage.Domain.UploadFileInput.IfMatch.get -> string?
+Sa.HybridFileStorage.Domain.UploadFileInput.IfMatch.init -> void
+Sa.HybridFileStorage.Domain.UploadFileInput.MetadataJson.get -> string?
+Sa.HybridFileStorage.Domain.UploadFileInput.MetadataJson.init -> void
+Sa.HybridFileStorage.Domain.UploadFileInput.NeverExpire.get -> bool
+Sa.HybridFileStorage.Domain.UploadFileInput.NeverExpire.init -> void
+Sa.HybridFileStorage.FileConditions
+Sa.HybridFileStorage.FileMetadata.ExpiresAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.FileMetadata.ExpiresAt.init -> void
+Sa.HybridFileStorage.FileMetadata.MetadataJson.get -> string?
+Sa.HybridFileStorage.FileMetadata.MetadataJson.init -> void
+Sa.HybridFileStorage.FolderQuery.CreatedBefore.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.FolderQuery.CreatedBefore.init -> void
+Sa.HybridFileStorage.FolderQuery.CreatedFrom.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.FolderQuery.CreatedFrom.init -> void
+Sa.HybridFileStorage.UploadOptions
+Sa.HybridFileStorage.UploadOptions.<Clone>$() -> Sa.HybridFileStorage.UploadOptions!
+Sa.HybridFileStorage.UploadOptions.ContentType.get -> string?
+Sa.HybridFileStorage.UploadOptions.ContentType.init -> void
+Sa.HybridFileStorage.UploadOptions.Equals(Sa.HybridFileStorage.UploadOptions? other) -> bool
+Sa.HybridFileStorage.UploadOptions.ExpiresAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.UploadOptions.ExpiresAt.init -> void
+Sa.HybridFileStorage.UploadOptions.IfMatch.get -> string?
+Sa.HybridFileStorage.UploadOptions.IfMatch.init -> void
+Sa.HybridFileStorage.UploadOptions.MetadataJson.get -> string?
+Sa.HybridFileStorage.UploadOptions.MetadataJson.init -> void
+Sa.HybridFileStorage.UploadOptions.Mode.get -> Sa.HybridFileStorage.Domain.FileWriteMode
+Sa.HybridFileStorage.UploadOptions.Mode.init -> void
+Sa.HybridFileStorage.UploadOptions.NeverExpire.get -> bool
+Sa.HybridFileStorage.UploadOptions.NeverExpire.init -> void
+Sa.HybridFileStorage.UploadOptions.UploadOptions() -> void
+override Sa.HybridFileStorage.DeleteOptions.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.DeleteOptions.GetHashCode() -> int
+override Sa.HybridFileStorage.DeleteOptions.ToString() -> string!
+override Sa.HybridFileStorage.UploadOptions.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.UploadOptions.GetHashCode() -> int
+override Sa.HybridFileStorage.UploadOptions.ToString() -> string!
+static Sa.HybridFileStorage.DeleteOptions.operator !=(Sa.HybridFileStorage.DeleteOptions? left, Sa.HybridFileStorage.DeleteOptions? right) -> bool
+static Sa.HybridFileStorage.DeleteOptions.operator ==(Sa.HybridFileStorage.DeleteOptions? left, Sa.HybridFileStorage.DeleteOptions? right) -> bool
+static Sa.HybridFileStorage.StorageConditions.DeleteAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, Sa.HybridFileStorage.FileId! id, Sa.HybridFileStorage.DeleteOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.FileIdParser.FormatToFileId(string! storageType, string! basket, int tenantId, string! fileName) -> string!
+static Sa.HybridFileStorage.UploadOptions.operator !=(Sa.HybridFileStorage.UploadOptions? left, Sa.HybridFileStorage.UploadOptions? right) -> bool
+static Sa.HybridFileStorage.UploadOptions.operator ==(Sa.HybridFileStorage.UploadOptions? left, Sa.HybridFileStorage.UploadOptions? right) -> bool
+static Sa.HybridFileStorage.FileConditions.DeleteAsync(this Sa.HybridFileStorage.FileReference! file, Sa.HybridFileStorage.DeleteOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.FileConditions.UploadAsync(this Sa.HybridFileStorage.FileReference! file, System.IO.Stream! source, Sa.HybridFileStorage.UploadOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+Sa.HybridFileStorage.StorageConditions
+Sa.HybridFileStorage.ITenantStorageAuthorization
+Sa.HybridFileStorage.ITenantStorageAuthorization.AuthorizeAsync(int tenantId, string! basket, Sa.HybridFileStorage.TenantStorageOperation operation, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
+Sa.HybridFileStorage.ITenantStorageManager
+Sa.HybridFileStorage.ITenantStorageManager.DetachAsync(int tenantId, string! basket, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.ITenantStorageManager.DropAsync(int tenantId, string! basket, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.ITenantStorageManager.EnsureAsync(int tenantId, string! basket, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.ITenantStorageManager.GetStatisticsAsync(int tenantId, string! basket, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.TenantStorageStatistics!>!
+Sa.HybridFileStorage.ITenantStorageManager.ResumeAsync(int tenantId, string! basket, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.ITenantStorageManager.SuspendAsync(int tenantId, string! basket, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.TenantStorageOperation
+Sa.HybridFileStorage.TenantStorageOperation.Detach = 4 -> Sa.HybridFileStorage.TenantStorageOperation
+Sa.HybridFileStorage.TenantStorageOperation.Drop = 5 -> Sa.HybridFileStorage.TenantStorageOperation
+Sa.HybridFileStorage.TenantStorageOperation.Ensure = 0 -> Sa.HybridFileStorage.TenantStorageOperation
+Sa.HybridFileStorage.TenantStorageOperation.Resume = 3 -> Sa.HybridFileStorage.TenantStorageOperation
+Sa.HybridFileStorage.TenantStorageOperation.Statistics = 1 -> Sa.HybridFileStorage.TenantStorageOperation
+Sa.HybridFileStorage.TenantStorageOperation.Suspend = 2 -> Sa.HybridFileStorage.TenantStorageOperation
+Sa.HybridFileStorage.TenantStorageStatistics
+Sa.HybridFileStorage.TenantStorageStatistics.<Clone>$() -> Sa.HybridFileStorage.TenantStorageStatistics!
+Sa.HybridFileStorage.TenantStorageStatistics.Bytes.get -> long?
+Sa.HybridFileStorage.TenantStorageStatistics.Bytes.init -> void
+Sa.HybridFileStorage.TenantStorageStatistics.Deconstruct(out long FileCount, out long? Bytes) -> void
+Sa.HybridFileStorage.TenantStorageStatistics.Equals(Sa.HybridFileStorage.TenantStorageStatistics? other) -> bool
+Sa.HybridFileStorage.TenantStorageStatistics.FileCount.get -> long
+Sa.HybridFileStorage.TenantStorageStatistics.FileCount.init -> void
+Sa.HybridFileStorage.TenantStorageStatistics.TenantStorageStatistics(long FileCount, long? Bytes) -> void
+override Sa.HybridFileStorage.TenantStorageStatistics.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.TenantStorageStatistics.GetHashCode() -> int
+override Sa.HybridFileStorage.TenantStorageStatistics.ToString() -> string!
+static Sa.HybridFileStorage.TenantExtensions.EnableTenantManagement(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
+static Sa.HybridFileStorage.TenantStorageStatistics.operator !=(Sa.HybridFileStorage.TenantStorageStatistics? left, Sa.HybridFileStorage.TenantStorageStatistics? right) -> bool
+static Sa.HybridFileStorage.TenantStorageStatistics.operator ==(Sa.HybridFileStorage.TenantStorageStatistics? left, Sa.HybridFileStorage.TenantStorageStatistics? right) -> bool

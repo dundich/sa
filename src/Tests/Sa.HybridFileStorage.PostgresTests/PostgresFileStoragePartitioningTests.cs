@@ -1,30 +1,23 @@
 using Npgsql;
 using Sa.HybridFileStorage.Domain;
 using Sa.HybridFileStorage.Postgres;
-using Sa.Partitional.PostgreSql;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Sa.HybridFileStorage.PostgresTests;
 
-/// <summary>
-/// The range strategy configured on the storage options has to shape the table that is created:
-/// <see cref="PostgresFileStorageOptions.PartByRange"/> is mapped to a <c>PgPartBy</c> inside the
-/// partitional module, and nothing else asserts that mapping end to end.
-/// </summary>
 public sealed class PostgresFileStoragePartitioningTests(
     PostgresFileStoragePartitioningTests.Fixture fixture)
     : IClassFixture<PostgresFileStoragePartitioningTests.Fixture>
 {
-    private const string TableName = "monthly_files";
+    private const string TableName = "tenant_files";
 
     public sealed class Fixture : PostgresFileStorageFixture
     {
-        public Fixture() : base(TableName, o => o.PartByRange = PartByRange.Month) { }
+        public Fixture() : base(TableName) { }
     }
 
     [Fact]
-    public async Task PartByRangeMonth_CreatesMonthlyLeaves_NotDailyOnes()
+    public async Task CreatesOneTenantLeaf()
     {
         using var content = new MemoryStream(Encoding.UTF8.GetBytes("monthly"));
 
@@ -32,8 +25,6 @@ public sealed class PostgresFileStoragePartitioningTests(
             new UploadFileInput { FileName = "m.txt", TenantId = 11 },
             content, fixture.CancellationToken);
 
-        // The whole partition tree under the root: the list levels and the date leaves. With
-        // PartByRange.Month a leaf is named `...__yYYYYmm`; a daily leaf would end in `dDD`.
         List<string> partitions = await fixture.DataSource.ExecuteReaderListAsync(
             """
             WITH RECURSIVE tree AS (
@@ -53,8 +44,6 @@ public sealed class PostgresFileStoragePartitioningTests(
             [new NpgsqlParameter<string>("table", TableName)],
             fixture.CancellationToken);
 
-        Assert.NotEmpty(partitions);
-        Assert.Contains(partitions, name => Regex.IsMatch(name, @"__y\d{4}m\d{2}$"));
-        Assert.DoesNotContain(partitions, name => Regex.IsMatch(name, @"__y\d{4}m\d{2}d\d{2}$"));
+        Assert.EndsWith("_t11", Assert.Single(partitions));
     }
 }

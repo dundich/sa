@@ -226,8 +226,7 @@ Timestamped providers must declare `IdFormat = FileIdFormat.WithTimestamp`.
 
 Wherever `Write` is required, `CreateOnly` permits atomic creation. This requires a
 single provider in the basket chain supporting `StorageCapabilities.CreateNew`.
-Memory and PostgreSQL support it per physical key. PostgreSQL keys include the day,
-so the same path can identify distinct files on different days. Filesystem, S3 and
+Memory and PostgreSQL enforce uniqueness within the tenant and basket. Filesystem, S3 and
 ambiguous chains fail with `NotSupportedException`. Copies and moves check both rules,
 including destination size and extension.
 
@@ -286,3 +285,19 @@ built-in `IFileStorage` registrations, including keyed aliases. Register custom 
 before the facade. Limit access to infrastructure clients, credentials and DI registration
 to trusted code. The regular `MultiTenant` facade still allows choosing arbitrary tenants.
 Use strict mode for per-request isolation.
+
+## Tenant management
+
+`EnableTenantManagement()` enables `ITenantStorageManager` with a separate
+`ITenantStorageAuthorization` policy and `IStorageAudit` sink. All providers support physical
+file statistics and local suspension per tenant and basket.
+[Session revocation and partition management](../Sa.HybridFileStorage.Postgres/Partitions.md).
+
+### A shared PostgreSQL login
+
+Authenticate the caller and verify tenant membership in the application. Provide a scoped
+`ITenantContext` that fails closed and configure `UseTenancy(TenantMode.StrictMultiTenant)`.
+A client-supplied tenant ID alone is insufficient. Default MultiTenant trusts the caller.
+Strict mode rejects foreign FileIds. For per-user rules within a tenant expose only authorized
+Access operations. The ordinary facade does not apply session rules. The provider filters by
+tenant_id and does not configure RLS or forward end-user identity. Direct SQL bypasses Hybrid.

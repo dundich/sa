@@ -56,6 +56,10 @@ public sealed record FolderQuery
     public long? MaxBytes { get; init; }
     /// <summary>Exact media type, case-insensitive.</summary>
     public string? ContentType { get; init; }
+    /// <summary>Inclusive lower bound on creation time.</summary>
+    public DateTimeOffset? CreatedFrom { get; init; }
+    /// <summary>Exclusive upper bound on creation time.</summary>
+    public DateTimeOffset? CreatedBefore { get; init; }
     /// <summary>Inclusive lower bound on modification time.</summary>
     public DateTimeOffset? ModifiedFrom { get; init; }
     /// <summary>Exclusive upper bound on modification time.</summary>
@@ -75,15 +79,18 @@ public sealed record FolderQuery
         ArgumentOutOfRangeException.ThrowIfNegative(Offset);
         if (Limit <= 0) throw new ArgumentOutOfRangeException(nameof(Limit));
         if (MinBytes < 0 || MaxBytes < 0 || MinBytes > MaxBytes) throw new ArgumentOutOfRangeException(nameof(MaxBytes));
+        if (CreatedFrom >= CreatedBefore) throw new ArgumentOutOfRangeException(nameof(CreatedBefore));
         if (ModifiedFrom >= ModifiedBefore) throw new ArgumentOutOfRangeException(nameof(ModifiedBefore));
     }
 
-    internal bool NeedsMetadata => MinBytes != null || MaxBytes != null || ModifiedFrom != null
+    internal bool NeedsMetadata => CreatedFrom != null || CreatedBefore != null || MinBytes != null || MaxBytes != null || ModifiedFrom != null
         || ModifiedBefore != null || ContentType != null;
 
     internal bool Matches(StorageEntry entry)
         => (MinBytes == null || entry.Length >= MinBytes)
             && (MaxBytes == null || entry.Length <= MaxBytes)
+            && (CreatedFrom == null || entry.CreatedAt >= CreatedFrom)
+            && (CreatedBefore == null || entry.CreatedAt < CreatedBefore)
             && (ModifiedFrom == null || entry.LastModifiedAt >= ModifiedFrom)
             && (ModifiedBefore == null || entry.LastModifiedAt < ModifiedBefore)
             && (ContentType == null || string.Equals(ContentType, entry.ContentType, StringComparison.OrdinalIgnoreCase));

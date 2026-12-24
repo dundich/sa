@@ -86,6 +86,13 @@ public static class TenantExtensions
         return configuration;
     }
 
+    /// <summary>Enable trusted tenant operations. Requires ITenantStorageAuthorization and IStorageAudit.</summary>
+    public static IHybridFileStorageConfiguration EnableTenantManagement(this IHybridFileStorageConfiguration configuration)
+    {
+        Builder(configuration).ManagementEnabled = true;
+        return configuration;
+    }
+
     private static HybridStorageBuilder Builder(IHybridFileStorageConfiguration configuration)
         => configuration as HybridStorageBuilder ?? throw new NotSupportedException("Use AddSaHybridFileStorage to configure tenancy.");
 

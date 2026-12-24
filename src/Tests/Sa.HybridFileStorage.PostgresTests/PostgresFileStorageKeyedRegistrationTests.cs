@@ -60,8 +60,7 @@ public sealed class PostgresFileStorageKeyedRegistrationTests
         string two = PostgresFileStorageRegistrar.ModuleKey("two");
 
         Assert.NotEqual(one, two);
-        Assert.Contains(services, d => d.ServiceType == typeof(Sa.Partitional.PostgreSql.IPartitionManager) && Equals(d.ServiceKey, one));
-        Assert.Contains(services, d => d.ServiceType == typeof(Sa.Partitional.PostgreSql.IPartitionManager) && Equals(d.ServiceKey, two));
+        Assert.DoesNotContain(services, d => d.ServiceType == typeof(Sa.Partitional.PostgreSql.IPartitionManager));
     }
 
     [Fact]
@@ -161,17 +160,13 @@ public sealed class PostgresFileStorageKeyedRegistrationTests
     // ---------- configuration section binding ----------
 
     [Fact]
-    public void Register_BindsPartByRangeFromConfiguration()
+    public void Register_BindsPartitionByTenantFromConfiguration()
     {
-        // Regression: PgPartBy cannot be bound from configuration — the type carries delegate-based
-        // formatting/parsing and has no public instance constructor, so the source-generated binder
-        // would emit SYSLIB1100/SYSLIB1101 and silently skip the property. The options expose the
-        // real PartByRange enum instead, and it must be read from the section.
         IConfiguration configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Storage:TableName"] = "files",
-                ["Storage:PartByRange"] = "Month",
+                ["Storage:PartitionByTenant"] = "false",
             })
             .Build();
 
@@ -183,10 +178,7 @@ public sealed class PostgresFileStorageKeyedRegistrationTests
         var monitor = provider.GetRequiredService<IOptionsMonitor<PostgresFileStorageOptions>>();
 
         PostgresFileStorageOptions options = monitor.Get("files");
-        Assert.Equal(Sa.Partitional.PostgreSql.PartByRange.Month, options.PartByRange);
-        Assert.Equal(
-            Sa.Partitional.PostgreSql.PgPartBy.Month,
-            Sa.Partitional.PostgreSql.PgPartBy.FromRange(options.PartByRange));
+        Assert.False(options.PartitionByTenant);
     }
 
     // ---------- automatic connection to an existing NpgsqlDataSource ----------
@@ -246,31 +238,20 @@ public sealed class PostgresFileStorageKeyedRegistrationTests
     // ---------- schedule settings ----------
 
     [Fact]
-    public void Register_RetentionAndForwardDays_ReachTheSchedules()
+    public void Register_ConfiguresPerBasketCleanup()
     {
-        // The two numbers are configured on the storage options but consumed by the partitional
-        // module's schedules; a wiring mistake would silently keep the library defaults.
         var services = new ServiceCollection();
         services.AddSaPostgreSqlFileStorage("files", b => b.Options(ob => ob.Configure(o =>
         {
             o.TableName = "files";
             o.ExpireDays = 7;
-            o.MigrationScheduleForwardDays = 4;
+            o.CleanupInterval = TimeSpan.FromMinutes(4);
         })));
-
         using var provider = services.BuildServiceProvider();
-        string moduleKey = PostgresFileStorageRegistrar.ModuleKey("files");
-
-        PartitionMigrationSettings migration =
-            provider.GetRequiredKeyedService<PartitionMigrationSettings>(moduleKey);
-        PartitionCleanupSettings cleanup =
-            provider.GetRequiredKeyedService<PartitionCleanupSettings>(moduleKey);
-
-        Assert.True(migration.AsBackgroundJob);
-        Assert.Equal(4, migration.ForwardDays);
-
-        Assert.True(cleanup.AsBackgroundJob);
-        Assert.Equal(TimeSpan.FromDays(7), cleanup.DropPartsAfterRetention);
+        var options = provider.GetRequiredService<IOptionsMonitor<PostgresFileStorageOptions>>().Get("files");
+        Assert.Equal(7, options.ExpireDays);
+        Assert.Equal(TimeSpan.FromMinutes(4), options.CleanupInterval);
+        Assert.Contains(services, d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService));
     }
 
     // ---------- schema auto-detection from the search path ----------

@@ -69,7 +69,7 @@ public sealed class FileMetadata
 
 S3 reads length, content type, ETag and last modification time from HEAD. Filesystem reports
 length and file timestamps. Memory retains size, type and timestamps. PostgreSQL reads
-the stored size. Its partition day cannot establish the exact creation time.
+size, content type, ETag, creation and modification times.
 Missing timestamps and ETags remain null. Content type falls back to the file extension
 and then `application/octet-stream`.
 

@@ -2,7 +2,7 @@
 
 [Русский](Readme-ru.md)
 
-PostgreSQL-backed file storage provider for `Sa.HybridFileStorage`. Stores files as `BYTEA` in a partitioned database table with automatic partition management, scheduled migration, and background cleanup.
+PostgreSQL-backed file storage provider for `Sa.HybridFileStorage`. Stores files as `BYTEA` in a partitioned database table with one partition per tenant and optional expiry cleanup.
 
 Use a test database where the application can create tables. Verify one upload and download before scheduling cleanup.
 
@@ -33,7 +33,8 @@ builder.Services.AddSaPostgreSqlFileStorageChained("files", b => b
         o.TableName = "files";
         o.StorageType = "pg";
         o.Basket = "share";
-        o.ExpireDays = 365 * 3;               // drop this storage's partitions after 3 years
+        o.ExpireDays = 30;
+        o.CleanupInterval = TimeSpan.FromMinutes(5);
     })))
     .AddDataSource(ds => ds
         .Options(ob => ob.Configure(o => o.ConnectionString =
@@ -53,7 +54,8 @@ builder.Services.AddSaPostgreSqlFileStorage("binary", b => b
     {
         o.TableName = "binary_data";
         o.SchemaName = "storage";
-        o.PartByRange = PartByRange.Month;
+        o.Basket = "binary";
+        o.PartitionByTenant = true;
     })));
 ```
 
@@ -66,6 +68,8 @@ IFileStorage binary = sp.GetRequiredKeyedService<IFileStorage>("binary");
 // `sp.GetServices<IFileStorage>()` returns one instance per registration,
 // in registration order — the order the hybrid failover chain tries them.
 ```
+
+With Access, tenant isolation or tenant management enabled, resolve only the Hybrid facade. Stable keys require a new table. See [migration](Partitions.md).
 
 ## Guides
 

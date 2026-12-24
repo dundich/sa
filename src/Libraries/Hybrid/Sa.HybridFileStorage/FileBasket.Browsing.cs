@@ -51,7 +51,10 @@ public sealed partial class FileBasket
         foreach (var (provider, browser) in Browsers(ct))
         {
             await foreach (var entry in scan.ReadAsync(provider, browser, _storage.Access, keysOnly, ct).ConfigureAwait(false))
+            {
+                _storage.CheckBasket(_tenantId, _basket);
                 yield return entry;
+            }
             if (scan.Complete) yield break;
         }
     }
@@ -69,6 +72,7 @@ public sealed partial class FileBasket
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false) is { } page)
             {
+                _storage.CheckBasket(_tenantId, _basket);
                 if (page.NextOffset == null)
                 {
                     yield return page;

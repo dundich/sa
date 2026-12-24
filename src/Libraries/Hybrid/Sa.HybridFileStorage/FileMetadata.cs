@@ -5,6 +5,11 @@ namespace Sa.HybridFileStorage;
 /// </summary>
 public sealed class FileMetadata
 {
+    /// <summary>Optional UTC expiration, eligible for scheduled cleanup.</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
+    /// <summary>Optional JSON metadata. Provider must support the requested write.</summary>
+    public string? MetadataJson { get; init; }
+
     /// <summary>Provider content type, falling back to the file extension or application/octet-stream.</summary>
     public string? ContentType
     {

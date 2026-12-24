@@ -28,11 +28,11 @@ public sealed record FileId
     /// <summary>Partition timestamp in Unix seconds, if present.</summary>
     public long? Timestamp { get; }
 
-    /// <summary>Parses a key. Auto treats only the default pg scheme as timestamped.</summary>
+    /// <summary>Parses a key. Auto preserves numeric folders on every provider.</summary>
     public static FileId Parse(string value, FileIdFormat format = FileIdFormat.Auto)
         => TryParse(value, out var id, format) ? id : throw new FormatException("Invalid storage file ID.");
 
-    /// <summary>Parses without I/O. Specify WithTimestamp for custom PostgreSQL schemes.</summary>
+    /// <summary>Parses without I/O. Specify WithTimestamp only for legacy keys.</summary>
     public static bool TryParse(string? value, [NotNullWhen(true)] out FileId? id, FileIdFormat format = FileIdFormat.Auto)
     {
         id = null;
@@ -42,7 +42,7 @@ public sealed record FileId
 
         string type = value[..separator];
         if (format == FileIdFormat.Auto)
-            format = type == "pg" ? FileIdFormat.WithTimestamp : FileIdFormat.WithoutTimestamp;
+            format = FileIdFormat.WithoutTimestamp;
 
         // The legacy empty memory basket emits mem://tenant/name, without a basket slash.
         string key = value;

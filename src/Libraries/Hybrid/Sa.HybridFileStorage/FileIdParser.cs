@@ -23,10 +23,7 @@ public static class FileIdParser
     /// <param name="fileName">When this method returns, contains the file name, or empty string if parsing failed.</param>
     /// <returns><c>true</c> if the file ID was parsed successfully; otherwise, <c>false</c>.</returns>
     /// <remarks>
-    /// This overload guesses the layout: a numeric second segment is read as the PostgreSQL
-    /// timestamp, so <c>fs://share/1/2024/report.pdf</c> (a directory named <c>2024</c>) is taken
-    /// as the timestamp format. A caller that knows the provider's layout should use
-    /// <see cref="TryParse(string, FileIdFormat, out string, out int, out long, out string)"/>.
+    /// Numeric directories are part of the path. Pass WithTimestamp explicitly for legacy keys.
     /// </remarks>
     public static bool TryParse(
         string fileId,
@@ -41,7 +38,7 @@ public static class FileIdParser
     /// is never mistaken for the PostgreSQL timestamp.
     /// </summary>
     /// <param name="fileId">The file ID string to parse.</param>
-    /// <param name="format">The layout to parse: the heuristic, or the timestamp / no-timestamp shape.</param>
+    /// <param name="format">The layout to parse: stable by default, optionally with a legacy timestamp.</param>
     /// <param name="basket">When this method returns, contains the basket (scope) name, or empty string if parsing failed.</param>
     /// <param name="tenantId">When this method returns, contains the tenant identifier, or zero if parsing failed.</param>
     /// <param name="timestamp">When this method returns, contains the Unix timestamp (seconds), or zero when the layout has none or parsing failed.</param>
@@ -98,33 +95,22 @@ public static class FileIdParser
                 }
 
             case FileIdFormat.WithoutTimestamp:
+            case FileIdFormat.Auto:
                 fileName = afterFirst.ToString();
                 break;
-
             default:
-                {
-                    // Check if second part is a timestamp (Postgres) or filename (others)
-                    int secondSlash = afterFirst.IndexOf('/');
-                    if (secondSlash != -1 && long.TryParse(afterFirst[..secondSlash], NumberStyles.None, CultureInfo.InvariantCulture, out timestamp))
-                    {
-                        // Postgres format: tenantId/timestamp/filename
-                        fileName = afterFirst[(secondSlash + 1)..].ToString();
-                    }
-                    else
-                    {
-                        // Simple format: tenantId/filename
-                        fileName = afterFirst.ToString();
-                    }
-
-                    break;
-                }
+                return false;
         }
 
         return !string.IsNullOrEmpty(fileName);
     }
 
+    /// <summary>Returns a stable path key preserving numeric folders.</summary>
+    public static string FormatToFileId(string storageType, string basket, int tenantId, string fileName)
+        => FormattableString.Invariant($"{storageType}://{basket}/{tenantId}/{NormalizeFileName(fileName)}");
+
     /// <summary>
-    /// Formats a file ID using the Postgres-compatible format with timestamp.
+    /// Formats a legacy file ID with timestamp.
     /// </summary>
     /// <param name="storageType">The storage type identifier (e.g., "pg").</param>
     /// <param name="basket">The basket (scope) name.</param>

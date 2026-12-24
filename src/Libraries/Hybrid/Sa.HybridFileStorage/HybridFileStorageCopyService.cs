@@ -158,7 +158,7 @@ internal static class HybridFileStorageCopyService
     private static async Task<StorageResult?> NativeAsync(IHybridFileStorage storage, FileId fileId, string basket,
         UploadFileInput uploadInput, FileMetadata metadata, CancellationToken ct)
     {
-        if (storage is HybridFileStorage { Direct: true } direct && uploadInput.Mode == FileWriteMode.Overwrite
+        if (storage is HybridFileStorage { Direct: true } direct && !uploadInput.RequiresAttributes && uploadInput.Mode == FileWriteMode.Overwrite
             && direct.UniqueSource(fileId) is INativeTransfer native
             && direct.Providers(basket, uploadInput.TenantId) is [{ IsReadOnly: false } destination]
             && uploadInput.ContentType == metadata.ContentType)

@@ -72,6 +72,12 @@ internal sealed class AccessRegistry(TimeProvider clock, TimeSpan? ttl)
 
     internal bool Revoke(Guid id) => _active.TryGetValue(id, out var session) && session.End(AccessSessionEndReason.Revoked);
 
+    internal void RevokeTenant(int tenant, string basket)
+    {
+        foreach (var session in _active.Values)
+            if (session.Covers(tenant, basket)) session.End(AccessSessionEndReason.Revoked);
+    }
+
     internal void EndScope(AccessFactory owner)
     {
         foreach (var session in _active.Values)

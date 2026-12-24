@@ -1,3 +1,19 @@
 #nullable enable
 *REMOVED*static Sa.HybridFileStorage.Postgres.Setup.AddSaPostgreSqlFileStorageChained(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.HybridFileStorage.Postgres.IPostgresFileStorageBuilder!>? configure = null) -> Sa.Partitional.PostgreSql.IPartConfiguration!
 static Sa.HybridFileStorage.Postgres.Setup.AddSaPostgreSqlFileStorageChained(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.HybridFileStorage.Postgres.IPostgresFileStorageBuilder!>? configure = null) -> Sa.Partitional.PostgreSql.IPartitionBuilder!
+*REMOVED*Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.MigrationScheduleForwardDays.get -> int
+*REMOVED*Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.MigrationScheduleForwardDays.set -> void
+*REMOVED*Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartByRange.get -> Sa.Partitional.PostgreSql.PartByRange
+*REMOVED*Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartByRange.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.CleanupBatchSize.get -> int
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.CleanupBatchSize.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.CleanupInterval.get -> System.TimeSpan?
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.CleanupInterval.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexExtension.get -> bool
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexExtension.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexFolders.get -> bool
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexFolders.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexModifiedAt.get -> bool
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexModifiedAt.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartitionByTenant.get -> bool
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartitionByTenant.set -> void

@@ -9,7 +9,7 @@ public class FileIdParserTests
     {
         string fileId = "pg://files/123/1773210911/foo/some.txt";
         var result = FileIdParser.TryParse(
-            fileId,
+            fileId, FileIdFormat.WithTimestamp,
             out string scopeName,
             out int tenantId,
             out long timestamp,
@@ -40,7 +40,6 @@ public class FileIdParserTests
     public void TryParse_SimpleFormat_WithTimestampLayout_KeepsTheNumericDirectoryInTheName()
     {
         // A no-timestamp provider legitimately stores a file in a directory named with a number.
-        // The heuristic reads "2024" as the Postgres timestamp; the explicit layout must not.
         string fileId = "fs://share/1/2024/report.pdf";
 
         Assert.True(FileIdParser.TryParse(
@@ -54,8 +53,8 @@ public class FileIdParserTests
 
         // The two-argument overload documents the ambiguity it cannot resolve.
         Assert.True(FileIdParser.TryParse(fileId, out _, out _, out var heuristicTimestamp, out var heuristicName));
-        Assert.Equal(2024, heuristicTimestamp);
-        Assert.Equal("report.pdf", heuristicName);
+        Assert.Equal(0, heuristicTimestamp);
+        Assert.Equal("2024/report.pdf", heuristicName);
     }
 
     [Fact]

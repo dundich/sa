@@ -110,12 +110,12 @@ builder.Services.AddSaFileSystemFileStorage("readonly", b => b
 | Свойство | Описание | По умолчанию |
 |----------|----------|-------------|
 | `SchemaName` | Схема PostgreSQL (автоопределяется из search_path, если не задано) | `"public"` |
-| `TableName` | Таблица для данных файлов | `"files"` |
+| `TableName` | Таблица для данных файлов | обязательно |
 | `StorageType` | Префикс схемы в File ID | `"pg"` |
 | `Basket` | Имя контейнера | `"share"` |
-| `PgPartBy` | Гранулярность партиционирования | `PgPartBy.Day` |
-| `MigrationScheduleForwardDays` | Дней заранее для предсоздания партиций | `2` |
-| `ExpireDays` | Порог автоочистки (дней) | `365 * 3` |
+| `PartitionByTenant` | Одна LIST-партиция на клиента | true |
+| `CleanupInterval` | Интервал фоновой очистки | null |
+| `ExpireDays` | Срок в днях, 0 бессрочно | 0 |
 | `IsReadOnly` | Запрет записи | `false` |
 
 ### InMemoryFileStorageOptions

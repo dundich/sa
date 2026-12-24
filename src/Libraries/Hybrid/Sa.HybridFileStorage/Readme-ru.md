@@ -13,8 +13,8 @@ dotnet add package Sa.HybridFileStorage
 ## Переход на 0.23
 
 Вместо `result.FileId` используйте `result.Id`. Для сохранения ключа вызовите
-`result.Id.ToString()`, для восстановления — `FileId.Parse(key)`. Формат сохранённых строк прежний.
-У нестандартной схемы PostgreSQL укажите `FileIdFormat.WithTimestamp`.
+`result.Id.ToString()`, для восстановления — `FileId.Parse(key)`.
+Ключи PostgreSQL теперь не содержат даты. При миграции старых ключей укажите `FileIdFormat.WithTimestamp`.
 Путь на диске доступен в `LocalPath`, HTTP-адрес — в `DownloadUrl`.
 
 По умолчанию действует `MultiTenant`. Для изоляции запросов настройте [тенантов](Registration-ru.md#тенанты) через `StrictMultiTenant` и `ITenantContext`.

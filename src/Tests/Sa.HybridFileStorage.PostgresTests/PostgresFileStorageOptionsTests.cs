@@ -1,5 +1,4 @@
 using Sa.HybridFileStorage.Postgres;
-using Sa.Partitional.PostgreSql;
 
 namespace Sa.HybridFileStorage.PostgresTests;
 
@@ -49,7 +48,7 @@ public sealed class PostgresFileStorageOptionsTests
         var options = ValidOptions();
         options.TableName = tableName!;
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.TableName), ex.ParamName);
     }
 
@@ -63,7 +62,7 @@ public sealed class PostgresFileStorageOptionsTests
         var options = ValidOptions();
         options.TableName = tableName;
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.TableName), ex.ParamName);
     }
 
@@ -97,7 +96,7 @@ public sealed class PostgresFileStorageOptionsTests
         var options = ValidOptions();
         options.StorageType = storageType!;
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.StorageType), ex.ParamName);
     }
 
@@ -121,7 +120,7 @@ public sealed class PostgresFileStorageOptionsTests
         var options = ValidOptions();
         options.Basket = basket;
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.Basket), ex.ParamName);
     }
 
@@ -144,7 +143,7 @@ public sealed class PostgresFileStorageOptionsTests
         var options = ValidOptions();
         options.SchemaName = "storage,public";
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.SchemaName), ex.ParamName);
     }
 
@@ -165,27 +164,26 @@ public sealed class PostgresFileStorageOptionsTests
     // ---------- numeric options ----------
 
     [Theory]
-    [InlineData(0)]
     [InlineData(-1)]
-    public void Validate_Rejects_NonPositiveExpireDays(int days)
+    public void Validate_Rejects_NegativeExpireDays(int days)
     {
         var options = ValidOptions();
         options.ExpireDays = days;
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.ExpireDays), ex.ParamName);
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void Validate_Rejects_NonPositiveMigrationScheduleForwardDays(int days)
+    public void Validate_Rejects_NonPositiveCleanupBatchSize(int days)
     {
         var options = ValidOptions();
-        options.MigrationScheduleForwardDays = days;
+        options.CleanupBatchSize = days;
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
-        Assert.Equal(nameof(options.MigrationScheduleForwardDays), ex.ParamName);
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
+        Assert.Equal(nameof(options.CleanupBatchSize), ex.ParamName);
     }
 
     [Fact]
@@ -194,7 +192,7 @@ public sealed class PostgresFileStorageOptionsTests
         var options = ValidOptions();
         options.MaxUploadSizeBytes = -1;
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.MaxUploadSizeBytes), ex.ParamName);
     }
 
@@ -207,30 +205,12 @@ public sealed class PostgresFileStorageOptionsTests
         options.Validate();
     }
 
-    [Theory]
-    [InlineData(-1)]
-    [InlineData(99)]
-    public void Validate_Rejects_UndefinedPartByRange(int value)
-    {
-        // The value is mapped to a PgPartBy at registration; an undefined one used to escape
-        // validation and fail there without naming the property.
-        var options = ValidOptions();
-        options.PartByRange = (PartByRange)value;
-
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
-        Assert.Equal(nameof(PostgresFileStorageOptions.PartByRange), ex.ParamName);
-    }
-
-    [Theory]
-    [InlineData(PartByRange.Day)]
-    [InlineData(PartByRange.Month)]
-    [InlineData(PartByRange.Year)]
-    public void Validate_Accepts_EveryDefinedPartByRange(PartByRange partByRange)
+    [Fact]
+    public void RejectsZeroCleanupInterval()
     {
         var options = ValidOptions();
-        options.PartByRange = partByRange;
-
-        options.Validate();
+        options.CleanupInterval = TimeSpan.Zero;
+        Assert.Throws<ArgumentOutOfRangeException>(options.Validate);
     }
 
     [Fact]
@@ -243,7 +223,7 @@ public sealed class PostgresFileStorageOptionsTests
             Basket = "ab",
         };
 
-        var ex = Assert.Throws<ArgumentException>(() => options.Validate());
+        var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.TableName), ex.ParamName);
     }
 
@@ -257,9 +237,9 @@ public sealed class PostgresFileStorageOptionsTests
         Assert.Equal("pg", options.StorageType);
         Assert.Equal(Sa.HybridFileStorage.StorageNaming.DefaultBasket, options.Basket);
         Assert.False(options.IsReadOnly);
-        Assert.Equal(365 * 3, options.ExpireDays);
-        Assert.Equal(2, options.MigrationScheduleForwardDays);
-        Assert.Equal(PartByRange.Day, options.PartByRange);
+        Assert.Equal(0, options.ExpireDays);
+        Assert.Equal(1000, options.CleanupBatchSize);
+        Assert.True(options.PartitionByTenant);
         Assert.Equal(0, options.MaxUploadSizeBytes);
     }
 
@@ -277,8 +257,8 @@ public sealed class PostgresFileStorageOptionsTests
             IsReadOnly = true,
             Basket = "archive",
             ExpireDays = 7,
-            MigrationScheduleForwardDays = 3,
-            PartByRange = PartByRange.Month,
+            CleanupBatchSize = 3,
+            PartitionByTenant = false,
             MaxUploadSizeBytes = 1024,
         };
 

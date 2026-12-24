@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Data.PostgreSql;
 using Sa.HybridFileStorage.Domain;
-using Sa.Partitional.PostgreSql;
 
 namespace Sa.HybridFileStorage.Postgres;
 
@@ -31,7 +30,6 @@ internal static class PostgresFileStorageFactory
 
         return new PostgresFileStorage(
             dataSource: dataSource,
-            partManager: sp.GetRequiredKeyedService<IPartitionManager>(moduleKey),
             options: options with { SchemaName = sp.GetRequiredKeyedService<PostgresFileStorageSchema>(key).Value },
             timeProvider: sp.GetRequiredService<TimeProvider>());
     }

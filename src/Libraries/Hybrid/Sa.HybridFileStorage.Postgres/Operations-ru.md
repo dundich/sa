@@ -5,15 +5,14 @@
 ## Формат File ID
 
 ```
-pg://{basket}/{tenantId}/{unixTimestamp}/{fileName}
+pg://{basket}/{tenantId}/{fileName}
 ```
 
 **Примеры:**
-- `pg://files/42/1751347200/report.pdf`
-- `pg://docs/7/1751347200/invoice.csv`
-- `pg://share/100/1751347200/data.bin`
+- `pg://files/42/report.pdf`
+- `pg://docs/7/invoice.csv`
+- `pg://share/100/data.bin`
 
-> Таймстамп — это Unix-секунды полуночи UTC даты загрузки. Он определяет, к какой партиции относится строка.
 
 ## Примеры CRUD
 
@@ -26,8 +25,7 @@ var result = await storage.UploadAsync(
     stream, ct);
 
 Console.WriteLine(result.Id.ToString());
-// pg://files/42/1751347200/hello.txt
-// (timestamp = полуночь UTC сегодняшнего дня в Unix-секундах)
+// pg://files/42/hello.txt
 ```
 
 ### Загрузка не-seekable потока
@@ -47,15 +45,7 @@ Npgsql нужна длина потока. До 1 МиБ хранится в п�
 
 ### Просмотр папок
 
-Провайдер выбирает до 256 подпапок одним рекурсивным запросом с переходом за
-найденный префикс. Для больших таблиц проверьте `EXPLAIN (ANALYZE, BUFFERS)`
-с индексами под сортировку по имени и ключу. Их создание остаётся решением
-владельца базы. Подставьте имя своей таблицы и учтите стоимость записи в индексы.
-
-```sql
-CREATE INDEX ON public.files (tenant_id, basket, name COLLATE "C");
-CREATE INDEX ON public.files (tenant_id, basket, id COLLATE "C");
-```
+[Фильтры времени, индексы и версии файлов](Partitions-ru.md)
 
 ### Скачивание в память
 
@@ -97,7 +87,7 @@ if (metadata != null)
 `null` означает, что строки нет (удалена или файл никогда не загружался): значения читаются из
 таблицы, а не восстанавливаются из File ID. Парсируемый ID сам по себе файлом не является.
 
-То же и до первой записи: таблица создаётся первой загрузкой или расписанием миграции, поэтому
+То же и до первой записи: таблица создаётся первой загрузкой или вызовом `EnsureAsync`, поэтому
 чтение до этого отвечает «не найдено» — `DownloadAsync`/`DeleteAsync` возвращают `false`,
 `GetMetadataAsync` — `null`, а не `42P01`.
 
@@ -105,5 +95,4 @@ if (metadata != null)
 
 ```csharp
 bool deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
-// Парсит tenantId и timestamp из File ID для таргетированного DELETE
 ```

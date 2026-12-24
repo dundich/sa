@@ -33,8 +33,8 @@ Paths cannot contain empty segments, `.` or `..`.
 A reference keeps its path after a move. A future upload can reuse that path.
 Keep `upload.Id` or call `await file.ResolveAsync(ct)` before moving to obtain the exact key.
 For missing paths `ExistsAsync` returns false, while reading, deleting and resolving throw
-`FileNotFoundException`. If multiple keys match, such as PostgreSQL versions from different
-days, select a key from `ListAsync` and use the storage methods that accept `FileId`.
+`FileNotFoundException`. If multiple keys match,
+select a key from `SearchStreamAsync` and use the storage methods that accept `FileId`.
 
 Pass a basket to `CopyToAsync` or `MoveToAsync` to preserve the entire relative path.
 Pass a target file reference to rename it. Both scopes must come from the same storage
@@ -100,12 +100,12 @@ without range support use the normal read pipeline, which may also charge skippe
 and require staging the entire file.
 
 `Overwrite` follows destination policy by default. `Fail`, `Skip` and `Rename` require
-a single atomic CreateNew provider (InMemory or PostgreSQL, whose key includes the day).
+a single atomic CreateNew provider (InMemory or PostgreSQL).
 Skip preserves the source and sets `Skipped`. Rename retries once with a unique suffix.
 Access CreateOnly always prevents overwrites.
 
 Native transfers require an unambiguous route without interceptors or Access sessions.
-InMemory shares immutable payloads. PostgreSQL uses one statement on the same data source
+InMemory shares immutable payloads. PostgreSQL uses one transaction on the same data source
 instance. Local files use staged copy or move within one TempFolder. S3 uses CopyObject
 within one physical bucket and multipart copy with ETag above 5 GiB. S3 moves delete
 the source separately. `RequireUnchangedSource = true` requires atomic source movement
@@ -219,7 +219,7 @@ Results follow provider chain order and each provider's native order. Cursors re
 the position, batch remainder, next visible entry and names of previously emitted folders.
 
 - Memory seeks to the prefix in its key index and counts unfiltered recursive ranges by index.
-- PostgreSQL fetches at most 256 rows by keyset. SQL applies prefix, size, depth and
+- PostgreSQL fetches at most 256 rows by keyset. SQL applies prefix, creation and modification time, size, depth and
   supported name filters. .NET verifies exact mask semantics. Folder scans can seek past
   an entire child prefix. Compatible file counts use `count(*)`. Connections are released
   between batches.
@@ -255,9 +255,7 @@ await storage.UploadFromFactoryAsync("documents", input,
 ```
 
 The default mode is `MultiTenant`. For per-request isolation configure [tenants](Registration.md#tenants) with `StrictMultiTenant` and `ITenantContext`.
-Parse persisted IDs offline with `FileId.Parse(key)`. Only `pg` defaults to timestamps.
-Pass `FileIdFormat.WithTimestamp` for custom PostgreSQL schemes. Numeric directories such as
-`2024/` are preserved in S3 and filesystem names.
+Parse persisted IDs offline with `FileId.Parse(key)`. All providers preserve numeric directories. Use `FileIdFormat.WithTimestamp` explicitly for legacy PostgreSQL IDs.
 
 As of 0.23 filesystem metadata opens the file and S3 metadata performs HEAD. On a miss,
 `TryGetInfoAsync` returns null, `ExistsAsync` and `TryDownloadToAsync` return false,
@@ -278,7 +276,7 @@ HTTP 408, 429 or 5xx. The default is `OnAnyError`. Caller cancellation stops the
 `CreateNew` checks key uniqueness within one provider and disables failover on error.
 Memory and PostgreSQL support it. Filesystem and S3 throw `NotSupportedException` before
 reading the stream. Check `storage.Capabilities.HasFlag(StorageCapabilities.CreateNew)` for availability.
-PostgreSQL keys include the UTC upload day. S3 supports an explicit `ContentType`.
+PostgreSQL and S3 support an explicit `ContentType`.
 
 `CopyAsync(id, basket, ct)` retains tenant and name. `MoveAsync` copies and then deletes the source.
 The destination may overwrite an existing file. Moves are non-atomic. Exclude concurrent writes
