@@ -31,8 +31,10 @@ public class FutureDatedMessageTests(FutureDatedMessageTests.Fixture fixture)
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task FutureMessages_BeyondLookback_AreRentableOnTheirDueDay()
+    [Theory]
+    [InlineData("future_messages", null)]
+    [InlineData("future_custom_seq", "seq")]
+    public async Task FutureMessages_BeyondLookback_AreRentableOnTheirDueDay(string schema, string? messageSequence)
     {
         DateTimeOffset now = new(2026, 5, 6, 10, 0, 0, TimeSpan.Zero);
         DateTimeOffset futureTen = now.AddDays(10);
@@ -40,7 +42,7 @@ public class FutureDatedMessageTests(FutureDatedMessageTests.Fixture fixture)
         DateTimeOffset normalCreated = now.AddMinutes(-1);
 
         await using ServiceProvider provider = TestOutboxHost.Build(
-            fixture.ConnectionString, "future_messages", new FixedTimeProvider(now));
+            fixture.ConnectionString, schema, new FixedTimeProvider(now), messageSequence: messageSequence);
 
         PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
         var manager = provider.GetRequiredService<IOutboxDeliveryManager>();

@@ -25,7 +25,8 @@ internal static class TestOutboxHost
         IPgOutboxPoisonHandler? poisonHandler = null,
         IOutboxContextFactory? contextFactory = null,
         IOutboxMessageSerializer? serializer = null,
-        bool automaticMigration = true)
+        bool automaticMigration = true,
+        string? messageSequence = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -43,6 +44,7 @@ internal static class TestOutboxHost
                 .WithOutboxSettings((_, pg) =>
                 {
                     pg.TableSettings.WithSchema(schema);
+                    if (messageSequence is not null) pg.TableSettings.Message.Fields.MsgSeq = messageSequence;
                     pg.MigrationSettings.AsBackgroundJob = automaticMigration;
                 });
 

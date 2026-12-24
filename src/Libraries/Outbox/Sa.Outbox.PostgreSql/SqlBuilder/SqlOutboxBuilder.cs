@@ -991,17 +991,17 @@ WITH current_offset AS (
 )
 SELECT DISTINCT (floor(m.{settings.Message.Fields.MsgCreatedAt}::numeric / 86400) * 86400)::bigint
 FROM (
-  SELECT {settings.Message.Fields.MsgSeq}, {settings.Message.Fields.MsgCreatedAt}
-  FROM {settings.GetQualifiedMsgTableName()}, current_offset
+  SELECT msg.{settings.Message.Fields.MsgSeq}, msg.{settings.Message.Fields.MsgCreatedAt}
+  FROM {settings.GetQualifiedMsgTableName()} AS msg CROSS JOIN current_offset
   WHERE
-    {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}
-    AND {settings.Message.Fields.TenantId}={SqlParam.TenantId}
-    AND {settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
-    AND ({SqlParam.FloorDate} IS NULL OR {settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate})
-    AND ({SqlParam.FloorId} IS NULL OR {settings.Message.Fields.MsgId}>={SqlParam.FloorId})
-    AND {settings.Message.Fields.MsgSeq}>current_offset.seq
-    AND {settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
-  ORDER BY {settings.Message.Fields.MsgSeq}
+    msg.{settings.Message.Fields.MsgPart}={SqlParam.MsgPart}
+    AND msg.{settings.Message.Fields.TenantId}={SqlParam.TenantId}
+    AND msg.{settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
+    AND ({SqlParam.FloorDate} IS NULL OR msg.{settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate})
+    AND ({SqlParam.FloorId} IS NULL OR msg.{settings.Message.Fields.MsgId}>={SqlParam.FloorId})
+    AND msg.{settings.Message.Fields.MsgSeq}>current_offset.seq
+    AND msg.{settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
+  ORDER BY msg.{settings.Message.Fields.MsgSeq}
   LIMIT {SqlParam.Limit}
 ) m
 WHERE m.{settings.Message.Fields.MsgCreatedAt}>{SqlParam.NowDate}
@@ -1053,12 +1053,12 @@ WITH inserted_rows AS(
     AND {settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
   ORDER BY {settings.Message.Fields.MsgSeq}
   LIMIT {SqlParam.Limit}
-  RETURNING {settings.Message.Fields.MsgSeq}
+  RETURNING {settings.TaskQueue.Fields.MsgSeq}
 )
 SELECT
   COUNT(*) AS copied_rows,
-  (SELECT {settings.Message.Fields.MsgSeq} FROM inserted_rows
-    ORDER BY {settings.Message.Fields.MsgSeq} DESC LIMIT 1) AS max_seq
+  (SELECT {settings.TaskQueue.Fields.MsgSeq} FROM inserted_rows
+    ORDER BY {settings.TaskQueue.Fields.MsgSeq} DESC LIMIT 1) AS max_seq
 FROM inserted_rows
 ;
 """;
