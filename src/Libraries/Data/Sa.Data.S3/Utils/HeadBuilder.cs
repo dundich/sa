@@ -15,13 +15,24 @@ internal sealed class HeadBuilder(string accessKey, string region, string servic
     private readonly string _headerStart = $"AWS4-HMAC-SHA256 Credential={accessKey}/";
 
 
-    public string BuildAuthorizationValue(DateTimeOffset now, string signature)
+    private readonly string _scope = $"/{region}/{service}/aws4_request, SignedHeaders=";
+
+    public string BuildAuthorizationValue(DateTimeOffset now, string signature, string[]? headers = null)
     {
         using var builder = new ValueStringBuilder(stackalloc char[512]);
 
         builder.Append(_headerStart);
         builder.Append(now, Signature.Iso8601Date);
-        builder.Append(_headerEnd);
+        if (headers == null)
+        {
+            builder.Append(_headerEnd);
+        }
+        else
+        {
+            builder.Append(_scope);
+            builder.Append(string.Join(';', headers));
+            builder.Append(", Signature=");
+        }
         builder.Append(signature);
 
         return builder.Flush();

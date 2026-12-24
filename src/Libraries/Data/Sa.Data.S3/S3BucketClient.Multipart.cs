@@ -81,10 +81,15 @@ public partial class S3BucketClient
             response = await SendAsync(request, payloadHash, ct).ConfigureAwait(false);
         }
 
-        var result = response is { IsSuccessStatusCode: true, StatusCode: HttpStatusCode.OK };
-
-        response.Dispose();
-        return result;
+        using (response)
+        {
+            if (response.StatusCode != HttpStatusCode.OK) return false;
+            // CompleteMultipartUpload may send HTTP 200 before the server discovers a failure.
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var reader = XmlStreamReader.CreateReader(stream);
+            var result = await System.Xml.Linq.XElement.LoadAsync(reader, System.Xml.Linq.LoadOptions.None, ct).ConfigureAwait(false);
+            return result.Name.LocalName == "CompleteMultipartUploadResult";
+        }
     }
 
     internal async Task<string?> MultipartPutPart(

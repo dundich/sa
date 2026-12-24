@@ -128,6 +128,12 @@ public sealed class S3Upload : IDisposable, IAsyncDisposable
             return false;
         }
 
+        AddPart(partId, length);
+        return true;
+    }
+
+    internal void AddPart(string partId, long length)
+    {
         if (_parts.Length == _partCount)
         {
             // clear: true — старый массив уходит в общий пул, и ссылки на ETag не должны в нём
@@ -138,8 +144,6 @@ public sealed class S3Upload : IDisposable, IAsyncDisposable
         _parts[_partCount++] = partId;
 
         Written += length;
-
-        return true;
     }
 
     /// <summary>

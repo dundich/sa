@@ -37,9 +37,13 @@ public partial class S3BucketClient
             request.Version = HttpVersion.Version20;
         }
 
-        var signature = _signature.Calculate(request, payloadHash, now);
+        string[]? signed = headers.Contains("x-amz-copy-source")
+            ? headers.Select(h => h.Key.ToLowerInvariant()).Where(h => h == "host" || h.StartsWith("x-amz-", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal).ToArray()
+            : null;
+        var signature = _signature.Calculate(request, payloadHash, signed ?? HeadBuilder.S3Headers, now);
 
-        headers.TryAddWithoutValidation("Authorization", _headBuilder.BuildAuthorizationValue(now, signature));
+        headers.TryAddWithoutValidation("Authorization", _headBuilder.BuildAuthorizationValue(now, signature, signed));
 
         return _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
     }
