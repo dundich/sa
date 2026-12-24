@@ -55,3 +55,20 @@ static Sa.Data.S3.S3ListEntry.operator !=(Sa.Data.S3.S3ListEntry? left, Sa.Data.
 static Sa.Data.S3.S3ListEntry.operator ==(Sa.Data.S3.S3ListEntry? left, Sa.Data.S3.S3ListEntry? right) -> bool
 static Sa.Data.S3.S3ListOptions.operator !=(Sa.Data.S3.S3ListOptions? left, Sa.Data.S3.S3ListOptions? right) -> bool
 static Sa.Data.S3.S3ListOptions.operator ==(Sa.Data.S3.S3ListOptions? left, Sa.Data.S3.S3ListOptions? right) -> bool
+Sa.Data.S3.S3BucketClientExtensions
+static Sa.Data.S3.S3BucketClientExtensions.Configure(this Sa.Data.S3.IS3BucketClientBuilder! builder, System.Action<Sa.Data.S3.S3BucketClientSetupOptions!>! configure) -> Sa.Data.S3.IS3BucketClientBuilder!
+static Sa.Data.S3.S3BucketClientExtensions.CreateBucketAsync(this Sa.Data.S3.IBucketOperations! client) -> System.Threading.Tasks.Task<bool>!
+static Sa.Data.S3.S3BucketClientExtensions.DeleteBucketAsync(this Sa.Data.S3.IBucketOperations! client) -> System.Threading.Tasks.Task<bool>!
+static Sa.Data.S3.S3BucketClientExtensions.DeleteBucketAsync(this Sa.Data.S3.IBucketOperations! client, bool forceDelete) -> System.Threading.Tasks.Task<bool>!
+static Sa.Data.S3.S3BucketClientExtensions.DeleteFileAsync(this Sa.Data.S3.IFileOperations! client, string! fileName) -> System.Threading.Tasks.Task!
+static Sa.Data.S3.S3BucketClientExtensions.GetFileAsync(this Sa.Data.S3.IFileOperations! client, string! fileName) -> System.Threading.Tasks.Task<Sa.Data.S3.S3File!>!
+static Sa.Data.S3.S3BucketClientExtensions.GetFileStreamAsync(this Sa.Data.S3.IFileOperations! client, string! fileName) -> System.Threading.Tasks.Task<System.IO.Stream!>!
+static Sa.Data.S3.S3BucketClientExtensions.GetFileUrlAsync(this Sa.Data.S3.IFileOperations! client, string! fileName, System.TimeSpan expiration) -> System.Threading.Tasks.Task<string?>!
+static Sa.Data.S3.S3BucketClientExtensions.HeadObjectAsync(this Sa.Data.S3.IS3BucketClient! client, string! fileName, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Data.S3.S3ObjectMetadata?>!
+static Sa.Data.S3.S3BucketClientExtensions.IsBucketExistsAsync(this Sa.Data.S3.IBucketOperations! client) -> System.Threading.Tasks.Task<bool>!
+static Sa.Data.S3.S3BucketClientExtensions.IsFileExistsAsync(this Sa.Data.S3.IFileOperations! client, string! fileName) -> System.Threading.Tasks.Task<bool>!
+static Sa.Data.S3.S3BucketClientExtensions.ListAsync(this Sa.Data.S3.IFileOperations! client, string? prefix = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<string!>!
+static Sa.Data.S3.S3BucketClientExtensions.ListEntriesAsync(this Sa.Data.S3.IS3BucketClient! client, Sa.Data.S3.S3ListOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.Data.S3.S3ListEntry!>!
+static Sa.Data.S3.S3BucketClientExtensions.UploadFileAsync(this Sa.Data.S3.IFileOperations! client, string! fileName, string! contentType) -> System.Threading.Tasks.Task<Sa.Data.S3.S3Upload!>!
+static Sa.Data.S3.S3BucketClientExtensions.UploadFileAsync(this Sa.Data.S3.IFileOperations! client, string! fileName, string! contentType, System.IO.Stream! data) -> System.Threading.Tasks.Task<bool>!
+static Sa.Data.S3.S3BucketClientExtensions.UploadFileAsync(this Sa.Data.S3.IFileOperations! client, string! fileName, string! contentType, byte[]! data) -> System.Threading.Tasks.Task<bool>!

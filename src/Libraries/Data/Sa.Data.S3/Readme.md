@@ -19,7 +19,7 @@ dotnet add package Sa.Data.S3
 ```csharp
 using Sa.Data.S3;
 
-var client = new S3BucketClient(
+using var client = new S3BucketClient(
     new HttpClient { Timeout = TimeSpan.FromMinutes(3) },
     new S3BucketSettings
     {
@@ -42,14 +42,32 @@ The options pipeline kicks in only with the DI registration; without it the tran
 ### With DI
 
 ```csharp
-services.AddSaS3BucketClient("my-client", o => o.Options(ob => ob.Configure(x =>
+services.AddSaS3BucketClient("my-client", b => b.Configure(x =>
 {
     x.Bucket = "mybucket";
     x.Endpoint = "http://localhost:9000";
     x.AccessKey = "ROOTUSER";
     x.SecretKey = "ChangeMe123";
-})));
+}));
 ```
+
+Inject the client by key through the constructor.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Data.S3;
+
+public sealed class FileService([FromKeyedServices("my-client")] IS3BucketClient client)
+{
+    public Task<S3ObjectMetadata?> HeadAsync(string key, CancellationToken ct)
+        => client.HeadObjectAsync(key, ct);
+
+    public IAsyncEnumerable<string> Keys(string prefix, CancellationToken ct)
+        => client.ListAsync(prefix, ct);
+}
+```
+
+Use the same key when resolving the client directly.
 
 ```csharp
 IS3BucketClient client = serviceProvider.GetRequiredKeyedService<IS3BucketClient>("my-client");
@@ -57,7 +75,7 @@ IS3BucketClient client = serviceProvider.GetRequiredKeyedService<IS3BucketClient
 await client.UploadFileAsync("docs/hello.txt", "text/plain", "hello"u8.ToArray(), ct);
 
 // Presigned link, valid for an hour; null when the file does not exist.
-string? url = await client.GetFileUrl("docs/hello.txt", TimeSpan.FromHours(1), ct);
+string? url = await client.GetFileUrlAsync("docs/hello.txt", TimeSpan.FromHours(1), ct);
 ```
 
 The registration name is the key to everything: the named `HttpClient`, the settings, the options instance and the client itself. Several clients per host and the naming rules — see [Named clients](Clients.md#named-clients).
@@ -69,13 +87,14 @@ limits each response to 1–1000 entries. The next batch is fetched on demand. L
 size, `ETag` and modification time. Use `HeadObjectAsync` for the stored content type.
 
 ```csharp
-if (client is IS3ObjectListing listing)
-{
-    var options = new S3ListOptions("docs/", Delimiter: "/", MaxKeys: 50);
-    await foreach (var item in listing.ListEntriesAsync(options, ct))
-        Console.WriteLine($"{item.Key} {item.IsPrefix} {item.Metadata?.Length}");
-}
+var options = new S3ListOptions("docs/", Delimiter: "/", MaxKeys: 50);
+await foreach (var item in client.ListEntriesAsync(options, ct))
+    Console.WriteLine($"{item.Key} {item.IsPrefix} {item.Metadata?.Length}");
 ```
+
+Use `client.HeadObjectAsync(key, ct)` for one key and `client.ListAsync(prefix, ct)` for keys only. Calling `client.ListAsync()` enumerates the entire bucket. Short calls such as `client.GetFileAsync(key)` can omit the token. Pass the caller’s token whenever available.
+
+DI exposes the same instance under the same key as `IS3ObjectMetadataProvider` and `IS3ObjectListing`. On third-party clients lacking the corresponding interface, the `HeadObjectAsync` and `ListEntriesAsync` extensions throw `NotSupportedException`.
 
 ## Guides
 

@@ -268,6 +268,11 @@ public static class Setup
                 sp.GetRequiredKeyedService<S3BucketSettings>(clientName),
                 sp.GetService<TimeProvider>()));
 
+        services.AddKeyedSingleton<IS3ObjectMetadataProvider>(clientName,
+            static (sp, key) => (IS3ObjectMetadataProvider)sp.GetRequiredKeyedService<IS3BucketClient>(key));
+        services.AddKeyedSingleton<IS3ObjectListing>(clientName,
+            static (sp, key) => (IS3ObjectListing)sp.GetRequiredKeyedService<IS3BucketClient>(key));
+
         return services;
     }
 }

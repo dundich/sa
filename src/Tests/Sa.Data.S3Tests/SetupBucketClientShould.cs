@@ -20,6 +20,11 @@ public class SetupBucketClientShould(S3BucketClientFixtureDI fixture) : IClassFi
 
         Assert.True(filePutResult);
 
+        var metadata = await Client.HeadObjectAsync(fileName, CancellationToken);
+        Assert.Equal(data.Length, metadata?.Length);
+        Assert.Equal(fileName, await Client.ListAsync(fileName, CancellationToken).SingleAsync(CancellationToken));
+        var entry = await Client.ListEntriesAsync(new S3ListOptions(fileName), CancellationToken).SingleAsync(CancellationToken);
+        Assert.Equal(fileName, entry.Key);
         await EnsureFileSame(fileName, data);
         await Client.DeleteFileAsync(fileName, CancellationToken);
     }

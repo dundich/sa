@@ -27,6 +27,8 @@ services.AddSaS3BucketClient("my-client", b =>
 });
 ```
 
+Для простых настроек достаточно `b.FromConfiguration("S3").Configure(x => x.Bucket = "files")`. Метод `Configure` сокращает запись `Options(o => o.Configure(...))` и сохраняет порядок применения настроек.
+
 `AddSaS3BucketClient` принимает единственный колбэк-билдер: `FromConfiguration` привязывает секцию, `Options(...)` отдаёт стандартный `OptionsBuilder<S3BucketClientSetupOptions>` — конфигурация идёт обычным конвейером опций, без отдельных перегрузок.
 
 - Секция — обычный раздел конфигурации хоста: работают `appsettings.{Environment}.json`, переменные окружения (`S3__Bucket=mybucket`) и вся цепочка `IConfiguration`. `FromConfiguration` можно вызывать несколько раз — побеждает последний путь.
@@ -42,21 +44,21 @@ options.Validate(); // бросает DataAnnotations.ValidationException
 Каждая регистрация ключуется по имени, и имя обязано быть уникальным в коллекции: второй вызов `AddSaS3BucketClient` **под тем же именем** бросает `InvalidOperationException` — второй `Configure` налёг бы на тот же именованный экземпляр опций, а второй keyed-клиент под тем же ключом сделал бы резолв неоднозначным. Разные же имена дают полностью независимых клиентов: свой именованный `HttpClient` (пул соединений, resilience, время жизни handler'а), свои keyed `S3BucketSettings`, свой keyed `IS3BucketClient` и свой именованный экземпляр опций:
 
 ```csharp
-services.AddSaS3BucketClient("orders", o => o.Options(ob => ob.Configure(x =>
+services.AddSaS3BucketClient("orders", b => b.Configure(x =>
 {
     x.Endpoint = "http://minio:9000";
     x.AccessKey = "ROOTUSER";
     x.SecretKey = "ChangeMe123";
     x.Bucket = "orders-bucket";
-})));
+}));
 
-services.AddSaS3BucketClient("archive", o => o.Options(ob => ob.Configure(x =>
+services.AddSaS3BucketClient("archive", b => b.Configure(x =>
 {
     x.Endpoint = "http://minio:9000";
     x.AccessKey = "ROOTUSER";
     x.SecretKey = "ChangeMe123";
     x.Bucket = "archive-bucket";
-})));
+}));
 ```
 
 Два клиента никогда не делят учётные данные, таймауты и пул соединений. Общая HTTP-обвязка под ними — внутренний `AddSaS3BucketClientCore(services, clientName, settingsFactory)`.
@@ -86,6 +88,8 @@ S3-провайдер `Sa.HybridFileStorage.S3` (`AddSaS3FileStorage` — по �
 | `TotalRequestTimeout` | таймаут одного запроса | `180 сек` |
 | `ConnectionPoolLifetime` | время жизни пула соединений | `15 мин` |
 | `HandlerLifetime` | время жизни handler'а HttpClient | `∞` (бесконечность) |
+
+Допустимый общий таймаут — от 10 мс до суток. Таймаут одной попытки ограничен общим таймаутом. Для `HandlerLifetime` укажите минимум секунду или `Timeout.InfiniteTimeSpan`.
 
 `TotalRequestTimeout`, `ConnectionPoolLifetime` и `HandlerLifetime` относятся к именованному `HttpClient` DI-регистрации; при ручном создании клиента таймаут задаётся на самом `HttpClient`. `HandlerLifetime` действует для клиентов, полученных из `IHttpClientFactory` напрямую: keyed `IS3BucketClient` — синглтон с одним `HttpClient`, поэтому для его соединений работает `ConnectionPoolLifetime`.
 

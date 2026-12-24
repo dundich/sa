@@ -27,6 +27,8 @@ services.AddSaS3BucketClient("my-client", b =>
 });
 ```
 
+Use `b.FromConfiguration("S3").Configure(x => x.Bucket = "files")` for simple overrides. The `Configure` shortcut preserves the ordering of `Options(o => o.Configure(...))`.
+
 `AddSaS3BucketClient` takes a single builder callback: `FromConfiguration` binds the section, `Options(...)` hands you the standard `OptionsBuilder<S3BucketClientSetupOptions>` — configuration goes through the ordinary options pipeline, no bespoke overloads.
 
 - The section is an ordinary host configuration section: `appsettings.{Environment}.json`, environment variables (`S3__Bucket=mybucket`) and the whole `IConfiguration` chain work as usual. `FromConfiguration` may be called several times — the last path wins.
@@ -42,21 +44,21 @@ options.Validate(); // throws DataAnnotations.ValidationException
 Every registration is keyed by its name, and the name must be unique in the service collection: a second `AddSaS3BucketClient` call **under the same name** throws `InvalidOperationException`, because the second `Configure` would stack on the same named options instance and a second keyed client under the same key would make resolution ambiguous. Different names, however, are fully independent — each gets its own named `HttpClient` (connection pool, resilience, handler lifetime), its own keyed `S3BucketSettings`, its own keyed `IS3BucketClient` and its own named options instance:
 
 ```csharp
-services.AddSaS3BucketClient("orders", o => o.Options(ob => ob.Configure(x =>
+services.AddSaS3BucketClient("orders", b => b.Configure(x =>
 {
     x.Endpoint = "http://minio:9000";
     x.AccessKey = "ROOTUSER";
     x.SecretKey = "ChangeMe123";
     x.Bucket = "orders-bucket";
-})));
+}));
 
-services.AddSaS3BucketClient("archive", o => o.Options(ob => ob.Configure(x =>
+services.AddSaS3BucketClient("archive", b => b.Configure(x =>
 {
     x.Endpoint = "http://minio:9000";
     x.AccessKey = "ROOTUSER";
     x.SecretKey = "ChangeMe123";
     x.Bucket = "archive-bucket";
-})));
+}));
 ```
 
 Two clients never share credentials, timeouts or a connection pool. The HTTP wiring underneath is shared code exposed internally as `AddSaS3BucketClientCore(services, clientName, settingsFactory)`.
@@ -86,6 +88,8 @@ The S3 provider of `Sa.HybridFileStorage.S3` (`AddSaS3FileStorage`, call it once
 | `TotalRequestTimeout` | Per-request timeout | `180 sec` |
 | `ConnectionPoolLifetime` | Connection pool lifetime | `15 min` |
 | `HandlerLifetime` | HttpClient handler lifetime | `∞` (infinite) |
+
+The total timeout ranges from 10 ms to one day. Each attempt is capped at the total timeout. Set `HandlerLifetime` to at least one second or `Timeout.InfiniteTimeSpan`.
 
 `TotalRequestTimeout`, `ConnectionPoolLifetime` and `HandlerLifetime` belong to the named `HttpClient` of the DI registration; when creating a client by hand, the timeout is set on the `HttpClient` itself. `HandlerLifetime` applies to clients obtained from `IHttpClientFactory` directly: the keyed `IS3BucketClient` is a singleton holding one `HttpClient`, so for its connections the effective knob is `ConnectionPoolLifetime`.
 

@@ -19,7 +19,7 @@ dotnet add package Sa.Data.S3
 ```csharp
 using Sa.Data.S3;
 
-var client = new S3BucketClient(
+using var client = new S3BucketClient(
     new HttpClient { Timeout = TimeSpan.FromMinutes(3) },
     new S3BucketSettings
     {
@@ -42,14 +42,32 @@ using Stream stream = await client.GetFileStreamAsync("docs/hello.txt", ct);
 ### С DI
 
 ```csharp
-services.AddSaS3BucketClient("my-client", o => o.Options(ob => ob.Configure(x =>
+services.AddSaS3BucketClient("my-client", b => b.Configure(x =>
 {
     x.Bucket = "mybucket";
     x.Endpoint = "http://localhost:9000";
     x.AccessKey = "ROOTUSER";
     x.SecretKey = "ChangeMe123";
-})));
+}));
 ```
+
+Внедрите клиент по ключу через конструктор.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Data.S3;
+
+public sealed class FileService([FromKeyedServices("my-client")] IS3BucketClient client)
+{
+    public Task<S3ObjectMetadata?> HeadAsync(string key, CancellationToken ct)
+        => client.HeadObjectAsync(key, ct);
+
+    public IAsyncEnumerable<string> Keys(string prefix, CancellationToken ct)
+        => client.ListAsync(prefix, ct);
+}
+```
+
+При явном запросе из DI используйте тот же ключ.
 
 ```csharp
 IS3BucketClient client = serviceProvider.GetRequiredKeyedService<IS3BucketClient>("my-client");
@@ -57,7 +75,7 @@ IS3BucketClient client = serviceProvider.GetRequiredKeyedService<IS3BucketClient
 await client.UploadFileAsync("docs/hello.txt", "text/plain", "hello"u8.ToArray(), ct);
 
 // Подписанная ссылка, живёт час; null, если файла нет.
-string? url = await client.GetFileUrl("docs/hello.txt", TimeSpan.FromHours(1), ct);
+string? url = await client.GetFileUrlAsync("docs/hello.txt", TimeSpan.FromHours(1), ct);
 ```
 
 Имя регистрации — ключ всего: именованного `HttpClient`, настроек, экземпляра опций и самого клиента. Несколько клиентов на хост и правила имён — в разделе [Именованные клиенты](Clients-ru.md#именованные-клиенты).
@@ -70,13 +88,14 @@ string? url = await client.GetFileUrl("docs/hello.txt", TimeSpan.FromHours(1), c
 используйте `HeadObjectAsync`.
 
 ```csharp
-if (client is IS3ObjectListing listing)
-{
-    var options = new S3ListOptions("docs/", Delimiter: "/", MaxKeys: 50);
-    await foreach (var item in listing.ListEntriesAsync(options, ct))
-        Console.WriteLine($"{item.Key} {item.IsPrefix} {item.Metadata?.Length}");
-}
+var options = new S3ListOptions("docs/", Delimiter: "/", MaxKeys: 50);
+await foreach (var item in client.ListEntriesAsync(options, ct))
+    Console.WriteLine($"{item.Key} {item.IsPrefix} {item.Metadata?.Length}");
 ```
+
+Для одного ключа используйте `client.HeadObjectAsync(key, ct)`, для списка ключей — `client.ListAsync(prefix, ct)`. Вызов `client.ListAsync()` перечисляет весь бакет. В коротких вызовах вроде `client.GetFileAsync(key)` токен можно опустить. Если у вызывающего кода есть токен, передайте его явно.
+
+DI отдаёт тот же экземпляр по тому же ключу через `IS3ObjectMetadataProvider` и `IS3ObjectListing`. Для стороннего клиента без соответствующего интерфейса расширения `HeadObjectAsync` и `ListEntriesAsync` бросают `NotSupportedException`.
 
 ## Оглавление
 

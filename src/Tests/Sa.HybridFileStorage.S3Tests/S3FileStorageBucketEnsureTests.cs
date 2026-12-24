@@ -14,6 +14,14 @@ public sealed class S3FileStorageBucketEnsureTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task ClientWithoutOptionalCapabilitiesReportsUnsupportedOperations()
+    {
+        IS3BucketClient client = new FakeS3BucketClient();
+        await Assert.ThrowsAsync<NotSupportedException>(() => client.HeadObjectAsync("key", Token));
+        Assert.Throws<NotSupportedException>(() => client.ListEntriesAsync(new S3ListOptions(), Token));
+    }
+
+    [Fact]
     public async Task Upload_RequiresAcknowledgement()
     {
         var client = new FakeS3BucketClient { RejectUpload = true };

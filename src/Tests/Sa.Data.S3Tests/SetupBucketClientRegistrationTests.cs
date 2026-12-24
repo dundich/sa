@@ -396,6 +396,28 @@ public sealed class SetupBucketClientTests
     }
 
     [Fact]
+    public void ConfigureAndKeyedCapabilitiesUseTheSameNamedClient()
+    {
+        var services = new ServiceCollection();
+        services.AddSaS3BucketClient(ClientName, b =>
+        {
+            Configure()(b);
+            b.Configure(x => x.Bucket = " files ").Configure(x => x.Region = "eu-west-1");
+        });
+        services.AddSaS3BucketClient("archive", Configure("archive"));
+        using var provider = services.BuildServiceProvider();
+        var listing = provider.GetRequiredKeyedService<IS3ObjectListing>(ClientName);
+        var client = provider.GetRequiredKeyedService<IS3BucketClient>(ClientName);
+        Assert.Equal("files", client.Bucket);
+        Assert.Equal("eu-west-1", Options(provider).Region);
+        Assert.Same(client, listing);
+        Assert.Same(client, provider.GetRequiredKeyedService<IS3ObjectMetadataProvider>(ClientName));
+        Assert.NotSame(client, provider.GetRequiredKeyedService<IS3ObjectListing>("archive"));
+        Assert.Null(provider.GetService<IS3ObjectListing>());
+        Assert.Null(provider.GetService<IS3ObjectMetadataProvider>());
+    }
+
+    [Fact]
     public void Core_RegistersTwoClients_EachWithItsOwnKeyedClientAndSettings()
     {
         // The multi-instance capability of the HTTP wiring: two calls with different names yield
