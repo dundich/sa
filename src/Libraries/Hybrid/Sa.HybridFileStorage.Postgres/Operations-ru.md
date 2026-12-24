@@ -96,3 +96,11 @@ if (metadata != null)
 ```csharp
 bool deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
 ```
+
+### Перенос между тенантами через Access
+
+`await access.MoveToTenantAsync(fileId, 100, "documents", ct)` сохраняет относительный путь.
+В одной БД PostgreSQL удаление исходной строки и запись в назначение выполняются одной транзакцией.
+Рекомендуется общий `IPgDataSource` или `NpgsqlDataSource`. Для разных пулов перед переносом
+проверяются видимость транзакционной блокировки в этой БД и совпадение ролей.
+[Пример, проверка прав и учёт лимитов](../Sa.HybridFileStorage/Registration-ru.md#атомарный-перенос-postgresql-через-access).

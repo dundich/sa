@@ -53,7 +53,7 @@ public interface IStorageAccess : IHybridFileStorage, IAsyncDisposable
     /// <summary>Copies an exact key to a tenant and basket, retaining the relative name.</summary>
     Task<StorageResult> CopyToTenantAsync(FileId source, int tenantId, string basket, CancellationToken cancellationToken = default);
 
-    /// <summary>Copies an exact key then deletes the source after a successful write.</summary>
+    /// <summary>Moves an exact key. PostgreSQL uses one transaction for compatible routes. Other providers copy then delete.</summary>
     Task<FileMoveResult> MoveToTenantAsync(FileId source, int tenantId, string basket, CancellationToken cancellationToken = default);
 }
 

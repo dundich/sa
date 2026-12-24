@@ -4,7 +4,7 @@ using Sa.HybridFileStorage.Domain;
 
 namespace Sa.HybridFileStorage.Postgres;
 
-internal sealed partial class PostgresFileStorage : INativeTransfer, IRangeSource, IResolveCandidate
+internal sealed partial class PostgresFileStorage : INativeTransfer, IAtomicAccessMove, IRangeSource, IResolveCandidate
 {
     private IPgDataSource Database => dataSource;
     private long MaxBytes => options.MaxUploadSizeBytes;
@@ -39,26 +39,58 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IRangeSourc
     async Task<StorageResult?> INativeTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
         FileMetadata metadata, bool move, CancellationToken ct)
     {
-        if (destination is not PostgresFileStorage target || !ReferenceEquals(dataSource, target.Database)) return null;
+        if (destination is not PostgresFileStorage target || !PgDataSource.SharesPool(dataSource, target.Database)) return null;
+        return await TransferAsync(source, target, input, metadata, move, null, ct).ConfigureAwait(false);
+    }
+
+    Task<StorageResult> IAtomicAccessMove.MoveAsync(FileId source, IFileStorage destination, UploadFileInput input,
+        FileMetadata expected, Action beforeCommit, CancellationToken ct)
+    {
+        if (destination is not PostgresFileStorage target) throw new NotSupportedException();
+        EnsureWritable();
+        target.EnsureWritable();
+        return TransferAsync(source, target, input, expected, true, beforeCommit, ct);
+    }
+
+    private async Task<StorageResult> TransferAsync(FileId source, PostgresFileStorage target, UploadFileInput input,
+        FileMetadata metadata, bool move, Action? beforeCommit, CancellationToken ct)
+    {
+        string extension = ValidatePath(input.FileName, nameof(input));
         if (move && !await _table.OwnsTableAsync(ct).ConfigureAwait(false)) throw new FileNotFoundException();
         if (target.MaxBytes > 0 && metadata.Length > target.MaxBytes) ThrowUploadTooLarge(metadata.Length.Value, target.MaxBytes);
         var now = target._timeProvider.GetUtcNow();
         var id = target.MakeId(input.TenantId, input.FileName);
-        await target._table.EnsureAsync(input.TenantId, ct).ConfigureAwait(false);
+        bool shared = PgDataSource.SharesPool(dataSource, target.Database);
+        // Provision before renting the shared connection, even with Maximum Pool Size=1.
+        if (shared) await target._table.EnsureAsync(input.TenantId, ct).ConfigureAwait(false);
         bool rename = move && source.TenantId == input.TenantId && _qualifiedTableName == target._qualifiedTableName;
         bool overwrite = input.Mode == FileWriteMode.Overwrite;
         await using var connection = await dataSource.OpenDbConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        if (!shared)
+        {
+            await VerifyDatabaseAsync(connection, target.Database, ct).ConfigureAwait(false);
+            await target._table.EnsureAsync(input.TenantId, ct).ConfigureAwait(false);
+        }
         await using var cmd = new NpgsqlCommand(null, connection, tx);
         cmd.Parameters.AddRange(Keys(source));
         cmd.Parameters.AddWithValue("dest", input.TenantId);
         cmd.Parameters.AddWithValue("name", input.FileName);
-        cmd.Parameters.AddWithValue("ext", FileIdParser.GetFileExtension(input.FileName));
+        cmd.Parameters.AddWithValue("ext", extension);
         cmd.Parameters.AddWithValue("now", now);
         cmd.Parameters.AddWithValue("version", Guid.NewGuid());
         cmd.Parameters.AddWithValue("maximum", target.MaxBytes);
+        cmd.Parameters.AddWithValue("length", metadata.Length ?? -1);
         cmd.Parameters.Add(Optional("expected", NpgsqlTypes.NpgsqlDbType.Uuid, metadata.ETag == null ? null : Guid.Parse(metadata.ETag)));
         cmd.Parameters.Add(Optional("expires", NpgsqlTypes.NpgsqlDbType.TimestampTz, target.DefaultExpiry(now)));
+        await ExecuteTransferAsync(cmd, target, (rename, move, overwrite), beforeCommit, ct).ConfigureAwait(false);
+        return new StorageResult { Id = id, UploadedAt = now };
+    }
+
+    private async Task ExecuteTransferAsync(NpgsqlCommand cmd, PostgresFileStorage target,
+        (bool Rename, bool Move, bool Overwrite) mode, Action? beforeCommit, CancellationToken ct)
+    {
+        var (rename, move, overwrite) = mode;
         try
         {
             if (rename && overwrite)
@@ -69,18 +101,19 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IRangeSourc
             cmd.CommandText = TransferSql(target, rename, move, overwrite);
             if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
                 throw new IOException("Missing, oversized or changed source.");
-            await tx.CommitAsync(ct).ConfigureAwait(false);
+            beforeCommit?.Invoke();
+            ct.ThrowIfCancellationRequested();
+            await cmd.Transaction!.CommitAsync(ct).ConfigureAwait(false);
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && !overwrite)
         {
             throw TransferOperation.AlreadyExists();
         }
-        return new StorageResult { Id = id, UploadedAt = now };
     }
 
     private string TransferSql(PostgresFileStorage target, bool rename, bool move, bool overwrite)
     {
-        const string condition = Key + " AND (@maximum <= 0 OR size <= @maximum) AND (@expected IS NULL OR version=@expected)";
+        const string condition = Key + " AND (@maximum <= 0 OR size <= @maximum) AND (@length < 0 OR size=@length) AND (@expected IS NULL OR version=@expected)";
         if (rename)
             return $"UPDATE {_qualifiedTableName} SET path=@name,extension=@ext,version=@version,modified_at=@now WHERE {condition}";
         const string fields = "data,size,metadata,content_type";

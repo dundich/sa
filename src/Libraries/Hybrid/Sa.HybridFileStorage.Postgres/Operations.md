@@ -96,3 +96,11 @@ by `EnsureAsync`, so a read that runs before either answers "not found" —
 ```csharp
 bool deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
 ```
+
+### Cross-tenant moves with Access
+
+`await access.MoveToTenantAsync(fileId, 100, "documents", ct)` preserves the relative path.
+On one PostgreSQL database the source delete and destination write commit together.
+Prefer a shared `IPgDataSource` or `NpgsqlDataSource`. For separate pools the provider
+verifies transaction lock visibility within the same database and matching roles.
+[Example, permissions and budget accounting](../Sa.HybridFileStorage/Registration.md#atomic-postgresql-moves-through-access).

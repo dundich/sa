@@ -48,6 +48,11 @@ internal sealed class PgDataSource : IPgDataSource
         _ownsDataSource = ownsDataSource;
     }
 
+    // Resolver calls can return independent non-owning wrappers around the same application pool.
+    internal static bool SharesPool(IPgDataSource first, IPgDataSource second)
+        => ReferenceEquals(first, second) || (first is PgDataSource a && second is PgDataSource b
+            && ReferenceEquals(a._dataSource, b._dataSource));
+
     public string GetSearchPath() => _searchPath;
 
     public string GetConnectionString() => _dataSource.ConnectionString;

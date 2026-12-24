@@ -105,35 +105,7 @@ internal sealed partial class PostgresFileStorage(
                 nameof(metadata));
         }
 
-        // The column widths are part of this provider's contract, so an over-long name is rejected
-        // here with a named argument error instead of surfacing as a bare PostgreSQL 22001 on the
-        // insert. Length counts UTF-16 units, i.e. never fewer than the characters varchar() counts.
-        if (fileName.Length > PostgresFileStorageTable.NameMaxLength)
-        {
-            throw new ArgumentException(
-                $"FileName exceeds the maximum length of {PostgresFileStorageTable.NameMaxLength} " +
-                $"characters, but was {fileName.Length}.",
-                nameof(metadata));
-        }
-
-        // PostgreSQL text cannot hold a NUL byte, and the name reaches both the `path` column and the
-        // file ID, so a NUL is rejected here instead of failing the insert with a bare 22021.
-        if (fileName.Contains('\0'))
-        {
-            throw new ArgumentException(
-                "FileName must not contain a NUL character.", nameof(metadata));
-        }
-
-        string fileExtension = FileIdParser.GetFileExtension(fileName);
-
-        // Checked before any partition DDL runs: a rejected upload must not leave a table behind.
-        if (fileExtension.Length > PostgresFileStorageTable.FileExtMaxLength)
-        {
-            throw new ArgumentException(
-                $"The file extension exceeds the maximum length of " +
-                $"{PostgresFileStorageTable.FileExtMaxLength} characters, but was {fileExtension.Length}.",
-                nameof(metadata));
-        }
+        string fileExtension = ValidatePath(fileName, nameof(metadata));
 
         // A seekable stream knows its size up front, so an oversized upload is rejected before any
         // partition DDL runs. A non-seekable one is measured while it is buffered (see below). The
@@ -150,6 +122,41 @@ internal sealed partial class PostgresFileStorage(
         }
 
         return UploadCoreAsync(metadata, fileStream, fileName, fileExtension, uploadSize, cancellationToken);
+    }
+
+    private static string ValidatePath(string fileName, string parameter)
+    {
+        // The column widths are part of this provider's contract, so an over-long name is rejected
+        // here with a named argument error instead of surfacing as a bare PostgreSQL 22001 on the
+        // insert. Length counts UTF-16 units, i.e. never fewer than the characters varchar() counts.
+        if (fileName.Length > PostgresFileStorageTable.NameMaxLength)
+        {
+            throw new ArgumentException(
+                $"FileName exceeds the maximum length of {PostgresFileStorageTable.NameMaxLength} " +
+                $"characters, but was {fileName.Length}.",
+                parameter);
+        }
+
+        // PostgreSQL text cannot hold a NUL byte, and the name reaches both the `path` column and the
+        // file ID, so a NUL is rejected here instead of failing the insert with a bare 22021.
+        if (fileName.Contains('\0'))
+        {
+            throw new ArgumentException(
+                "FileName must not contain a NUL character.", parameter);
+        }
+
+        string fileExtension = FileIdParser.GetFileExtension(fileName);
+
+        // Checked before any partition DDL runs: a rejected upload must not leave a table behind.
+        if (fileExtension.Length > PostgresFileStorageTable.FileExtMaxLength)
+        {
+            throw new ArgumentException(
+                $"The file extension exceeds the maximum length of " +
+                $"{PostgresFileStorageTable.FileExtMaxLength} characters, but was {fileExtension.Length}.",
+                parameter);
+        }
+
+        return fileExtension;
     }
 
     private FileId MakeId(int tenant, string path)

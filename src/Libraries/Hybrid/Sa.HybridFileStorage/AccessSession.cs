@@ -201,6 +201,7 @@ internal sealed partial class AccessSession(AccessFactory factory, AccessPlan gr
             if (Volatile.Read(ref _ended) == 0) return result;
             var error = new OperationCanceledException(_stop.Token);
             if (result is Domain.StorageResult copy) error.Data["Destination"] = copy;
+            if (result is TransferResult { Destination: { } transferred }) error.Data["Destination"] = transferred;
             if (result is FileMoveResult move) error.Data["Destination"] = move.Destination;
             throw error;
         }

@@ -189,6 +189,43 @@ or `await access.MoveToTenantAsync(id, 100, "documents", ct)`. Grants never comb
 Unlisted tenants have no access. Choose a tenant explicitly when possible. The first requested
 tenant supplies the default for `access.GetBasket` and uploads with an omitted tenant.
 
+### Atomic PostgreSQL moves through Access
+
+The ordinary StrictMultiTenant facade stays bound to ITenantContext. The factory asks the
+application policy to approve each grant separately. A known file ID needs two grants.
+
+```csharp
+using static Sa.HybridFileStorage.StoragePermissions;
+
+var id = FileId.Parse("pg://documents/42/reports/report.pdf");
+await using var access = await factory.CreateAsync(
+    new StorageAccessRequest()
+        .ForTenant(42, Read | Delete, "documents", "reports", [".pdf"], 10_485_760)
+        .ForTenant(100, CreateOnly, "archive", "reports", [".pdf"], 10_485_760)
+        .WithLimits(maxTotalReadBytes: 10_485_760, maxOperations: 1), ct);
+
+var moved = await access.MoveToTenantAsync(id, 100, "archive", ct);
+FileId destination = moved.Destination.Id;
+```
+
+The path is preserved. Write permits replacement and CreateOnly rejects collisions.
+For two PostgreSQL baskets in one database under the same role, the source delete and
+destination insert share a transaction. SQL checks source version and size. Cancellation,
+session lifetime and tenant suspension are checked before commit. Provisioning can leave an
+empty partition. Cancellation after commit cannot undo the move. If the connection fails
+during commit, verify both keys before retrying.
+
+Size limits apply on both sides. The session reserves the entire size and adds it to
+BytesRead and BytesWritten on success even though the payload stays in PostgreSQL.
+Rollback releases the reservation. An admitted move counts once. Folder and batch
+operations commit each file individually.
+
+Shared pools need no database identity probe. Separate pools need available connections on
+both sides to verify a transaction advisory lock in the same database and matching roles.
+Different databases or roles, ambiguous targets and stream interceptors on these routes
+fail without falling back to copy then delete. For other storage types use TransferOptions
+with RequireUnchangedSource set to true when atomicity is required.
+
 ### Folder rules and usage
 
 Use `using static Sa.HybridFileStorage.StoragePermissions;`. This agent can read reports and create

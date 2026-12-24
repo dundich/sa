@@ -28,6 +28,35 @@ internal sealed class AccessBudget(AccessPlan plan)
         }
     }
 
+    // A server-side move consumes the same logical byte budget as a streamed move.
+    internal async Task<StorageResult> MoveAsync(FileId source, string basket, UploadFileInput input,
+        long bytes, Func<Task<StorageResult>> commit)
+    {
+        if (bytes > plan.Match(source.TenantId, source.Basket, source.FileName)?.MaxFileBytes
+            || bytes > plan.Match(input.TenantId, basket, input.FileName)?.MaxFileBytes)
+        {
+            throw Limit();
+        }
+        bool limited = plan.Limits.MaxTotalReadBytes.HasValue;
+        if (limited) Reserve(bytes);
+        StorageResult result;
+        try
+        {
+            result = await commit().ConfigureAwait(false);
+        }
+        catch
+        {
+            if (limited) Interlocked.Add(ref _remaining, bytes);
+            throw;
+        }
+        lock (_gate)
+        {
+            _read += bytes;
+            _written += bytes;
+        }
+        return result;
+    }
+
     internal async Task<StorageResult> StoreAsync(IFileStorage provider, UploadFileInput input, Stream source, CancellationToken ct)
     {
         var max = plan.Match(input.TenantId, provider.Basket, input.FileName)?.MaxFileBytes;

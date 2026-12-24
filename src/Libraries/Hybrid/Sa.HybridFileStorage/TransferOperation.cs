@@ -76,6 +76,17 @@ internal sealed class TransferOperation(HybridFileStorage storage, FileId id, Tr
     private async Task<TransferResult> WriteAsync(IFileStorage? source, UploadFileInput input, FileMetadata info, CancellationToken ct)
     {
         input.Validate();
+        if (target.Move && storage.AtomicRoute(source, target.Basket) is { } route)
+        {
+            var moved = await route.ExecuteAsync(id, input, info, ct).ConfigureAwait(false);
+            meter.Add(id, info.Length!.Value);
+            return new(id, moved, info.Length.Value, true);
+        }
+        return await WriteOtherAsync(source, input, info, ct).ConfigureAwait(false);
+    }
+
+    private async Task<TransferResult> WriteOtherAsync(IFileStorage? source, UploadFileInput input, FileMetadata info, CancellationToken ct)
+    {
         var chain = storage.Providers(target.Basket, input.TenantId);
         if (input.Mode == FileWriteMode.CreateNew && (chain.Count != 1 || !chain[0].Capabilities.HasFlag(StorageCapabilities.CreateNew)))
             throw new NotSupportedException("The destination must support atomic creation.");

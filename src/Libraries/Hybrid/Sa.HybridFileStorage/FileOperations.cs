@@ -101,8 +101,11 @@ public static class FileOperations
             throw new HybridFileStorageWritableException();
         if (storage is HybridFileStorage { Access: { } access } scoped)
         {
+            var source = sources[0];
             return access.RunAsync(scoped.Action("move"), fileId.TenantId, StoragePermissions.Read | StoragePermissions.Delete,
-                fileId.Basket, fileId.FileName, token => MoveCoreAsync(scoped.Nested, fileId, basket, configure, progress, token), cancellationToken);
+                fileId.Basket, fileId.FileName, token => scoped.AtomicRoute(source, basket) is { } route
+                    ? route.MoveByIdAsync(fileId, configure, progress, token)
+                    : MoveCoreAsync(scoped.Nested, fileId, basket, configure, progress, token), cancellationToken);
         }
         return MoveCoreAsync(storage, fileId, basket, configure, progress, cancellationToken);
     }
