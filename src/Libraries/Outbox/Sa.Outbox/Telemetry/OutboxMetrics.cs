@@ -81,6 +81,7 @@ internal sealed class OutboxMetrics : IDisposable
     private BacklogSample[] _sample = [];
     private Task? _loop;
     private readonly Lock _loopLock = new();
+    private Task? _shutdown;
     private int _disposed;
 
     public OutboxMetrics(
@@ -288,52 +289,53 @@ internal sealed class OutboxMetrics : IDisposable
         Volatile.Write(ref _sample, [.. samples]);
     }
 
-    /// <summary>Cancels the refresh loop, waits for it within a bound and disposes the meter.</summary>
-    public void Dispose()
+    private Task BeginShutdown()
     {
-        Task? loop;
         lock (_loopLock)
         {
-            if (_disposed != 0) return;
-            _disposed = 1;
-            loop = _loop;
+            // Publish the shutdown state under the same lock as the first scrape. CancelAsync
+            // keeps provider callbacks outside the lock and inside the bounded wait.
+            return _shutdown ??= _loop is null
+                ? Task.CompletedTask
+                : Task.WhenAll(_cts.CancelAsync(), _loop);
         }
+    }
 
-        _cts.Cancel();
-        bool stopped = true;
-
-        if (loop is not null)
+    internal async Task StopAsync(CancellationToken cancellationToken)
+    {
+        Task shutdown = BeginShutdown();
+        try
         {
-            try
-            {
-                // Dispose() is synchronous, and the wait is bounded, so an in-flight probe that
-                // ignores cancellation cannot outlive the container that owns the data source. The
-                // bound is wall-clock on purpose: a controlled TimeProvider (a test host's fake
-                // clock) never advances it, and the deadline must hold regardless of what the rest
-                // of the container measures time with.
+            await shutdown.WaitAsync(ShutdownWait, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (!shutdown.IsCompleted)
+        {
+            // A probe that ignores cancellation must not block the host indefinitely.
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && shutdown.IsCanceled)
+        {
+            // Stop raced Task.Run before the refresh delegate started.
+        }
+    }
+
+    /// <summary>Also stops the loop for containers running without a generic host.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+        try
+        {
 #pragma warning disable S4462 // synchronous Dispose() with a bounded wait
-                loop.WaitAsync(ShutdownWait, TimeProvider.System, CancellationToken.None).GetAwaiter().GetResult();
+            StopAsync(CancellationToken.None).GetAwaiter().GetResult();
 #pragma warning restore S4462
-            }
-            catch (TimeoutException)
-            {
-                // The loop is still running: leave the token source to the GC, because a late
-                // registration on a disposed source would throw inside the loop.
-                stopped = false;
-            }
-            catch (Exception)
-            {
-                // The task completed; its failure was already logged inside the loop and must not
-                // surface a second time from container disposal.
-            }
+        }
+        catch (Exception)
+        {
+            // A faulted probe must not prevent meter cleanup during container disposal.
         }
 
-        // A loop that outlived the bound may still register on the token, so the source is left to
-        // the GC in that case; cancellation already happened.
-        if (stopped) _cts.Dispose();
-
+        // A late probe may still register callbacks. Leave its token source to the GC.
         _meter.Dispose();
-
         GC.SuppressFinalize(this);
     }
 
@@ -464,7 +466,7 @@ internal sealed class OutboxMetrics : IDisposable
         // A concurrent Dispose must see the task as soon as the first scrape starts it.
         lock (_loopLock)
         {
-            if (_disposed != 0 || _loop is not null) return;
+            if (_shutdown is not null || _loop is not null) return;
             _loop = Task.Run(RefreshLoopAsync, _token);
         }
     }

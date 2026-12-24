@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PlugServices;
@@ -231,6 +232,76 @@ public sealed class OutboxMetricsTests
             listener.Start();
             await metrics.RefreshIfObservedAsync();
             Assert.Equal(i + 1, probe.Calls);
+        }
+    }
+
+    private sealed class BlockingProbe : IOutboxBacklogProbe
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<IReadOnlyList<OutboxBacklogEntry>> GetBacklogAsync(
+            IReadOnlyCollection<OutboxBacklogTarget> targets, CancellationToken cancellationToken = default)
+        {
+            using var registration = cancellationToken.Register(() => Cancelled.TrySetResult());
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(TestToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return [];
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HostStop_PreventsLateScrapesAndDrainsActiveProbe(bool scrapeBeforeStop)
+    {
+        string name = Guid.NewGuid().ToString();
+        var probe = new BlockingProbe();
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.AddSingleton(Registration());
+        builder.Services.AddSingleton<IOutboxConsumerGroupCatalog>(new Catalog(Settings()));
+        builder.Services.AddKeyedSingleton<IOutboxBacklogProbe>(OutboxScope.DefaultKey, probe);
+        builder.Services.AddOutboxTelemetry(o => o.MeterName = name);
+        using var host = builder.Build();
+        await host.StartAsync(TestToken);
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == name && instrument.Name == OutboxMetrics.BacklogInstrumentName)
+                current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, _, _) => { });
+        listener.Start();
+
+        try
+        {
+            if (scrapeBeforeStop)
+            {
+                listener.RecordObservableInstruments();
+                await probe.Started.Task.WaitAsync(TimeSpan.FromSeconds(3), TestToken);
+            }
+
+            Task stop = host.StopAsync(TestToken);
+            if (scrapeBeforeStop)
+            {
+                await probe.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3), TestToken);
+                Assert.False(stop.IsCompleted);
+                probe.Release.TrySetResult();
+            }
+
+            await stop;
+            listener.RecordObservableInstruments();
+            if (!scrapeBeforeStop)
+            {
+                await Task.Delay(100, TestToken);
+                Assert.False(probe.Started.Task.IsCompleted);
+            }
+        }
+        finally
+        {
+            probe.Release.TrySetResult();
         }
     }
 

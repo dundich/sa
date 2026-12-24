@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace Sa.Outbox.Telemetry;
 
@@ -42,6 +43,7 @@ public static class OutboxTelemetryExtensions
         // and is created on first resolve like the source, so a configure call that lands after
         // AddSaOutbox still wins.
         services.TryAddSingleton<OutboxMetrics>();
+        services.AddHostedService<OutboxMetricsHost>();
 
         if (configure is null) return services;
 
@@ -55,4 +57,12 @@ public static class OutboxTelemetryExtensions
         services.RemoveAll<OutboxTelemetryOptions>().AddSingleton(options);
         return services;
     }
+}
+
+// The container owns the meter. Stopping the host only stops storage polling.
+internal sealed class OutboxMetricsHost(OutboxMetrics metrics) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StopAsync(CancellationToken cancellationToken) => metrics.StopAsync(cancellationToken);
 }
