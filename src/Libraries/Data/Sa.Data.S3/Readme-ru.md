@@ -62,6 +62,22 @@ string? url = await client.GetFileUrl("docs/hello.txt", TimeSpan.FromHours(1), c
 
 Имя регистрации — ключ всего: именованного `HttpClient`, настроек, экземпляра опций и самого клиента. Несколько клиентов на хост и правила имён — в разделе [Именованные клиенты](Clients-ru.md#именованные-клиенты).
 
+### Список объектов с метаданными
+
+`IS3ObjectListing` возвращает объекты и общие префиксы через ListObjectsV2. `MaxKeys`
+ограничивает один ответ сервера числом от 1 до 1000. Следующая порция запрашивается
+по мере чтения. Размер, `ETag` и время изменения берутся из LIST. Для типа содержимого
+используйте `HeadObjectAsync`.
+
+```csharp
+if (client is IS3ObjectListing listing)
+{
+    var options = new S3ListOptions("docs/", Delimiter: "/", MaxKeys: 50);
+    await foreach (var item in listing.ListEntriesAsync(options, ct))
+        Console.WriteLine($"{item.Key} {item.IsPrefix} {item.Metadata?.Length}");
+}
+```
+
 ## Оглавление
 
 - [Подключение и именованные клиенты](Clients-ru.md)

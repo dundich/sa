@@ -10,7 +10,7 @@ namespace Sa.Data.S3;
 /// Клиент для загрузки данных в S3 и их получения
 /// </summary>
 [DebuggerDisplay("Client for '{Bucket}'")]
-public sealed partial class S3BucketClient : IS3BucketClient, IS3ObjectMetadataProvider, IDisposable
+public sealed partial class S3BucketClient : IS3BucketClient, IS3ObjectMetadataProvider, IS3ObjectListing, IDisposable
 {
     internal const int DefaultPartSize = 5 * 1024 * 1024; // 5 Mb
 
@@ -463,11 +463,21 @@ public sealed partial class S3BucketClient : IS3BucketClient, IS3ObjectMetadataP
         return false;
     }
 
-    private string BuildListUrl(string? prefix, string? continuationToken)
+    private string BuildListUrl(string? prefix, string? continuationToken, S3ListOptions? options = null)
     {
         var builder = new ValueStringBuilder(stackalloc char[256]);
         builder.Append(_bucket);
         builder.Append("?list-type=2");
+        if (options != null)
+        {
+            builder.Append("&max-keys=");
+            builder.Append(options.MaxKeys.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (options.Delimiter != null)
+            {
+                builder.Append("&delimiter=");
+                UrlUtils.AppendEncodedQueryValue(ref builder, options.Delimiter);
+            }
+        }
 
         // Значения кодируются правилами query, а не пути: «/» в префиксе обязан стать «%2F»,
         // иначе сервер посчитает другую каноническую строку и вернёт SignatureDoesNotMatch.

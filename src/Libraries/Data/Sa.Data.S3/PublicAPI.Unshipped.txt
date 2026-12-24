@@ -20,3 +20,38 @@ Sa.Data.S3.S3ObjectMetadata.ETag.init -> void
 Sa.Data.S3.IS3ObjectMetadataProvider.HeadObjectAsync(string! fileName, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Data.S3.S3ObjectMetadata?>!
 Sa.Data.S3.S3ObjectMetadata.S3ObjectMetadata(long? Length, string? ContentType, string? ETag, System.DateTimeOffset? LastModifiedAt) -> void
 Sa.Data.S3.S3BucketClient.HeadObjectAsync(string! fileName, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Data.S3.S3ObjectMetadata?>!
+Sa.Data.S3.IS3ObjectListing
+Sa.Data.S3.IS3ObjectListing.ListEntriesAsync(Sa.Data.S3.S3ListOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.Data.S3.S3ListEntry!>!
+Sa.Data.S3.S3BucketClient.ListEntriesAsync(Sa.Data.S3.S3ListOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.Data.S3.S3ListEntry!>!
+Sa.Data.S3.S3ListEntry
+Sa.Data.S3.S3ListEntry.<Clone>$() -> Sa.Data.S3.S3ListEntry!
+Sa.Data.S3.S3ListEntry.Deconstruct(out string! Key, out bool IsPrefix, out Sa.Data.S3.S3ObjectMetadata? Metadata) -> void
+Sa.Data.S3.S3ListEntry.Equals(Sa.Data.S3.S3ListEntry? other) -> bool
+Sa.Data.S3.S3ListEntry.IsPrefix.get -> bool
+Sa.Data.S3.S3ListEntry.IsPrefix.init -> void
+Sa.Data.S3.S3ListEntry.Key.get -> string!
+Sa.Data.S3.S3ListEntry.Key.init -> void
+Sa.Data.S3.S3ListEntry.Metadata.get -> Sa.Data.S3.S3ObjectMetadata?
+Sa.Data.S3.S3ListEntry.Metadata.init -> void
+Sa.Data.S3.S3ListEntry.S3ListEntry(string! Key, bool IsPrefix, Sa.Data.S3.S3ObjectMetadata? Metadata) -> void
+Sa.Data.S3.S3ListOptions
+Sa.Data.S3.S3ListOptions.<Clone>$() -> Sa.Data.S3.S3ListOptions!
+Sa.Data.S3.S3ListOptions.Deconstruct(out string? Prefix, out string? Delimiter, out int MaxKeys) -> void
+Sa.Data.S3.S3ListOptions.Delimiter.get -> string?
+Sa.Data.S3.S3ListOptions.Delimiter.init -> void
+Sa.Data.S3.S3ListOptions.Equals(Sa.Data.S3.S3ListOptions? other) -> bool
+Sa.Data.S3.S3ListOptions.MaxKeys.get -> int
+Sa.Data.S3.S3ListOptions.MaxKeys.init -> void
+Sa.Data.S3.S3ListOptions.Prefix.get -> string?
+Sa.Data.S3.S3ListOptions.Prefix.init -> void
+Sa.Data.S3.S3ListOptions.S3ListOptions(string? Prefix = null, string? Delimiter = null, int MaxKeys = 1000) -> void
+override Sa.Data.S3.S3ListEntry.Equals(object? obj) -> bool
+override Sa.Data.S3.S3ListEntry.GetHashCode() -> int
+override Sa.Data.S3.S3ListEntry.ToString() -> string!
+override Sa.Data.S3.S3ListOptions.Equals(object? obj) -> bool
+override Sa.Data.S3.S3ListOptions.GetHashCode() -> int
+override Sa.Data.S3.S3ListOptions.ToString() -> string!
+static Sa.Data.S3.S3ListEntry.operator !=(Sa.Data.S3.S3ListEntry? left, Sa.Data.S3.S3ListEntry? right) -> bool
+static Sa.Data.S3.S3ListEntry.operator ==(Sa.Data.S3.S3ListEntry? left, Sa.Data.S3.S3ListEntry? right) -> bool
+static Sa.Data.S3.S3ListOptions.operator !=(Sa.Data.S3.S3ListOptions? left, Sa.Data.S3.S3ListOptions? right) -> bool
+static Sa.Data.S3.S3ListOptions.operator ==(Sa.Data.S3.S3ListOptions? left, Sa.Data.S3.S3ListOptions? right) -> bool

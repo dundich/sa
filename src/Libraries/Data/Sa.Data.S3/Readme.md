@@ -62,6 +62,21 @@ string? url = await client.GetFileUrl("docs/hello.txt", TimeSpan.FromHours(1), c
 
 The registration name is the key to everything: the named `HttpClient`, the settings, the options instance and the client itself. Several clients per host and the naming rules — see [Named clients](Clients.md#named-clients).
 
+### List objects with metadata
+
+`IS3ObjectListing` streams objects and common prefixes using ListObjectsV2. `MaxKeys`
+limits each response to 1–1000 entries. The next batch is fetched on demand. LIST supplies
+size, `ETag` and modification time. Use `HeadObjectAsync` for the stored content type.
+
+```csharp
+if (client is IS3ObjectListing listing)
+{
+    var options = new S3ListOptions("docs/", Delimiter: "/", MaxKeys: 50);
+    await foreach (var item in listing.ListEntriesAsync(options, ct))
+        Console.WriteLine($"{item.Key} {item.IsPrefix} {item.Metadata?.Length}");
+}
+```
+
 ## Guides
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Data/Sa.Data.S3)

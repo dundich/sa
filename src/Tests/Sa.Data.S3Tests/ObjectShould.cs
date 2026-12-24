@@ -457,6 +457,27 @@ public class ObjectShould(S3BucketClientFixture fixture) : IClassFixture<S3Bucke
     }
 
     [Fact]
+    public async Task ListEntries_CombinesCommonPrefixesAndObjectDetailsAcrossPages()
+    {
+        var listing = Assert.IsAssignableFrom<IS3ObjectListing>(Client);
+        string prefix = GetRandomFileNameWithoutExtension() + "/";
+        string[] names = [prefix + "a.txt", prefix + "b.txt", prefix + "nested/c.txt"];
+        foreach (var name in names)
+            Assert.True(await Client.UploadFileAsync(name, StreamContentType, GetByteArray(32), CancellationToken));
+        var entries = await listing.ListEntriesAsync(new S3ListOptions(prefix, "/", 2), CancellationToken)
+            .ToListAsync(CancellationToken);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal(prefix + "nested/", Assert.Single(entries, item => item.IsPrefix).Key);
+        Assert.All(entries.Where(item => !item.IsPrefix), item =>
+        {
+            Assert.Equal(32, item.Metadata?.Length);
+            Assert.NotNull(item.Metadata?.ETag);
+            Assert.NotNull(item.Metadata?.LastModifiedAt);
+        });
+        foreach (var name in names) await DeleteTestFile(name);
+    }
+
+    [Fact]
     public async Task ListFolderPrefix()
     {
         // «/» в префиксе обязан кодироваться как %2F и в URL, и в каноническом query: иначе подпись
