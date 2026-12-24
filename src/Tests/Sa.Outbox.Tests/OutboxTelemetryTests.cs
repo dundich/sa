@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Outbox.Exceptions;
 using Sa.Outbox.IdGen;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
@@ -16,6 +17,53 @@ namespace Sa.Outbox.Tests;
 public partial class OutboxTelemetryTests
 {
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ThrowingActivityStopped_PreservesPublishResult(bool batch, bool failWrite)
+    {
+        using var request = new Activity("request").Start();
+        using var telemetry = CreateTelemetry();
+        var stopped = new List<string>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source == telemetry.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                stopped.Add(activity.OperationName);
+                throw new InvalidOperationException("Listener failed");
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        var writer = new CapturingWriter { Failure = failWrite ? new IOException("Storage failed") : null };
+        var publisher = CreatePublisher(writer, telemetry);
+
+        Task<ulong> Publish() => batch
+            ? publisher.PublishBatchAsync(["a", "b"], 7, default, TestToken).AsTask()
+            : publisher.PublishAsync("a", 7, default, TestToken).AsTask();
+
+        int count = batch ? 2 : 1;
+        if (failWrite)
+        {
+            var error = await Assert.ThrowsAsync<OutboxPublishException>(Publish);
+            Assert.Same(writer.Failure, error.InnerException);
+            Assert.Equal(0UL, error.Sent);
+            Assert.Equal(count, error.Items.Count);
+            Assert.Empty(writer.Seen);
+        }
+        else
+        {
+            Assert.Equal((ulong)count, await Publish());
+            Assert.Equal(count, writer.Seen.Count);
+        }
+
+        Assert.Equal([telemetry.Names.StoreSpanName, telemetry.Names.PublishSpanName], stopped);
+        Assert.Same(request, Activity.Current);
+    }
 
     [Fact]
     public async Task Publish_EmitsPublishAndStoreSpans_AndStampsTheirTraceIdOnEveryMessage()
@@ -392,6 +440,8 @@ public partial class OutboxTelemetryTests
 
     private sealed class CapturingWriter : IOutboxBulkWriter
     {
+        public Exception? Failure { get; init; }
+
         public List<(string Payload, int TenantId, Guid TraceId, long ParentSpanId, byte Flags)> Seen { get; } = [];
 
         public ValueTask<ulong> InsertBulk<TMessage>(
@@ -399,6 +449,7 @@ public partial class OutboxTelemetryTests
             object? context,
             CancellationToken cancellationToken = default)
         {
+            if (Failure is not null) throw Failure;
             foreach (OutboxMessageBatchItem<TMessage> message in batch.Messages.Span)
             {
                 Seen.Add((

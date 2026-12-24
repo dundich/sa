@@ -63,8 +63,8 @@ internal sealed class OutboxMessagePublisher(
         // Started before the items are created so the message trace id can continue this span's
         // trace: the publish span inherits the ambient (HTTP / worker) trace, and a message published
         // inside it is stored with that same trace id.
-        using Activity? publish = Telemetry?.StartPublish(typeInfo.PartName, tenantId, batchSize: 1);
-        var parent = PublishParent.Capture(publish ?? Activity.Current);
+        using PublicationActivity publish = new(Telemetry?.StartPublish(typeInfo.PartName, tenantId, batchSize: 1));
+        var parent = PublishParent.Capture(publish.Span ?? Activity.Current);
 
         // One pooled slot instead of the [message] collection the default interface method
         // allocated and re-enumerated through Send: a single publish is a common call, and the
@@ -85,7 +85,7 @@ internal sealed class OutboxMessagePublisher(
             }
             catch (Exception ex) when (IsStorageFailure(ex))
             {
-                publish?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                publish.Span?.SetStatus(ActivityStatusCode.Error, ex.Message);
                 throw PublishFailed(ex, sent: 0, buffer, count: 1);
             }
         }
@@ -131,8 +131,8 @@ internal sealed class OutboxMessagePublisher(
 
         // One span for the whole call, including every chunk below. It also provides the trace id
         // for messages the caller did not tag itself.
-        using Activity? publish = Telemetry?.StartPublish(typeInfo.PartName, tenantId, messages.Count);
-        var parent = PublishParent.Capture(publish ?? Activity.Current);
+        using PublicationActivity publish = new(Telemetry?.StartPublish(typeInfo.PartName, tenantId, messages.Count));
+        var parent = PublishParent.Capture(publish.Span ?? Activity.Current);
 
         var array = messages as TMessage[];
         using IEnumerator<TMessage>? enumerator = array is null ? messages.GetEnumerator() : null;
@@ -171,7 +171,7 @@ internal sealed class OutboxMessagePublisher(
                 }
                 catch (Exception ex) when (IsStorageFailure(ex))
                 {
-                    publish?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                    publish.Span?.SetStatus(ActivityStatusCode.Error, ex.Message);
                     throw PublishFailed(ex, sent, payloads, count);
                 }
 
@@ -213,6 +213,28 @@ internal sealed class OutboxMessagePublisher(
         return count;
     }
 
+    // ActivityStopped listeners run synchronously inside Dispose. Their failures must not
+    // change the accepted count or replace a storage exception on the way out.
+    private readonly struct PublicationActivity(Activity? activity) : IDisposable
+    {
+        public Activity? Span { get; } = activity;
+
+        public void Dispose()
+        {
+            if (Span is null) return;
+
+            try
+            {
+                Span.Dispose();
+            }
+            catch (Exception)
+            {
+                // A throwing listener can interrupt Stop before it restores the ambient parent.
+                if (Activity.Current == Span) Activity.Current = Span.Parent;
+            }
+        }
+    }
+
     /// <summary>
     /// Writes one chunk through the provider's bulk writer, wrapped in the storage span.
     /// </summary>
@@ -221,7 +243,7 @@ internal sealed class OutboxMessagePublisher(
         object? context,
         CancellationToken cancellationToken)
     {
-        using Activity? store = Telemetry?.StartStore(ProviderName, batch.Count);
+        using PublicationActivity store = new(Telemetry?.StartStore(ProviderName, batch.Count));
 
         try
         {
@@ -238,7 +260,7 @@ internal sealed class OutboxMessagePublisher(
         }
         catch (Exception ex)
         {
-            store?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            store.Span?.SetStatus(ActivityStatusCode.Error, ex.Message);
             throw;
         }
     }
