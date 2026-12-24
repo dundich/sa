@@ -257,4 +257,26 @@ public sealed class TouchDebounceTests : IDisposable
 
         Assert.Equal(filesystemRoot, debouncer.NormalisedRootPath);
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task ReadOnly_ReadLeavesDirectoryTimestampUnchanged(int seconds)
+    {
+        using var provider = Build(o =>
+        {
+            o.ReadOnly = true;
+            o.TouchDebounce = TimeSpan.FromSeconds(seconds);
+        });
+        var folder = provider.GetRequiredKeyedService<ITempFolder>("debounce");
+        var path = Directory.CreateDirectory(Path.Combine(_root, "sub")).FullName;
+        var file = Path.Combine(path, "file");
+        await File.WriteAllTextAsync(file, "data", TestTemp.Token);
+        TestTemp.MakeExpired(path);
+        var before = Directory.GetLastWriteTimeUtc(path);
+
+        Assert.True(await folder.ReadAsync(file, (_, _) => Task.CompletedTask, TestTemp.Token));
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        Assert.Equal(before, Directory.GetLastWriteTimeUtc(path));
+    }
 }

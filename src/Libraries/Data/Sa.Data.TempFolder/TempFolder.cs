@@ -892,7 +892,7 @@ internal sealed partial class TempFolder : ITempFolder
     /// </summary>
     private void RequestActivity(string absoluteFilePath)
     {
-        if (PathGuard.TopSegment(RootPath, absoluteFilePath) is not null)
+        if (!_options.ReadOnly && PathGuard.TopSegment(RootPath, absoluteFilePath) is not null)
         {
             _debouncer.Request(Path.GetDirectoryName(absoluteFilePath)!);
         }

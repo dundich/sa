@@ -109,7 +109,7 @@ public interface ITempFolder : IDisposable
     /// Reads a file from the temp folder, handing the open stream to <paramref name="loadStream"/>.
     /// The whole read is one activity against the cleanup pass: at the moment the file is being
     /// read a concurrent pass is cancelled rather than allowed to delete under the open stream —
-    /// deletion always gives way (see <see cref="CleanupExpiredAsync"/>). A successful read also
+    /// deletion always gives way (see <see cref="CleanupExpiredAsync"/>). On a writable instance a successful read also
     /// counts as activity: like a write it refreshes (debounced) the last write time of the file's
     /// own directory and every ancestor up to the root, so a folder that is only ever read from
     /// does not age out. Only the open of the file may race a vanish (that reads as
