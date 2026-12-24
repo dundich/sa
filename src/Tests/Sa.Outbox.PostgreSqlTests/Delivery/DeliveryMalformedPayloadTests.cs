@@ -225,6 +225,67 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
         Assert.Null(attempt.ErrorMessage);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PoisonTimeout_OnlyCallerCancellationStopsRent(bool finalization, bool cancelCaller)
+    {
+        DateTimeOffset now = new(2026, 5, 6, 15, 0, 0, TimeSpan.Zero);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var timeout = new LocalTimeout(cancelCaller ? caller : null);
+        string schema = $"timeout_{(finalization ? "write" : "handler")}_{(cancelCaller ? "cancel" : "local")}";
+        await using var provider = TestOutboxHost.Build(
+            fixture.ConnectionString, schema, new FixedTimeProvider(now),
+            poisonHandler: finalization ? new RecordingPgPoisonHandler() : timeout,
+            failRentedCommand: finalization ? timeout : null);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        await TestOutboxHost.PublishAsync(provider,
+            [
+                new TestMessage { PayloadId = "bad", Content = "corrupt", TenantId = TenantId },
+                new TestMessage { PayloadId = "good", Content = "healthy", TenantId = TenantId },
+            ], m => m.PayloadId, TenantId, Part, now.AddMinutes(-1), Ct);
+        await CorruptPayloadAsync(tables, "bad", "}"u8.ToArray());
+
+        var buffer = new IOutboxContextOperations<TestMessage>[2];
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        Task<int> Rent() => manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30),
+            TestOutboxHost.Filter(Group, "tx-timeout", now), caller.Token);
+
+        if (cancelCaller)
+        {
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(Rent);
+            Assert.Equal(caller.Token, error.CancellationToken);
+        }
+        else
+        {
+            Assert.Equal(1, await Rent());
+            Assert.Equal("good", buffer[0].Payload.PayloadId);
+        }
+
+        Assert.True(timeout.Called);
+        Assert.Equal(DeliveryStatusCode.Processing, (await ReadMalformedTaskAsync(tables, "bad")).Status);
+    }
+
+    private sealed class LocalTimeout(CancellationTokenSource? caller) : IPgOutboxPoisonHandler, IFailRentedCommand
+    {
+        public bool Called { get; private set; }
+
+        public ValueTask<PgOutboxPoisonAction> HandleAsync(PgOutboxPoisonMessage message, CancellationToken cancellationToken)
+            => new(FailAsync<PgOutboxPoisonAction>());
+
+        public Task<int> ExecuteAsync(RentFailure failure, bool persistError, OutboxMessageFilter filter,
+            CancellationToken cancellationToken) => FailAsync<int>();
+
+        private async Task<T> FailAsync<T>()
+        {
+            Called = true;
+            if (caller is not null) await caller.CancelAsync();
+            throw new TaskCanceledException("Local timeout", null, new CancellationToken(canceled: true));
+        }
+    }
+
     [Fact]
     public async Task ThrowingHandler_LeavesTaskProcessingForRetry()
     {

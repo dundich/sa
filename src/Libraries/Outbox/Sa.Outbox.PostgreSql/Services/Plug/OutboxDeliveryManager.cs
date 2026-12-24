@@ -83,6 +83,9 @@ internal sealed partial class OutboxDeliveryManager(
     {
         foreach (RentFailure failure in failures)
         {
+            // A handler or command can cancel its own operation (e.g. HttpClient timeout).
+            // Only cancellation of the rent itself should abandon the healthy rows.
+            cancellationToken.ThrowIfCancellationRequested();
             var message = new PgOutboxPoisonMessage
             {
                 OutboxId = failure.OutboxId,
@@ -105,8 +108,9 @@ internal sealed partial class OutboxDeliveryManager(
             {
                 action = await _poisonHandler.HandleAsync(message, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 LogPoisonHandlerFailed(_logger, message.PayloadType, message.PayloadId, ex);
                 // Leave the task Processing with its current lease: after expiry it is re-rented
                 // and the deserialization failure reaches the handler again.
@@ -127,8 +131,9 @@ internal sealed partial class OutboxDeliveryManager(
                     .ExecuteAsync(failure, persistError, filter, cancellationToken)
                     .ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 // Одно неудачное завершение яда не должно ломать аренду всей партии: здоровые
                 // сообщения уже сданы вызывающему, остальные ядовитые задачи завершатся в следующем
                 // проходе после истечения аренды.

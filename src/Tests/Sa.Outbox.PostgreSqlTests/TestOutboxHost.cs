@@ -5,6 +5,7 @@ using Sa.Outbox;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
+using Sa.Outbox.PostgreSql.Commands;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Poison;
 using Sa.Outbox.Serialization;
@@ -26,7 +27,8 @@ internal static class TestOutboxHost
         IOutboxContextFactory? contextFactory = null,
         IOutboxMessageSerializer? serializer = null,
         bool automaticMigration = true,
-        string? messageSequence = null)
+        string? messageSequence = null,
+        IFailRentedCommand? failRentedCommand = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -54,6 +56,9 @@ internal static class TestOutboxHost
 
         if (contextFactory is not null)
             services.AddSingleton(contextFactory);
+
+        if (failRentedCommand is not null)
+            services.AddKeyedSingleton(OutboxScope.DefaultKey, failRentedCommand);
 
         return services.BuildServiceProvider();
     }
