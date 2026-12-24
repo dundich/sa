@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Fixture;
 using Sa.HybridFileStorage.Domain;
 
@@ -49,5 +50,26 @@ public class S3FileStorageTests(S3FileStorageFixture fixture) : IClassFixture<S3
         }
 
         return isDownloaded;
+    }
+
+    [Fact]
+    public async Task MoveFolder_PreservesNestedFileAndTenant()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var provider = new ServiceCollection()
+            .AddSingleton<IFileStorage>(Storage)
+            .AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var docs = storage.GetBasket(Storage.Basket).ForTenant(42);
+        using var stream = new MemoryStream("abc"u8.ToArray());
+        var source = await docs.UploadAsync("transfer/sub/test.txt", stream, ct);
+        var moved = await docs.MoveFolderAsync("transfer", "target", ct);
+        moved.ThrowIfHasErrors();
+        var copy = Assert.Single(moved.Succeeded);
+        Assert.Equal("target/sub/test.txt", copy.Id.FileName);
+        Assert.Equal(42, copy.Id.TenantId);
+        Assert.False(await storage.ExistsAsync(source.Id, ct));
+        Assert.Equal("abc", await storage.ReadAllTextAsync(copy.Id, 3, ct));
+        await storage.DeleteAsync(copy.Id, ct);
     }
 }

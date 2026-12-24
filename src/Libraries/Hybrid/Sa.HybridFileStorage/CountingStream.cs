@@ -1,7 +1,7 @@
 namespace Sa.HybridFileStorage;
 
-/// <summary>Counts reads only while a byte listener is attached. The source remains borrowed.</summary>
-internal sealed class CountingStream(Stream source, string operation, string provider) : Stream
+/// <summary>Observes reads for telemetry or transfer progress. The source remains borrowed.</summary>
+internal sealed class CountingStream(Stream source, string? operation = null, string? provider = null, Action<long>? progress = null) : Stream
 {
     private long _bytes;
     private bool _reported;
@@ -27,12 +27,13 @@ internal sealed class CountingStream(Stream source, string operation, string pro
     private int Count(int count)
     {
         _bytes += count;
+        if (count > 0) progress?.Invoke(source.CanSeek ? source.Position : _bytes);
         return count;
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && !_reported)
+        if (disposing && !_reported && operation is not null && provider is not null)
         {
             _reported = true;
             HybridStorageTelemetry.RecordBytes(_bytes, operation, provider);

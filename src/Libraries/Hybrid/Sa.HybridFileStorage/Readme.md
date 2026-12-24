@@ -24,7 +24,7 @@ Strict methods throw `FileNotFoundException` on a miss.
 | `IFileReader` | `DownloadAsync`, `TryDownloadAsync`, stream and memory helpers | `TryDownloadAsync` returns false |
 | `IFileWriter` | `GetBasket`, uploads and deletion | `TryDeleteAsync` returns false |
 | `IFileInfoProvider` | `GetInfoAsync`, `TryGetInfoAsync`, `ExistsAsync` | null or false for probes |
-| `IFileCopier` | `CopyAsync`, `CopyToBasketAsync`, `MoveAsync`, batch copy | Batches capture individual failures |
+| `IFileCopier` | `CopyAsync`, `CopyToBasketAsync`, `MoveAsync`, batch copy and move | Batches capture individual failures |
 
 `Try` preserves cancellation and provider failures when no provider answers. An unavailable route throws
 `HybridFileStorageNoAvailableException`. The low-level `IFileStorage` and interceptors still use raw keys.
@@ -37,6 +37,8 @@ var id = FileId.Parse(file.Id.ToString());
 await storage.DownloadToAsync(id, destination, ct);
 bool deleted = await storage.TryDeleteAsync(id, ct);
 ```
+
+[Examples of copy and move with progress](Operations.md#copy-and-move-with-progress)
 
 ## Test without external storage
 

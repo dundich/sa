@@ -63,7 +63,23 @@ namespace HybridFileStorage.Console
 
             Debug.Assert(expected == actual);
 
-            await Task.Delay(2000, cancellationToken);
+            var docs = storage.GetBasket("share");
+            var progress = new ConsoleProgress();
+            await docs.CopyAsync("file.txt", "drafts/file.txt", progress, cancellationToken);
+            await docs.CopyAsync("file.txt", "drafts/sub/second.txt", cancellationToken);
+
+            var moved = await docs.MoveFolderAsync("drafts", "archive",
+                new BatchOptions { Progress = progress }, cancellationToken);
+            moved.ThrowIfHasErrors();
+        }
+
+        // Report synchronously so the console prints updates in order before the process exits.
+        private sealed class ConsoleProgress : IProgress<int>, IProgress<BatchOperationProgress>
+        {
+            public void Report(int value) => System.Console.WriteLine($"Copy {value}%");
+
+            public void Report(BatchOperationProgress value) =>
+                System.Console.WriteLine($"Move {value.PercentComplete:F1}% ({value.Completed}/{value.Total}), failed {value.Failed}");
         }
     }
 

@@ -19,7 +19,7 @@ namespace Sa.HybridFileStorage.FileSystem;
 internal sealed class FileSystemStorage(
     ITempFolder tempFolder,
     FileSystemStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser
 {
     private const string SchemeSeparator = "://";
 
@@ -42,6 +42,9 @@ internal sealed class FileSystemStorage(
 
     public string Basket => options.Basket;
     public string StorageType => _storageType;
+    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
+        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);
+
     public bool IsReadOnly => _isReadOnly;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -249,5 +252,30 @@ internal sealed class FileSystemStorage(
             FileName = fileName,
             TenantId = tenantId
         };
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FileId>> ListAsync(int tenantId, string prefix, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
+        ArgumentNullException.ThrowIfNull(prefix);
+        if (prefix.Contains('\\') || prefix.Split('/').Any(static part => part is "." or ".."))
+            throw new ArgumentException("Invalid path prefix.", nameof(prefix));
+        cancellationToken.ThrowIfCancellationRequested();
+        return ListCoreAsync(tenantId, prefix, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<FileId>> ListCoreAsync(int tenantId, string prefix, CancellationToken cancellationToken)
+    {
+        string directory = prefix[..(prefix.LastIndexOf('/') + 1)];
+        string root = FormattableString.Invariant($"{Basket}/{tenantId}/");
+        List<FileId> files = [];
+        await foreach (var path in tempFolder.EnumerateFilesAsync("*", root + directory, true, cancellationToken).ConfigureAwait(false))
+        {
+            string key = Path.GetRelativePath(_root, path).Replace(Path.DirectorySeparatorChar, '/');
+            if (key.StartsWith(root + prefix, StringComparison.Ordinal))
+                files.Add(FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp));
+        }
+        return files;
     }
 }

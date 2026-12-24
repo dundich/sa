@@ -10,6 +10,7 @@ internal sealed class HybridFileStorage(
 {
 
     public IEnumerable<IFileStorage> Storages => container.Storages;
+    internal IReadOnlyList<IFileStorage> Providers(string basket) => container.GetBasket(basket);
 
     private static bool Supports(IFileStorage storage, StorageCapabilities required)
         => (storage.Capabilities & required) == required;
@@ -155,7 +156,7 @@ internal sealed class HybridFileStorage(
         => HybridFileStorageCopyService.CopyToBasketAsync(this, fileId, basket, configure, ct);
 
     public Task<FileMoveResult> MoveAsync(FileId fileId, string basket, CancellationToken cancellationToken = default)
-        => FileOperations.MoveAsync(this, fileId, basket, cancellationToken);
+        => FileOperations.MoveAsync(this, fileId, basket, null, null, cancellationToken);
 
     public async Task DownloadAsync(FileId fileId, Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken = default)
     {

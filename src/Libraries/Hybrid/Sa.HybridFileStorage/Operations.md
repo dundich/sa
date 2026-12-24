@@ -50,6 +50,49 @@ The destination may overwrite an existing file. Moves are non-atomic. Exclude co
 and use an unambiguous source. Check `SourceDeleted` on the result. If deletion throws,
 including cancellation, recover the committed copy from `exception.Data["Destination"]`.
 
+## Copy and move with progress
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var archive = storage.GetBasket("archive").ForTenant(42);
+var progress = new Progress<int>(percent => Console.WriteLine($"{percent}%"));
+
+var copy = await docs.CopyAsync("drafts/report.pdf", "published/report.pdf", progress, ct);
+var move = await docs.MoveAsync("published/report.pdf", "sent/report.pdf", progress, ct);
+
+var options = new BatchOptions
+{
+    MaxDegreeOfParallelism = 4,
+    Progress = new Progress<BatchOperationProgress>(p =>
+        Console.WriteLine($"{p.PercentComplete:F1}% ({p.Completed}/{p.Total})  errors {p.Failed}"))
+};
+
+var batch = await docs.CopyFolderAsync("drafts", "review", options, ct);
+batch.ThrowIfHasErrors();
+var moved = await docs.MoveFolderAsync("review", archive, "2026", options, ct);
+moved.ThrowIfHasErrors();
+```
+
+For one file, `IProgress<int>` reports whole percentages of bytes read.
+Empty files and unknown lengths report only 0 and 100. The final 100 follows
+a committed upload or, for a move, confirmed source deletion.
+
+For folders and lists, `PercentComplete` counts completed files including failures.
+Early termination can leave it below 100. Empty folders return an empty result without events.
+`Progress<T>` dispatches asynchronously. Use the awaited result to determine success.
+
+`docs.ListAsync("drafts", ct)` returns keys recursively. For a known list, use
+`storage.CopyAsync(ids, "archive", options, ct)` or `storage.MoveAsync(ids, "archive", options, ct)`.
+Both keep names and tenants. Paths are relative to the tenant root, represented by `""`.
+Folder operations collect keys in memory and reject overlapping folders and duplicate
+names ignoring case before transferring any files. Select an explicit `FileId` for
+a versioned path. If deletion fails, check `error.Exception.Data["Destination"]`
+on the corresponding entry in `Failed`.
+
+Path operations require every source provider to implement `IFileBrowser` and advertise
+`StorageCapabilities.List`. All built-in providers do. S3 requires permission to list keys.
+Filesystem enumeration follows `ITempFolder` rules and skips links and inaccessible directories.
+
 ## CRUD Examples
 
 ### Upload
@@ -166,7 +209,7 @@ var batchResult = await storage.CopyToScopeBatchAsync(
         OperationTimeout = TimeSpan.FromSeconds(30),
         Progress = new Progress<BatchOperationProgress>(p =>
         {
-            Console.WriteLine($"{p.Completed}/{p.Total} — OK:{p.Succeeded} Fail:{p.Failed}");
+            Console.WriteLine($"{p.PercentComplete:F1}% {p.Completed}/{p.Total} — OK:{p.Succeeded} Fail:{p.Failed}");
         })
     },
     ct: ct);

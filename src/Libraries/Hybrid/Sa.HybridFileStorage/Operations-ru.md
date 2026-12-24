@@ -52,6 +52,51 @@ InMemory и PostgreSQL поддерживают этот режим. Файло�
 Проверяйте `SourceDeleted` в результате. При исключении удаления, включая отмену,
 данные уже записанной копии доступны через `exception.Data["Destination"]`.
 
+## Копирование и перенос с прогрессом
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var archive = storage.GetBasket("archive").ForTenant(42);
+var progress = new Progress<int>(percent => Console.WriteLine($"{percent}%"));
+
+var copy = await docs.CopyAsync("drafts/report.pdf", "published/report.pdf", progress, ct);
+var move = await docs.MoveAsync("published/report.pdf", "sent/report.pdf", progress, ct);
+
+var options = new BatchOptions
+{
+    MaxDegreeOfParallelism = 4,
+    Progress = new Progress<BatchOperationProgress>(p =>
+        Console.WriteLine($"{p.PercentComplete:F1}% ({p.Completed}/{p.Total})  errors {p.Failed}"))
+};
+
+var batch = await docs.CopyFolderAsync("drafts", "review", options, ct);
+batch.ThrowIfHasErrors();
+var moved = await docs.MoveFolderAsync("review", archive, "2026", options, ct);
+moved.ThrowIfHasErrors();
+```
+
+Для одного файла `IProgress<int>` получает целые проценты по прочитанным байтам.
+Для пустого файла или неизвестной длины доступны 0 и 100. Последние 100% приходят
+после успешной записи, а при переносе — после подтверждения удаления источника.
+
+Для папки и списка `PercentComplete` показывает долю обработанных файлов, включая ошибки.
+При ранней остановке процент может остаться ниже 100. Пустая папка даёт пустой результат без событий.
+`Progress<T>` доставляет уведомления асинхронно. Итог операции определяйте по результату `await`.
+
+`docs.ListAsync("drafts", ct)` возвращает список ключей с учётом вложенных папок.
+Для готового списка используйте `storage.CopyAsync(ids, "archive", options, ct)`
+или `storage.MoveAsync(ids, "archive", options, ct)`. Оба метода сохраняют имя и арендатора.
+Путь задаётся относительно корня арендатора. Для корня передайте `""`.
+Перед обработкой папки библиотека собирает ключи в памяти, проверяет пересечение папок
+и совпадение имён без учёта регистра. При нескольких версиях одного пути выберите
+конкретный `FileId`. Если удалить источник не удалось, ищите записанную копию
+в `error.Exception.Data["Destination"]` у элемента `Failed`.
+
+Для операций по пути все провайдеры исходной корзины должны поддерживать
+`IFileBrowser` и `StorageCapabilities.List`. Встроенные провайдеры поддерживают оба.
+В S3 нужны права на перечисление ключей. Файловая система пропускает ссылки
+и недоступные каталоги по правилам `ITempFolder`.
+
 ## Примеры CRUD
 
 ### Загрузка
@@ -168,7 +213,7 @@ var batchResult = await storage.CopyToScopeBatchAsync(
         OperationTimeout = TimeSpan.FromSeconds(30),
         Progress = new Progress<BatchOperationProgress>(p =>
         {
-            Console.WriteLine($"{p.Completed}/{p.Total} — OK:{p.Succeeded} Fail:{p.Failed}");
+            Console.WriteLine($"{p.PercentComplete:F1}% {p.Completed}/{p.Total} — OK:{p.Succeeded} Fail:{p.Failed}");
         })
     },
     ct: ct);

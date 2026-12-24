@@ -1,3 +1,4 @@
+using Sa.HybridFileStorage.Domain;
 using System.Text;
 
 namespace Sa.HybridFileStorage;
@@ -80,7 +81,8 @@ public static class FileOperations
 
     /// <summary>Copies then deletes a single unambiguous source. Callers must exclude concurrent writes.
     /// After a successful copy a failed delete leaves the destination intact.</summary>
-    internal static Task<FileMoveResult> MoveAsync(IHybridFileStorage storage, FileId fileId, string basket, CancellationToken cancellationToken = default)
+    internal static Task<FileMoveResult> MoveAsync(IHybridFileStorage storage, FileId fileId, string basket,
+        Func<FileMetadata, UploadFileInput>? configure, IProgress<int>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(fileId);
@@ -96,19 +98,22 @@ public static class FileOperations
         if (sources.Length == 0) throw new HybridFileStorageNoAvailableException();
         if (sources[0].IsReadOnly || !sources[0].Capabilities.HasFlag(StorageCapabilities.Delete))
             throw new HybridFileStorageWritableException();
-        return MoveCoreAsync(storage, fileId, basket, cancellationToken);
+        return MoveCoreAsync(storage, fileId, basket, configure, progress, cancellationToken);
     }
 
-    private static async Task<FileMoveResult> MoveCoreAsync(IHybridFileStorage storage, FileId fileId, string basket, CancellationToken ct)
+    private static async Task<FileMoveResult> MoveCoreAsync(IHybridFileStorage storage, FileId fileId, string basket,
+        Func<FileMetadata, UploadFileInput>? configure, IProgress<int>? progress, CancellationToken ct)
     {
-        var copy = await storage.CopyAsync(fileId, basket, ct).ConfigureAwait(false);
+        var copy = await HybridFileStorageCopyService.CopyToBasketAsync(storage, fileId, basket, configure, ct, progress).ConfigureAwait(false);
         if (copy.Id == fileId)
             return new(copy, false);
 
         try
         {
             ct.ThrowIfCancellationRequested();
-            return new(copy, await storage.TryDeleteAsync(fileId, ct).ConfigureAwait(false));
+            bool deleted = await storage.TryDeleteAsync(fileId, ct).ConfigureAwait(false);
+            if (deleted) progress?.Report(100);
+            return new(copy, deleted);
         }
         catch (Exception error)
         {

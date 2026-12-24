@@ -95,7 +95,7 @@ public sealed class FileSystemStorageReadOnlyTests : IAsyncLifetime
         Assert.NotNull(metadata.CreatedAt);
         Assert.NotNull(metadata.LastModifiedAt);
         Assert.Equal("application/pdf", metadata.ContentType);
-        Assert.Equal(StorageCapabilities.Read | StorageCapabilities.Metadata, Storage.Capabilities);
+        Assert.Equal(StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata, Storage.Capabilities);
         Assert.Equal("report.pdf", metadata.FileName);
         Assert.Equal(1, metadata.TenantId);
     }

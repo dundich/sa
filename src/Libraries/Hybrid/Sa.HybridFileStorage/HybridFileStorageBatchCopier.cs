@@ -25,58 +25,47 @@ internal static class HybridFileStorageBatchCopier
         ArgumentNullException.ThrowIfNull(fileIds);
         ArgumentNullException.ThrowIfNull(basket);
 
-        var opts = options ?? new BatchOptions();
-        opts.Validate();
-
-        var fileList = fileIds as IList<FileId> ?? [.. fileIds];
-
-        if (fileList.Count == 0)
-        {
-            return Task.FromResult(new BatchResult<StorageResult>
-            {
-                Succeeded = [],
-                Failed = []
-            });
-        }
-
-        return CopyToScopeBatchCoreAsync(storage, fileList, basket, configure, opts, cancellationToken);
+        return RunAsync(fileIds, (id, ct) => storage.CopyToBasketAsync(id, basket, configure, ct), options, cancellationToken);
     }
 
-    private static async Task<BatchResult<StorageResult>> CopyToScopeBatchCoreAsync(
-        IFileCopier storage,
-        IList<FileId> fileList,
-        string basket,
-        Func<FileMetadata, UploadFileInput>? configure,
-        BatchOptions opts,
-        CancellationToken cancellationToken)
+    internal static Task<BatchResult<StorageResult>> RunAsync(IEnumerable<FileId> fileIds,
+        Func<FileId, CancellationToken, Task<StorageResult>> transfer, BatchOptions? options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fileIds);
+        var opts = options ?? new BatchOptions();
+        opts.Validate();
+        cancellationToken.ThrowIfCancellationRequested();
+        return RunCoreAsync(fileIds as IReadOnlyList<FileId> ?? [.. fileIds], transfer, opts, cancellationToken);
+    }
+
+    private static async Task<BatchResult<StorageResult>> RunCoreAsync(
+        IReadOnlyList<FileId> fileList, Func<FileId, CancellationToken, Task<StorageResult>> transfer,
+        BatchOptions opts, CancellationToken cancellationToken)
     {
         var succeeded = new List<StorageResult>(fileList.Count);
         var failed = new List<BatchError>();
         var progress = opts.Progress;
-        int completed = 0;
-
-        // Объект для синхронизации доступа к общим коллекциям и счетчикам
-        Lock lockObj = new();
-
-        async Task<StorageResult?> ProcessFileAsync(FileId fileId, int index, CancellationToken ct)
+        Lock gate = new();
+        int failedCount = 0;
+        var parallelOptions = new ParallelOptions
         {
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = opts.MaxDegreeOfParallelism
+        };
+
+        await Parallel.ForEachAsync(fileList.Select((id, index) => (id, index)), parallelOptions, async (item, ct) =>
+        {
+            if (!opts.ContinueOnError && Volatile.Read(ref failedCount) > 0) return;
+
+            StorageResult? result = null;
+            Exception? error = null;
             try
             {
-                // Используем ct от делегата, а не внешний cancellationToken
-                using var cts = opts.OperationTimeout > TimeSpan.Zero
+                using var timeout = opts.OperationTimeout > TimeSpan.Zero
                     ? CancellationTokenSource.CreateLinkedTokenSource(ct)
                     : null;
-
-                cts?.CancelAfter(opts.OperationTimeout);
-
-                var operationCt = cts?.Token ?? ct;
-
-                return await storage.CopyToBasketAsync(
-                    fileId,
-                    basket,
-                    configure,
-                    ct: operationCt)
-                    .ConfigureAwait(false);
+                timeout?.CancelAfter(opts.OperationTimeout);
+                result = await transfer(item.id, timeout?.Token ?? ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -85,77 +74,19 @@ internal static class HybridFileStorageBatchCopier
             }
             catch (Exception ex)
             {
-                // Capture every value used for the report inside the lock: reading the shared
-                // lists (or indexing them) outside it races with the concurrent appends of the
-                // other items, and a List<T> resize makes that read formally unsafe.
-                BatchOperationProgress snapshot;
-                lock (lockObj)
-                {
-                    var error = new BatchError(fileId, ex, index);
-                    failed.Add(error);
-                    completed++;
-                    snapshot = new BatchOperationProgress(
-                        fileList.Count,
-                        completed,
-                        succeeded.Count,
-                        failed.Count,
-                        error.FileId,
-                        error.Exception);
-                }
-
-                // Progress.Report outside lock to avoid blocking other threads during user callback
-                progress?.Report(snapshot);
-
-                return null;
+                error = ex;
+                Interlocked.Increment(ref failedCount);
             }
-        }
 
-        var parallelOptions = new ParallelOptions
-        {
-            CancellationToken = cancellationToken,
-            MaxDegreeOfParallelism = opts.MaxDegreeOfParallelism
-        };
-
-        await Parallel.ForEachAsync(
-            fileList.Select((id, idx) => (id, idx)),
-            parallelOptions,
-            async (item, ct) =>
+            // Serialize publication as well as counting so parallel workers cannot report 100 before 90.
+            lock (gate)
             {
-                var (fileId, index) = item;
-
-                bool hasFailed;
-                lock (lockObj)
-                {
-                    hasFailed = failed.Count > 0;
-                }
-
-                if (!opts.ContinueOnError && hasFailed)
-                {
-                    return;
-                }
-
-                var result = await ProcessFileAsync(fileId, index, ct)
-                    .ConfigureAwait(false);
-
-                if (result is not null)
-                {
-                    BatchOperationProgress progressSnapshot;
-                    lock (lockObj)
-                    {
-                        succeeded.Add(result);
-                        completed++;
-                        progressSnapshot = new BatchOperationProgress(
-                            fileList.Count,
-                            completed,
-                            succeeded.Count,
-                            failed.Count,
-                            fileId);
-                    }
-
-                    // Report outside lock to avoid blocking other threads during user callback
-                    progress?.Report(progressSnapshot);
-                }
-            }).ConfigureAwait(false);
+                if (error is null) succeeded.Add(result!);
+                else failed.Add(new BatchError(item.id, error, item.index));
+                progress?.Report(new BatchOperationProgress(fileList.Count, succeeded.Count + failed.Count,
+                    succeeded.Count, failed.Count, item.id, error));
+            }
+        }).ConfigureAwait(false);
 
         return new BatchResult<StorageResult>
         {

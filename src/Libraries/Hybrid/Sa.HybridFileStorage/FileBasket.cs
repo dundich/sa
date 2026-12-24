@@ -2,14 +2,14 @@ using Sa.HybridFileStorage.Domain;
 
 namespace Sa.HybridFileStorage;
 
-/// <summary>Immutable upload destination. The tenant is a routing value, not an authorization check.</summary>
-public sealed class FileBasket
+/// <summary>Immutable basket and tenant scope. The tenant is a routing value, not an authorization check.</summary>
+public sealed partial class FileBasket
 {
-    private readonly IFileWriter _storage;
+    private readonly HybridFileStorage _storage;
     private readonly string _basket;
     private readonly int _tenantId;
 
-    internal FileBasket(IFileWriter storage, string basket, int tenantId)
+    internal FileBasket(HybridFileStorage storage, string basket, int tenantId)
     {
         _storage = storage;
         _basket = basket;

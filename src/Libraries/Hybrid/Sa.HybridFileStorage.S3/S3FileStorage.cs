@@ -8,7 +8,7 @@ namespace Sa.HybridFileStorage.S3;
 internal sealed class S3FileStorage(
     IS3BucketClient client,
     S3FileStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileUrlProvider, IDisposable
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IFileUrlProvider, IDisposable
 {
     private const string SchemeSeparator = "://";
 
@@ -33,7 +33,7 @@ internal sealed class S3FileStorage(
 
     public string StorageType => _storageType;
     public bool IsReadOnly => _isReadOnly;
-    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.Metadata | StorageCapabilities.SignedUrl
+    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata | StorageCapabilities.SignedUrl
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);
     public string Basket => _pathPrefix;
 
@@ -237,5 +237,27 @@ internal sealed class S3FileStorage(
             FileName = fileName,
             TenantId = tenantId
         };
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FileId>> ListAsync(int tenantId, string prefix, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
+        ArgumentNullException.ThrowIfNull(prefix);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ListCoreAsync(tenantId, prefix, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<FileId>> ListCoreAsync(int tenantId, string prefix, CancellationToken cancellationToken)
+    {
+        string keyPrefix = FormattableString.Invariant($"{Basket}/{tenantId}/{prefix}");
+        List<FileId> files = [];
+        if (!await client.IsBucketExistsAsync(cancellationToken).ConfigureAwait(false)) return files;
+        await foreach (var key in client.List(keyPrefix, cancellationToken).ConfigureAwait(false))
+        {
+            if (!key.EndsWith('/'))
+                files.Add(FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp));
+        }
+        return files;
     }
 }

@@ -61,15 +61,13 @@ internal static class HybridFileStorageCopyService
         FileId fileId,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
-        CancellationToken ct)
+        CancellationToken ct, IProgress<int>? progress = null)
     {
-        // Validation stays on the non-async path so a bad argument reaches the caller as a
-        // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(fileId);
         ArgumentNullException.ThrowIfNull(basket);
 
-        return CopyToBasketCoreAsync(storage, fileId, basket, configure, ct);
+        return CopyToBasketCoreAsync(storage, fileId, basket, configure, ct, progress);
     }
 
     private static async Task<StorageResult> CopyToBasketCoreAsync(
@@ -77,7 +75,7 @@ internal static class HybridFileStorageCopyService
         FileId fileId,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
-        CancellationToken ct)
+        CancellationToken ct, IProgress<int>? progress)
     {
         var metadata = await storage.TryGetInfoAsync(fileId, ct)
             .ConfigureAwait(false);
@@ -90,7 +88,8 @@ internal static class HybridFileStorageCopyService
         UploadFileInput uploadInput = configure?.Invoke(metadata) ?? new UploadFileInput
         {
             TenantId = metadata.TenantId,
-            FileName = metadata.FileName
+            FileName = metadata.FileName,
+            ContentType = metadata.ContentType
         };
 
         if (uploadInput.TenantId == metadata.TenantId
@@ -100,15 +99,27 @@ internal static class HybridFileStorageCopyService
             ThrowFileAlreadyInTargetScope();
         }
 
+        progress?.Report(0);
+        int last = 0;
+        void Report(long bytes)
+        {
+            if (metadata.Length is not > 0) return;
+            int percent = (int)Math.Min(99, bytes * 100d / metadata.Length.Value);
+            if (percent <= last) return;
+            last = percent;
+            progress!.Report(percent);
+        }
+
         StorageResult? result = null;
         bool downloaded = await storage.TryDownloadAsync(
             fileId,
             async (sourceStream, downloadCt) =>
             {
+                using var observed = progress is null ? null : new CountingStream(sourceStream, progress: Report);
                 result = await storage.UploadAsync(
                     basket,
                     uploadInput,
-                    sourceStream,
+                    observed ?? sourceStream,
                     downloadCt)
                     .ConfigureAwait(false);
             },

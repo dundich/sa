@@ -9,7 +9,7 @@ namespace Sa.HybridFileStorage;
 /// </summary>
 public sealed class InMemoryFileStorage(
     InMemoryFileStorageOptions? options = null,
-    TimeProvider? timeProvider = null) : IFileStorage
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser
 {
     private readonly InMemoryFileStorageOptions _options = options ?? new();
 
@@ -45,7 +45,7 @@ public sealed class InMemoryFileStorage(
     public bool IsReadOnly => _options.IsReadOnly;
 
     /// <inheritdoc />
-    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.Metadata
+    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete | StorageCapabilities.CreateNew);
 
     /// <summary>
@@ -226,5 +226,22 @@ public sealed class InMemoryFileStorage(
         };
 
         return Task.FromResult<FileMetadata?>(metadata);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FileId>> ListAsync(int tenantId, string prefix, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
+        ArgumentNullException.ThrowIfNull(prefix);
+        cancellationToken.ThrowIfCancellationRequested();
+        List<FileId> files = [];
+        foreach (var key in _storage.Keys)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var id = FileId.Parse(key, FileIdFormat.WithoutTimestamp);
+            if (id.TenantId == tenantId && id.FileName.StartsWith(prefix, StringComparison.Ordinal))
+                files.Add(id);
+        }
+        return Task.FromResult<IReadOnlyList<FileId>>(files);
     }
 }

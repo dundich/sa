@@ -25,7 +25,7 @@ dotnet add package Sa.HybridFileStorage
 | `IFileReader` | `DownloadAsync`, `TryDownloadAsync`, чтение в поток и память | `TryDownloadAsync` возвращает false |
 | `IFileWriter` | `GetBasket`, загрузка и удаление | `TryDeleteAsync` возвращает false |
 | `IFileInfoProvider` | `GetInfoAsync`, `TryGetInfoAsync`, `ExistsAsync` | null или false для проверки |
-| `IFileCopier` | `CopyAsync`, `CopyToBasketAsync`, `MoveAsync`, пакетное копирование | В пакете ошибка записывается для конкретного элемента |
+| `IFileCopier` | `CopyAsync`, `CopyToBasketAsync`, `MoveAsync`, пакетное копирование и перенос | В пакете ошибка записывается для конкретного элемента |
 
 `Try` не скрывает отмену или сбой всех провайдеров. При отсутствии маршрута возникает
 `HybridFileStorageNoAvailableException`. Низкоуровневый `IFileStorage` и перехватчики продолжают
@@ -39,6 +39,8 @@ var id = FileId.Parse(file.Id.ToString());
 await storage.DownloadToAsync(id, destination, ct);
 bool deleted = await storage.TryDeleteAsync(id, ct);
 ```
+
+[Примеры копирования и переноса с прогрессом](Operations-ru.md#копирование-и-перенос-с-прогрессом)
 
 ## Проверка без внешнего хранилища
 

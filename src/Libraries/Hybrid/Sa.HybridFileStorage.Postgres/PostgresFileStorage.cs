@@ -17,8 +17,14 @@ internal sealed class PostgresFileStorage(
     IPgDataSource dataSource,
     IPartitionManager partManager,
     PostgresFileStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser
 {
+
+    private readonly string _listSql = $"""
+        SELECT id FROM {Qualify(options)}
+        WHERE tenant_id = @tenant_id AND basket = @basket
+          AND starts_with(name, @prefix) AND starts_with(id, @scheme)
+        """;
 
     private const string InsertSql =
         """
@@ -83,7 +89,7 @@ internal sealed class PostgresFileStorage(
     private static string Qualify(PostgresFileStorageOptions options)
         => $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\".\"{options.TableName}\"";
 
-    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.Metadata
+    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete | StorageCapabilities.CreateNew);
     public string StorageType => options.StorageType;
 
@@ -537,5 +543,33 @@ internal sealed class PostgresFileStorage(
         DateTime utc = instant.UtcDateTime;
 
         return new DateTimeOffset(utc.Year, utc.Month, utc.Day, 0, 0, 0, TimeSpan.Zero);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FileId>> ListAsync(int tenantId, string prefix, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
+        ArgumentNullException.ThrowIfNull(prefix);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ListCoreAsync(tenantId, prefix, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<FileId>> ListCoreAsync(int tenantId, string prefix, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await dataSource.ExecuteReaderListAsync(_listSql,
+                static reader => FileId.Parse(reader.GetString(0), FileIdFormat.WithTimestamp),
+                [
+                    new NpgsqlParameter<int>("tenant_id", tenantId),
+                    new NpgsqlParameter<string>("basket", _partName),
+                    new NpgsqlParameter<string>("prefix", prefix),
+                    new NpgsqlParameter<string>("scheme", _schemePrefix)
+                ], cancellationToken).ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (IsMissingTable(ex))
+        {
+            return [];
+        }
     }
 }
