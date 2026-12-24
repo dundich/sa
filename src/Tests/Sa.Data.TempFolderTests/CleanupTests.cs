@@ -554,4 +554,50 @@ public sealed class CleanupTests : IDisposable
         public IReadOnlyList<string> SelectForDeletion(CleanupContext context)
             => throw new OperationCanceledException(context.Options.RootPath);
     }
+
+    [Fact]
+    public async Task Cleanup_RejectsRootAndAliases_ButDeletesValidChild()
+    {
+        using var provider = Build(b => b.UseCleanupStrategy<RootStrategy>());
+        var keep = MakeSubfolder("keep");
+        var victim = MakeSubfolder("victim");
+
+        Assert.Equal(1, await Resolve(provider).CleanupExpiredAsync(TestTemp.Token));
+        Assert.True(Directory.Exists(keep));
+        Assert.False(Directory.Exists(victim));
+    }
+
+    private sealed class RootStrategy : ICleanupStrategy
+    {
+        public IReadOnlyList<string> SelectForDeletion(CleanupContext context)
+            => [context.RootPath, Path.Combine(context.RootPath, "keep", ".."),
+                Path.Combine(context.RootPath, "victim")];
+    }
+
+    [Fact]
+    public async Task Cleanup_RejectsCandidateThroughDirectoryLink()
+    {
+        using var provider = Build(b => b.UseCleanupStrategy<LinkStrategy>());
+        var outside = TestTemp.NewRoot();
+        try
+        {
+            var keep = Directory.CreateDirectory(Path.Combine(outside, "keep")).FullName;
+            TestTemp.CreateDirectoryLink(Path.Combine(_root, "link"), outside);
+            var victim = MakeSubfolder("victim");
+
+            Assert.Equal(1, await Resolve(provider).CleanupExpiredAsync(TestTemp.Token));
+            Assert.True(Directory.Exists(keep));
+            Assert.False(Directory.Exists(victim));
+        }
+        finally
+        {
+            TestTemp.TryDelete(outside);
+        }
+    }
+
+    private sealed class LinkStrategy : ICleanupStrategy
+    {
+        public IReadOnlyList<string> SelectForDeletion(CleanupContext context)
+            => [Path.Combine(context.RootPath, "link", "keep"), Path.Combine(context.RootPath, "victim")];
+    }
 }

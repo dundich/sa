@@ -581,12 +581,14 @@ internal sealed partial class TempFolder : ITempFolder
         // before its next deletion rather than racing the operation.
         passToken.ThrowIfCancellationRequested();
 
-        if (!PathGuard.IsInside(RootPath, path))
+        if (!Path.IsPathFullyQualified(path) || !PathGuard.IsInside(RootPath, path) ||
+            Path.GetRelativePath(RootPath, path) == ".")
         {
             Log.CleanupPathOutsideRoot(_logger, Name, path);
             return CandidateOutcome.Ignored;
         }
 
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (_debouncer.HasPendingWithin(path))
         {
             // The subtree was just written to and its debounced activity markers have
@@ -906,6 +908,7 @@ internal sealed partial class TempFolder : ITempFolder
                         // It was there, so the removal is ours to report. Marked before the call:
                         // an attempt that throws mid-delete and a retry that then finds it gone
                         // must still count (the folder has effectively been removed).
+                        PathGuard.AssertNoSymlinkComponents(RootPath, target);
                         found = true;
                         Directory.Delete(target, recursive: true);
                     }
@@ -925,6 +928,11 @@ internal sealed partial class TempFolder : ITempFolder
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (SecurityException)
+        {
+            Log.CleanupPathOutsideRoot(_logger, Name, path);
+            return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -999,7 +1007,7 @@ internal sealed partial class TempFolder : ITempFolder
         [LoggerMessage(EventId = 3008, Level = LogLevel.Warning, Message = "Temp folder '{Name}': cleanup strategy failed; pass skipped.")]
         public static partial void CleanupStrategyFailed(ILogger logger, Exception exception, string name);
 
-        [LoggerMessage(EventId = 3009, Level = LogLevel.Warning, Message = "Temp folder '{Name}': cleanup strategy returned a path outside the root; skipped: {Path}")]
+        [LoggerMessage(EventId = 3009, Level = LogLevel.Warning, Message = "Temp folder '{Name}': cleanup strategy returned an unsafe subfolder path; skipped: {Path}")]
         public static partial void CleanupPathOutsideRoot(ILogger logger, string name, string path);
 
         [LoggerMessage(EventId = 3010, Level = LogLevel.Information, Message = "Temp folder '{Name}': cleanup pass cancelled by concurrent file activity ({Deleted} deleted, {Skipped} skipped).")]
