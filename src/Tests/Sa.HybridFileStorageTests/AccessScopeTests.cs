@@ -33,11 +33,11 @@ public sealed partial class AccessTests
         await using var access = await sp.GetRequiredService<IStorageAccessFactory>().CreateAsync(request, TestToken);
         Assert.Null(access.ExpiresAt);
         var docs = access.ForTenant(42).GetBasket("docs");
-        Assert.Equal(file.Id, Assert.Single(await docs.Folder("reports").ListAsync(TestToken)));
+        Assert.Equal(file.Id, Assert.Single(await docs.Folder("reports").ListAsync(TestToken).ToListAsync(TestToken)));
         Assert.Equal(new byte[] { 1, 2, 3 }, await access.ReadAllBytesAsync(file.Id, 3, TestToken));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.GetInfoAsync(hidden.Id, TestToken));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DownloadToAsync(outside.Id, Stream.Null, TestToken));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.GetBasket("archive").ListAsync("reports", TestToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.GetBasket("archive").ListAsync("reports", TestToken).ToListAsync(TestToken).AsTask());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => docs.File("generated/a.txt").UploadAsync(Stream.Null, TestToken));
         var forged = FileId.Parse("mem://docs/42/999/reports/a.pdf", FileIdFormat.WithTimestamp);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.GetInfoAsync(forged, TestToken));
@@ -78,10 +78,10 @@ public sealed partial class AccessTests
         Assert.Equal(2, result.Succeeded.Count);
         Assert.Equal(2, result.Failed.Count);
         Assert.All(result.Failed, f => Assert.IsType<UnauthorizedAccessException>(f.Exception));
-        Assert.Equal(2, (await app.ListAsync("reports", TestToken)).Count);
+        Assert.Equal(2, (await app.ListAsync("reports", TestToken).ToListAsync(TestToken)).Count);
         Assert.Equal(5, access.Usage.OperationCount);
         Assert.Equal(4, access.Usage.BytesWritten);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => source.ListAsync(TestToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => source.ListAsync(TestToken).ToListAsync(TestToken).AsTask());
     }
 
     [Theory]
@@ -181,7 +181,7 @@ public sealed partial class AccessTests
         await using var access = await sp.GetRequiredService<IStorageAccessFactory>().CreateAsync(request, TestToken);
         Assert.Contains(policy.Events, e => e.Rule?.Folder == "reports/" && e.Rule.MaxFileBytes == 3 && e.Limits?.MaxOperations == 2);
         var docs = access.GetBasket("docs");
-        Assert.Equal(file.Id, Assert.Single(await docs.ListAsync(cancellationToken: TestToken)));
+        Assert.Equal(file.Id, Assert.Single(await docs.ListAsync(cancellationToken: TestToken).ToListAsync(TestToken)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.GetInfoAsync(hidden.Id, TestToken));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => docs.UploadAsync("reports/a.txt", Stream.Null, TestToken));
         var copy = await docs.File("reports/a.txt").CopyToAsync(docs.File("generated/b.md"), TestToken);

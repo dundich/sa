@@ -84,14 +84,14 @@ public sealed class ReferenceTests
         var other = docs.ForTenant(8).Folder("a");
         var file = folder.Folder("sub").File("x");
         var input = await file.UploadAsync(Stream.Null, TestToken);
-        Assert.Equal(input.Id, Assert.Single(await folder.ListAsync(TestToken)));
+        Assert.Equal(input.Id, Assert.Single(await folder.ListAsync(TestToken).ToListAsync(TestToken)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => folder.MoveToAsync(folder.Folder("b"), TestToken));
         await Assert.ThrowsAsync<InvalidOperationException>(() => file.MoveToAsync(docs, TestToken));
         var options = new BatchOptions { MaxDegreeOfParallelism = 2 };
         (await folder.CopyToAsync(other, options, TestToken)).ThrowIfHasErrors();
         var archive = storage.GetBasket("archive").Folder();
         (await other.MoveToAsync(archive, options, TestToken)).ThrowIfHasErrors();
-        Assert.Empty(await other.ListAsync(TestToken));
+        Assert.Empty(await other.ListAsync(TestToken).ToListAsync(TestToken));
         Assert.True(await archive.File("sub/x").ExistsAsync(TestToken));
         Assert.True(await file.ExistsAsync(TestToken));
     }

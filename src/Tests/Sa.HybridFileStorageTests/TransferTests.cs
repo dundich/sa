@@ -67,9 +67,9 @@ public sealed class TransferTests
         Assert.Equal([50d, 100d], reports.Values.Select(p => p.PercentComplete));
         Assert.Equal(["2026/a.txt", "2026/sub/b.txt"], result.Succeeded.Select(x => x.Id.FileName).Order());
         Assert.All(result.Succeeded, x => Assert.Equal(7, x.Id.TenantId));
-        Assert.Empty(await docs.ListAsync("drafts", TestToken));
-        Assert.Single(await docs.ListAsync("drafts2", TestToken));
-        Assert.Single(await docs.ForTenant(8).ListAsync("drafts", TestToken));
+        Assert.Empty(await docs.ListAsync("drafts", TestToken).ToListAsync(TestToken));
+        Assert.Single(await docs.ListAsync("drafts2", TestToken).ToListAsync(TestToken));
+        Assert.Single(await docs.ForTenant(8).ListAsync("drafts", TestToken).ToListAsync(TestToken));
     }
 
     [Fact]

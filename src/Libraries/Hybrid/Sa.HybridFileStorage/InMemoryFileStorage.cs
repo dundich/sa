@@ -1,5 +1,6 @@
 using Sa.HybridFileStorage.Domain;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 
 namespace Sa.HybridFileStorage;
 
@@ -22,6 +23,8 @@ public sealed class InMemoryFileStorage(
 
     private readonly record struct Entry(byte[] Data, string? ContentType, DateTimeOffset Created, DateTimeOffset Modified);
     private readonly ConcurrentDictionary<string, Entry> _storage = [];
+    // Snapshot only the ordered keys. A slow enumerator must not retain deleted payloads.
+    private volatile ImmutableSortedSet<string> _keys = ImmutableSortedSet.Create<string>(StringComparer.Ordinal);
 
     // Guards the read-check-write sequence of an upload and the remove-and-subtract of a delete,
     // so the dictionary and _totalSizeBytes always agree. Reads (download, metadata) stay lock-free.
@@ -132,6 +135,7 @@ public sealed class InMemoryFileStorage(
             }
 
             _storage[fileId] = new(fileData, metadata.ContentType, created, now);
+            _keys = _keys.Add(fileId);
             _totalSizeBytes = newSize;
         }
 
@@ -189,6 +193,7 @@ public sealed class InMemoryFileStorage(
         {
             if (_storage.TryRemove(fileId, out var fileData))
             {
+                _keys = _keys.Remove(fileId);
                 _totalSizeBytes -= fileData.Data.Length;
                 return Task.FromResult(true);
             }
@@ -213,7 +218,11 @@ public sealed class InMemoryFileStorage(
         if (!FileId.TryParse(fileId, out var id))
             return Task.FromResult<FileMetadata?>(null);
 
-        var metadata = new FileMetadata
+        return Task.FromResult<FileMetadata?>(Describe(id, bytes));
+    }
+
+    private FileMetadata Describe(FileId id, Entry bytes)
+        => new()
         {
             StorageType = StorageType,
             Length = bytes.Data.LongLength,
@@ -225,26 +234,6 @@ public sealed class InMemoryFileStorage(
             TenantId = id.TenantId
         };
 
-        return Task.FromResult<FileMetadata?>(metadata);
-    }
-
-    /// <inheritdoc />
-    public Task<IReadOnlyList<FileId>> ListAsync(int tenantId, string prefix, CancellationToken cancellationToken = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
-        ArgumentNullException.ThrowIfNull(prefix);
-        cancellationToken.ThrowIfCancellationRequested();
-        List<FileId> files = [];
-        foreach (var key in _storage.Keys)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var id = FileId.Parse(key, FileIdFormat.WithoutTimestamp);
-            if (id.TenantId == tenantId && id.FileName.StartsWith(prefix, StringComparison.Ordinal))
-                files.Add(id);
-        }
-        return Task.FromResult<IReadOnlyList<FileId>>(files);
-    }
-
     /// <inheritdoc />
     public Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
     {
@@ -254,5 +243,27 @@ public sealed class InMemoryFileStorage(
         string scope = Basket.Length == 0 ? "" : Basket + "/";
         string key = FormattableString.Invariant($"{SchemePrefix}{scope}{tenantId}/{path}");
         return Task.FromResult(_storage.ContainsKey(key) ? FileId.Parse(key, FileIdFormat.WithoutTimestamp) : null);
+    }
+
+    IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan, CancellationToken ct)
+        => MatchingFiles(scan, ct).ToAsyncEnumerable();
+
+    private IEnumerable<StorageCandidate> MatchingFiles(StorageScan scan, CancellationToken ct)
+    {
+        string scope = Basket.Length == 0 ? "" : Basket + "/";
+        string prefix = FormattableString.Invariant($"{SchemePrefix}{scope}{scan.TenantId}/{scan.Prefix}");
+        var keys = _keys;
+        int index = keys.IndexOf(prefix);
+        if (index < 0) index = ~index;
+        for (; index < keys.Count; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            string key = keys[index];
+            if (!key.StartsWith(prefix, StringComparison.Ordinal)) yield break;
+            var id = FileId.Parse(key, FileIdFormat.WithoutTimestamp);
+            if (!scan.MatchesPath(id.FileName) || !_storage.TryGetValue(key, out var entry)) continue;
+            if (entry.Data.LongLength < scan.Query.MinBytes || entry.Data.LongLength > scan.Query.MaxBytes) continue;
+            yield return new StorageCandidate(id, Describe(id, entry));
+        }
     }
 }

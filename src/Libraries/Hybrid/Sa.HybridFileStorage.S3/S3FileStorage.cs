@@ -239,26 +239,19 @@ internal sealed class S3FileStorage(
         };
     }
 
-    /// <inheritdoc />
-    public Task<IReadOnlyList<FileId>> ListAsync(int tenantId, string prefix, CancellationToken cancellationToken = default)
+    async IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
-        ArgumentNullException.ThrowIfNull(prefix);
-        cancellationToken.ThrowIfCancellationRequested();
-        return ListCoreAsync(tenantId, prefix, cancellationToken);
-    }
-
-    private async Task<IReadOnlyList<FileId>> ListCoreAsync(int tenantId, string prefix, CancellationToken cancellationToken)
-    {
+        int tenantId = scan.TenantId;
+        string prefix = scan.Prefix;
         string keyPrefix = FormattableString.Invariant($"{Basket}/{tenantId}/{prefix}");
-        List<FileId> files = [];
-        if (!await client.IsBucketExistsAsync(cancellationToken).ConfigureAwait(false)) return files;
+        if (!await client.IsBucketExistsAsync(cancellationToken).ConfigureAwait(false)) yield break;
         await foreach (var key in client.List(keyPrefix, cancellationToken).ConfigureAwait(false))
         {
-            if (!key.EndsWith('/'))
-                files.Add(FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp));
+            if (key.EndsWith('/')) continue;
+            var id = FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);
+            if (scan.MatchesPath(id.FileName)) yield return new StorageCandidate(id);
         }
-        return files;
     }
 
     /// <inheritdoc />

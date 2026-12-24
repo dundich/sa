@@ -1,0 +1,85 @@
+namespace Sa.HybridFileStorage;
+
+/// <summary>Kind of a visible folder entry.</summary>
+public enum StorageEntryKind
+{
+    /// <summary>A provider key.</summary>
+    File,
+    /// <summary>A virtual folder inferred from visible descendants.</summary>
+    Folder
+}
+
+/// <summary>Basket-relative path and available metadata. Folders have no file ID or metadata.</summary>
+public sealed record StorageEntry(StorageEntryKind Kind, string Name, string Path, FileId? FileId, FileMetadata? Metadata)
+{
+    /// <summary>Size in bytes, when known.</summary>
+    public long? Length => Metadata?.Length;
+    /// <summary>Creation time, when known.</summary>
+    public DateTimeOffset? CreatedAt => Metadata?.CreatedAt;
+    /// <summary>Last modification, when known.</summary>
+    public DateTimeOffset? LastModifiedAt => Metadata?.LastModifiedAt;
+    /// <summary>Reported or inferred media type, when available.</summary>
+    public string? ContentType => Metadata?.ContentType;
+}
+
+/// <summary>Filters and window applied after access checks. Unknown values fail the corresponding filter.</summary>
+public sealed record FolderQuery
+{
+    /// <summary>View for EnumeratePagesAsync. Named streams choose their own view.</summary>
+    public FolderView View { get; init; }
+    /// <summary>Page size and preferred provider fetch size.</summary>
+    public int PageSize { get; init; } = 100;
+    /// <summary>Request a separate count of visible matches before the first page.</summary>
+    public bool IncludeTotalCount { get; init; }
+    /// <summary>Case-insensitive leaf name mask using * and ?.</summary>
+    public string Pattern { get; init; } = "*";
+    /// <summary>Inclusive minimum file size.</summary>
+    public long? MinBytes { get; init; }
+    /// <summary>Inclusive maximum file size.</summary>
+    public long? MaxBytes { get; init; }
+    /// <summary>Exact media type, case-insensitive.</summary>
+    public string? ContentType { get; init; }
+    /// <summary>Inclusive lower bound on modification time.</summary>
+    public DateTimeOffset? ModifiedFrom { get; init; }
+    /// <summary>Exclusive upper bound on modification time.</summary>
+    public DateTimeOffset? ModifiedBefore { get; init; }
+    /// <summary>Number of visible matches to skip.</summary>
+    public int Offset { get; init; }
+    /// <summary>Maximum number of results. Null selects the remaining matches.</summary>
+    public int? Limit { get; init; }
+
+    internal void Validate()
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(Pattern);
+        if (Pattern.Contains('/') || Pattern.Contains('\\')) throw new ArgumentException("Expected a name mask.", nameof(Pattern));
+        if (!Enum.IsDefined(View)) throw new ArgumentOutOfRangeException(nameof(View));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageSize);
+        ArgumentOutOfRangeException.ThrowIfNegative(Offset);
+        if (Limit <= 0) throw new ArgumentOutOfRangeException(nameof(Limit));
+        if (MinBytes < 0 || MaxBytes < 0 || MinBytes > MaxBytes) throw new ArgumentOutOfRangeException(nameof(MaxBytes));
+        if (ModifiedFrom >= ModifiedBefore) throw new ArgumentOutOfRangeException(nameof(ModifiedBefore));
+    }
+
+    internal bool Matches(StorageEntry entry)
+        => (MinBytes == null || entry.Length >= MinBytes)
+            && (MaxBytes == null || entry.Length <= MaxBytes)
+            && (ModifiedFrom == null || entry.LastModifiedAt >= ModifiedFrom)
+            && (ModifiedBefore == null || entry.LastModifiedAt < ModifiedBefore)
+            && (ContentType == null || string.Equals(ContentType, entry.ContentType, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>View used for paged enumeration.</summary>
+public enum FolderView
+{
+    /// <summary>Direct files and folders.</summary>
+    Entries,
+    /// <summary>Direct files.</summary>
+    Files,
+    /// <summary>Immediate virtual subfolders.</summary>
+    Folders,
+    /// <summary>Files at any depth.</summary>
+    RecursiveFiles
+}
+
+/// <summary>One bounded page of visible matches in provider order.</summary>
+public sealed record FolderPage(IReadOnlyList<StorageEntry> Items, int? NextOffset, int? TotalCount);

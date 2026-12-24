@@ -3,7 +3,7 @@ using Sa.HybridFileStorage.Domain;
 namespace Sa.HybridFileStorage;
 
 /// <summary>An immutable folder path. Creating a reference does not create a directory.</summary>
-public sealed class FolderReference
+public sealed partial class FolderReference
 {
     internal FolderReference(FileBasket basket, string path)
     {
@@ -31,7 +31,7 @@ public sealed class FolderReference
     }
 
     /// <summary>Lists all file IDs under this folder recursively.</summary>
-    public Task<IReadOnlyList<FileId>> ListAsync(CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<FileId> ListAsync(CancellationToken cancellationToken = default)
         => Basket.ListAsync(Path, cancellationToken);
 
     // Both overloads ship together with optional cancellation.

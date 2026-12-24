@@ -87,6 +87,7 @@ Inject `IHybridFileStorage`. Keep the ID returned by upload for subsequent reads
 - [Access sessions, folder permissions and usage](Registration.md#access-sessions)
 - [Register providers with DI](Registration.md)
 - [Route files and parse identifiers](Baskets.md)
+- [Streaming folder contents and search](Operations.md#streaming-folder-contents)
 - [Upload, retrieve and copy files](Operations.md)
 - [Intercept writes or limit access](Policies.md)
 - [Result types and errors](Reference.md)

@@ -20,10 +20,15 @@ internal sealed class PostgresFileStorage(
     TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser
 {
 
-    private readonly string _listSql = $"""
-        SELECT id FROM {Qualify(options)}
+    // Fetch bounded batches so a slow consumer never holds a connection between yields.
+    private readonly string _browseSql = $"""
+        SELECT id, size FROM {Qualify(options)}
         WHERE tenant_id = @tenant_id AND basket = @basket
           AND starts_with(name, @prefix) AND starts_with(id, @scheme)
+          AND id COLLATE "C" > @after
+          AND size BETWEEN @min_size AND @max_size
+          AND (NOT @direct OR strpos(substr(name, char_length(@prefix) + 1), '/') = 0)
+        ORDER BY id COLLATE "C" LIMIT @batch_size
         """;
 
     private const string InsertSql =
@@ -546,31 +551,53 @@ internal sealed class PostgresFileStorage(
         return new DateTimeOffset(utc.Year, utc.Month, utc.Day, 0, 0, 0, TimeSpan.Zero);
     }
 
-    /// <inheritdoc />
-    public Task<IReadOnlyList<FileId>> ListAsync(int tenantId, string prefix, CancellationToken cancellationToken = default)
+    async IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan,
+        [EnumeratorCancellation] CancellationToken ct)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
-        ArgumentNullException.ThrowIfNull(prefix);
-        cancellationToken.ThrowIfCancellationRequested();
-        return ListCoreAsync(tenantId, prefix, cancellationToken);
-    }
-
-    private async Task<IReadOnlyList<FileId>> ListCoreAsync(int tenantId, string prefix, CancellationToken cancellationToken)
-    {
-        try
+        int tenant = scan.TenantId;
+        string prefix = scan.Prefix;
+        string after = "";
+        while (true)
         {
-            return await dataSource.ExecuteReaderListAsync(_listSql,
-                static reader => FileId.Parse(reader.GetString(0), FileIdFormat.WithTimestamp),
+            int fetch = Math.Min(256, scan.FetchSize);
+            List<StorageCandidate> files;
+            try
+            {
+                files = await dataSource.ExecuteReaderListAsync(_browseSql, reader =>
+                {
+                    var id = FileId.Parse(reader.GetString(0), FileIdFormat.WithTimestamp);
+                    return new StorageCandidate(id, new FileMetadata
+                    {
+                        StorageType = StorageType,
+                        Basket = Basket,
+                        TenantId = tenant,
+                        FileName = id.FileName,
+                        Length = reader.GetInt64(1)
+                    });
+                },
                 [
-                    new NpgsqlParameter<int>("tenant_id", tenantId),
+                    new NpgsqlParameter<int>("tenant_id", tenant),
                     new NpgsqlParameter<string>("basket", _partName),
                     new NpgsqlParameter<string>("prefix", prefix),
-                    new NpgsqlParameter<string>("scheme", _schemePrefix)
-                ], cancellationToken).ConfigureAwait(false);
-        }
-        catch (PostgresException ex) when (IsMissingTable(ex))
-        {
-            return [];
+                    new NpgsqlParameter<string>("scheme", _schemePrefix),
+                    new NpgsqlParameter<long>("min_size", scan.Query.MinBytes ?? 0),
+                    new NpgsqlParameter<long>("max_size", scan.Query.MaxBytes ?? long.MaxValue),
+                    new NpgsqlParameter<bool>("direct", scan.Query.View == FolderView.Files),
+                    new NpgsqlParameter<int>("batch_size", fetch),
+                    new NpgsqlParameter<string>("after", after)
+                ], ct).ConfigureAwait(false);
+            }
+            catch (PostgresException ex) when (IsMissingTable(ex))
+            {
+                yield break;
+            }
+            foreach (var file in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (scan.MatchesPath(file.Id.FileName)) yield return file;
+            }
+            if (files.Count < fetch) yield break;
+            after = files[^1].Id.ToString();
         }
     }
 }

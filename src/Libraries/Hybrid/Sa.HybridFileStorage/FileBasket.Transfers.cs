@@ -8,8 +8,8 @@ namespace Sa.HybridFileStorage;
 public sealed partial class FileBasket
 {
     /// <summary>Lists all files under a folder recursively. An empty folder selects the tenant root.</summary>
-    public Task<IReadOnlyList<FileId>> ListAsync(string folder = "", CancellationToken cancellationToken = default)
-        => FindAsync(Prefix(folder), cancellationToken);
+    public IAsyncEnumerable<FileId> ListAsync(string folder = "", CancellationToken cancellationToken = default)
+        => KeysAsync(Prefix(folder), cancellationToken);
 
     private bool InScope(IFileStorage provider, FileId id)
         => id.Basket == _basket && id.TenantId == _tenantId && provider.CanProcess(id.ToString());
@@ -25,34 +25,6 @@ public sealed partial class FileBasket
                 throw new NotSupportedException($"Provider '{provider.StorageType}' cannot list files.");
             yield return (provider, browser);
         }
-    }
-
-    private Task<IReadOnlyList<FileId>> FindAsync(string prefix, CancellationToken ct)
-        => _storage.Access is { } access
-            ? access.RunAsync(_storage.Action("list"), _tenantId, StoragePermissions.List, _basket, prefix, token => FindCoreAsync(prefix, token), ct)
-            : FindCoreAsync(prefix, ct);
-
-    private async Task<IReadOnlyList<FileId>> FindCoreAsync(string prefix, CancellationToken ct)
-    {
-        List<FileId> files = [];
-        foreach (var (provider, browser) in Browsers(ct))
-        {
-            foreach (var id in await browser.ListAsync(_tenantId, prefix, ct).ConfigureAwait(false))
-            {
-                ct.ThrowIfCancellationRequested();
-                if (!InScope(provider, id) || !id.FileName.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    throw new InvalidDataException("Provider returned a key outside the requested scope.");
-                }
-                if (_storage.Access is { } access)
-                {
-                    TenantPolicy.ValidateKey(id);
-                    if (!access.CanList(id)) continue;
-                }
-                files.Add(id);
-            }
-        }
-        return files;
     }
 
     private static readonly char[] InvalidChars = Path.GetInvalidFileNameChars();
@@ -196,7 +168,7 @@ public sealed partial class FileBasket
     private async Task<BatchResult<StorageResult>> TransferCoreAsync(string from, FileBasket target, string to,
         BatchOptions? options, bool move, CancellationToken ct)
     {
-        var files = await FindAsync(from, ct).ConfigureAwait(false);
+        var files = await KeysAsync(from, ct).ToListAsync(ct).ConfigureAwait(false);
         FileTransfers.EnsureUnique(files);
         Task<StorageResult> Transfer(FileId id, CancellationToken token)
         {

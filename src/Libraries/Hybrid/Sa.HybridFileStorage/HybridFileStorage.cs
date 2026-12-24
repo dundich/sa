@@ -376,7 +376,7 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
     {
         // The same probing as download: `null` means "not here" and the chain keeps going
         // inside the storage type. No provider is a routing error, not a confirmed miss.
-        return await ExecuteStorageOperationAsync(
+        var result = await ExecuteStorageOperationAsync(
             ReadCandidates(fileId).Where(static s => Supports(s, StorageCapabilities.Metadata)),
             static (_, _) => Task.FromResult(true),
             (storage, ct) => storage.GetMetadataAsync(fileId.ToString(), ct),
@@ -388,8 +388,8 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
                 static () => throw new HybridFileStorageNoAvailableException()),
             cancellationToken
         ).ConfigureAwait(false);
+        return result?.Length > Access?.FileLimit(fileId) ? null : result;
     }
-
 
     private IEnumerable<IFileStorage> ReadCandidates(FileId id)
         => runtime.Container.OrderCandidates(id.Basket, runtime.Container.Storages.Where(c => c.CanProcess(id.ToString())));

@@ -2,7 +2,7 @@ namespace Sa.HybridFileStorage;
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
     Justification = "End releases the timer and cancels the shared CTS. Active callbacks can still hold its token.")]
-internal sealed class AccessSession(AccessFactory factory, AccessPlan grants,
+internal sealed partial class AccessSession(AccessFactory factory, AccessPlan grants,
     IStorageAudit audit, AccessRegistry registry)
 {
     // Tokens are borrowed by provider callbacks. Cancel once and let the GC reclaim the source.
@@ -102,8 +102,25 @@ internal sealed class AccessSession(AccessFactory factory, AccessPlan grants,
         return true;
     }
 
-    internal bool CanList(FileId id)
-        => grants.Match(id.TenantId, id.Basket, id.FileName)?.Allows(id.FileName, StoragePermissions.List) == true;
+    internal long? FileLimit(FileId id) => grants.Match(id.TenantId, id.Basket, id.FileName)?.MaxFileBytes;
+
+    internal StorageAccessRule? ListingRule(FileId id, string prefix)
+    {
+        EnsureActive();
+        var rule = grants.Match(id.TenantId, id.Basket, id.FileName);
+        if (rule?.Allows(id.FileName, StoragePermissions.List) != true) return null;
+        // An explicitly granted descendant must not reveal hidden ancestors in a broader listing.
+        foreach (var ancestor in grants.Rules)
+        {
+            if (ancestor.TenantId == id.TenantId && ancestor.Basket == id.Basket && ancestor.Folder.Length > prefix.Length
+                && id.FileName.StartsWith(ancestor.Folder, StringComparison.Ordinal)
+                && !ancestor.Permissions.HasFlag(StoragePermissions.List))
+            {
+                return null;
+            }
+        }
+        return rule;
+    }
 
     internal StoragePermissions Demand(int tenantId, StoragePermissions permissions, string operation, string? basket = null, string? path = null)
     {

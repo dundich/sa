@@ -147,7 +147,7 @@ public sealed class AccessLifetimeTests
         policy.MayRevoke = true;
         Assert.True(await revoker.RevokeAsync(access.SessionId, TestToken));
         Assert.False(await revoker.RevokeAsync(access.SessionId, TestToken));
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => folder.ListAsync(TestToken));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => folder.ListAsync(TestToken).ToListAsync(TestToken).AsTask());
         await Assert.ThrowsAsync<ObjectDisposedException>(() => access.GetInfoAsync(id, TestToken));
         Assert.True(await other.ExistsAsync(id, TestToken));
         Assert.Contains(policy.Events, e => e.SessionId == access.SessionId && e.EndReason == AccessSessionEndReason.Revoked);
@@ -175,7 +175,7 @@ public sealed class AccessLifetimeTests
         if (expire) clock.Advance(TimeSpan.FromMinutes(2));
         else await scope.ServiceProvider.GetRequiredService<IStorageAccessRevoker>().RevokeAsync(access.SessionId, TestToken);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.WaitAsync(TimeSpan.FromSeconds(5), TestToken));
-        Assert.Equal(2, (await docs.ListAsync("", TestToken)).Count);
+        Assert.Equal(2, (await docs.ListAsync("", TestToken).ToListAsync(TestToken)).Count);
         Assert.Contains(policy.Events, e => e.Outcome == StorageAuditOutcome.Cancelled);
     }
 
@@ -238,5 +238,22 @@ public sealed class AccessLifetimeTests
         clock.Advance(TimeSpan.FromSeconds(effective));
         Assert.Equal(TimeSpan.Zero, access.Usage.RemainingTtl);
         Assert.Throws<ObjectDisposedException>(() => access.GetBasket("docs"));
+    }
+
+    [Fact]
+    public async Task ExpirationBetweenPages_DoesNotReleaseBufferedEntry()
+    {
+        var clock = new Clock();
+        using var root = Create(clock, new TestPolicy());
+        using var scope = root.CreateScope();
+        await using var access = await OpenAsync(scope);
+        var docs = access.GetBasket("docs");
+        await docs.UploadAsync("a", Stream.Null, TestToken);
+        await docs.UploadAsync("b", Stream.Null, TestToken);
+        var pages = docs.Folder().EnumeratePagesAsync(new FolderQuery { PageSize = 1 }, TestToken);
+        await using var iterator = pages.GetAsyncEnumerator(TestToken);
+        Assert.True(await iterator.MoveNextAsync());
+        clock.Advance(TimeSpan.FromMinutes(2), fire: false);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => iterator.MoveNextAsync().AsTask());
     }
 }

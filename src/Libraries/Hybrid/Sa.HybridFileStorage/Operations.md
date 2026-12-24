@@ -19,7 +19,7 @@ var copy = await file.CopyToAsync(archive, ct);
 var moved = await file.MoveToAsync(docs.File("sent/annual.pdf"), ct);
 
 var sent = docs.Folder("sent");
-IReadOnlyList<FileId> ids = await sent.ListAsync(ct);
+IAsyncEnumerable<FileId> ids = sent.ListAsync(ct);
 var options = new BatchOptions { MaxDegreeOfParallelism = 4 };
 var result = await sent.CopyToAsync(archive.Folder("2026"), options, ct);
 result.ThrowIfHasErrors();
@@ -40,6 +40,85 @@ Pass a basket to `CopyToAsync` or `MoveToAsync` to preserve the entire relative 
 Pass a target file reference to rename it. Both scopes must come from the same storage
 instance. Folder transfers preserve nested paths. Supply `IProgress<int>` for one file
 or `BatchOptions` for a folder before the cancellation token.
+
+## Streaming folder contents
+
+All enumeration uses `IAsyncEnumerable`. Reading starts on the first step of `await foreach`.
+Pass a cancellation token or use `break` to stop early.
+
+| `FolderReference` method | Result |
+|---|---|
+| `EnumerateFilesAsync(ct)` | Direct files |
+| `EnumerateFoldersAsync(ct)` | Immediate subfolders |
+| `EnumerateEntriesAsync(ct)` | Direct files and subfolders |
+| `SearchStreamAsync("*.pdf", ct)` | Recursive file name search |
+| `EnumeratePagesAsync(query, ct)` | Pages of the selected `FolderView`, default `Entries` |
+| `ListAsync(ct)` | Recursive stream of `FileId` values |
+
+```csharp
+var reports = access.ForTenant(42).GetBasket("documents").Folder("reports");
+
+await foreach (var entry in reports.EnumerateEntriesAsync(ct))
+    Console.WriteLine($"{entry.Kind} {entry.Path} {entry.Length}");
+
+await foreach (var entry in reports.SearchStreamAsync("*.pdf", ct))
+    Console.WriteLine(entry.FileId);
+
+var query = new FolderQuery
+{
+    View = FolderView.RecursiveFiles,
+    Pattern = "*.pdf",
+    MaxBytes = 10 * 1024 * 1024,
+    PageSize = 25,
+    IncludeTotalCount = false
+};
+
+await foreach (var page in reports.EnumeratePagesAsync(query, ct))
+{
+    foreach (var item in page.Items)
+        Console.WriteLine($"{item.Name} {item.ContentType} {item.LastModifiedAt}");
+    if (page.NextOffset is int next)
+        Console.WriteLine(next);
+    break;
+}
+```
+
+An ordinary `IHybridFileStorage` can also supply the basket. Use
+`await reports.ListAsync(ct).ToListAsync(ct)` to collect the keys explicitly.
+Folder transfers snapshot the keys before writing to check for conflicts and report progress.
+
+The first four methods also accept `FolderQuery` and select the view themselves.
+`Pattern` matches leaf names case-insensitively with `*` and `?`. `MinBytes` and `MaxBytes`
+are inclusive. `ModifiedFrom` is inclusive and `ModifiedBefore` is exclusive. `ContentType`
+is case-insensitive. Unknown values fail the corresponding filter. Paths are basket-relative.
+Each virtual folder appears once at the first visible descendant, with no key or metadata.
+Different keys sharing the same path remain distinct files.
+
+`Offset` skips visible matches. `Limit` caps the whole stream. `PageSize` defaults to 100.
+Pages look ahead one visible entry. Resume with `query with { Offset = next }`.
+`TotalCount` defaults to null. `IncludeTotalCount = true` requests a separate pass counting
+all visible matches before `Offset` and `Limit`. An empty result then includes one empty page
+carrying the count.
+
+Access charges one operation per started enumeration, including all pages and the optional count.
+Names require `List` and metadata also requires `Read`. Visibility, extensions and file size
+are checked before projecting folders, counting or paging. A size cap hides unknown lengths.
+Expiry and revocation are checked when the consumer resumes.
+
+Providers run in chain order with their own native ordering. Continue the same enumerator
+to avoid replaying skipped entries. A new offset scan repeats earlier work. Concurrent changes
+can affect ordering, totals and pages. Deduplication retains the names of visible folders.
+
+- Memory seeks to the prefix in its ordered key index.
+- PostgreSQL fetches up to 256 rows at a time after the last key. SQL filters by prefix,
+  direct file depth and size. Connections are released between batches.
+- Filesystem uses OS traversal order and disables recursion for direct files.
+- S3 uses the server prefix and continuation tokens. Metadata may need extra requests.
+  Direct entries and virtual folders can require scanning nested keys.
+
+Custom providers implement `IFileBrowser.EnumerateAsync`. Use `StorageScan.TenantId`,
+`Prefix`, `MatchesPath` and `FetchSize`. Return `StorageCandidate` with the key and available
+metadata. The shared reader applies the window after authorization. Never skip raw keys by `Offset`.
 
 ## Scoped uploads and reads
 

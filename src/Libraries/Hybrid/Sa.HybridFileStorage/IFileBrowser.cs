@@ -1,16 +1,26 @@
 namespace Sa.HybridFileStorage;
 
-/// <summary>Provider support for enumerating keys in one tenant by literal file name prefix.</summary>
+/// <summary>A streamed provider key with optional inline metadata.</summary>
+public readonly record struct StorageCandidate(FileId Id, FileMetadata? Metadata = null);
+
+/// <summary>Provider support for streaming keys by literal prefix in one tenant.</summary>
 public interface IFileBrowser
 {
-    /// <summary>Returns matching IDs, including nested names. An empty prefix selects the tenant root.</summary>
-    Task<IReadOnlyList<FileId>> ListAsync(int tenantId, string prefix, CancellationToken cancellationToken = default);
+    /// <summary>Stream candidates in stable provider order. Do not apply a raw offset or limit before visibility checks.</summary>
+    IAsyncEnumerable<StorageCandidate> EnumerateAsync(StorageScan scan, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns the unique existing key at an exact relative path, or null for a miss.
-    /// Multiple matching versions are ambiguous and throw InvalidOperationException.</summary>
+    /// <summary>Returns the unique existing key at an exact path, or null. Ambiguous versions throw.</summary>
     async Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
     {
-        var files = await ListAsync(tenantId, path, cancellationToken).ConfigureAwait(false);
-        return files.SingleOrDefault(id => id.FileName == path);
+        var scan = new StorageScan(tenantId, path, new FolderQuery { View = FolderView.RecursiveFiles });
+        FileId? match = null;
+        await foreach (var file in EnumerateAsync(scan, cancellationToken).ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (file.Id.FileName != path) continue;
+            if (match != null) throw new InvalidOperationException("Multiple versions match the path.");
+            match = file.Id;
+        }
+        return match;
     }
 }

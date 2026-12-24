@@ -87,8 +87,8 @@ public sealed partial class AccessTests
         result.ThrowIfHasErrors();
         Assert.Equal(2, result.Succeeded.Count);
         Assert.All(result.Succeeded, item => Assert.Equal(100, item.Id.TenantId));
-        Assert.Empty(await source.ListAsync(TestToken));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => target.ListAsync(TestToken));
+        Assert.Empty(await source.ListAsync(TestToken).ToListAsync(TestToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => target.ListAsync(TestToken).ToListAsync(TestToken).AsTask());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => target.File("a").ExistsAsync(TestToken));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => target.File("a").DeleteAsync(TestToken));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => source.File("x").UploadAsync(Stream.Null, TestToken));
@@ -157,7 +157,7 @@ public sealed partial class AccessTests
         Assert.Throws<ObjectDisposedException>(() => tenant.GetBasket("docs"));
         Assert.Throws<ObjectDisposedException>(() => access.ForTenant(42));
         Assert.Throws<ObjectDisposedException>(() => basket.File("new"));
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => folder.ListAsync(TestToken));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => folder.ListAsync(TestToken).ToListAsync(TestToken).AsTask());
         await Assert.ThrowsAsync<ObjectDisposedException>(() => file.ResolveAsync(TestToken));
         await Assert.ThrowsAsync<ObjectDisposedException>(() => file.DeleteAsync(TestToken));
         await Assert.ThrowsAsync<ObjectDisposedException>(() => basket.UploadAsync("x", Stream.Null, TestToken));

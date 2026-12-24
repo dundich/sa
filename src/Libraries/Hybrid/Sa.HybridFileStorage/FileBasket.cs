@@ -85,10 +85,10 @@ public sealed partial class FileBasket
 
     private Task<FileId?> TryResolveAsync(string path, StoragePermissions permission, CancellationToken ct)
         => _storage.Access is { } access
-            ? access.RunAsync(_storage.Action("resolve"), _tenantId, permission, _basket, path, token => TryResolveCoreAsync(path, token), ct)
-            : TryResolveCoreAsync(path, ct);
+            ? access.RunAsync(_storage.Action("resolve"), _tenantId, permission, _basket, path, token => TryResolveCoreAsync(path, permission, token), ct)
+            : TryResolveCoreAsync(path, permission, ct);
 
-    private async Task<FileId?> TryResolveCoreAsync(string path, CancellationToken ct)
+    private async Task<FileId?> TryResolveCoreAsync(string path, StoragePermissions permission, CancellationToken ct)
     {
         FileId? match = null;
         foreach (var (provider, browser) in Browsers(ct))
@@ -98,6 +98,12 @@ public sealed partial class FileBasket
             if (id is null) continue;
             if (!InScope(provider, id) || id.FileName != path)
                 throw new InvalidDataException("Provider returned a key outside the requested path.");
+            if (permission == StoragePermissions.Read && _storage.Access?.FileLimit(id) is { } limit
+                && provider.Capabilities.HasFlag(StorageCapabilities.Metadata))
+            {
+                var metadata = await provider.GetMetadataAsync(id.ToString(), ct).ConfigureAwait(false);
+                if (metadata?.Length > limit) continue;
+            }
             if (match is not null)
                 throw new InvalidOperationException($"Multiple files match '{path}'. Select an explicit FileId.");
             match = id;

@@ -131,15 +131,12 @@ const Sa.HybridFileStorage.HybridStorageTelemetry.Name = "Sa.HybridFileStorage" 
 Sa.HybridFileStorage.HybridStorageTelemetry
 Sa.HybridFileStorage.IFileUrlProvider.GetDownloadUrlAsync(Sa.HybridFileStorage.FileId! fileId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri!>!
 Sa.HybridFileStorage.IFileBrowser
-Sa.HybridFileStorage.IFileBrowser.ListAsync(int tenantId, string! prefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Sa.HybridFileStorage.FileId!>!>!
-Sa.HybridFileStorage.InMemoryFileStorage.ListAsync(int tenantId, string! prefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Sa.HybridFileStorage.FileId!>!>!
 Sa.HybridFileStorage.FileBasket.CopyAsync(string! source, string! destination, System.IProgress<int>? progress, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
 Sa.HybridFileStorage.FileBasket.CopyAsync(string! source, string! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
 Sa.HybridFileStorage.FileBasket.CopyFolderAsync(string! source, Sa.HybridFileStorage.FileBasket! target, string! destination, Sa.HybridFileStorage.BatchOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
 Sa.HybridFileStorage.FileBasket.CopyFolderAsync(string! source, Sa.HybridFileStorage.FileBasket! target, string! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
 Sa.HybridFileStorage.FileBasket.CopyFolderAsync(string! source, string! destination, Sa.HybridFileStorage.BatchOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
 Sa.HybridFileStorage.FileBasket.CopyFolderAsync(string! source, string! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
-Sa.HybridFileStorage.FileBasket.ListAsync(string! folder = "", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Sa.HybridFileStorage.FileId!>!>!
 Sa.HybridFileStorage.FileBasket.MoveAsync(string! source, string! destination, System.IProgress<int>? progress, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMoveResult!>!
 Sa.HybridFileStorage.FileBasket.MoveAsync(string! source, string! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMoveResult!>!
 Sa.HybridFileStorage.FileBasket.MoveFolderAsync(string! source, Sa.HybridFileStorage.FileBasket! target, string! destination, Sa.HybridFileStorage.BatchOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
@@ -184,7 +181,6 @@ Sa.HybridFileStorage.FolderReference.CopyToAsync(Sa.HybridFileStorage.FolderRefe
 Sa.HybridFileStorage.FolderReference.CopyToAsync(Sa.HybridFileStorage.FolderReference! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
 Sa.HybridFileStorage.FolderReference.File(string! path) -> Sa.HybridFileStorage.FileReference!
 Sa.HybridFileStorage.FolderReference.Folder(string! path) -> Sa.HybridFileStorage.FolderReference!
-Sa.HybridFileStorage.FolderReference.ListAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Sa.HybridFileStorage.FileId!>!>!
 Sa.HybridFileStorage.FolderReference.MoveToAsync(Sa.HybridFileStorage.FolderReference! destination, Sa.HybridFileStorage.BatchOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
 Sa.HybridFileStorage.FolderReference.MoveToAsync(Sa.HybridFileStorage.FolderReference! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
 Sa.HybridFileStorage.FolderReference.Path.get -> string!
@@ -331,3 +327,115 @@ Sa.HybridFileStorage.StorageAuditEvent.Limits.get -> Sa.HybridFileStorage.Storag
 Sa.HybridFileStorage.StorageAuditEvent.Limits.init -> void
 Sa.HybridFileStorage.StorageAuditEvent.Rule.get -> Sa.HybridFileStorage.StorageAccessRule?
 Sa.HybridFileStorage.StorageAuditEvent.Rule.init -> void
+Sa.HybridFileStorage.FileBasket.ListAsync(string! folder = "", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.FileId!>!
+Sa.HybridFileStorage.FolderPage
+Sa.HybridFileStorage.FolderPage.<Clone>$() -> Sa.HybridFileStorage.FolderPage!
+Sa.HybridFileStorage.FolderPage.Deconstruct(out System.Collections.Generic.IReadOnlyList<Sa.HybridFileStorage.StorageEntry!>! Items, out int? NextOffset, out int? TotalCount) -> void
+Sa.HybridFileStorage.FolderPage.Equals(Sa.HybridFileStorage.FolderPage? other) -> bool
+Sa.HybridFileStorage.FolderPage.FolderPage(System.Collections.Generic.IReadOnlyList<Sa.HybridFileStorage.StorageEntry!>! Items, int? NextOffset, int? TotalCount) -> void
+Sa.HybridFileStorage.FolderPage.Items.get -> System.Collections.Generic.IReadOnlyList<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderPage.Items.init -> void
+Sa.HybridFileStorage.FolderPage.NextOffset.get -> int?
+Sa.HybridFileStorage.FolderPage.NextOffset.init -> void
+Sa.HybridFileStorage.FolderPage.TotalCount.get -> int?
+Sa.HybridFileStorage.FolderPage.TotalCount.init -> void
+Sa.HybridFileStorage.FolderQuery
+Sa.HybridFileStorage.FolderQuery.<Clone>$() -> Sa.HybridFileStorage.FolderQuery!
+Sa.HybridFileStorage.FolderQuery.ContentType.get -> string?
+Sa.HybridFileStorage.FolderQuery.ContentType.init -> void
+Sa.HybridFileStorage.FolderQuery.Equals(Sa.HybridFileStorage.FolderQuery? other) -> bool
+Sa.HybridFileStorage.FolderQuery.FolderQuery() -> void
+Sa.HybridFileStorage.FolderQuery.IncludeTotalCount.get -> bool
+Sa.HybridFileStorage.FolderQuery.IncludeTotalCount.init -> void
+Sa.HybridFileStorage.FolderQuery.Limit.get -> int?
+Sa.HybridFileStorage.FolderQuery.Limit.init -> void
+Sa.HybridFileStorage.FolderQuery.MaxBytes.get -> long?
+Sa.HybridFileStorage.FolderQuery.MaxBytes.init -> void
+Sa.HybridFileStorage.FolderQuery.MinBytes.get -> long?
+Sa.HybridFileStorage.FolderQuery.MinBytes.init -> void
+Sa.HybridFileStorage.FolderQuery.ModifiedBefore.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.FolderQuery.ModifiedBefore.init -> void
+Sa.HybridFileStorage.FolderQuery.ModifiedFrom.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.FolderQuery.ModifiedFrom.init -> void
+Sa.HybridFileStorage.FolderQuery.Offset.get -> int
+Sa.HybridFileStorage.FolderQuery.Offset.init -> void
+Sa.HybridFileStorage.FolderQuery.PageSize.get -> int
+Sa.HybridFileStorage.FolderQuery.PageSize.init -> void
+Sa.HybridFileStorage.FolderQuery.Pattern.get -> string!
+Sa.HybridFileStorage.FolderQuery.Pattern.init -> void
+Sa.HybridFileStorage.FolderQuery.View.get -> Sa.HybridFileStorage.FolderView
+Sa.HybridFileStorage.FolderQuery.View.init -> void
+Sa.HybridFileStorage.FolderReference.EnumerateEntriesAsync(Sa.HybridFileStorage.FolderQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderReference.EnumerateEntriesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderReference.EnumerateFilesAsync(Sa.HybridFileStorage.FolderQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderReference.EnumerateFilesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderReference.EnumerateFoldersAsync(Sa.HybridFileStorage.FolderQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderReference.EnumerateFoldersAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderReference.EnumeratePagesAsync(Sa.HybridFileStorage.FolderQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.FolderPage!>!
+Sa.HybridFileStorage.FolderReference.EnumeratePagesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.FolderPage!>!
+Sa.HybridFileStorage.FolderReference.ListAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.FileId!>!
+Sa.HybridFileStorage.FolderReference.SearchStreamAsync(Sa.HybridFileStorage.FolderQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderReference.SearchStreamAsync(string! pattern, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageEntry!>!
+Sa.HybridFileStorage.FolderView
+Sa.HybridFileStorage.FolderView.Entries = 0 -> Sa.HybridFileStorage.FolderView
+Sa.HybridFileStorage.FolderView.Files = 1 -> Sa.HybridFileStorage.FolderView
+Sa.HybridFileStorage.FolderView.Folders = 2 -> Sa.HybridFileStorage.FolderView
+Sa.HybridFileStorage.FolderView.RecursiveFiles = 3 -> Sa.HybridFileStorage.FolderView
+Sa.HybridFileStorage.IFileBrowser.EnumerateAsync(Sa.HybridFileStorage.StorageScan! scan, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.StorageCandidate>!
+Sa.HybridFileStorage.StorageCandidate
+Sa.HybridFileStorage.StorageCandidate.Deconstruct(out Sa.HybridFileStorage.FileId! Id, out Sa.HybridFileStorage.FileMetadata? Metadata) -> void
+Sa.HybridFileStorage.StorageCandidate.Equals(Sa.HybridFileStorage.StorageCandidate other) -> bool
+Sa.HybridFileStorage.StorageCandidate.Id.get -> Sa.HybridFileStorage.FileId!
+Sa.HybridFileStorage.StorageCandidate.Id.init -> void
+Sa.HybridFileStorage.StorageCandidate.Metadata.get -> Sa.HybridFileStorage.FileMetadata?
+Sa.HybridFileStorage.StorageCandidate.Metadata.init -> void
+Sa.HybridFileStorage.StorageCandidate.StorageCandidate() -> void
+Sa.HybridFileStorage.StorageCandidate.StorageCandidate(Sa.HybridFileStorage.FileId! Id, Sa.HybridFileStorage.FileMetadata? Metadata = null) -> void
+Sa.HybridFileStorage.StorageEntry
+Sa.HybridFileStorage.StorageEntry.<Clone>$() -> Sa.HybridFileStorage.StorageEntry!
+Sa.HybridFileStorage.StorageEntry.ContentType.get -> string?
+Sa.HybridFileStorage.StorageEntry.CreatedAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.StorageEntry.Deconstruct(out Sa.HybridFileStorage.StorageEntryKind Kind, out string! Name, out string! Path, out Sa.HybridFileStorage.FileId? FileId, out Sa.HybridFileStorage.FileMetadata? Metadata) -> void
+Sa.HybridFileStorage.StorageEntry.Equals(Sa.HybridFileStorage.StorageEntry? other) -> bool
+Sa.HybridFileStorage.StorageEntry.FileId.get -> Sa.HybridFileStorage.FileId?
+Sa.HybridFileStorage.StorageEntry.FileId.init -> void
+Sa.HybridFileStorage.StorageEntry.Kind.get -> Sa.HybridFileStorage.StorageEntryKind
+Sa.HybridFileStorage.StorageEntry.Kind.init -> void
+Sa.HybridFileStorage.StorageEntry.LastModifiedAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.StorageEntry.Length.get -> long?
+Sa.HybridFileStorage.StorageEntry.Metadata.get -> Sa.HybridFileStorage.FileMetadata?
+Sa.HybridFileStorage.StorageEntry.Metadata.init -> void
+Sa.HybridFileStorage.StorageEntry.Name.get -> string!
+Sa.HybridFileStorage.StorageEntry.Name.init -> void
+Sa.HybridFileStorage.StorageEntry.Path.get -> string!
+Sa.HybridFileStorage.StorageEntry.Path.init -> void
+Sa.HybridFileStorage.StorageEntry.StorageEntry(Sa.HybridFileStorage.StorageEntryKind Kind, string! Name, string! Path, Sa.HybridFileStorage.FileId? FileId, Sa.HybridFileStorage.FileMetadata? Metadata) -> void
+Sa.HybridFileStorage.StorageEntryKind
+Sa.HybridFileStorage.StorageEntryKind.File = 0 -> Sa.HybridFileStorage.StorageEntryKind
+Sa.HybridFileStorage.StorageEntryKind.Folder = 1 -> Sa.HybridFileStorage.StorageEntryKind
+Sa.HybridFileStorage.StorageScan
+Sa.HybridFileStorage.StorageScan.FetchSize.get -> int
+Sa.HybridFileStorage.StorageScan.MatchesPath(string! path) -> bool
+Sa.HybridFileStorage.StorageScan.Prefix.get -> string!
+Sa.HybridFileStorage.StorageScan.Query.get -> Sa.HybridFileStorage.FolderQuery!
+Sa.HybridFileStorage.StorageScan.TenantId.get -> int
+override Sa.HybridFileStorage.FolderPage.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.FolderPage.GetHashCode() -> int
+override Sa.HybridFileStorage.FolderPage.ToString() -> string!
+override Sa.HybridFileStorage.FolderQuery.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.FolderQuery.GetHashCode() -> int
+override Sa.HybridFileStorage.FolderQuery.ToString() -> string!
+override Sa.HybridFileStorage.StorageCandidate.GetHashCode() -> int
+override Sa.HybridFileStorage.StorageEntry.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.StorageEntry.GetHashCode() -> int
+override Sa.HybridFileStorage.StorageEntry.ToString() -> string!
+static Sa.HybridFileStorage.FolderPage.operator !=(Sa.HybridFileStorage.FolderPage? left, Sa.HybridFileStorage.FolderPage? right) -> bool
+static Sa.HybridFileStorage.FolderPage.operator ==(Sa.HybridFileStorage.FolderPage? left, Sa.HybridFileStorage.FolderPage? right) -> bool
+static Sa.HybridFileStorage.FolderQuery.operator !=(Sa.HybridFileStorage.FolderQuery? left, Sa.HybridFileStorage.FolderQuery? right) -> bool
+static Sa.HybridFileStorage.FolderQuery.operator ==(Sa.HybridFileStorage.FolderQuery? left, Sa.HybridFileStorage.FolderQuery? right) -> bool
+static Sa.HybridFileStorage.StorageCandidate.operator !=(Sa.HybridFileStorage.StorageCandidate left, Sa.HybridFileStorage.StorageCandidate right) -> bool
+static Sa.HybridFileStorage.StorageCandidate.operator ==(Sa.HybridFileStorage.StorageCandidate left, Sa.HybridFileStorage.StorageCandidate right) -> bool
+static Sa.HybridFileStorage.StorageEntry.operator !=(Sa.HybridFileStorage.StorageEntry? left, Sa.HybridFileStorage.StorageEntry? right) -> bool
+static Sa.HybridFileStorage.StorageEntry.operator ==(Sa.HybridFileStorage.StorageEntry? left, Sa.HybridFileStorage.StorageEntry? right) -> bool
+~override Sa.HybridFileStorage.StorageCandidate.Equals(object obj) -> bool
+~override Sa.HybridFileStorage.StorageCandidate.ToString() -> string

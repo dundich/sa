@@ -78,7 +78,7 @@ public sealed class TenancyTests
         Assert.Equal(42, move.Destination.Id.TenantId);
         await storage.DeleteAsync(move.Destination.Id, TestToken);
         Assert.False(await docs.File("a").ExistsAsync(TestToken));
-        Assert.Single(await docs.ListAsync("", TestToken));
+        Assert.Single(await docs.ListAsync("", TestToken).ToListAsync(TestToken));
     }
 
     [Theory]
@@ -146,12 +146,12 @@ public sealed class TenancyTests
         var result = await a.MoveAsync([own.Id, foreign.Id], "archive", options, TestToken);
         Assert.Equal(42, Assert.Single(result.Succeeded).Id.TenantId);
         Assert.IsType<UnauthorizedAccessException>(Assert.Single(result.Failed).Exception);
-        Assert.Equal(foreign.Id, Assert.Single(await folder.ListAsync(TestToken)));
-        Assert.Empty(await a.GetBasket("docs").ListAsync("", TestToken));
+        Assert.Equal(foreign.Id, Assert.Single(await folder.ListAsync(TestToken).ToListAsync(TestToken)));
+        Assert.Empty(await a.GetBasket("docs").ListAsync("", TestToken).ToListAsync(TestToken));
         await Assert.ThrowsAsync<ArgumentException>(() =>
             folder.CopyToAsync(a.GetBasket("archive").Folder(), TestToken));
         context.TenantId = 42;
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => folder.ListAsync(TestToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => folder.ListAsync(TestToken).ToListAsync(TestToken).AsTask());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => b.ExistsAsync(foreign.Id, TestToken));
     }
 

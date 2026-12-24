@@ -19,7 +19,7 @@ var copy = await file.CopyToAsync(archive, ct);
 var moved = await file.MoveToAsync(docs.File("sent/annual.pdf"), ct);
 
 var sent = docs.Folder("sent");
-IReadOnlyList<FileId> ids = await sent.ListAsync(ct);
+IAsyncEnumerable<FileId> ids = sent.ListAsync(ct);
 var options = new BatchOptions { MaxDegreeOfParallelism = 4 };
 var result = await sent.CopyToAsync(archive.Folder("2026"), options, ct);
 result.ThrowIfHasErrors();
@@ -41,6 +41,88 @@ result.ThrowIfHasErrors();
 Для переименования передайте ссылку на целевой файл. Обе корзины должны принадлежать
 одному экземпляру хранилища. Методы папки сохраняют структуру вложенных путей.
 Для одного файла передавайте `IProgress<int>` перед `ct`, для папки — `BatchOptions`.
+
+## Потоковый просмотр папок
+
+Все методы перечисления работают через `IAsyncEnumerable`. Начало чтения откладывается
+до первого шага `await foreach`. Передайте токен отмены или завершите цикл через `break`.
+
+| Метод `FolderReference` | Результат |
+|---|---|
+| `EnumerateFilesAsync(ct)` | Файлы текущего уровня |
+| `EnumerateFoldersAsync(ct)` | Непосредственные подпапки |
+| `EnumerateEntriesAsync(ct)` | Файлы и подпапки текущего уровня |
+| `SearchStreamAsync("*.pdf", ct)` | Файлы на любой глубине по маске имени |
+| `EnumeratePagesAsync(query, ct)` | Страницы выбранного `FolderView`, по умолчанию `Entries` |
+| `ListAsync(ct)` | Рекурсивный поток `FileId` |
+
+```csharp
+var reports = access.ForTenant(42).GetBasket("documents").Folder("reports");
+
+await foreach (var entry in reports.EnumerateEntriesAsync(ct))
+    Console.WriteLine($"{entry.Kind} {entry.Path} {entry.Length}");
+
+await foreach (var entry in reports.SearchStreamAsync("*.pdf", ct))
+    Console.WriteLine(entry.FileId);
+
+var query = new FolderQuery
+{
+    View = FolderView.RecursiveFiles,
+    Pattern = "*.pdf",
+    MaxBytes = 10 * 1024 * 1024,
+    PageSize = 25,
+    IncludeTotalCount = false
+};
+
+await foreach (var page in reports.EnumeratePagesAsync(query, ct))
+{
+    foreach (var item in page.Items)
+        Console.WriteLine($"{item.Name} {item.ContentType} {item.LastModifiedAt}");
+    if (page.NextOffset is int next)
+        Console.WriteLine(next);
+    break;
+}
+```
+
+Вместо `access` можно использовать обычный `IHybridFileStorage`. Для явного сбора
+ключей в список вызовите `await reports.ListAsync(ct).ToListAsync(ct)`. Пакетный перенос
+и копирование папки сохраняют список ключей перед записью для проверки конфликтов и расчёта прогресса.
+
+Первые четыре метода также принимают `FolderQuery` и сами выбирают глубину.
+Маска `Pattern` сравнивается с именем без учёта регистра, поддерживаются `*` и `?`.
+Границы `MinBytes` и `MaxBytes` включительны. `ModifiedFrom` включительно,
+`ModifiedBefore` исключительно. `ContentType` сравнивается без учёта регистра.
+Неизвестное значение не проходит фильтр. `Path` задаётся относительно корзины.
+Папка выводится один раз по первому видимому потомку. У неё нет ключа и метаданных.
+Разные ключи одного пути остаются отдельными файлами.
+
+`Offset` пропускает видимые совпадения, `Limit` ограничивает весь поток.
+`PageSize` по умолчанию равен 100. Следующая страница определяется по одной дополнительной
+видимой записи. Для продолжения можно передать `query with { Offset = next }`.
+`TotalCount` по умолчанию равен `null`. При `IncludeTotalCount = true` отдельный проход
+считает все видимые совпадения до применения `Offset` и `Limit`. При пустом результате
+в этом режиме возвращается одна пустая страница со счётчиком.
+
+Сессия Access расходует одну операцию на каждый запущенный обход, включая подсчёт и все страницы.
+Для имён нужен `List`, для метаданных дополнительно `Read`. Скрытые имена, запрещённые расширения
+и файлы сверх лимита размера исключаются до построения папок, подсчёта и пагинации.
+При лимите размера файл с неизвестной длиной скрыт. TTL и отзыв проверяются при продолжении обхода.
+
+Провайдеры опрашиваются в порядке цепочки. Внутри каждого действует его собственный порядок.
+Для неизменного набора ключей продолжайте тот же перечислитель. Повторный запуск с `Offset`
+заново проходит пропущенные записи. Изменения во время обхода могут повлиять на порядок,
+счётчик и состав страниц. Для устранения дублей папок хранятся их имена.
+
+- InMemory ищет начало префикса в упорядоченном индексе ключей.
+- PostgreSQL выбирает порции до 256 строк по последнему ключу, фильтрует префикс, глубину
+  для прямых файлов и размер в SQL. Между порциями соединение свободно.
+- Файловая система обходит каталог в порядке ОС. Для прямых файлов рекурсия выключена.
+- S3 использует префикс и продолжение списка сервера. Для метаданных возможны отдельные запросы.
+  При поиске подпапок и файлов текущего уровня может потребоваться просмотр вложенных ключей.
+
+Свой провайдер реализует `IFileBrowser.EnumerateAsync`. Используйте `StorageScan.TenantId`,
+`Prefix`, `MatchesPath` и `FetchSize`. Возвращайте `StorageCandidate` с ключом и доступными
+метаданными. Общий код применяет окно после проверки прав. Пропускать сырые ключи по `Offset` нельзя.
 
 ## Корзина, идентификатор и чтение
 
@@ -123,7 +205,7 @@ moved.ThrowIfHasErrors();
 При ранней остановке процент может остаться ниже 100. Пустая папка даёт пустой результат без событий.
 `Progress<T>` доставляет уведомления асинхронно. Итог операции определяйте по результату `await`.
 
-`docs.ListAsync("drafts", ct)` возвращает список ключей с учётом вложенных папок.
+`docs.ListAsync("drafts", ct)` возвращает поток ключей с учётом вложенных папок.
 Для готового списка используйте `storage.CopyAsync(ids, "archive", options, ct)`
 или `storage.MoveAsync(ids, "archive", options, ct)`. Оба метода сохраняют имя и арендатора.
 Путь задаётся относительно корня арендатора. Для корня передайте `""`.

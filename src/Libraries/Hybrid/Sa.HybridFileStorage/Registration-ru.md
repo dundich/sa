@@ -218,7 +218,8 @@ await using var access = await factory.CreateAsync(
         .WithTtl(TimeSpan.FromMinutes(3)), ct);
 
 var docs = access.ForTenant(42).GetBasket("documents");
-var files = await docs.Folder("reports").ListAsync(ct);
+await foreach (var file in docs.Folder("reports").EnumerateEntriesAsync(ct))
+    Console.WriteLine(file.Name);
 var id = await docs.File("reports/summary.txt").ResolveAsync(ct);
 var text = await access.ReadAllTextAsync(id, 10 * 1024 * 1024, ct);
 using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
@@ -232,8 +233,8 @@ Console.WriteLine($"{usage.BytesRead} / {usage.BytesWritten} / {usage.OperationC
 Папка включает подпапки. Действует одно наиболее конкретное правило целиком.
 Имена путей сравниваются с учётом регистра, последнее расширение — без учёта.
 `ReadOnly` даёт `Read | List`. Список требует доступа к запрошенной папке и скрывает
-файлы без `List` или с запрещённым расширением. Лимит размера касается содержимого,
-поэтому имя большого файла может быть видно. Те же проверки выполняются для `FileId`.
+файлы без `List` или с запрещённым расширением. При лимите размера список скрывает файлы
+с превышением лимита или неизвестной длиной. Те же проверки выполняются для `FileId`.
 Провайдеры с меткой времени в ключе должны объявить `IdFormat = FileIdFormat.WithTimestamp`.
 
 Везде, где достаточно `Write`, можно выдать `CreateOnly` для атомарного создания.

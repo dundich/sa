@@ -74,6 +74,13 @@ public class S3FileStorageTests(S3FileStorageFixture fixture) : IClassFixture<S3
         var file = docs.Folder("transfer").File("sub/test.txt");
         Assert.Equal(source.Id, await file.ResolveAsync(ct));
         Assert.True(await file.ExistsAsync(ct));
+        var folder = docs.Folder("transfer");
+        Assert.Empty(await folder.EnumerateFilesAsync(ct).ToListAsync(ct));
+        Assert.Equal("sub", Assert.Single(await folder.EnumerateFoldersAsync(ct).ToListAsync(ct)).Name);
+        var match = Assert.Single(await folder.SearchStreamAsync("*.txt", ct).ToListAsync(ct));
+        Assert.Equal(source.Id, match.FileId);
+        Assert.Equal(3, match.Length);
+        Assert.Equal(source.Id, Assert.Single(await folder.SearchStreamAsync("*", ct).ToListAsync(ct)).FileId);
         var moved = await docs.Folder("transfer").MoveToAsync(docs.Folder("target"), ct);
         moved.ThrowIfHasErrors();
         var copy = Assert.Single(moved.Succeeded);

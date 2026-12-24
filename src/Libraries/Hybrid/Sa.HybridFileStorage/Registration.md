@@ -206,7 +206,8 @@ await using var access = await factory.CreateAsync(
         .WithTtl(TimeSpan.FromMinutes(3)), ct);
 
 var docs = access.ForTenant(42).GetBasket("documents");
-var files = await docs.Folder("reports").ListAsync(ct);
+await foreach (var file in docs.Folder("reports").EnumerateEntriesAsync(ct))
+    Console.WriteLine(file.Name);
 var id = await docs.File("reports/summary.txt").ResolveAsync(ct);
 var text = await access.ReadAllTextAsync(id, 10 * 1024 * 1024, ct);
 using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
@@ -219,8 +220,8 @@ Console.WriteLine($"{usage.BytesRead} / {usage.BytesWritten} / {usage.OperationC
 Omit the basket for all tenant baskets, or the folder for the entire basket. Folders include
 descendants. The most specific rule replaces the broader one. Paths are case-sensitive.
 The final extension is case-insensitive. `ReadOnly` grants `Read | List`. Listing requires
-access to the requested folder and filters entries by `List` and extension. Size limits
-apply to content, so large files can still appear. The same rules apply to `FileId`.
+access to the requested folder and filters entries by `List` and extension. With a size limit, lists
+hide oversized files and unknown lengths. The same rules apply to `FileId`.
 Timestamped providers must declare `IdFormat = FileIdFormat.WithTimestamp`.
 
 Wherever `Write` is required, `CreateOnly` permits atomic creation. This requires a

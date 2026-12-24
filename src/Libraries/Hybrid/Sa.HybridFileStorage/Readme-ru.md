@@ -87,6 +87,7 @@ builder.Services.AddSaHybridFileStorage(storage =>
 - [Сессии Access, права на папки и статистика](Registration-ru.md#сессии-access)
 - [Подключение провайдеров через DI](Registration-ru.md)
 - [Маршрутизация файлов и разбор ID](Baskets-ru.md)
+- [Потоковый просмотр папок и поиск](Operations-ru.md#потоковый-просмотр-папок)
 - [Загрузка, чтение и копирование файлов](Operations-ru.md)
 - [Перехват операций и ограничение доступа](Policies-ru.md)
 - [Типы результатов и ошибки](Reference-ru.md)
