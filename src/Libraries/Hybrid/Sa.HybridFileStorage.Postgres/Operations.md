@@ -97,10 +97,14 @@ by `EnsureAsync`, so a read that runs before either answers "not found" —
 bool deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
 ```
 
-### Cross-tenant moves with Access
+### Cross-tenant copies and moves with Access
+
+`await access.CopyToTenantAsync(fileId, 100, "documents", ct)` uses `INSERT … SELECT`
+within one database and role. The payload stays in PostgreSQL. Grant `Read` on the
+source and `Write` or `CreateOnly` on the destination.
 
 `await access.MoveToTenantAsync(fileId, 100, "documents", ct)` preserves the relative path.
 On one PostgreSQL database the source delete and destination write commit together.
 Prefer a shared `IPgDataSource` or `NpgsqlDataSource`. For separate pools the provider
 verifies transaction lock visibility within the same database and matching roles.
-[Example, permissions and budget accounting](../Sa.HybridFileStorage/Registration.md#atomic-postgresql-moves-through-access).
+[Example, permissions and budget accounting](../Sa.HybridFileStorage/Registration.md#postgresql-copies-and-moves-through-access).

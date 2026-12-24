@@ -189,7 +189,11 @@ or `await access.MoveToTenantAsync(id, 100, "documents", ct)`. Grants never comb
 Unlisted tenants have no access. Choose a tenant explicitly when possible. The first requested
 tenant supplies the default for `access.GetBasket` and uploads with an omitted tenant.
 
-### Atomic PostgreSQL moves through Access
+### PostgreSQL copies and moves through Access
+
+Copies require only `Read` on the source. In one database under the same role, PostgreSQL
+runs `INSERT … SELECT`. The application receives metadata while the payload stays in the database.
+The copy retains the path, JSON and Content-Type. The destination supplies the default lifetime.
 
 The ordinary StrictMultiTenant facade stays bound to ITenantContext. The factory asks the
 application policy to approve each grant separately. A known file ID needs two grants.
@@ -200,16 +204,19 @@ using static Sa.HybridFileStorage.StoragePermissions;
 var id = FileId.Parse("pg://documents/42/reports/report.pdf");
 await using var access = await factory.CreateAsync(
     new StorageAccessRequest()
-        .ForTenant(42, Read | Delete, "documents", "reports", [".pdf"], 10_485_760)
+        .ForTenant(42, Read, "documents", "reports", [".pdf"], 10_485_760)
         .ForTenant(100, CreateOnly, "archive", "reports", [".pdf"], 10_485_760)
         .WithLimits(maxTotalReadBytes: 10_485_760, maxOperations: 1), ct);
 
-var moved = await access.MoveToTenantAsync(id, 100, "archive", ct);
-FileId destination = moved.Destination.Id;
+var copied = await access.CopyToTenantAsync(id, 100, "archive", ct);
+FileId destination = copied.Id;
 ```
 
+For a move, grant `Read | Delete` instead of `Read` and call
+`var moved = await access.MoveToTenantAsync(id, 100, "archive", ct);` The new key is available as `moved.Destination.Id`.
+
 The path is preserved. Write permits replacement and CreateOnly rejects collisions.
-For two PostgreSQL baskets in one database under the same role, the source delete and
+For moves within one PostgreSQL database and role, the source delete and
 destination insert share a transaction. SQL checks source version and size. Cancellation,
 session lifetime and tenant suspension are checked before commit. Provisioning can leave an
 empty partition. Cancellation after commit cannot undo the move. If the connection fails
@@ -217,12 +224,16 @@ during commit, verify both keys before retrying.
 
 Size limits apply on both sides. The session reserves the entire size and adds it to
 BytesRead and BytesWritten on success even though the payload stays in PostgreSQL.
-Rollback releases the reservation. An admitted move counts once. Folder and batch
+Rollback releases the reservation. An admitted copy or move counts once. Folder and batch
 operations commit each file individually.
+
+Copies use the checked streaming path for different databases or roles, ambiguous routes,
+stream interceptors or custom writes (explicit attributes, changed Content-Type or `CreateUnique`).
+SQL errors never retry through a stream. Single-file SQL copy progress jumps from 0 to 100 on commit.
 
 Shared pools need no database identity probe. Separate pools need available connections on
 both sides to verify a transaction advisory lock in the same database and matching roles.
-Different databases or roles, ambiguous targets and stream interceptors on these routes
+For moves, different databases or roles, ambiguous targets and stream interceptors on these routes
 fail without falling back to copy then delete. For other storage types use TransferOptions
 with RequireUnchangedSource set to true when atomicity is required.
 
@@ -272,10 +283,10 @@ Each `access.Usage` returns a fresh session-wide snapshot.
 - `OperationCount` counts admitted attempts including misses and failures. A single-file
   copy or move counts once. Folder transfers count one listing plus one operation per
   admitted file. Internal steps do not consume additional slots.
-- `BytesRead` counts bytes consumed from the borrowed stream, including copies. The full
+- `BytesRead` counts bytes consumed from the stream plus the size of committed SQL copies and moves. The full
   file must fit the remaining budget. Unused reservations are released after the callback.
   Concurrent calls can be denied while a reservation is active.
-- `BytesWritten` counts bytes consumed by the provider for successful uploads.
+- `BytesWritten` counts bytes consumed by the provider for successful uploads, including files written inside the database.
 - `RemainingTtl` is null without a timer and zero for a closed timed session.
   Usage remains available after closure.
 

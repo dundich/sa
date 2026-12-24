@@ -97,10 +97,14 @@ if (metadata != null)
 bool deleted = await storage.DeleteAsync(result.Id.ToString(), ct);
 ```
 
-### Перенос между тенантами через Access
+### Копирование и перенос между тенантами через Access
+
+`await access.CopyToTenantAsync(fileId, 100, "documents", ct)` выполняет `INSERT … SELECT`
+в одной БД под одной ролью без передачи содержимого через приложение. Требуются
+`Read` на источнике и `Write` или `CreateOnly` на назначении.
 
 `await access.MoveToTenantAsync(fileId, 100, "documents", ct)` сохраняет относительный путь.
 В одной БД PostgreSQL удаление исходной строки и запись в назначение выполняются одной транзакцией.
-Рекомендуется общий `IPgDataSource` или `NpgsqlDataSource`. Для разных пулов перед переносом
+Рекомендуется общий `IPgDataSource` или `NpgsqlDataSource`. Для разных пулов перед операцией
 проверяются видимость транзакционной блокировки в этой БД и совпадение ролей.
-[Пример, проверка прав и учёт лимитов](../Sa.HybridFileStorage/Registration-ru.md#атомарный-перенос-postgresql-через-access).
+[Пример, проверка прав и учёт лимитов](../Sa.HybridFileStorage/Registration-ru.md#копирование-и-перенос-postgresql-через-access).

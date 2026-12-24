@@ -104,7 +104,7 @@ a single atomic CreateNew provider (InMemory or PostgreSQL).
 Skip preserves the source and sets `Skipped`. Rename retries once with a unique suffix.
 Access CreateOnly always prevents overwrites.
 
-Native transfers require an unambiguous route without interceptors. Access sessions support atomic PostgreSQL moves.
+Native transfers require an unambiguous route without interceptors. Access sessions support copies and moves within one PostgreSQL database under the same role.
 InMemory shares immutable payloads. PostgreSQL uses one transaction on the same data source
 instance. Local files use staged copy or move within one TempFolder. S3 uses CopyObject
 within one physical bucket and multipart copy with ETag above 5 GiB. S3 moves delete

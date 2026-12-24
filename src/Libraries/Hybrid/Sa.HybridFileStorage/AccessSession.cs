@@ -181,7 +181,9 @@ internal sealed partial class AccessSession(AccessFactory factory, AccessPlan gr
             Record(operation, Failure(ex), tenant, permissions, basket, path);
             throw;
         }
-        Record(operation, StorageAuditOutcome.Succeeded, tenant, permissions, basket, path);
+        // A declined native upload has no side effects. The stream path audits the actual write.
+        if (result is not null || operation != "upload")
+            Record(operation, StorageAuditOutcome.Succeeded, tenant, permissions, basket, path);
         return result;
     }
 

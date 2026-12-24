@@ -3,29 +3,33 @@ using Sa.HybridFileStorage.Domain;
 namespace Sa.HybridFileStorage;
 
 // Only providers that condition the mutation on both version and length can implement this contract.
-internal interface IAtomicAccessMove
+internal interface IAtomicAccessTransfer
 {
-    Task<StorageResult> MoveAsync(FileId source, IFileStorage destination, UploadFileInput input,
-        FileMetadata expected, Action beforeCommit, CancellationToken ct);
+    // Only copies may decline before mutation, allowing a checked streaming fallback.
+    Task<StorageResult?> TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
+        FileMetadata expected, bool move, Action beforeCommit, CancellationToken ct);
 }
 
 internal partial class HybridFileStorage
 {
-    internal AtomicAccessMove? AtomicRoute(IFileStorage? source, string basket)
+    internal AtomicAccessTransfer? AtomicRoute(IFileStorage? source, string basket, bool move)
     {
-        if (Access == null || source is not IAtomicAccessMove mover) return null;
+        if (Access == null || source is not IAtomicAccessTransfer provider) return null;
         var chain = runtime.Container.GetBasket(basket);
-        if (!chain.Any(static item => item is IAtomicAccessMove)) return null;
+        if (!chain.Any(static item => item is IAtomicAccessTransfer)) return null;
         if (chain is not [var destination] || !runtime.Interceptors.Empty)
+        {
+            if (!move) return null;
             throw new NotSupportedException("Atomic access moves require one destination and no stream interceptors.");
+        }
         if (destination.IsReadOnly || !Supports(destination, StorageCapabilities.Write))
             throw new HybridFileStorageWritableException();
-        return new(this, Access, mover, destination);
+        return new(this, Access, provider, destination, move);
     }
 }
 
-internal sealed class AtomicAccessMove(HybridFileStorage storage, AccessSession session,
-    IAtomicAccessMove mover, IFileStorage destination)
+internal sealed class AtomicAccessTransfer(HybridFileStorage storage, AccessSession session,
+    IAtomicAccessTransfer provider, IFileStorage destination, bool move)
 {
     internal async Task<FileMoveResult> MoveByIdAsync(FileId id, Func<FileMetadata, UploadFileInput>? configure,
         IProgress<int>? progress, CancellationToken ct)
@@ -40,10 +44,10 @@ internal sealed class AtomicAccessMove(HybridFileStorage storage, AccessSession 
         progress?.Report(0);
         var result = await ExecuteAsync(id, input, info, ct).ConfigureAwait(false);
         progress?.Report(100);
-        return new(result, true);
+        return new(result!, true);
     }
 
-    internal Task<StorageResult> ExecuteAsync(FileId id, UploadFileInput input, FileMetadata info, CancellationToken ct)
+    internal Task<StorageResult?> ExecuteAsync(FileId id, UploadFileInput input, FileMetadata info, CancellationToken ct)
     {
         var target = storage.Bind(input, destination.Basket);
         target.Validate();
@@ -55,7 +59,7 @@ internal sealed class AtomicAccessMove(HybridFileStorage storage, AccessSession 
             target.FileName, token => CommitAsync(id, target, info, token), ct);
     }
 
-    private async Task<StorageResult> CommitAsync(FileId id, UploadFileInput input, FileMetadata info, CancellationToken ct)
+    private async Task<StorageResult?> CommitAsync(FileId id, UploadFileInput input, FileMetadata info, CancellationToken ct)
     {
         void Check()
         {
@@ -66,13 +70,18 @@ internal sealed class AtomicAccessMove(HybridFileStorage storage, AccessSession 
         }
 
         Check();
-        session.Demand(id.TenantId, StoragePermissions.Read | StoragePermissions.Delete, "move", id.Basket, id.FileName);
+        var required = move ? StoragePermissions.Read | StoragePermissions.Delete : StoragePermissions.Read;
+        session.Demand(id.TenantId, required, move ? "move" : "copy", id.Basket, id.FileName);
         if (info.Length is not long bytes || bytes < 0 || string.IsNullOrEmpty(info.ETag))
-            throw new NotSupportedException("An atomic move requires a known length and source version.");
+            throw new NotSupportedException("An atomic transfer requires a known length and source version.");
 
-        var result = await session.Budget.MoveAsync(id, destination.Basket, input, bytes,
-            () => mover.MoveAsync(id, destination, input, info, Check, ct)).ConfigureAwait(false);
-        session.Record("delete", StorageAuditOutcome.Succeeded, id.TenantId, StoragePermissions.Delete, id.Basket, id.FileName);
+        var result = await session.Budget.TryTransferAsync(id, destination.Basket, input, bytes,
+            () => provider.TryTransferAsync(id, destination, input, info, move, Check, ct)).ConfigureAwait(false);
+        if (move)
+        {
+            if (result == null) throw new NotSupportedException("The provider declined an atomic move.");
+            session.Record("delete", StorageAuditOutcome.Succeeded, id.TenantId, StoragePermissions.Delete, id.Basket, id.FileName);
+        }
         return result;
     }
 }

@@ -28,9 +28,9 @@ internal sealed class AccessBudget(AccessPlan plan)
         }
     }
 
-    // A server-side move consumes the same logical byte budget as a streamed move.
-    internal async Task<StorageResult> MoveAsync(FileId source, string basket, UploadFileInput input,
-        long bytes, Func<Task<StorageResult>> commit)
+    // Reserve before SQL. A declined route releases its reservation before streaming.
+    internal async Task<StorageResult?> TryTransferAsync(FileId source, string basket, UploadFileInput input,
+        long bytes, Func<Task<StorageResult?>> commit)
     {
         if (bytes > plan.Match(source.TenantId, source.Basket, source.FileName)?.MaxFileBytes
             || bytes > plan.Match(input.TenantId, basket, input.FileName)?.MaxFileBytes)
@@ -39,16 +39,16 @@ internal sealed class AccessBudget(AccessPlan plan)
         }
         bool limited = plan.Limits.MaxTotalReadBytes.HasValue;
         if (limited) Reserve(bytes);
-        StorageResult result;
+        StorageResult? result = null;
         try
         {
             result = await commit().ConfigureAwait(false);
         }
-        catch
+        finally
         {
-            if (limited) Interlocked.Add(ref _remaining, bytes);
-            throw;
+            if (limited && result == null) Interlocked.Add(ref _remaining, bytes);
         }
+        if (result == null) return null;
         lock (_gate)
         {
             _read += bytes;

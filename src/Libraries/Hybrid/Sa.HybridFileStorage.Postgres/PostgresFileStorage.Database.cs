@@ -7,7 +7,7 @@ internal sealed partial class PostgresFileStorage
 {
     // Connection strings cannot prove database identity. Mark this exact transaction and
     // require the destination pool to see its lock in its own database under the same role.
-    private static async Task VerifyDatabaseAsync(NpgsqlConnection source, IPgDataSource destination, CancellationToken ct)
+    private static async Task<bool> SharesDatabaseAsync(NpgsqlConnection source, IPgDataSource destination, CancellationToken ct)
     {
         const string markSql = """
             SELECT pg_backend_pid(), current_user::text, session_user::text, pg_try_advisory_xact_lock(@key)
@@ -32,7 +32,6 @@ internal sealed partial class PostgresFileStorage
         check.Parameters.AddWithValue("role", reader.GetString(1));
         check.Parameters.AddWithValue("login", reader.GetString(2));
         check.Parameters.AddWithValue("key", key);
-        if (await check.ExecuteScalarAsync(ct).ConfigureAwait(false) is not true)
-            throw new NotSupportedException("Atomic access moves require the same PostgreSQL database and role.");
+        return await check.ExecuteScalarAsync(ct).ConfigureAwait(false) is true;
     }
 }

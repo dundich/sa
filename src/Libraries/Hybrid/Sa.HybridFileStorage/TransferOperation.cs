@@ -76,11 +76,11 @@ internal sealed class TransferOperation(HybridFileStorage storage, FileId id, Tr
     private async Task<TransferResult> WriteAsync(IFileStorage? source, UploadFileInput input, FileMetadata info, CancellationToken ct)
     {
         input.Validate();
-        if (target.Move && storage.AtomicRoute(source, target.Basket) is { } route)
+        if (storage.AtomicRoute(source, target.Basket, target.Move) is { } route
+            && await route.ExecuteAsync(id, input, info, ct).ConfigureAwait(false) is { } result)
         {
-            var moved = await route.ExecuteAsync(id, input, info, ct).ConfigureAwait(false);
             meter.Add(id, info.Length!.Value);
-            return new(id, moved, info.Length.Value, true);
+            return new(id, result, info.Length.Value, target.Move);
         }
         return await WriteOtherAsync(source, input, info, ct).ConfigureAwait(false);
     }

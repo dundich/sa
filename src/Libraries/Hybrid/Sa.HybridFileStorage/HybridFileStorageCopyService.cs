@@ -102,7 +102,7 @@ internal static class HybridFileStorageCopyService
 
         CheckDestination(metadata, uploadInput, basket);
         progress?.Report(0);
-        if (progress == null && await NativeAsync(storage, fileId, basket, uploadInput, metadata, ct).ConfigureAwait(false) is { } native)
+        if (await NativeAsync(storage, fileId, basket, uploadInput, metadata, progress, ct).ConfigureAwait(false) is { } native)
             return native;
         int last = 0;
         void Report(long bytes)
@@ -156,12 +156,17 @@ internal static class HybridFileStorageCopyService
     }
 
     private static async Task<StorageResult?> NativeAsync(IHybridFileStorage storage, FileId fileId, string basket,
-        UploadFileInput uploadInput, FileMetadata metadata, CancellationToken ct)
+        UploadFileInput uploadInput, FileMetadata metadata, IProgress<int>? progress, CancellationToken ct)
     {
-        if (storage is HybridFileStorage { Direct: true } direct && !uploadInput.RequiresAttributes && uploadInput.Mode == FileWriteMode.Overwrite
+        if (uploadInput.RequiresAttributes || uploadInput.ContentType != metadata.ContentType) return null;
+        if (storage is HybridFileStorage { Access: not null } scoped && uploadInput.Mode != FileWriteMode.CreateUnique
+            && scoped.AtomicRoute(scoped.UniqueSource(fileId), basket, move: false) is { } route)
+        {
+            return await route.ExecuteAsync(fileId, uploadInput, metadata, ct).ConfigureAwait(false);
+        }
+        if (progress == null && storage is HybridFileStorage { Direct: true } direct && uploadInput.Mode == FileWriteMode.Overwrite
             && direct.UniqueSource(fileId) is INativeTransfer native
-            && direct.Providers(basket, uploadInput.TenantId) is [{ IsReadOnly: false } destination]
-            && uploadInput.ContentType == metadata.ContentType)
+            && direct.Providers(basket, uploadInput.TenantId) is [{ IsReadOnly: false } destination])
         {
             uploadInput.Validate();
             ct.ThrowIfCancellationRequested();

@@ -4,7 +4,7 @@ using Sa.HybridFileStorage.Domain;
 
 namespace Sa.HybridFileStorage.Postgres;
 
-internal sealed partial class PostgresFileStorage : INativeTransfer, IAtomicAccessMove, IRangeSource, IResolveCandidate
+internal sealed partial class PostgresFileStorage : INativeTransfer, IAtomicAccessTransfer, IRangeSource, IResolveCandidate
 {
     private IPgDataSource Database => dataSource;
     private long MaxBytes => options.MaxUploadSizeBytes;
@@ -43,16 +43,16 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAtomicAcce
         return await TransferAsync(source, target, input, metadata, move, null, ct).ConfigureAwait(false);
     }
 
-    Task<StorageResult> IAtomicAccessMove.MoveAsync(FileId source, IFileStorage destination, UploadFileInput input,
-        FileMetadata expected, Action beforeCommit, CancellationToken ct)
+    Task<StorageResult?> IAtomicAccessTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
+        FileMetadata expected, bool move, Action beforeCommit, CancellationToken ct)
     {
         if (destination is not PostgresFileStorage target) throw new NotSupportedException();
-        EnsureWritable();
+        if (move) EnsureWritable();
         target.EnsureWritable();
-        return TransferAsync(source, target, input, expected, true, beforeCommit, ct);
+        return TransferAsync(source, target, input, expected, move, beforeCommit, ct);
     }
 
-    private async Task<StorageResult> TransferAsync(FileId source, PostgresFileStorage target, UploadFileInput input,
+    private async Task<StorageResult?> TransferAsync(FileId source, PostgresFileStorage target, UploadFileInput input,
         FileMetadata metadata, bool move, Action? beforeCommit, CancellationToken ct)
     {
         string extension = ValidatePath(input.FileName, nameof(input));
@@ -69,7 +69,11 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAtomicAcce
         await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         if (!shared)
         {
-            await VerifyDatabaseAsync(connection, target.Database, ct).ConfigureAwait(false);
+            if (!await SharesDatabaseAsync(connection, target.Database, ct).ConfigureAwait(false))
+            {
+                if (!move) return null;
+                throw new NotSupportedException("Atomic access moves require the same PostgreSQL database and role.");
+            }
             await target._table.EnsureAsync(input.TenantId, ct).ConfigureAwait(false);
         }
         await using var cmd = new NpgsqlCommand(null, connection, tx);

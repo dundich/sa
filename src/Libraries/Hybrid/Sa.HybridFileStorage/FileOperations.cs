@@ -103,7 +103,7 @@ public static class FileOperations
         {
             var source = sources[0];
             return access.RunAsync(scoped.Action("move"), fileId.TenantId, StoragePermissions.Read | StoragePermissions.Delete,
-                fileId.Basket, fileId.FileName, token => scoped.AtomicRoute(source, basket) is { } route
+                fileId.Basket, fileId.FileName, token => scoped.AtomicRoute(source, basket, move: true) is { } route
                     ? route.MoveByIdAsync(fileId, configure, progress, token)
                     : MoveCoreAsync(scoped.Nested, fileId, basket, configure, progress, token), cancellationToken);
         }
