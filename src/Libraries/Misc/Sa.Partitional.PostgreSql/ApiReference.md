@@ -359,7 +359,7 @@ public interface IPartitionCleanupService
 | `MigrationJob` | `Migration/MigrationJob.cs` | `IJob` wrapper for scheduled migrations |
 | `PartCleanupJob` | `Cleaning/PartCleanupJob.cs` | `IJob` wrapper for scheduled cleanup |
 | `SqlBuilder` | `SqlBuilder/SqlBuilder.cs` | Generates DDL templates from `ITableSettings` |
-| `PartRepository` | `Partitional/PartRepository.cs` | Executes DDL via Npgsql |
-| `PartTableAdopter` | `Partitional/PartTableAdopter.cs` | Converts an adopted plain table into a partitioned one (once, transactionally) |
+| `PartRepository` | `Repositories/PartRepository.cs` | Executes DDL via Npgsql |
+| `PartTableAdopter` | `Repositories/PartTableAdopter.cs` | Converts an adopted plain table into a partitioned one (once, transactionally) |
 | `JobKeys` | `JobKeys.cs` | Deterministic per-key job ids/names for keyed modules |
 | `MigrationScheduleMarker` / `PartCleanupScheduleMarker` | `Migration/Setup.cs`, `Cleaning/Setup.cs` | Per-key sentinels so a repeated keyed registration does not duplicate jobs |
