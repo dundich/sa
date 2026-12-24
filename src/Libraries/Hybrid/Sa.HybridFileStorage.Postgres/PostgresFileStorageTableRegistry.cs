@@ -28,7 +28,7 @@ namespace Sa.HybridFileStorage.Postgres;
 internal sealed class PostgresFileStorageTableRegistry
 {
     private readonly object _gate = new();
-    private readonly Dictionary<string, string> _tableByRegistration = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Table, FilePartitionMode Mode)> _tableByRegistration = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _registrationByTable = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -37,7 +37,8 @@ internal sealed class PostgresFileStorageTableRegistry
     /// <param name="registrationName">The registration's options-instance name (its key), or <c>null</c> when unnamed (nothing is tracked).</param>
     /// <param name="tableName">The table the registration declares.</param>
     /// <returns><c>null</c> when the claim succeeded; otherwise a message describing the collision.</returns>
-    public string? Claim(string? registrationName, string tableName)
+    /// <param name="mode">Reserves the second table when monthly payloads are enabled.</param>
+    public string? Claim(string? registrationName, string tableName, FilePartitionMode mode = FilePartitionMode.TenantOnly)
     {
         // An unnamed options instance cannot be told apart from another unnamed one, so tracking it
         // would make the first such registration block every other. The keyed API always names them;
@@ -49,14 +50,15 @@ internal sealed class PostgresFileStorageTableRegistry
 
         lock (_gate)
         {
-            if (_tableByRegistration.TryGetValue(registrationName, out string? claimed))
+            if (_tableByRegistration.TryGetValue(registrationName, out var claimed))
             {
                 // Re-validation of the same instance: its own table is not a collision, but a change
                 // of table after the fact would silently free the old name and could collide.
-                return string.Equals(claimed, tableName, StringComparison.Ordinal)
+                if (claimed.Table == tableName && claimed.Mode != mode) return "PartitionMode is fixed per registration.";
+                return string.Equals(claimed.Table, tableName, StringComparison.Ordinal)
                     ? null
                     : $"The PostgreSQL file storage \"{registrationName}\" changed its TableName from " +
-                      $"\"{claimed}\" to \"{tableName}\" after it was registered. TableName is fixed " +
+                      $"\"{claimed.Table}\" to \"{tableName}\" after it was registered. TableName is fixed " +
                       "per registration.";
             }
 
@@ -68,7 +70,13 @@ internal sealed class PostgresFileStorageTableRegistry
                        "pick a distinct TableName for this registration.";
             }
 
-            _tableByRegistration[registrationName] = tableName;
+            if (mode != FilePartitionMode.TenantOnly)
+            {
+                string payload = tableName + "__data";
+                if (_registrationByTable.ContainsKey(payload)) return $"TableName {payload} is already in use.";
+                _registrationByTable[payload] = registrationName;
+            }
+            _tableByRegistration[registrationName] = (tableName, mode);
             _registrationByTable[tableName] = registrationName;
             return null;
         }

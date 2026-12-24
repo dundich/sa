@@ -6,7 +6,7 @@ using System.Globalization;
 namespace Sa.HybridFileStorage.Postgres;
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "The gate has no native wait handle and must outlive concurrent waiters.")]
-internal sealed class PostgresFileStorageTable(IPgDataSource database, PostgresFileStorageOptions options)
+internal sealed partial class PostgresFileStorageTable(IPgDataSource database, PostgresFileStorageOptions options)
 {
     internal const int NameMaxLength = 512;
     internal const int FileExtMaxLength = 64;
@@ -14,6 +14,7 @@ internal sealed class PostgresFileStorageTable(IPgDataSource database, PostgresF
     private readonly SemaphoreSlim _gate = new(1);
     private readonly string _name = PostgresFileStorage.Qualify(options);
     private readonly string _schema = $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\"";
+    private readonly string _layout = options.PartitionMode == FilePartitionMode.TenantOnly ? "root" : options.PartitionMode.ToString();
     private uint? _root;
     private volatile bool _verified;
 
@@ -24,10 +25,10 @@ internal sealed class PostgresFileStorageTable(IPgDataSource database, PostgresF
         try
         {
             var owners = await database.ExecuteReaderListAsync(
-                $"SELECT basket FROM {_schema}.__sa_file_tenants WHERE root=@root AND tenant=-1",
-                static row => row.GetString(0), [new NpgsqlParameter<string>("root", _name)], ct).ConfigureAwait(false);
+                $"SELECT basket,status FROM {_schema}.__sa_file_tenants WHERE root=@root AND tenant=-1",
+                static row => (Basket: row.GetString(0), Layout: row.GetString(1)), [new NpgsqlParameter<string>("root", _name)], ct).ConfigureAwait(false);
             if (owners.Count == 0) return false;
-            if (owners[0] != options.Basket) throw new InvalidOperationException("Table belongs to another basket.");
+            if (owners[0].Basket != options.Basket || owners[0].Layout != _layout) throw new InvalidOperationException("Table belongs to another basket.");
             _verified = true;
             return true;
         }
@@ -60,8 +61,15 @@ internal sealed class PostgresFileStorageTable(IPgDataSource database, PostgresF
             await tx.CommitAsync(ct).ConfigureAwait(false);
             _root = root;
             _verified = true;
-            if (action == TenantStorageOperation.Ensure) _ready[tenant] = 0;
-            else _ready.TryRemove(tenant, out _);
+            if (action == TenantStorageOperation.Ensure)
+            {
+                _ready[tenant] = 0;
+            }
+            else
+            {
+                _ready.TryRemove(tenant, out _);
+                _months.TryRemove(tenant, out _);
+            }
         }
         finally
         {
@@ -71,6 +79,10 @@ internal sealed class PostgresFileStorageTable(IPgDataSource database, PostgresF
 
     private async Task<uint> InitializeAsync(NpgsqlCommand cmd, CancellationToken ct)
     {
+        string fields = options.Split
+            ? "file_key uuid NOT NULL, data_period date NOT NULL"
+            : "data bytea NOT NULL CHECK (size = octet_length(data))";
+        cmd.Parameters.AddWithValue("layout", _layout);
         cmd.CommandText = $"""
             CREATE SCHEMA IF NOT EXISTS {_schema};
             CREATE TABLE IF NOT EXISTS {_name} (
@@ -80,24 +92,28 @@ internal sealed class PostgresFileStorageTable(IPgDataSource database, PostgresF
                   (CASE WHEN strpos(path,'/')=0 THEN '' ELSE left(path,length(path)-strpos(reverse(path),'/')) END) STORED,
                 file_name text COLLATE "C" GENERATED ALWAYS AS (reverse(split_part(reverse(path),'/',1))) STORED,
                 extension varchar({FileExtMaxLength}) NOT NULL,
-                size bigint NOT NULL CHECK (size = octet_length(data)),
+                size bigint NOT NULL,
                 content_type text, metadata jsonb, version uuid NOT NULL,
                 created_at timestamptz NOT NULL, modified_at timestamptz NOT NULL, expires_at timestamptz,
-                data bytea NOT NULL, PRIMARY KEY (tenant_id,path)
+                {fields}, PRIMARY KEY (tenant_id,path)
             ) {(options.PartitionByTenant ? "PARTITION BY LIST (tenant_id)" : "")};
             CREATE TABLE IF NOT EXISTS {_schema}.__sa_file_tenants (
                 root text NOT NULL, tenant int NOT NULL, basket text NOT NULL, leaf oid,
                 status text NOT NULL, PRIMARY KEY(root,tenant));
-            INSERT INTO {_schema}.__sa_file_tenants VALUES (@root,-1,@basket,NULL,'root') ON CONFLICT DO NOTHING;
+            INSERT INTO {_schema}.__sa_file_tenants VALUES (@root,-1,@basket,NULL,@layout) ON CONFLICT DO NOTHING;
             SELECT c.oid FROM pg_class c JOIN {_schema}.__sa_file_tenants t ON t.root=@root AND t.tenant=-1
-            WHERE c.oid=@root::regclass AND t.basket=@basket AND (c.relkind='p')=@partitioned
+            WHERE c.oid=@root::regclass AND t.basket=@basket AND t.status=@layout
+              AND EXISTS (SELECT FROM pg_attribute WHERE attrelid=c.oid AND attname='{(options.Split ? "data_period" : "data")}' AND NOT attisdropped)
+              AND (c.relkind='p')=@partitioned
             """;
         cmd.Parameters.AddWithValue("partitioned", options.PartitionByTenant);
         if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not uint root)
             throw new InvalidOperationException("Incompatible basket or partition layout.");
+        if (options.Split) await InitializeDataAsync(cmd, root, ct).ConfigureAwait(false);
         string index = "sa_" + root.ToString(CultureInfo.InvariantCulture);
         string Create(string suffix, string fields) => $"CREATE INDEX IF NOT EXISTS {index}_{suffix} ON {_name} {fields};";
         cmd.CommandText = Create("created", "(tenant_id,created_at,path)") +
+            (options.Split ? Create("period", "(tenant_id,data_period,file_key)") : "") +
             Create("expiry", "(expires_at) WHERE expires_at IS NOT NULL") +
             (options.IndexFolders ? Create("folder", "(tenant_id,parent_path,path)") : "") +
             (options.IndexExtension ? Create("extension", "(tenant_id,extension,path)") : "") +
@@ -133,6 +149,15 @@ internal sealed class PostgresFileStorageTable(IPgDataSource database, PostgresF
                 """,
             _ => throw new InvalidOperationException("Tenant partition transition denied.")
         };
+        if (options.Split)
+        {
+            string sql = cmd.CommandText;
+            cmd.Parameters.AddWithValue("dataRoot", _data);
+            cmd.Parameters.AddWithValue("branch", part + "_data");
+            if (action != TenantStorageOperation.Ensure)
+                await VerifyBranchAsync(cmd, ct).ConfigureAwait(false);
+            cmd.CommandText = sql + ";" + DataBranch(tenant, part, action);
+        }
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 }

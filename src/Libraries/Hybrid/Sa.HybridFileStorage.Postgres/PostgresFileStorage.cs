@@ -25,17 +25,17 @@ internal sealed partial class PostgresFileStorage(
         """;
     private readonly PostgresFileStorageTable _table = new(dataSource, options);
     private readonly string _qualifiedTableName = Qualify(options);
-    private readonly string _insertSql = $"""
+    private readonly string _insertSql = options.Split ? UploadPayload(options, false) : $"""
         INSERT INTO {Qualify(options)} (tenant_id,path,extension,size,data,content_type,metadata,version,created_at,modified_at,expires_at)
         VALUES (@tenant_id,@path,@extension,@size,@data,@type,@json,@version,@now,@now,@expires)
         ON CONFLICT (tenant_id,path) DO UPDATE SET {Changes} WHERE @overwrite
         """;
-    private readonly string _updateSql = $"""
+    private readonly string _updateSql = options.Split ? UploadPayload(options, true) : $"""
         UPDATE {Qualify(options)} SET size=@size,data=@data,content_type=@type,metadata=@json,
           version=@version,modified_at=@now,expires_at=@expires WHERE {Key} AND version=@expected
         """;
     private readonly string _deleteSql = $"DELETE FROM {Qualify(options)} WHERE {Key} AND (@expected IS NULL OR version=@expected)";
-    private readonly string _selectSql = $"SELECT data FROM {Qualify(options)} WHERE {Key}";
+    private readonly string _selectSql = $"SELECT {Payload(options)} FROM {Qualify(options)} f WHERE {Key}";
     private readonly string _selectMetadataSql = $"SELECT {Fields} FROM {Qualify(options)} WHERE {Key}";
 
     private readonly string _schemePrefix
@@ -172,8 +172,9 @@ internal sealed partial class PostgresFileStorage(
     {
         var id = MakeId(plan.TenantId, path);
         Guid? expected = plan.IfMatch == null ? null : Guid.Parse(plan.IfMatch);
-        await _table.EnsureAsync(plan.TenantId, cancellationToken).ConfigureAwait(false);
         var now = _timeProvider.GetUtcNow();
+        var expires = plan.NeverExpire ? null : plan.ExpiresAt?.ToUniversalTime() ?? DefaultExpiry(now);
+        var period = await _table.EnsureWriteAsync(plan.TenantId, now, expires, cancellationToken).ConfigureAwait(false);
         Stream ms = fileStream;
         bool ownsMs = false;
 
@@ -201,7 +202,8 @@ internal sealed partial class PostgresFileStorage(
                 Optional("type", NpgsqlDbType.Text, plan.ContentType),
                 Optional("json", NpgsqlDbType.Jsonb, plan.MetadataJson),
                 Optional("expected", NpgsqlDbType.Uuid, expected),
-                Optional("expires", NpgsqlDbType.TimestampTz, plan.NeverExpire ? null : plan.ExpiresAt?.ToUniversalTime() ?? DefaultExpiry(now)),
+                Optional("period", NpgsqlDbType.Date, period),
+                Optional("expires", NpgsqlDbType.TimestampTz, expires),
                 new NpgsqlParameter<bool>("overwrite", plan.Mode != FileWriteMode.CreateNew)
             ], cancellationToken).ConfigureAwait(false);
             if (written == 0 && expected != null) throw new IOException("Missing file or changed version.");

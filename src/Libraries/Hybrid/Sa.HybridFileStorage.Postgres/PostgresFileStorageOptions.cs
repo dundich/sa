@@ -1,10 +1,25 @@
 namespace Sa.HybridFileStorage.Postgres;
 
+/// <summary>Physical placement of PostgreSQL file contents. The logical key is always tenant and path.</summary>
+public enum FilePartitionMode
+{
+    /// <summary>Keep metadata and contents together.</summary>
+    TenantOnly,
+    /// <summary>Store bytes by tenant and UTC month of the last content write.</summary>
+    TenantByWriteTime,
+    /// <summary>Store bytes by tenant and UTC expiry month, with a separate permanent leaf.</summary>
+    TenantByExpiration
+}
+
 /// <summary>
 /// Configuration options for the PostgreSQL file storage provider.
 /// </summary>
 public sealed record PostgresFileStorageOptions
 {
+    /// <summary>Defaults to TenantOnly. A change to an existing table requires migration.</summary>
+    public FilePartitionMode PartitionMode { get; set; }
+    internal bool Split => PartitionMode != FilePartitionMode.TenantOnly;
+
     /// <summary>
     /// Gets or sets the database schema name.
     /// When <c>null</c> (default), the schema is auto-detected from the connection's
@@ -61,6 +76,9 @@ public sealed record PostgresFileStorageOptions
     public void Validate()
     {
         ValidateIdentifier(TableName, nameof(TableName));
+        if (!Enum.IsDefined(PartitionMode)) throw new ArgumentOutOfRangeException(nameof(PartitionMode));
+        if (Split && !PartitionByTenant) throw new ArgumentException("Monthly storage requires tenant partitions.");
+        if (Split) ValidateIdentifier(TableName + "__data", nameof(TableName));
         StorageNaming.RequireStorageType(StorageType, nameof(StorageType));
         StorageNaming.ValidateBasket(Basket, nameof(Basket));
 
@@ -96,6 +114,7 @@ public sealed record PostgresFileStorageOptions
         target.IsReadOnly = IsReadOnly;
         target.Basket = Basket;
         target.ExpireDays = ExpireDays;
+        target.PartitionMode = PartitionMode;
         target.PartitionByTenant = PartitionByTenant;
         target.IndexFolders = IndexFolders;
         target.IndexExtension = IndexExtension;

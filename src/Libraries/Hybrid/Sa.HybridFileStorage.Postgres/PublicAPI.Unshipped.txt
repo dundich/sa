@@ -17,3 +17,9 @@ Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexModifiedAt.get -> 
 Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexModifiedAt.set -> void
 Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartitionByTenant.get -> bool
 Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartitionByTenant.set -> void
+Sa.HybridFileStorage.Postgres.FilePartitionMode
+Sa.HybridFileStorage.Postgres.FilePartitionMode.TenantOnly = 0 -> Sa.HybridFileStorage.Postgres.FilePartitionMode
+Sa.HybridFileStorage.Postgres.FilePartitionMode.TenantByWriteTime = 1 -> Sa.HybridFileStorage.Postgres.FilePartitionMode
+Sa.HybridFileStorage.Postgres.FilePartitionMode.TenantByExpiration = 2 -> Sa.HybridFileStorage.Postgres.FilePartitionMode
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartitionMode.get -> Sa.HybridFileStorage.Postgres.FilePartitionMode
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartitionMode.set -> void

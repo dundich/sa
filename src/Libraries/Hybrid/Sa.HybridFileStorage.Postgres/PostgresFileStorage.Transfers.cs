@@ -18,7 +18,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
     }
 
     private readonly string _rangeSql = $"""
-        SELECT size, substring(data from @start for @length) FROM {Qualify(options)}
+        SELECT size, substring({Payload(options)} from @start for @length) FROM {Qualify(options)} f
         WHERE {Key}
         """;
 
@@ -65,7 +65,9 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         var id = target.MakeId(input.TenantId, input.FileName);
         bool shared = PgDataSource.SharesPool(dataSource, target.Database);
         // Provision before renting the shared connection, even with Maximum Pool Size=1.
-        if (shared) await target._table.EnsureAsync(input.TenantId, ct).ConfigureAwait(false);
+        var expires = input.NeverExpire ? null : input.ExpiresAt?.ToUniversalTime() ?? target.DefaultExpiry(now);
+        DateOnly? period = null;
+        if (shared) period = await target._table.EnsureWriteAsync(input.TenantId, now, expires, ct).ConfigureAwait(false);
         bool rename = move && source.TenantId == input.TenantId && _qualifiedTableName == target._qualifiedTableName;
         bool overwrite = input.Mode == FileWriteMode.Overwrite;
         await using var connection = await dataSource.OpenDbConnectionAsync(ct).ConfigureAwait(false);
@@ -77,7 +79,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
                 if (!move) return null;
                 throw new NotSupportedException("Atomic access moves require the same PostgreSQL database and role.");
             }
-            await target._table.EnsureAsync(input.TenantId, ct).ConfigureAwait(false);
+            period = await target._table.EnsureWriteAsync(input.TenantId, now, expires, ct).ConfigureAwait(false);
         }
         await using var cmd = new NpgsqlCommand(null, connection, tx);
         cmd.Parameters.AddRange(Keys(source));
@@ -89,7 +91,8 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         cmd.Parameters.AddWithValue("maximum", target.MaxBytes);
         cmd.Parameters.AddWithValue("length", metadata.Length ?? -1);
         cmd.Parameters.Add(Optional("expected", NpgsqlTypes.NpgsqlDbType.Uuid, metadata.ETag == null ? null : Guid.Parse(metadata.ETag)));
-        cmd.Parameters.Add(Optional("expires", NpgsqlTypes.NpgsqlDbType.TimestampTz, target.DefaultExpiry(now)));
+        cmd.Parameters.Add(Optional("expires", NpgsqlTypes.NpgsqlDbType.TimestampTz, expires));
+        cmd.Parameters.Add(Optional("period", NpgsqlTypes.NpgsqlDbType.Date, period));
         await ExecuteTransferAsync(cmd, target, (rename, move, overwrite), beforeCommit, ct).ConfigureAwait(false);
         return new StorageResult { Id = id, UploadedAt = now };
     }
@@ -124,11 +127,14 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         if (rename)
             return $"UPDATE {_qualifiedTableName} SET path=@name,extension=@ext,version=@version,modified_at=@now WHERE {condition}";
         const string fields = "data,size,metadata,content_type";
-        string select = move ? "DELETE FROM" : $"SELECT {fields} FROM";
-        string returning = move ? $"RETURNING {fields}" : "";
+        string projection = $"{_payload} AS data,size,metadata,content_type";
+        string select = move ? "DELETE FROM" : $"SELECT {projection} FROM";
+        string returning = move ? $"RETURNING {projection}" : "";
+        string original = $"WITH original AS ({select} {_qualifiedTableName} f WHERE {condition} {returning})";
+        if (target._destinationData != null) return target.TransferPayload(original, overwrite);
         string conflict = overwrite ? $"ON CONFLICT (tenant_id,path) DO UPDATE SET {Changes}" : "";
         return $"""
-            WITH original AS ({select} {_qualifiedTableName} WHERE {condition} {returning})
+            {original}
             INSERT INTO {target._qualifiedTableName} (tenant_id,path,extension,{fields},version,created_at,modified_at,expires_at)
             SELECT @dest,@name,@ext,{fields},@version,@now,@now,@expires FROM original {conflict}
             """;

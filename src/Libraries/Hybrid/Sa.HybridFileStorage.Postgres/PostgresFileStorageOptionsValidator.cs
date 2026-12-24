@@ -35,7 +35,7 @@ internal sealed class PostgresFileStorageOptionsValidator(PostgresFileStorageTab
             return ValidateOptionsResult.Fail(ex.Message);
         }
 
-        return tables.Claim(name, options.TableName) is { } collision
+        return tables.Claim(name, options.TableName, options.PartitionMode) is { } collision
             ? ValidateOptionsResult.Fail(collision)
             : ValidateOptionsResult.Success;
     }

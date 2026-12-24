@@ -21,12 +21,20 @@ public sealed class TenantLifecycleTests(TenantLifecycleTests.Fixture fixture) :
         public void Record(StorageAuditEvent entry) => Events.Add(entry);
     }
 
-    [Fact]
-    public async Task SuspendRevokesAccessAndDropRequiresDetachedTenant()
+    [Theory]
+    [InlineData(FilePartitionMode.TenantOnly)]
+    [InlineData(FilePartitionMode.TenantByWriteTime)]
+    [InlineData(FilePartitionMode.TenantByExpiration)]
+    public async Task SuspendRevokesAccessAndDropRequiresDetachedTenant(FilePartitionMode mode)
     {
         var ct = fixture.CancellationToken;
         var policy = new Policy();
-        await using var root = new ServiceCollection().AddSingleton(fixture.Sub)
+        var pg = new PostgresFileStorage(fixture.DataSource, new PostgresFileStorageOptions
+        {
+            TableName = $"managed_{(int)mode}",
+            PartitionMode = mode
+        });
+        await using var root = new ServiceCollection().AddSingleton<IFileStorage>(pg)
             .AddSingleton<ITenantStorageAuthorization>(policy).AddSingleton<IStorageAudit>(policy)
             .AddSingleton<IStorageAuthorization>(policy)
             .AddSaHybridFileStorage(b => b.EnableTenantManagement().EnableAccess()).BuildServiceProvider();

@@ -2,7 +2,7 @@
 
 [Provider](Readme.md) · [Русский](Partitions-ru.md)
 
-Each basket uses a dedicated table. First write or `EnsureAsync` creates a LIST leaf per tenant.
+By default (`TenantOnly`), each basket uses a dedicated table. First write or `EnsureAsync` creates a LIST leaf per tenant.
 With 99 active tenants there are 99 leaves regardless of archive age. Set `PartitionByTenant = false`
 before provisioning for a plain table. The primary key is `(tenant_id, path)`. Paths use a
 case-sensitive C collation, up to 512 characters. Numeric folders remain part of the stable ID.
@@ -10,6 +10,46 @@ The row stores generated parent and file names, extension, size checked against 
 content type, optional JSONB metadata, UUID version and creation, modification and expiry times.
 Overwrites preserve creation time, refresh ETag and reset metadata and expiry. Native same-tenant
 renames retain expiry. Native copies use destination retention. No version history is retained.
+
+## Payload placement
+
+
+```csharp
+var options = new PostgresFileStorageOptions
+{
+    TableName = "files",
+    PartitionMode = FilePartitionMode.TenantByExpiration,
+    ExpireDays = 30,
+    CleanupInterval = TimeSpan.FromMinutes(10)
+};
+```
+
+| PartitionMode | Byte storage |
+|---|---|
+| TenantOnly | Inline, one LIST leaf per tenant |
+| TenantByWriteTime | LIST by tenant then RANGE by UTC month of the last content write |
+| TenantByExpiration | LIST by tenant then RANGE by UTC expiry month, with a separate infinity leaf for permanent files |
+
+Both monthly layouts keep the catalog key `(tenant_id, path)` in `files`. The catalog replaces
+`data` with `file_key uuid` and `data_period date`. The payload table `files__data` uses
+`(tenant_id, data_period, file_key)`. Reserve six bytes for the table suffix. Time searches and
+listings use the catalog. Downloads resolve the payload in one query.
+
+Overwriting `pg://documents/42/report.pdf` across December and January leaves one file.
+Version and create conditions apply to the catalog. A single transaction updates the pointer,
+inserts new bytes and retires the previous bytes through a trigger. A deferred foreign key checks
+the pointer. Conflict or rollback preserves the old file. Local rename keeps the payload period.
+Cross-tenant transfers use the destination layout.
+
+Monthly leaves are created on first write, which may wait for DDL locks. Provisioning needs table,
+function and trigger creation privileges. Only TenantOnly supports `PartitionByTenant = false`.
+Changing modes requires a fresh table and data migration. Keep the URI scheme, basket, tenant and
+path to preserve existing date-free IDs.
+
+After a partial expiry batch the worker checks up to 16 candidates from `__sa_file_periods`.
+It verifies leaf identity and rechecks under lock before dropping a closed month with no references
+and no payloads. Age alone never deletes files. Empty leaves remain if cleanup is disabled. Detach
+and drop cover both branches in one transaction.
 
 ## Time filters and conditional operations
 
@@ -80,3 +120,16 @@ Use a fresh table. Quiesce writes and back up the old data. Resolve duplicate no
 explicitly. Parse known old IDs with `FileId.Parse(oldId, FileIdFormat.WithTimestamp)`, migrate payloads
 and application references and verify counts and sizes before cutover. Legacy creation dates have day
 precision. There is no automatic conversion.
+
+## Compare layouts
+
+From the repository root with Docker running, execute
+
+```bash
+dotnet run --project src/Tests/Sa.HybridFileStorage.PostgresTests -- -method '*MonthlyStorageTests.CompareLayouts' -explicit only -showLiveOutput
+```
+
+The test writes 990 paths of 1 KiB across 99 tenants, overwrites them one month later and downloads
+each file. One tenant holds half the files and 20% are permanent. Timings include partition creation
+and sequential local database calls. Repeat with representative sizes, concurrency and retention
+before choosing a production layout.

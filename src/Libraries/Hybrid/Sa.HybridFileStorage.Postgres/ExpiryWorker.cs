@@ -21,8 +21,11 @@ internal sealed partial class ExpiryWorker(IPgDataSource db, PostgresFileStorage
     internal async Task<int> SweepAsync(CancellationToken ct)
     {
         if (options.IsReadOnly || !await _table.OwnsTableAsync(ct).ConfigureAwait(false)) return 0;
-        return await db.ExecuteNonQueryAsync(_sql,
-            [new NpgsqlParameter<DateTimeOffset>("now", clock.GetUtcNow()), new NpgsqlParameter<int>("batch", options.CleanupBatchSize)], ct).ConfigureAwait(false);
+        var now = clock.GetUtcNow();
+        int deleted = await db.ExecuteNonQueryAsync(_sql,
+            [new NpgsqlParameter<DateTimeOffset>("now", now), new NpgsqlParameter<int>("batch", options.CleanupBatchSize)], ct).ConfigureAwait(false);
+        if (options.Split && deleted < options.CleanupBatchSize) await _table.PruneAsync(now, ct).ConfigureAwait(false);
+        return deleted;
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "File expiry failed for {Table}")]

@@ -2,7 +2,7 @@
 
 [Русский](Readme-ru.md)
 
-PostgreSQL-backed file storage provider for `Sa.HybridFileStorage`. Stores files as `BYTEA` in a partitioned database table with one partition per tenant and optional expiry cleanup.
+PostgreSQL provider for `Sa.HybridFileStorage`. Stores metadata and bytes together per tenant by default. See [partition modes](Partitions.md) for monthly payload storage.
 
 Use a test database where the application can create tables. Verify one upload and download before scheduling cleanup.
 
