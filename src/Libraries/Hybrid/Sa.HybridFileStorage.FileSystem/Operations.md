@@ -94,3 +94,16 @@ if (metadata != null)
 ```
 
 `GetMetadataAsync` returns null for a missing file. Use `FileIdParser.TryParse` for offline parsing.
+
+## Access transfers
+
+The built-in TempFolder uses an OS copy into a sibling staging file and publishes it by rename.
+Names matching `.sa-<32 hex digits>.tmp` are reserved. Cancellation is checked before publication.
+The OS copy itself may continue until it returns. A move uses a single same-volume rename.
+Cross-volume moves and unsupported OS operations fail. `CreateOnly` uses OS no-replace semantics.
+
+The provider checks paths, links, source size and modification time. Validation and publication
+are serialized with library writes in this process. Use a private root without external writers.
+Replacements with identical size and modification time are indistinguishable.
+
+[FileId and limits example](../Sa.HybridFileStorage/Registration.md)

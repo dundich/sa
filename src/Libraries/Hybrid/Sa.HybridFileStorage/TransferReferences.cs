@@ -20,7 +20,7 @@ public sealed partial class FileBasket
     {
         var resolved = await ResolveWithInfoAsync(path, ct).ConfigureAwait(false);
         return await new TransferPipeline(_storage.Nested, options, _ => destination.Basket.Target(destination.Path, move))
-            .SingleAsync(resolved.Id, ct, resolved.Metadata).ConfigureAwait(false);
+            .SingleAsync(resolved.Id, resolved.Metadata, ct).ConfigureAwait(false);
     }
 
     private TransferTarget Target(string path, bool move)
@@ -120,7 +120,7 @@ public static class KeyTransfers
         FileId fileId, string basket, TransferOptions options, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(fileId);
-        return Pipeline(storage, basket, options, false).SingleAsync(fileId, ct);
+        return Pipeline(storage, basket, options, false).SingleAsync(fileId, null, ct);
     }
 
     /// <summary>Copy by exact file ID.</summary>
@@ -136,7 +136,7 @@ public static class KeyTransfers
         FileId fileId, string basket, TransferOptions options, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(fileId);
-        return Pipeline(storage, basket, options, true).SingleAsync(fileId, ct);
+        return Pipeline(storage, basket, options, true).SingleAsync(fileId, null, ct);
     }
 
     /// <summary>Move by exact file ID.</summary>

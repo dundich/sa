@@ -15,7 +15,7 @@ namespace Sa.HybridFileStorage.FileSystem;
 internal sealed class FileSystemStorage(
     ITempFolder tempFolder,
     FileSystemStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, INativeTransfer, IRangeSource
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, INativeTransfer, IRangeSource, IAccessTransfer
 {
     private const string SchemeSeparator = "://";
 
@@ -39,7 +39,8 @@ internal sealed class FileSystemStorage(
     public string Basket => options.Basket;
     public string StorageType => _storageType;
     public StorageCapabilities Capabilities => StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead | StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
-        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);
+        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete
+            | (tempFolder is TempFolder ? StorageCapabilities.CreateNew : StorageCapabilities.None));
 
     public bool IsReadOnly => _isReadOnly;
 
@@ -59,6 +60,20 @@ internal sealed class FileSystemStorage(
             return false;
 
         return IsFileIdWithinBase(fileId);
+    }
+
+    // A partially copied sibling must never be addressable by a tenant, even through a raw ID.
+    private static bool IsStaging(string path)
+    {
+        var name = Path.GetFileName(path.AsSpan());
+        return name.Length == 40 && name.StartsWith(".sa-", StringComparison.OrdinalIgnoreCase)
+            && name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParseExact(name[4..^4], "N", out _);
+    }
+
+    private static void CheckName(string name)
+    {
+        if (IsStaging(name)) throw new ArgumentException("Reserved staging file name.", nameof(name));
     }
 
     async Task IRangeSource.ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
@@ -83,11 +98,42 @@ internal sealed class FileSystemStorage(
         {
             return null;
         }
+        if (IsStaging(source.FileName)) throw new FileNotFoundException();
         string name = PathSanitizer.SanitizeRelativePath(input.FileName).Replace(Path.DirectorySeparatorChar, '/');
+        CheckName(name);
         string relative = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{name}");
         var id = FileId.Parse(target._schemePrefix + relative, FileIdFormat.WithoutTimestamp);
         var path = await folder.TransferWithinAsync(FileIdToPath(source.ToString()), relative, move, ct).ConfigureAwait(false);
         return new StorageResult { Id = id, LocalPath = path, UploadedAt = target._timeProvider.GetUtcNow() };
+    }
+
+    bool IAccessTransfer.SupportsRoute(IFileStorage destination)
+        => tempFolder is TempFolder && destination is FileSystemStorage { Folder: TempFolder };
+
+    async Task<StorageResult?> IAccessTransfer.TryTransferAsync(FileId source, IFileStorage destination,
+        UploadFileInput input, FileMetadata expected, TransferGuard guard, CancellationToken ct)
+    {
+        var target = (FileSystemStorage)destination;
+        target.EnsureWritable();
+        if (guard.Move) EnsureWritable();
+        if (IsStaging(source.FileName)) throw new FileNotFoundException();
+        string name = PathSanitizer.SanitizeRelativePath(input.FileName).Replace(Path.DirectorySeparatorChar, '/');
+        if (name != input.FileName) throw new UnauthorizedAccessException("Destination requires path rewriting.");
+        CheckName(name);
+        string relative = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{name}");
+        var id = FileId.Parse(target._schemePrefix + relative, FileIdFormat.WithoutTimestamp);
+        var check = new FileTransferGuard(expected.Length!.Value, expected.LastModifiedAt ?? throw new IOException("Missing timestamp."),
+            guard.Move, input.Mode == FileWriteMode.CreateNew, guard.Check);
+        try
+        {
+            await ((TempFolder)tempFolder).TransferGuardedAsync(FileIdToPath(source.ToString()), (TempFolder)target.Folder,
+                relative, check, ct).ConfigureAwait(false);
+        }
+        catch (DestinationExistsException)
+        {
+            throw TransferOperation.AlreadyExists();
+        }
+        return new StorageResult { Id = id, UploadedAt = target._timeProvider.GetUtcNow() };
     }
 
     public Task<StorageResult> UploadAsync(
@@ -102,7 +148,7 @@ internal sealed class FileSystemStorage(
         EnsureWritable();
 
         metadata.Validate();
-        if (metadata.Mode == FileWriteMode.CreateNew)
+        if (metadata.Mode == FileWriteMode.CreateNew && tempFolder is not TempFolder)
             throw new NotSupportedException("This provider does not support atomic creation.");
 
         metadata = metadata.Prepare();
@@ -116,6 +162,7 @@ internal sealed class FileSystemStorage(
         CancellationToken cancellationToken)
     {
         string filename = PathSanitizer.SanitizeRelativePath(metadata.FileName);
+        CheckName(filename);
 
         // The layout and the file ID stay exactly as before: {Basket}/{tenant}/{file}, joined
         // with forward slashes. The sanitizer emits the platform separator for nested names, so it
@@ -130,9 +177,17 @@ internal sealed class FileSystemStorage(
             filename.Replace(Path.DirectorySeparatorChar, '/'));
 
         var id = FileId.Parse(string.Concat(_schemePrefix, relativePath), FileIdFormat.WithoutTimestamp);
-        var (_, absolutePath) = await tempFolder
-            .WriteAsync(fileStream, relativePath, cancellationToken)
-            .ConfigureAwait(false);
+        string absolutePath;
+        try
+        {
+            (_, absolutePath) = metadata.Mode == FileWriteMode.CreateNew
+                ? await ((TempFolder)tempFolder).CreateNewAsync(fileStream, relativePath, cancellationToken).ConfigureAwait(false)
+                : await tempFolder.WriteAsync(fileStream, relativePath, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DestinationExistsException)
+        {
+            throw TransferOperation.AlreadyExists();
+        }
 
         return new StorageResult
         {
@@ -197,7 +252,7 @@ internal sealed class FileSystemStorage(
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool NamesAFile(string fileId)
-        => FileIdParser.TryParse(
+        => !IsStaging(fileId) && FileIdParser.TryParse(
             fileId, FileIdFormat.WithoutTimestamp,
             out _, out _, out _, out _);
 
@@ -240,7 +295,7 @@ internal sealed class FileSystemStorage(
     public Task<FileMetadata?> GetMetadataAsync(string fileId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!CanProcess(fileId) || !FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp,
+        if (!CanProcess(fileId) || IsStaging(fileId) || !FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp,
                 out _, out int tenantId, out _, out string fileName))
         {
             return Task.FromResult<FileMetadata?>(null);
@@ -295,7 +350,7 @@ internal sealed class FileSystemStorage(
 
     private StorageCandidate? Candidate(StorageScan scan, FileSystemInfo entry)
     {
-        if (entry is DirectoryInfo && !scan.GroupFolders) return null;
+        if (entry is DirectoryInfo && !scan.GroupFolders || IsStaging(entry.Name)) return null;
         string key = Path.GetRelativePath(_root, entry.FullName).Replace(Path.DirectorySeparatorChar, '/');
         if (entry is DirectoryInfo) key += "/";
         var id = FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);

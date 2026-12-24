@@ -56,6 +56,8 @@ your checks add to the built-in ones instead of replacing them.
 | `Region` | AWS region for SigV4 signing | `"eu-central-1"` |
 | `StorageType` | Scheme prefix in File ID | `"s3"` |
 | `IsReadOnly` | Prevent write/delete operations | `false` |
+| `SupportsConditionalWrites` | Enforce If-None-Match on publication | `false` |
+| `SupportsConditionalDelete` | Enforce If-Match on deletion | `false` |
 | `TotalRequestTimeout` | Per-request timeout | `180 sec` |
 | `ConnectionPoolLifetime` | Connection pool lifetime | `15 min` |
 | `HandlerLifetime` | HttpClient handler lifetime | `∞` (infinite) |
@@ -130,3 +132,28 @@ another that would compete for the same play.
 The `AddSaS3FileStorage` extension method registers one `IS3BucketClient` per call — keyed by the
 registration's name and built from its very options — through the same internal HTTP wiring
 (pool, resilience, handler lifetime) that the public named `AddSaS3BucketClient(name, ...)` uses.
+
+## Access preconditions
+
+Enable only guarantees verified on the configured endpoint in `S3FileStorageOptions`.
+Ignoring these headers can overwrite a destination or delete a changed source.
+
+```csharp
+x.SupportsConditionalWrites = true;
+x.SupportsConditionalDelete = true;
+```
+
+- Ordinary `Write` copies need neither flag. Built-in copies require a strong ETag and
+  enforcement of `x-amz-copy-source-if-match` on the object or each part. For different
+  buckets on one endpoint, the destination client needs permission to read the source.
+- `CreateOnly` requires `If-None-Match: *` on PUT, CopyObject and CompleteMultipartUpload
+  at the destination. Without the option the write is rejected before transfer.
+- Moves require source `SupportsConditionalDelete`. After publication a separate DELETE
+  uses the original ETag in `If-Match`. This is non-atomic and cannot distinguish changes
+  with the same ETag. Check both keys on delete failure. A confirmed destination is
+  available in `exception.Data["Destination"]` as a `StorageResult`.
+- Above 5 GiB, UploadPartCopy reports each acknowledged part. On failure or cancellation
+  the client attempts a separate abort. Configure lifecycle cleanup for abandoned uploads
+  in case of network failures. Cancelling an in-flight request cannot guarantee rollback.
+
+[FileId and limits example](../Sa.HybridFileStorage/Registration.md)

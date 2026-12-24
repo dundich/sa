@@ -240,7 +240,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         => CopyToBasketAsync(fileId, basket, ct: cancellationToken);
 
     public Task<StorageResult> CopyToBasketAsync(FileId fileId, string basket, Func<FileMetadata, UploadFileInput>? configure = null, CancellationToken ct = default)
-        => HybridFileStorageCopyService.CopyToBasketAsync(this, fileId, basket, configure, ct);
+        => HybridFileStorageCopyService.CopyToBasketAsync(this, fileId, basket, configure, null, ct);
 
     public Task<FileMoveResult> MoveAsync(FileId fileId, string basket, CancellationToken cancellationToken = default)
         => FileOperations.MoveAsync(this, fileId, basket, null, null, cancellationToken);

@@ -109,17 +109,25 @@ internal sealed partial class TempFolder : ITempFolder
             throw new ArgumentException("A file path relative to the root is required.", nameof(path));
         }
 
-        return WriteInActivityAsync(source, path, cancellationToken);
+        return WriteInActivityAsync(source, path, false, cancellationToken);
+    }
+
+    internal ValueTask<(string RelativePath, string AbsolutePath)> CreateNewAsync(
+        Stream source, string path, CancellationToken ct)
+    {
+        ThrowIfDisposed();
+        ThrowIfReadOnly(nameof(CreateNewAsync));
+        return WriteInActivityAsync(source, path, true, ct);
     }
 
     private async ValueTask<(string RelativePath, string AbsolutePath)> WriteInActivityAsync(
-        Stream source, string path, CancellationToken cancellationToken)
+        Stream source, string path, bool createOnly, CancellationToken cancellationToken)
     {
         // The whole write is one activity: no cleanup pass can run between the parent creation
         // and the last byte (a running one is cancelled by this very entry).
         using var lease = await _cleanupGate.EnterActivityAsync(cancellationToken).ConfigureAwait(false);
 
-        return await WriteCoreAsync(source, path, cancellationToken).ConfigureAwait(false);
+        return await WriteCoreAsync(source, path, createOnly, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -190,7 +198,7 @@ internal sealed partial class TempFolder : ITempFolder
             sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read,
             CopyBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-        return await WriteCoreAsync(source, relative, cancellationToken).ConfigureAwait(false);
+        return await WriteCoreAsync(source, relative, false, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -320,7 +328,7 @@ internal sealed partial class TempFolder : ITempFolder
                     // the attempt reads as success, not as a retryable failure.
                     if (File.Exists(target))
                     {
-                        File.Delete(target);
+                        lock (Publication) File.Delete(target);
                     }
 
                     return ValueTask.FromResult(true);
@@ -755,7 +763,7 @@ internal sealed partial class TempFolder : ITempFolder
     internal TempFolderOptions OptionsSnapshot => _options;
 
     private async ValueTask<(string RelativePath, string AbsolutePath)> WriteCoreAsync(
-        Stream source, string path, CancellationToken cancellationToken)
+        Stream source, string path, bool createOnly, CancellationToken cancellationToken)
     {
         var full = PathGuard.Resolve(RootPath, path);
 
@@ -770,7 +778,7 @@ internal sealed partial class TempFolder : ITempFolder
                 $"Path '{path}' points at a directory ('{full}'); a file path is required.");
         }
 
-        if (!_options.OverwriteFiles && File.Exists(full))
+        if (!createOnly && !_options.OverwriteFiles && File.Exists(full))
         {
             throw new IOException(
                 $"File '{full}' already exists and OverwriteFiles is false.");
@@ -822,7 +830,13 @@ internal sealed partial class TempFolder : ITempFolder
 
             // Same directory → same volume → an atomic rename. OverwriteFiles=false keeps the
             // no-clobber promise even when the target appeared while the copy was running.
-            File.Move(staging, full, overwrite: _options.OverwriteFiles);
+            lock (Publication)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                PathGuard.AssertNoSymlinkComponents(RootPath, full);
+                if (createOnly) AtomicRename.Publish(staging, full, false);
+                else File.Move(staging, full, overwrite: _options.OverwriteFiles);
+            }
         }
         catch
         {

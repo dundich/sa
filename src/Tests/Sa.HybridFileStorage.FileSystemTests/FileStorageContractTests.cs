@@ -35,14 +35,16 @@ public sealed class FileStorageContractTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CreateNew_RejectsUnsupportedModeBeforeReading()
+    public async Task CreateNew_RejectsReplacement()
     {
         using var provider = BuildStorage();
         var storage = provider.GetRequiredService<IFileStorage>();
         using var source = new MemoryStream([1]);
         var input = new UploadFileInput { FileName = "new.txt", Mode = FileWriteMode.CreateNew };
-        await Assert.ThrowsAsync<NotSupportedException>(() => storage.UploadAsync(input, source, _cts.Token));
-        Assert.Equal(0, source.Position);
+        var result = await storage.UploadAsync(input, source, _cts.Token);
+        using var duplicate = new MemoryStream([2, 3]);
+        await Assert.ThrowsAsync<IOException>(() => storage.UploadAsync(input, duplicate, _cts.Token));
+        Assert.Equal(1, (await storage.GetMetadataAsync(result.Id.ToString(), _cts.Token))!.Length);
     }
 
     [Fact]

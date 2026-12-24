@@ -76,13 +76,21 @@ internal sealed class TransferOperation(HybridFileStorage storage, FileId id, Tr
     private async Task<TransferResult> WriteAsync(IFileStorage? source, UploadFileInput input, FileMetadata info, CancellationToken ct)
     {
         input.Validate();
-        if (storage.AtomicRoute(source, target.Basket, target.Move) is { } route
-            && await route.ExecuteAsync(id, input, info, ct).ConfigureAwait(false) is { } result)
+        if (storage.AccessRoute(source, target.Basket, target.Move) is not { } route)
+            return await WriteOtherAsync(source, input, info, ct).ConfigureAwait(false);
+        if (target.Move && options.RequireUnchangedSource && !route.AtomicMove)
+            throw new NotSupportedException("This route cannot move the source atomically.");
+        long reported = 0;
+        void Report(long bytes)
         {
-            meter.Add(id, info.Length!.Value);
-            return new(id, result, info.Length.Value, target.Move);
+            meter.Add(id, bytes - reported);
+            reported = bytes;
         }
-        return await WriteOtherAsync(source, input, info, ct).ConfigureAwait(false);
+        var result = await route.ExecuteAsync(id, input, info, Report, ct).ConfigureAwait(false);
+        if (result == null) return await WriteOtherAsync(source, input, info, ct).ConfigureAwait(false);
+        long transferred = info.Length!.Value;
+        if (reported != transferred) Report(transferred);
+        return new(id, result, transferred, target.Move);
     }
 
     private async Task<TransferResult> WriteOtherAsync(IFileStorage? source, UploadFileInput input, FileMetadata info, CancellationToken ct)

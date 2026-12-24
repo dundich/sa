@@ -1,1 +1,5 @@
 #nullable enable
+Sa.HybridFileStorage.S3.S3FileStorageOptions.SupportsConditionalDelete.get -> bool
+Sa.HybridFileStorage.S3.S3FileStorageOptions.SupportsConditionalDelete.set -> void
+Sa.HybridFileStorage.S3.S3FileStorageOptions.SupportsConditionalWrites.get -> bool
+Sa.HybridFileStorage.S3.S3FileStorageOptions.SupportsConditionalWrites.set -> void

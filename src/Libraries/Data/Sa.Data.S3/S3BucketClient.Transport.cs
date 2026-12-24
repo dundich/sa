@@ -37,8 +37,8 @@ public partial class S3BucketClient
             request.Version = HttpVersion.Version20;
         }
 
-        string[]? signed = headers.Contains("x-amz-copy-source")
-            ? headers.Select(h => h.Key.ToLowerInvariant()).Where(h => h == "host" || h.StartsWith("x-amz-", StringComparison.Ordinal))
+        string[]? signed = headers.Contains("x-amz-copy-source") || headers.Contains("If-Match") || headers.Contains("If-None-Match")
+            ? headers.Select(h => h.Key.ToLowerInvariant()).Where(h => h is "host" or "if-match" or "if-none-match" || h.StartsWith("x-amz-", StringComparison.Ordinal))
                 .Order(StringComparer.Ordinal).ToArray()
             : null;
         var signature = _signature.Calculate(request, payloadHash, signed ?? HeadBuilder.S3Headers, now);

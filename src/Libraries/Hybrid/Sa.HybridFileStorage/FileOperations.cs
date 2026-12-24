@@ -103,7 +103,7 @@ public static class FileOperations
         {
             var source = sources[0];
             return access.RunAsync(scoped.Action("move"), fileId.TenantId, StoragePermissions.Read | StoragePermissions.Delete,
-                fileId.Basket, fileId.FileName, token => scoped.AtomicRoute(source, basket, move: true) is { } route
+                fileId.Basket, fileId.FileName, token => scoped.AccessRoute(source, basket, move: true) is { } route
                     ? route.MoveByIdAsync(fileId, configure, progress, token)
                     : MoveCoreAsync(scoped.Nested, fileId, basket, configure, progress, token), cancellationToken);
         }
@@ -113,7 +113,7 @@ public static class FileOperations
     private static async Task<FileMoveResult> MoveCoreAsync(IHybridFileStorage storage, FileId fileId, string basket,
         Func<FileMetadata, UploadFileInput>? configure, IProgress<int>? progress, CancellationToken ct)
     {
-        var copy = await HybridFileStorageCopyService.CopyToBasketAsync(storage, fileId, basket, configure, ct, progress).ConfigureAwait(false);
+        var copy = await HybridFileStorageCopyService.CopyToBasketAsync(storage, fileId, basket, configure, progress, ct).ConfigureAwait(false);
         if (copy.Id == fileId)
             return new(copy, false);
 

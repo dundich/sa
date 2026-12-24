@@ -36,6 +36,33 @@ public class S3FileStorageTests(S3FileStorageFixture fixture) : IClassFixture<S3
     }
 
     [Fact]
+    public async Task AccessCopyBetweenTenantsPreservesObjectWithoutDownload()
+    {
+        var ct = fixture.CancellationToken;
+        var policy = new AccessTransferTests.Policy();
+        await using var root = new ServiceCollection()
+            .AddSingleton(Storage)
+            .AddSingleton<IStorageAuthorization>(policy)
+            .AddSingleton<IStorageAudit>(policy)
+            .AddSingleton<ITenantContext>(policy)
+            .AddSaHybridFileStorage(b => b.UseTenancy(TenantMode.StrictMultiTenant).EnableAccess())
+            .BuildServiceProvider(validateScopes: true);
+        await using var scope = root.CreateAsyncScope();
+        using var data = new MemoryStream([1, 2, 3]);
+        var file = await Storage.UploadAsync(new UploadFileInput { TenantId = 42, FileName = "reports/copy.txt" }, data, ct);
+        await using var access = await scope.ServiceProvider.GetRequiredService<IStorageAccessFactory>().CreateAsync(
+            new StorageAccessRequest().ForTenant(42, StoragePermissions.Read).ForTenant(100, StoragePermissions.Write).WithLimits(3, 1), ct);
+        var copy = await access.CopyToTenantAsync(file.Id, 100, Storage.Basket, ct);
+        Assert.Equal(100, copy.Id.TenantId);
+        Assert.Null(copy.DownloadUrl);
+        Assert.DoesNotContain(policy.Events, e => e.Operation == "download");
+        Assert.Equal(new StorageAccessUsage(3, 3, 1, null), access.Usage);
+        using var result = new MemoryStream();
+        Assert.True(await Storage.DownloadAsync(copy.Id.ToString(), (stream, token) => stream.CopyToAsync(result, token), ct));
+        Assert.Equal(data.ToArray(), result.ToArray());
+    }
+
+    [Fact]
     public async Task Crud()
     {
         var metadata = new UploadFileInput { FileName = "test.txt", TenantId = 1 };

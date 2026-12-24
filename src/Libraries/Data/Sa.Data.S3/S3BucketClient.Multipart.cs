@@ -45,6 +45,7 @@ public partial class S3BucketClient
         string uploadId,
         string[] partTags,
         int tagsCount,
+        bool createOnly,
         CancellationToken ct)
     {
         var builder = StringUtils.GetBuilder();
@@ -76,6 +77,7 @@ public partial class S3BucketClient
                    HttpMethod.Post,
                    BuildMultipartUrl(encodedFileName, uploadId)))
         {
+            if (createOnly) request.Headers.IfNoneMatch.Add(System.Net.Http.Headers.EntityTagHeaderValue.Any);
             using var content = new StringContent(data, Encoding.UTF8);
             request.Content = content;
             response = await SendAsync(request, payloadHash, ct).ConfigureAwait(false);
@@ -83,6 +85,7 @@ public partial class S3BucketClient
 
         using (response)
         {
+            if (createOnly && response.StatusCode == HttpStatusCode.PreconditionFailed) throw new S3DestinationExistsException();
             if (response.StatusCode != HttpStatusCode.OK) return false;
             // CompleteMultipartUpload may send HTTP 200 before the server discovers a failure.
             await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);

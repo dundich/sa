@@ -100,16 +100,16 @@ without range support use the normal read pipeline, which may also charge skippe
 and require staging the entire file.
 
 `Overwrite` follows destination policy by default. `Fail`, `Skip` and `Rename` require
-a single atomic CreateNew provider (InMemory or PostgreSQL).
+a single atomic CreateNew provider (InMemory, PostgreSQL, filesystem or S3 with conditional writes).
 Skip preserves the source and sets `Skipped`. Rename retries once with a unique suffix.
 Access CreateOnly always prevents overwrites.
 
-Native transfers require an unambiguous route without interceptors. Access sessions support copies and moves within one PostgreSQL database under the same role.
+Native transfers require an unambiguous route without interceptors. See [Access examples](Registration.md).
 InMemory shares immutable payloads. PostgreSQL uses one transaction on the same data source
-instance. Local files use staged copy or move within one TempFolder. S3 uses CopyObject
-within one physical bucket and multipart copy with ETag above 5 GiB. S3 moves delete
+instance. Access uses staged filesystem copies and same-volume renames. S3 Access uses CopyObject
+on the same endpoint and multipart copy with ETag above 5 GiB. S3 moves delete
 the source separately. `RequireUnchangedSource = true` requires atomic source movement
-(InMemory and supported PostgreSQL routes). Unsupported guarantees throw
+(InMemory, supported PostgreSQL routes and filesystem renames through Access). Unsupported guarantees throw
 `NotSupportedException` before writing. Otherwise exclude concurrent writers. If deletion
 fails after commit, recover the destination from `exception.Data["Destination"]` as a
 `StorageResult`.
@@ -274,7 +274,7 @@ HTTP 408, 429 or 5xx. The default is `OnAnyError`. Caller cancellation stops the
 `UploadFileInput.Mode` defaults to `Overwrite`, subject to folder policy.
 `CreateUnique` adds a random suffix before the extension once per upload.
 `CreateNew` checks key uniqueness within one provider and disables failover on error.
-Memory and PostgreSQL support it. Filesystem and S3 throw `NotSupportedException` before
+Memory, PostgreSQL, built-in filesystem and S3 with conditional writes support it. Unsupported providers throw `NotSupportedException` before
 reading the stream. Check `storage.Capabilities.HasFlag(StorageCapabilities.CreateNew)` for availability.
 PostgreSQL and S3 support an explicit `ContentType`.
 

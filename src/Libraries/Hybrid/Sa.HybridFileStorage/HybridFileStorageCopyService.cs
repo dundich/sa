@@ -62,7 +62,7 @@ internal static class HybridFileStorageCopyService
         FileId fileId,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
-        CancellationToken ct, IProgress<int>? progress = null)
+        IProgress<int>? progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(fileId);
@@ -71,9 +71,9 @@ internal static class HybridFileStorageCopyService
         if (storage is HybridFileStorage { Access: { } access } scoped)
         {
             return access.RunAsync(scoped.Action("copy"), fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
-                token => CopyToBasketCoreAsync(scoped.Nested, fileId, basket, configure, token, progress), ct);
+                token => CopyToBasketCoreAsync(scoped.Nested, fileId, basket, configure, progress, token), ct);
         }
-        return CopyToBasketCoreAsync(storage, fileId, basket, configure, ct, progress);
+        return CopyToBasketCoreAsync(storage, fileId, basket, configure, progress, ct);
     }
 
     private static async Task<StorageResult> CopyToBasketCoreAsync(
@@ -81,7 +81,7 @@ internal static class HybridFileStorageCopyService
         FileId fileId,
         string basket,
         Func<FileMetadata, UploadFileInput>? configure,
-        CancellationToken ct, IProgress<int>? progress)
+        IProgress<int>? progress, CancellationToken ct)
     {
         var metadata = await storage.TryGetInfoAsync(fileId, ct)
             .ConfigureAwait(false);
@@ -160,9 +160,9 @@ internal static class HybridFileStorageCopyService
     {
         if (uploadInput.RequiresAttributes || uploadInput.ContentType != metadata.ContentType) return null;
         if (storage is HybridFileStorage { Access: not null } scoped && uploadInput.Mode != FileWriteMode.CreateUnique
-            && scoped.AtomicRoute(scoped.UniqueSource(fileId), basket, move: false) is { } route)
+            && scoped.AccessRoute(scoped.UniqueSource(fileId), basket, move: false) is { } route)
         {
-            return await route.ExecuteAsync(fileId, uploadInput, metadata, ct).ConfigureAwait(false);
+            return await route.ExecuteAsync(fileId, uploadInput, metadata, AccessTransfer.Percent(progress, metadata.Length), ct).ConfigureAwait(false);
         }
         if (progress == null && storage is HybridFileStorage { Direct: true } direct && uploadInput.Mode == FileWriteMode.Overwrite
             && direct.UniqueSource(fileId) is INativeTransfer native

@@ -17,7 +17,7 @@ public static class FileTransfers
         Func<FileMetadata, UploadFileInput>? configure, IProgress<int>? progress, CancellationToken cancellationToken)
     {
         var result = await HybridFileStorageCopyService.CopyToBasketAsync(storage, fileId, basket, configure,
-            cancellationToken, progress).ConfigureAwait(false);
+            progress, cancellationToken).ConfigureAwait(false);
         progress?.Report(100);
         return result;
     }

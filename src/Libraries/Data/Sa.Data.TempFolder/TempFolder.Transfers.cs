@@ -17,7 +17,7 @@ internal sealed partial class TempFolder
         ct.ThrowIfCancellationRequested();
         if (move)
         {
-            File.Move(from, to, _options.OverwriteFiles);
+            lock (Publication) File.Move(from, to, _options.OverwriteFiles);
             _volumeScanner.Invalidate(from);
         }
         else
@@ -27,7 +27,7 @@ internal sealed partial class TempFolder
             {
                 File.Copy(from, staging, false);
                 ct.ThrowIfCancellationRequested();
-                File.Move(staging, to, _options.OverwriteFiles);
+                lock (Publication) File.Move(staging, to, _options.OverwriteFiles);
             }
             catch
             {
@@ -38,5 +38,75 @@ internal sealed partial class TempFolder
         RequestActivity(to);
         _volumeScanner.Invalidate(to);
         return to;
+    }
+}
+
+internal readonly record struct FileTransferGuard(long Size, DateTimeOffset Modified, bool Move, bool CreateOnly, Action Check);
+
+internal sealed partial class TempFolder
+{
+    // Serialize only validation + rename with other publications in this process, never the data copy.
+    private static readonly Lock Publication = new();
+
+    internal async Task TransferGuardedAsync(string source, TempFolder target, string destination,
+        FileTransferGuard guard, CancellationToken ct)
+    {
+        ThrowIfDisposed();
+        target.ThrowIfDisposed();
+        if (guard.Move) ThrowIfReadOnly(nameof(TransferGuardedAsync));
+        target.ThrowIfReadOnly(nameof(TransferGuardedAsync));
+        using var lease = await _cleanupGate.EnterActivityAsync(ct).ConfigureAwait(false);
+        using var other = ReferenceEquals(this, target) ? null : await target._cleanupGate.EnterActivityAsync(ct).ConfigureAwait(false);
+        string from = PathGuard.Resolve(RootPath, source);
+        string to = PathGuard.Resolve(target.RootPath, destination);
+        if (from.Equals(to, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Paths coincide.");
+        PathGuard.AssertNoSymlinkComponents(target.RootPath, to);
+        VerifySource(from, guard);
+        var parent = Path.GetDirectoryName(to)!;
+        Directory.CreateDirectory(parent);
+        bool overwrite = !guard.CreateOnly && target._options.OverwriteFiles;
+        if (guard.Move)
+        {
+            Publish(from, from);
+            _volumeScanner.Invalidate(from);
+        }
+        else
+        {
+            string staging = Path.Combine(parent, $".sa-{Guid.CreateVersion7():N}.tmp");
+            try
+            {
+                guard.Check();
+                File.Copy(from, staging, false);
+                Publish(from, staging);
+            }
+            catch
+            {
+                DeletePartialWrite(staging);
+                throw;
+            }
+        }
+        target.RequestActivity(to);
+        target._volumeScanner.Invalidate(to);
+
+        void Publish(string original, string candidate)
+        {
+            lock (Publication)
+            {
+                VerifySource(original, guard);
+                PathGuard.AssertNoSymlinkComponents(target.RootPath, to);
+                if (candidate != original) PathGuard.AssertNoSymlinkComponents(target.RootPath, candidate);
+                if (new FileInfo(candidate).Length != guard.Size) throw new IOException("File size changed.");
+                guard.Check();
+                AtomicRename.Publish(candidate, to, overwrite);
+            }
+        }
+    }
+
+    private void VerifySource(string from, FileTransferGuard guard)
+    {
+        PathGuard.AssertNoSymlinkComponents(RootPath, from);
+        var file = new FileInfo(from);
+        if (file.Length != guard.Size || file.LastWriteTimeUtc != guard.Modified.UtcDateTime)
+            throw new IOException("Source changed during transfer.");
     }
 }

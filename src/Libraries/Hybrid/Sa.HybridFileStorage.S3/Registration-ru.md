@@ -51,6 +51,8 @@ builder.Services.AddSaS3FileStorage(b => b.FromConfiguration("S3FileStorage"));
 | `Region` | Регион AWS для SigV4 подписи | `"eu-central-1"` |
 | `StorageType` | Префикс схемы в File ID | `"s3"` |
 | `IsReadOnly` | Запрет операций записи/удаления | `false` |
+| `SupportsConditionalWrites` | Поддержка If-None-Match при публикации | `false` |
+| `SupportsConditionalDelete` | Поддержка If-Match при удалении | `false` |
 | `TotalRequestTimeout` | Таймаут одного запроса | `180 сек` |
 | `ConnectionPoolLifetime` | Время жизни пула соединений | `15 мин` |
 | `HandlerLifetime` | Время жизни handler'а HttpClient | `∞` (бесконечность) |
@@ -100,3 +102,29 @@ options.Validate(); // бросает DataAnnotations.ValidationException с и�
 | `Sa` | Общие утилиты (`MimeTypeMap`) |
 
 Метод расширения `AddSaS3FileStorage` автоматически регистрирует `IS3BucketClient` под именем регистрации — через ту же внутреннюю HTTP-обвязку (пул, resilience, время жизни handler'а), которую использует публичный `AddSaS3BucketClient(name, ...)`.
+
+## Условные операции Access
+
+В настройках `S3FileStorageOptions` включайте только гарантии, проверенные для конкретного сервера.
+Если сервер игнорирует заголовки, он может заменить объект или удалить изменённый источник.
+
+```csharp
+x.SupportsConditionalWrites = true;
+x.SupportsConditionalDelete = true;
+```
+
+- Для обычной копии с `Write` оба флага не нужны. Встроенный клиент требует сильный ETag
+  и поддержку `x-amz-copy-source-if-match` для копирования объекта и каждой части.
+  Для разных бакетов на одном эндпоинте клиент назначения должен иметь доступ к источнику.
+- `CreateOnly` требует на назначении `If-None-Match: *` для PUT, CopyObject и CompleteMultipartUpload.
+  При отсутствии настройки запись отклоняется до передачи данных.
+- Перенос требует на источнике `SupportsConditionalDelete`. После копирования выполняется
+  отдельный DELETE с `If-Match` исходного ETag. Это неатомарная операция. Изменения с тем же
+  ETag неразличимы. При ошибке удаления проверьте оба ключа. Подтверждённое назначение
+  доступно в `exception.Data["Destination"]` как `StorageResult`.
+- Свыше 5 ГиБ используются UploadPartCopy и прогресс по подтверждённым частям.
+  При ошибке или отмене клиент пытается прервать незавершённую загрузку независимым запросом.
+  Настройте очистку незавершённых загрузок на сервере на случай сетевого сбоя.
+  Отмена уже отправленного запроса не гарантирует откат.
+
+[Пример с FileId и лимитами](../Sa.HybridFileStorage/Registration-ru.md)

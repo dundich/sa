@@ -36,6 +36,12 @@ public sealed class S3FileStorageOptions : S3BucketClientSetupOptions
     /// </summary>
     public bool IsReadOnly { get; set; }
 
+    /// <summary>Enable only when the endpoint enforces If-None-Match on PUT, CopyObject and multipart completion.</summary>
+    public bool SupportsConditionalWrites { get; set; }
+
+    /// <summary>Enable only when DeleteObject enforces If-Match against the source ETag.</summary>
+    public bool SupportsConditionalDelete { get; set; }
+
     /// <summary>
     /// Initialises the options with the default region.
     /// </summary>

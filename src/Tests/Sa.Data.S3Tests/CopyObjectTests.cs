@@ -54,7 +54,7 @@ public sealed class CopyObjectTests
             SecretKey = "test"
         });
         const long size = (5L << 30) + 1;
-        var task = client.CopyObjectAsync("a b", "target", new(size, null, "tag", null), TestToken);
+        var task = client.CopyObjectAsync("a b", "target", new(size, null, "tag", null), null, TestToken);
         if (reject) await Assert.ThrowsAsync<IOException>(() => task);
         else await task;
         Assert.Equal(81, handler.Parts);

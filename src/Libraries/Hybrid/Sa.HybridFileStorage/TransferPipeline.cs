@@ -9,7 +9,7 @@ internal sealed record TransferTarget(string Basket, UploadFileInput Input, bool
 
 internal sealed class TransferPipeline(HybridFileStorage storage, TransferOptions options, Func<FileId, TransferTarget> target)
 {
-    internal async Task<TransferResult> SingleAsync(FileId id, CancellationToken ct, FileMetadata? metadata = null)
+    internal async Task<TransferResult> SingleAsync(FileId id, FileMetadata? metadata, CancellationToken ct)
     {
         options.Validate();
         var meter = new TransferMeter(options, 1);
@@ -30,8 +30,14 @@ internal sealed class TransferPipeline(HybridFileStorage storage, TransferOption
         }
         catch (OperationCanceledException ex)
         {
-            ct.ThrowIfCancellationRequested();
-            if (timeout?.IsCancellationRequested == true) throw new TimeoutException("File transfer timed out.", ex);
+            if (ct.IsCancellationRequested || timeout?.IsCancellationRequested == true)
+            {
+                Exception failure = ct.IsCancellationRequested
+                    ? new OperationCanceledException(ex.Message, ex, ct)
+                    : new TimeoutException("File transfer timed out.", ex);
+                if (ex.Data["Destination"] is StorageResult copy) failure.Data["Destination"] = copy;
+                throw failure;
+            }
             throw;
         }
     }

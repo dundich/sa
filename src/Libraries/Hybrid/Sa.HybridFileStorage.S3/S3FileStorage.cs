@@ -5,10 +5,10 @@ using System.Runtime.CompilerServices;
 
 namespace Sa.HybridFileStorage.S3;
 
-internal sealed class S3FileStorage(
+internal sealed partial class S3FileStorage(
     IS3BucketClient client,
     S3FileStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IFileUrlProvider, IDisposable, INativeTransfer, IRangeSource, IResolveCandidate
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IFileUrlProvider, IDisposable, INativeTransfer, IRangeSource, IResolveCandidate, IAccessTransfer, IConditionalSourceDelete
 {
     private const string SchemeSeparator = "://";
 
@@ -20,6 +20,8 @@ internal sealed class S3FileStorage(
     private readonly string _schemePrefix = $"{options.StorageType}{SchemeSeparator}";
     private readonly string _fileIdPrefix = $"{options.StorageType}{SchemeSeparator}{options.Basket}/";
     private readonly string _storageType = options.StorageType;
+    private readonly bool _conditionalWrites = options.SupportsConditionalWrites && client is S3BucketClient;
+    private readonly bool _conditionalDelete = options.SupportsConditionalDelete;
     private readonly bool _isReadOnly = options.IsReadOnly;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -35,7 +37,8 @@ internal sealed class S3FileStorage(
     public bool IsReadOnly => _isReadOnly;
     public StorageCapabilities Capabilities => (client is S3BucketClient ? StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead : StorageCapabilities.None)
         | StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata | StorageCapabilities.SignedUrl
-        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);
+        | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete
+            | (_conditionalWrites ? StorageCapabilities.CreateNew : StorageCapabilities.None));
     public string Basket => _pathPrefix;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -109,7 +112,7 @@ internal sealed class S3FileStorage(
         ArgumentNullException.ThrowIfNull(fileStream);
 
         metadata.Validate();
-        if (metadata.Mode == FileWriteMode.CreateNew)
+        if (metadata.Mode == FileWriteMode.CreateNew && !_conditionalWrites)
             throw new NotSupportedException("This provider does not support atomic creation.");
 
         metadata = metadata.Prepare();
@@ -130,8 +133,21 @@ internal sealed class S3FileStorage(
 
         var id = FileId.Parse(string.Concat(_schemePrefix, filePath), FileIdFormat.WithoutTimestamp);
         await EnsureBucketAsync(cancellationToken).ConfigureAwait(false);
-        if (!await client.UploadFileAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false))
+        if (metadata.Mode == FileWriteMode.CreateNew)
+        {
+            try
+            {
+                await ((S3BucketClient)client).CreateNewAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false);
+            }
+            catch (S3DestinationExistsException)
+            {
+                throw TransferOperation.AlreadyExists();
+            }
+        }
+        else if (!await client.UploadFileAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false))
+        {
             throw new IOException("S3 did not acknowledge the upload.");
+        }
 
         return new StorageResult
         {
@@ -331,7 +347,7 @@ internal sealed class S3FileStorage(
         var id = FileId.Parse(target._schemePrefix + key, FileIdFormat.WithoutTimestamp);
         await target.EnsureBucketAsync(ct).ConfigureAwait(false);
         await to.CopyObjectAsync(GetFilePath(source.ToString()), key,
-            new(metadata.Length, metadata.ContentType, metadata.ETag, metadata.LastModifiedAt), ct).ConfigureAwait(false);
+            new(metadata.Length, metadata.ContentType, metadata.ETag, metadata.LastModifiedAt), null, ct).ConfigureAwait(false);
         return new StorageResult
         {
             Id = id,

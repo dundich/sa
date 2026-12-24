@@ -189,6 +189,34 @@ or `await access.MoveToTenantAsync(id, 100, "documents", ct)`. Grants never comb
 Unlisted tenants have no access. Choose a tenant explicitly when possible. The first requested
 tenant supplies the default for `access.GetBasket` and uploads with an omitted tenant.
 
+### S3 and filesystem transfers through Access
+
+The example enables both [S3 preconditions](../Sa.HybridFileStorage.S3/Registration.md).
+For the [filesystem provider](../Sa.HybridFileStorage.FileSystem/Operations.md) use `fs://` for both IDs.
+A copy alone requires only `Read` on the source.
+
+```csharp
+using static Sa.HybridFileStorage.StoragePermissions;
+
+await using var access = await factory.CreateAsync(
+    new StorageAccessRequest()
+        .ForTenant(42, Read | Delete, "documents", "reports", [".pdf"])
+        .ForTenant(100, CreateOnly, "documents", "reports", [".pdf"])
+        .WithLimits(maxTotalReadBytes: 64L << 20, maxOperations: 2), ct);
+
+var a = FileId.Parse("s3://documents/42/reports/a.pdf");
+var b = FileId.Parse("s3://documents/42/reports/b.pdf");
+var copy = await access.CopyToTenantAsync(a, 100, "documents", ct);
+var move = await access.MoveToTenantAsync(b, 100, "documents", ct);
+FileId destination = move.Destination.Id;
+```
+
+Each file counts once. The session reserves its size and charges both byte counters on publication,
+even if a subsequent S3 delete fails. Both grants and limits apply to IDs, references and batches.
+Native routes require unambiguous providers and no stream interceptors. Native moves reject
+ambiguous destinations or interceptors. Mixed providers and different S3 endpoints still stream.
+Use `TransferOptions.RequireUnchangedSource` to require an atomic move.
+
 ### PostgreSQL copies and moves through Access
 
 Copies require only `Read` on the source. In one database under the same role, PostgreSQL
@@ -274,8 +302,8 @@ Timestamped providers must declare `IdFormat = FileIdFormat.WithTimestamp`.
 
 Wherever `Write` is required, `CreateOnly` permits atomic creation. This requires a
 single provider in the basket chain supporting `StorageCapabilities.CreateNew`.
-Memory and PostgreSQL enforce uniqueness within the tenant and basket. Filesystem, S3 and
-ambiguous chains fail with `NotSupportedException`. Copies and moves check both rules,
+Memory, PostgreSQL and the built-in filesystem support this mode. S3 requires
+`SupportsConditionalWrites`. Unsupported or ambiguous routes fail closed. Copies and moves check both rules,
 including destination size and extension.
 
 Each `access.Usage` returns a fresh session-wide snapshot.
@@ -283,10 +311,10 @@ Each `access.Usage` returns a fresh session-wide snapshot.
 - `OperationCount` counts admitted attempts including misses and failures. A single-file
   copy or move counts once. Folder transfers count one listing plus one operation per
   admitted file. Internal steps do not consume additional slots.
-- `BytesRead` counts bytes consumed from the stream plus the size of committed SQL copies and moves. The full
+- `BytesRead` counts bytes consumed from the stream plus the size of committed native transfers. The full
   file must fit the remaining budget. Unused reservations are released after the callback.
   Concurrent calls can be denied while a reservation is active.
-- `BytesWritten` counts bytes consumed by the provider for successful uploads, including files written inside the database.
+- `BytesWritten` counts bytes consumed by the provider for successful uploads, including native transfers.
 - `RemainingTtl` is null without a timer and zero for a closed timed session.
   Usage remains available after closure.
 

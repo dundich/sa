@@ -206,7 +206,9 @@ public sealed class S3Upload : IDisposable, IAsyncDisposable
     /// </summary>
     /// <param name="ct">Токен отмены операции</param>
     /// <returns>Возвращает результат завершения загрузки</returns>
-    public async Task<bool> CompleteAsync(CancellationToken ct)
+    public Task<bool> CompleteAsync(CancellationToken ct) => CompleteAsync(false, ct);
+
+    internal async Task<bool> CompleteAsync(bool createOnly, CancellationToken ct)
     {
         if (_disposed)
         {
@@ -219,7 +221,7 @@ public sealed class S3Upload : IDisposable, IAsyncDisposable
         }
 
         _completed = await _client
-            .MultipartComplete(_encodedFileName, UploadId, _parts, _partCount, ct)
+            .MultipartComplete(_encodedFileName, UploadId, _parts, _partCount, createOnly, ct)
             .ConfigureAwait(false);
 
         return _completed;

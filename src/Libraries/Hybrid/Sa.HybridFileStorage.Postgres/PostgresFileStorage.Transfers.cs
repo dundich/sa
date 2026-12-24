@@ -4,7 +4,7 @@ using Sa.HybridFileStorage.Domain;
 
 namespace Sa.HybridFileStorage.Postgres;
 
-internal sealed partial class PostgresFileStorage : INativeTransfer, IAtomicAccessTransfer, IRangeSource, IResolveCandidate
+internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTransfer, IRangeSource, IResolveCandidate
 {
     private IPgDataSource Database => dataSource;
     private long MaxBytes => options.MaxUploadSizeBytes;
@@ -43,13 +43,16 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAtomicAcce
         return await TransferAsync(source, target, input, metadata, move, null, ct).ConfigureAwait(false);
     }
 
-    Task<StorageResult?> IAtomicAccessTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
-        FileMetadata expected, bool move, Action beforeCommit, CancellationToken ct)
+    bool IAccessTransfer.SupportsRoute(IFileStorage destination) => destination is PostgresFileStorage;
+
+    Task<StorageResult?> IAccessTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
+        FileMetadata expected, TransferGuard guard, CancellationToken ct)
     {
         if (destination is not PostgresFileStorage target) throw new NotSupportedException();
-        if (move) EnsureWritable();
+        if (string.IsNullOrEmpty(expected.ETag)) throw new NotSupportedException("Missing source version.");
+        if (guard.Move) EnsureWritable();
         target.EnsureWritable();
-        return TransferAsync(source, target, input, expected, move, beforeCommit, ct);
+        return TransferAsync(source, target, input, expected, guard.Move, guard.Check, ct);
     }
 
     private async Task<StorageResult?> TransferAsync(FileId source, PostgresFileStorage target, UploadFileInput input,
