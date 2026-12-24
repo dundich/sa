@@ -137,25 +137,25 @@ All four application interfaces share the same scoped facade in strict mode. Kee
 baskets and references within that scope. Providers and interceptors remain shared.
 Existing `FileId` calls such as `await storage.GetInfoAsync(id, ct)` continue to work.
 
-### Administrative operations
+### Access sessions
 
-Administrative access is off by default. Replace the facade registration above with this block,
+Scoped access is off by default. Replace the facade registration above with this block,
 keeping the tenant context and provider registrations. Supply application implementations of the policies and sink.
 
 ```csharp
-services.AddScoped<IStorageAdminAuthorization, AdminPolicy>();
-services.AddScoped<IStorageAdminAudit, AuditSink>();
-services.AddScoped<IStorageAdminRevocationAuthorization, RevocationPolicy>();
+services.AddScoped<IStorageAuthorization, AccessPolicy>();
+services.AddScoped<IStorageAudit, AuditSink>();
+services.AddScoped<IStorageAccessRevocationAuthorization, RevocationPolicy>();
 services.AddSaHybridFileStorage(b => b
     .UseTenancy(TenantMode.StrictMultiTenant)
-    .EnableTenantAdmin(sessionTtl: TimeSpan.FromMinutes(5)));
+    .EnableAccess(sessionTtl: TimeSpan.FromMinutes(5)));
 ```
 
-Resolve the factory from a scope. There is no direct DI registration of `IHybridFileStorageAdmin`.
-The factory snapshots the request before the first check. It calls `AuthorizeAsync` for each
-tenant and its own requested permissions. Authorize every requested flag for the current
-caller or deny the entire session. Empty requests, duplicate tenants, empty flags and unknown
-permissions are rejected. Later edits to the request cannot expand a session.
+Resolve the factory from a scope. There is no direct DI registration of `IStorageAccess`.
+The factory snapshots the rules and limits before the first check. Implement
+`IStorageAuthorization.AuthorizeAsync(rule, limits, ct)` to verify the caller, tenant,
+basket, folder, extensions, every flag and effective limits for each rule. A single denial
+rejects the entire request. Duplicate scopes are invalid. Later edits cannot expand a session.
 
 For a folder move in the `documents` basket, the following grants suffice.
 
@@ -164,17 +164,17 @@ using static Sa.HybridFileStorage.StoragePermissions;
 ```
 
 ```csharp
-var factory = scope.ServiceProvider.GetRequiredService<IHybridFileStorageAdminFactory>();
-await using var admin = await factory.CreateAsync(
-    new AdminAccessRequest()
+var factory = scope.ServiceProvider.GetRequiredService<IStorageAccessFactory>();
+await using var access = await factory.CreateAsync(
+    new StorageAccessRequest()
         .ForTenant(42, Read | List | Delete)
         .ForTenant(100, Write),
     ct);
 
-var sessionId = admin.SessionId;
-var expiresAt = admin.ExpiresAt;
-var source = admin.ForTenant(42).GetBasket("documents").Folder("reports");
-var target = admin.ForTenant(100).GetBasket("documents").Folder("reports");
+var sessionId = access.SessionId;
+var expiresAt = access.ExpiresAt;
+var source = access.ForTenant(42).GetBasket("documents").Folder("reports");
+var target = access.ForTenant(100).GetBasket("documents").Folder("reports");
 var options = new BatchOptions { MaxDegreeOfParallelism = 4 };
 var result = await source.MoveToAsync(target, options, ct);
 result.ThrowIfHasErrors();
@@ -184,20 +184,78 @@ Reading, metadata and path resolution require `Read`. Enumeration requires `List
 Uploading requires `Write` and deletion requires `Delete`. Copies require source `Read`
 and destination `Write`. Moves additionally require source `Delete`. Folder transfers
 add source `List`. Keys supplied directly in a batch are checked individually without
-requiring enumeration. For a tenant 42 key use `await admin.CopyToTenantAsync(id, 100, "documents", ct)`
-or `await admin.MoveToTenantAsync(id, 100, "documents", ct)`. Grants never combine across tenants.
+requiring enumeration. For a tenant 42 key use `await access.CopyToTenantAsync(id, 100, "documents", ct)`
+or `await access.MoveToTenantAsync(id, 100, "documents", ct)`. Grants never combine across tenants.
 Unlisted tenants have no access. Choose a tenant explicitly when possible. The first requested
-tenant supplies the default for `admin.GetBasket` and uploads with an omitted tenant.
+tenant supplies the default for `access.GetBasket` and uploads with an omitted tenant.
+
+### Folder rules and usage
+
+Use `using static Sa.HybridFileStorage.StoragePermissions;`. This agent can read reports and create
+new output files. Choose a fresh name in `generated` when repeating the example.
+
+```csharp
+var factory = scope.ServiceProvider.GetRequiredService<IStorageAccessFactory>();
+await using var access = await factory.CreateAsync(
+    new StorageAccessRequest()
+        .ForTenant(42, ReadOnly, "documents", "reports",
+            extensions: [".pdf", ".docx", ".txt"], maxFileBytes: 10 * 1024 * 1024)
+        .ForTenant(42, CreateOnly, "documents", "generated",
+            extensions: [".json", ".md"], maxFileBytes: 2 * 1024 * 1024)
+        .WithLimits(maxTotalReadBytes: 50 * 1024 * 1024, maxOperations: 100)
+        .WithTtl(TimeSpan.FromMinutes(3)), ct);
+
+var docs = access.ForTenant(42).GetBasket("documents");
+var files = await docs.Folder("reports").ListAsync(ct);
+var id = await docs.File("reports/summary.txt").ResolveAsync(ct);
+var text = await access.ReadAllTextAsync(id, 10 * 1024 * 1024, ct);
+using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
+await docs.File("generated/summary.md").UploadAsync(content, ct);
+
+var usage = access.Usage;
+Console.WriteLine($"{usage.BytesRead} / {usage.BytesWritten} / {usage.OperationCount} / {usage.RemainingTtl}");
+```
+
+Omit the basket for all tenant baskets, or the folder for the entire basket. Folders include
+descendants. The most specific rule replaces the broader one. Paths are case-sensitive.
+The final extension is case-insensitive. `ReadOnly` grants `Read | List`. Listing requires
+access to the requested folder and filters entries by `List` and extension. Size limits
+apply to content, so large files can still appear. The same rules apply to `FileId`.
+Timestamped providers must declare `IdFormat = FileIdFormat.WithTimestamp`.
+
+Wherever `Write` is required, `CreateOnly` permits atomic creation. This requires a
+single provider in the basket chain supporting `StorageCapabilities.CreateNew`.
+Memory and PostgreSQL support it per physical key. PostgreSQL keys include the day,
+so the same path can identify distinct files on different days. Filesystem, S3 and
+ambiguous chains fail with `NotSupportedException`. Copies and moves check both rules,
+including destination size and extension.
+
+Each `access.Usage` returns a fresh session-wide snapshot.
+
+- `OperationCount` counts admitted attempts including misses and failures. A single-file
+  copy or move counts once. Folder transfers count one listing plus one operation per
+  admitted file. Internal steps do not consume additional slots.
+- `BytesRead` counts bytes consumed from the borrowed stream, including copies. The full
+  file must fit the remaining budget. Unused reservations are released after the callback.
+  Concurrent calls can be denied while a reservation is active.
+- `BytesWritten` counts bytes consumed by the provider for successful uploads.
+- `RemainingTtl` is null without a timer and zero for a closed timed session.
+  Usage remains available after closure.
+
+Limits raise `UnauthorizedAccessException`. Size-limited uploads and limited downloads
+of unknown length use a temporary file deleted on close to check content before delivery.
+Provide a private temporary directory with sufficient space. Read streams are forward-only,
+read-only and valid only inside the callback. Session results omit local paths and download URLs.
 
 ### TTL and early revocation
 
-The session lifetime starts after authorization. The default is 15 minutes. Configure a value
+`EnableAccess()` without `WithTtl` has no expiration. Optional `sessionTtl` sets the default and maximum. The shorter duration applies after authorization. Configure a value
 between 1 and 4,294,967,294 milliseconds. The clock comes from DI via `TimeProvider`.
 Send the session ID to a trusted control service. Revoke from another scope as follows.
 
 ```csharp
 var revoker = controlScope.ServiceProvider
-    .GetRequiredService<IHybridFileStorageAdminRevoker>();
+    .GetRequiredService<IStorageAccessRevoker>();
 bool revoked = await revoker.RevokeAsync(sessionId, ct);
 ```
 
@@ -217,7 +275,7 @@ There is no automatic cross-process propagation.
 
 ### Audit and trust boundary
 
-The required `IStorageAdminAudit.Record` sink receives policy decisions, operation outcomes,
+The required `IStorageAudit.Record` sink receives policy decisions, operation outcomes,
 denials and a single closing event with `EndReason` (`Disposed`, `Expired`, `Revoked` or `ScopeEnded`).
 Correlate by `SessionId` and enrich with time and authenticated actor in the sink.
 Implement a thread-safe non-throwing sink that also supports timer callbacks.

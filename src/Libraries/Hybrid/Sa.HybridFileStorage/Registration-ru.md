@@ -138,26 +138,27 @@ services.AddSaHybridFileStorage(b => b.UseTenancy(TenantMode.StrictMultiTenant))
 Не сохраняйте его, корзины или ссылки между запросами. Провайдеры и перехватчики общие.
 Работа с `FileId` сохраняется, например `await storage.GetInfoAsync(id, ct)`.
 
-### Административные операции
+### Сессии Access
 
-Административный доступ по умолчанию выключен. Для включения замените регистрацию
+Доступ через фабрику по умолчанию выключен. Для включения замените регистрацию
 фасада выше следующим блоком. Контекст тенанта и провайдеры остаются зарегистрированными.
 Классы политик и аудита реализует приложение.
 
 ```csharp
-services.AddScoped<IStorageAdminAuthorization, AdminPolicy>();
-services.AddScoped<IStorageAdminAudit, AuditSink>();
-services.AddScoped<IStorageAdminRevocationAuthorization, RevocationPolicy>();
+services.AddScoped<IStorageAuthorization, AccessPolicy>();
+services.AddScoped<IStorageAudit, AuditSink>();
+services.AddScoped<IStorageAccessRevocationAuthorization, RevocationPolicy>();
 services.AddSaHybridFileStorage(b => b
     .UseTenancy(TenantMode.StrictMultiTenant)
-    .EnableTenantAdmin(sessionTtl: TimeSpan.FromMinutes(5)));
+    .EnableAccess(sessionTtl: TimeSpan.FromMinutes(5)));
 ```
 
-Фабрика доступна в DI-scope. Получить `IHybridFileStorageAdmin` напрямую через DI нельзя.
-Фабрика копирует запрос до первой проверки и вызывает `AdminPolicy.AuthorizeAsync` отдельно
-для каждого тенанта и его набора прав. Политика должна разрешить **все** запрошенные флаги
-текущему пользователю. Любой отказ блокирует выдачу всей сессии. Пустой запрос, повторный
-ID, неизвестные и пустые права недопустимы. Изменения запроса после вызова не меняют права.
+Фабрика доступна в DI-scope. Получить `IStorageAccess` напрямую через DI нельзя.
+Фабрика фиксирует правила и лимиты до первой проверки. Для каждого правила приложение
+реализует `IStorageAuthorization.AuthorizeAsync(rule, limits, ct)` и сверяет личность,
+тенанта, корзину, папку, расширения, все права и эффективные лимиты. Один отказ блокирует
+весь запрос. Повтор одного и того же пути в одной корзине и у одного тенанта запрещён.
+Изменение запроса после вызова не расширяет доступ.
 
 Для переноса папки между тенантами в корзине `documents` достаточно следующих прав.
 
@@ -166,17 +167,17 @@ using static Sa.HybridFileStorage.StoragePermissions;
 ```
 
 ```csharp
-var factory = scope.ServiceProvider.GetRequiredService<IHybridFileStorageAdminFactory>();
-await using var admin = await factory.CreateAsync(
-    new AdminAccessRequest()
+var factory = scope.ServiceProvider.GetRequiredService<IStorageAccessFactory>();
+await using var access = await factory.CreateAsync(
+    new StorageAccessRequest()
         .ForTenant(42, Read | List | Delete)
         .ForTenant(100, Write),
     ct);
 
-var sessionId = admin.SessionId;
-var expiresAt = admin.ExpiresAt;
-var source = admin.ForTenant(42).GetBasket("documents").Folder("reports");
-var target = admin.ForTenant(100).GetBasket("documents").Folder("reports");
+var sessionId = access.SessionId;
+var expiresAt = access.ExpiresAt;
+var source = access.ForTenant(42).GetBasket("documents").Folder("reports");
+var target = access.ForTenant(100).GetBasket("documents").Folder("reports");
 var options = new BatchOptions { MaxDegreeOfParallelism = 4 };
 var result = await source.MoveToAsync(target, options, ct);
 result.ThrowIfHasErrors();
@@ -192,23 +193,84 @@ result.ThrowIfHasErrors();
 | Перенос файла | `Read + Delete` | `Write` |
 | Копирование или перенос папки | Те же права плюс `List` | `Write` |
 
-Для ключа тенанта 42 доступны `await admin.CopyToTenantAsync(id, 100, "documents", ct)`
-и `await admin.MoveToTenantAsync(id, 100, "documents", ct)`. В пакетах права проверяются
+Для ключа тенанта 42 доступны `await access.CopyToTenantAsync(id, 100, "documents", ct)`
+и `await access.MoveToTenantAsync(id, 100, "documents", ct)`. В пакетах права проверяются
 для каждого файла. Список ключей уже известен, поэтому `List` для него не требуется.
 Права разных тенантов не объединяются. У остальных тенантов доступа нет.
-По умолчанию `admin.GetBasket` и загрузка без ID выбирают первого тенанта запроса.
+По умолчанию `access.GetBasket` и загрузка без ID выбирают первого тенанта запроса.
 Для нескольких тенантов указывайте нужного явно.
+
+### Правила папок и статистика
+
+Используйте `using static Sa.HybridFileStorage.StoragePermissions;`. В этом примере
+агент может читать отчёты и создавать новые результаты. Для повторного запуска
+выберите свободное имя в `generated`.
+
+```csharp
+var factory = scope.ServiceProvider.GetRequiredService<IStorageAccessFactory>();
+await using var access = await factory.CreateAsync(
+    new StorageAccessRequest()
+        .ForTenant(42, ReadOnly, "documents", "reports",
+            extensions: [".pdf", ".docx", ".txt"], maxFileBytes: 10 * 1024 * 1024)
+        .ForTenant(42, CreateOnly, "documents", "generated",
+            extensions: [".json", ".md"], maxFileBytes: 2 * 1024 * 1024)
+        .WithLimits(maxTotalReadBytes: 50 * 1024 * 1024, maxOperations: 100)
+        .WithTtl(TimeSpan.FromMinutes(3)), ct);
+
+var docs = access.ForTenant(42).GetBasket("documents");
+var files = await docs.Folder("reports").ListAsync(ct);
+var id = await docs.File("reports/summary.txt").ResolveAsync(ct);
+var text = await access.ReadAllTextAsync(id, 10 * 1024 * 1024, ct);
+using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
+await docs.File("generated/summary.md").UploadAsync(content, ct);
+
+var usage = access.Usage;
+Console.WriteLine($"{usage.BytesRead} / {usage.BytesWritten} / {usage.OperationCount} / {usage.RemainingTtl}");
+```
+
+Правило без корзины охватывает все корзины тенанта, без папки — всю выбранную корзину.
+Папка включает подпапки. Действует одно наиболее конкретное правило целиком.
+Имена путей сравниваются с учётом регистра, последнее расширение — без учёта.
+`ReadOnly` даёт `Read | List`. Список требует доступа к запрошенной папке и скрывает
+файлы без `List` или с запрещённым расширением. Лимит размера касается содержимого,
+поэтому имя большого файла может быть видно. Те же проверки выполняются для `FileId`.
+Провайдеры с меткой времени в ключе должны объявить `IdFormat = FileIdFormat.WithTimestamp`.
+
+Везде, где достаточно `Write`, можно выдать `CreateOnly` для атомарного создания.
+Для этого в цепочке корзины должен быть один провайдер с `StorageCapabilities.CreateNew`.
+Память и PostgreSQL поддерживают создание по физическому ключу. В PostgreSQL ключ включает
+дату, поэтому одинаковые пути в разные дни могут обозначать разные файлы. Для файловой системы,
+S3 и неоднозначных цепочек операция завершается с `NotSupportedException`.
+При копировании и переносе проверяются оба правила, включая размер и расширение назначения.
+
+Каждое обращение к `access.Usage` возвращает новый снимок для всей сессии.
+
+- `OperationCount` учитывает начатые операции после проверки прав, включая ошибки и промахи.
+  Копирование или перенос одного файла расходует одну операцию. Для папки добавляется
+  одно перечисление плюс операция на каждый допущенный файл. Внутренние шаги не учитываются повторно.
+- `BytesRead` показывает байты, прочитанные через выданный поток, включая копирование.
+  Перед чтением резервируется место для всего файла. Неиспользованная часть возвращается
+  после обработчика. Конкурирующий запрос может получить отказ, пока действует резерв.
+- `BytesWritten` учитывает байты, прочитанные провайдером при успешной записи.
+- `RemainingTtl` равен `null` без таймера и нулю после завершения сессии с таймером.
+  Снимок доступен после закрытия.
+
+Превышение лимита вызывает `UnauthorizedAccessException`. При ограничении размера записи
+или чтении потока неизвестной длины с лимитом библиотека сначала проверяет содержимое
+во временном файле, удаляемом при закрытии. Обеспечьте место и приватность временного каталога.
+Поток чтения действует только внутри обработчика, перемотка и запись отключены.
+Сессия не возвращает физические пути и прямые ссылки загрузки.
 
 ### TTL и досрочный отзыв
 
-Срок сессии начинается после авторизации. По умолчанию он равен 15 минутам,
+При `EnableAccess()` без `WithTtl` срок не ограничен. Параметр `sessionTtl` задаёт верхнюю границу и срок по умолчанию. Из двух сроков выбирается меньший. Отсчёт начинается после авторизации,
 диапазон от 1 мс до 4 294 967 294 мс. Срок задаёт приложение, используется `TimeProvider` из DI.
 Передайте `SessionId` в доверенный контур управления. В другом scope того же приложения
 можно досрочно закрыть сессию.
 
 ```csharp
 var revoker = controlScope.ServiceProvider
-    .GetRequiredService<IHybridFileStorageAdminRevoker>();
+    .GetRequiredService<IStorageAccessRevoker>();
 bool revoked = await revoker.RevokeAsync(sessionId, ct);
 ```
 
@@ -229,7 +291,7 @@ bool revoked = await revoker.RevokeAsync(sessionId, ct);
 
 ### Аудит и границы доступа
 
-Обязательный `IStorageAdminAudit.Record` получает решения политики, результаты операций,
+Обязательный `IStorageAudit.Record` получает решения политики, результаты операций,
 отказы и одно событие закрытия с `EndReason` (`Disposed`, `Expired`, `Revoked`, `ScopeEnded`).
 Связывайте события по `SessionId`. Добавляйте время и проверенную личность в приёмнике.
 Он должен быть потокобезопасным и не выбрасывать исключения, включая вызовы из таймера.

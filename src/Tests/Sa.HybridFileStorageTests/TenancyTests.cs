@@ -40,7 +40,7 @@ public sealed class TenancyTests
         Assert.Equal(7, moved.Destination.Id.TenantId);
         Assert.False(await storage.ExistsAsync(source.Id, TestToken));
         Assert.True(await storage.ExistsAsync(moved.Destination.Id, TestToken));
-        Assert.Null(provider.GetService<IHybridFileStorageAdmin>());
+        Assert.Null(provider.GetService<IStorageAccess>());
     }
 
     [Theory]
@@ -56,8 +56,8 @@ public sealed class TenancyTests
         Assert.Same(storage, sp.GetRequiredService<IFileWriter>());
         Assert.Same(storage, sp.GetRequiredService<IFileInfoProvider>());
         Assert.Same(storage, sp.GetRequiredService<IFileCopier>());
-        Assert.False(storage is IHybridFileStorageAdmin);
-        Assert.Null(sp.GetService<IHybridFileStorageAdmin>());
+        Assert.False(storage is IStorageAccess);
+        Assert.Null(sp.GetService<IStorageAccess>());
         var docs = storage.GetBasket("docs");
         Assert.Equal(42, docs.TenantId);
         Assert.Equal(42, storage.ForTenant(42).GetBasket("archive").TenantId);

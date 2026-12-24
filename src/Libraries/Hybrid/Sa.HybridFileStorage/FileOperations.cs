@@ -99,10 +99,10 @@ public static class FileOperations
         if (sources.Length == 0) throw new HybridFileStorageNoAvailableException();
         if (sources[0].IsReadOnly || !sources[0].Capabilities.HasFlag(StorageCapabilities.Delete))
             throw new HybridFileStorageWritableException();
-        if (storage is HybridFileStorage { Admin: { } admin })
+        if (storage is HybridFileStorage { Access: { } access } scoped)
         {
-            return admin.RunAsync("move", fileId.TenantId, StoragePermissions.Read | StoragePermissions.Delete,
-                fileId.Basket, fileId.FileName, token => MoveCoreAsync(storage, fileId, basket, configure, progress, token), cancellationToken);
+            return access.RunAsync(scoped.Action("move"), fileId.TenantId, StoragePermissions.Read | StoragePermissions.Delete,
+                fileId.Basket, fileId.FileName, token => MoveCoreAsync(scoped.Nested, fileId, basket, configure, progress, token), cancellationToken);
         }
         return MoveCoreAsync(storage, fileId, basket, configure, progress, cancellationToken);
     }

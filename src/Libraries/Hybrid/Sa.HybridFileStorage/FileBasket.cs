@@ -25,14 +25,14 @@ public sealed partial class FileBasket
     /// <summary>Creates a file reference without contacting a provider.</summary>
     public FileReference File(string path)
     {
-        _storage.Admin?.EnsureActive();
+        _storage.Access?.EnsureActive();
         return new(this, Normalize(path));
     }
 
     /// <summary>Creates a folder reference. The empty path selects the tenant root.</summary>
     public FolderReference Folder(string path = "")
     {
-        _storage.Admin?.EnsureActive();
+        _storage.Access?.EnsureActive();
         return new(this, Prefix(path).TrimEnd('/'));
     }
 
@@ -58,7 +58,7 @@ public sealed partial class FileBasket
     private async Task DownloadCoreAsync(string path, Stream destination, CancellationToken ct)
     {
         var id = await ResolveAsync(path, ct).ConfigureAwait(false);
-        await _storage.DownloadToAsync(id, destination, ct).ConfigureAwait(false);
+        await _storage.Nested.DownloadToAsync(id, destination, ct).ConfigureAwait(false);
     }
 
     /// <summary>Returns false for a missing file. Ambiguous paths and provider errors propagate.</summary>
@@ -69,7 +69,7 @@ public sealed partial class FileBasket
     public async Task<FileMetadata> GetInfoAsync(string path, CancellationToken cancellationToken = default)
     {
         var id = await ResolveAsync(Normalize(path), cancellationToken).ConfigureAwait(false);
-        return await _storage.GetInfoAsync(id, cancellationToken).ConfigureAwait(false);
+        return await _storage.Nested.GetInfoAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Deletes one unambiguous file. A missing path throws FileNotFoundException.</summary>
@@ -77,15 +77,15 @@ public sealed partial class FileBasket
     {
         var id = await TryResolveAsync(Normalize(path), StoragePermissions.Delete, cancellationToken).ConfigureAwait(false)
             ?? throw new FileNotFoundException("File not found.", path);
-        await _storage.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
+        await _storage.Nested.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
     internal async Task<FileId> ResolveAsync(string path, CancellationToken ct)
         => await TryResolveAsync(path, StoragePermissions.Read, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("File not found.", path);
 
     private Task<FileId?> TryResolveAsync(string path, StoragePermissions permission, CancellationToken ct)
-        => _storage.Admin is { } admin
-            ? admin.RunAsync("resolve", _tenantId, permission, _basket, path, token => TryResolveCoreAsync(path, token), ct)
+        => _storage.Access is { } access
+            ? access.RunAsync(_storage.Action("resolve"), _tenantId, permission, _basket, path, token => TryResolveCoreAsync(path, token), ct)
             : TryResolveCoreAsync(path, ct);
 
     private async Task<FileId?> TryResolveCoreAsync(string path, CancellationToken ct)

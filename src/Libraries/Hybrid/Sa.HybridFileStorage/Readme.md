@@ -84,6 +84,7 @@ Inject `IHybridFileStorage`. Keep the ID returned by upload for subsequent reads
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Hybrid/Sa.HybridFileStorage)
 
+- [Access sessions, folder permissions and usage](Registration.md#access-sessions)
 - [Register providers with DI](Registration.md)
 - [Route files and parse identifiers](Baskets.md)
 - [Upload, retrieve and copy files](Operations.md)

@@ -5,6 +5,9 @@ namespace Sa.HybridFileStorage.Domain;
 /// </summary>
 public interface IFileStorage
 {
+    /// <summary>Exact key layout for access checks. Timestamped providers must override the default.</summary>
+    FileIdFormat IdFormat => FileIdFormat.WithoutTimestamp;
+
     /// <summary>Effective operations. Custom providers may narrow the default set.</summary>
     StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.Metadata
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);

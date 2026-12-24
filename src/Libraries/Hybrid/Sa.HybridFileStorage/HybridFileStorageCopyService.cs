@@ -68,10 +68,10 @@ internal static class HybridFileStorageCopyService
         ArgumentNullException.ThrowIfNull(fileId);
         ArgumentNullException.ThrowIfNull(basket);
 
-        if (storage is HybridFileStorage { Admin: { } admin })
+        if (storage is HybridFileStorage { Access: { } access } scoped)
         {
-            return admin.RunAsync("copy", fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
-                token => CopyToBasketCoreAsync(storage, fileId, basket, configure, token, progress), ct);
+            return access.RunAsync(scoped.Action("copy"), fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
+                token => CopyToBasketCoreAsync(scoped.Nested, fileId, basket, configure, token, progress), ct);
         }
         return CopyToBasketCoreAsync(storage, fileId, basket, configure, ct, progress);
     }

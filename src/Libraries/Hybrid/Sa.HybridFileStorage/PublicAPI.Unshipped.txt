@@ -190,9 +190,6 @@ Sa.HybridFileStorage.FolderReference.MoveToAsync(Sa.HybridFileStorage.FolderRefe
 Sa.HybridFileStorage.FolderReference.Path.get -> string!
 Sa.HybridFileStorage.IFileBrowser.TryResolveAsync(int tenantId, string! path, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileId?>!
 Sa.HybridFileStorage.InMemoryFileStorage.TryResolveAsync(int tenantId, string! path, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileId?>!
-Sa.HybridFileStorage.IHybridFileStorageAdmin
-Sa.HybridFileStorage.IHybridFileStorageAdmin.CopyToTenantAsync(Sa.HybridFileStorage.FileId! source, int tenantId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
-Sa.HybridFileStorage.IHybridFileStorageAdmin.MoveToTenantAsync(Sa.HybridFileStorage.FileId! source, int tenantId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMoveResult!>!
 Sa.HybridFileStorage.ITenantContext
 Sa.HybridFileStorage.ITenantContext.TenantId.get -> int
 Sa.HybridFileStorage.TenantExtensions
@@ -205,63 +202,132 @@ Sa.HybridFileStorage.TenantMode.SingleTenant = 0 -> Sa.HybridFileStorage.TenantM
 Sa.HybridFileStorage.TenantMode.StrictMultiTenant = 2 -> Sa.HybridFileStorage.TenantMode
 static Sa.HybridFileStorage.TenantExtensions.ForTenant(this Sa.HybridFileStorage.IHybridFileStorage! storage, int tenantId) -> Sa.HybridFileStorage.TenantFileStorage!
 static Sa.HybridFileStorage.TenantExtensions.UseTenancy(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, Sa.HybridFileStorage.TenantMode mode, int? tenantId = null) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
-Sa.HybridFileStorage.AdminAccessRequest
-Sa.HybridFileStorage.AdminAccessRequest.AdminAccessRequest() -> void
-Sa.HybridFileStorage.AdminAccessRequest.ForTenant(int tenantId, Sa.HybridFileStorage.StoragePermissions permissions) -> Sa.HybridFileStorage.AdminAccessRequest!
-Sa.HybridFileStorage.AdminAuditEvent
-Sa.HybridFileStorage.AdminAuditEvent.<Clone>$() -> Sa.HybridFileStorage.AdminAuditEvent!
-Sa.HybridFileStorage.AdminAuditEvent.AdminAuditEvent(System.Guid SessionId, string! Operation, Sa.HybridFileStorage.AdminAuditOutcome Outcome, int? TenantId, Sa.HybridFileStorage.StoragePermissions Permissions, string? Basket, string? Path) -> void
-Sa.HybridFileStorage.AdminAuditEvent.Basket.get -> string?
-Sa.HybridFileStorage.AdminAuditEvent.Basket.init -> void
-Sa.HybridFileStorage.AdminAuditEvent.Deconstruct(out System.Guid SessionId, out string! Operation, out Sa.HybridFileStorage.AdminAuditOutcome Outcome, out int? TenantId, out Sa.HybridFileStorage.StoragePermissions Permissions, out string? Basket, out string? Path) -> void
-Sa.HybridFileStorage.AdminAuditEvent.Equals(Sa.HybridFileStorage.AdminAuditEvent? other) -> bool
-Sa.HybridFileStorage.AdminAuditEvent.Operation.get -> string!
-Sa.HybridFileStorage.AdminAuditEvent.Operation.init -> void
-Sa.HybridFileStorage.AdminAuditEvent.Outcome.get -> Sa.HybridFileStorage.AdminAuditOutcome
-Sa.HybridFileStorage.AdminAuditEvent.Outcome.init -> void
-Sa.HybridFileStorage.AdminAuditEvent.Path.get -> string?
-Sa.HybridFileStorage.AdminAuditEvent.Path.init -> void
-Sa.HybridFileStorage.AdminAuditEvent.Permissions.get -> Sa.HybridFileStorage.StoragePermissions
-Sa.HybridFileStorage.AdminAuditEvent.Permissions.init -> void
-Sa.HybridFileStorage.AdminAuditEvent.SessionId.get -> System.Guid
-Sa.HybridFileStorage.AdminAuditEvent.SessionId.init -> void
-Sa.HybridFileStorage.AdminAuditEvent.TenantId.get -> int?
-Sa.HybridFileStorage.AdminAuditEvent.TenantId.init -> void
-Sa.HybridFileStorage.AdminAuditOutcome
-Sa.HybridFileStorage.AdminAuditOutcome.Allowed = 0 -> Sa.HybridFileStorage.AdminAuditOutcome
-Sa.HybridFileStorage.AdminAuditOutcome.Cancelled = 4 -> Sa.HybridFileStorage.AdminAuditOutcome
-Sa.HybridFileStorage.AdminAuditOutcome.Denied = 1 -> Sa.HybridFileStorage.AdminAuditOutcome
-Sa.HybridFileStorage.AdminAuditOutcome.Failed = 3 -> Sa.HybridFileStorage.AdminAuditOutcome
-Sa.HybridFileStorage.AdminAuditOutcome.Revoked = 5 -> Sa.HybridFileStorage.AdminAuditOutcome
-Sa.HybridFileStorage.AdminAuditOutcome.Succeeded = 2 -> Sa.HybridFileStorage.AdminAuditOutcome
-Sa.HybridFileStorage.IHybridFileStorageAdminFactory
-Sa.HybridFileStorage.IHybridFileStorageAdminFactory.CreateAsync(Sa.HybridFileStorage.AdminAccessRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.HybridFileStorage.IHybridFileStorageAdmin!>
-Sa.HybridFileStorage.IStorageAdminAudit
-Sa.HybridFileStorage.IStorageAdminAudit.Record(Sa.HybridFileStorage.AdminAuditEvent! entry) -> void
-Sa.HybridFileStorage.IStorageAdminAuthorization
-Sa.HybridFileStorage.IStorageAdminAuthorization.AuthorizeAsync(int tenantId, Sa.HybridFileStorage.StoragePermissions permissions, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
 Sa.HybridFileStorage.StoragePermissions
 Sa.HybridFileStorage.StoragePermissions.Delete = 4 -> Sa.HybridFileStorage.StoragePermissions
 Sa.HybridFileStorage.StoragePermissions.List = 8 -> Sa.HybridFileStorage.StoragePermissions
 Sa.HybridFileStorage.StoragePermissions.None = 0 -> Sa.HybridFileStorage.StoragePermissions
 Sa.HybridFileStorage.StoragePermissions.Read = 1 -> Sa.HybridFileStorage.StoragePermissions
 Sa.HybridFileStorage.StoragePermissions.Write = 2 -> Sa.HybridFileStorage.StoragePermissions
-override Sa.HybridFileStorage.AdminAuditEvent.Equals(object? obj) -> bool
-override Sa.HybridFileStorage.AdminAuditEvent.GetHashCode() -> int
-override Sa.HybridFileStorage.AdminAuditEvent.ToString() -> string!
-static Sa.HybridFileStorage.AdminAuditEvent.operator !=(Sa.HybridFileStorage.AdminAuditEvent? left, Sa.HybridFileStorage.AdminAuditEvent? right) -> bool
-static Sa.HybridFileStorage.AdminAuditEvent.operator ==(Sa.HybridFileStorage.AdminAuditEvent? left, Sa.HybridFileStorage.AdminAuditEvent? right) -> bool
-Sa.HybridFileStorage.AdminAuditEvent.EndReason.get -> Sa.HybridFileStorage.AdminSessionEndReason?
-Sa.HybridFileStorage.AdminAuditEvent.EndReason.init -> void
-Sa.HybridFileStorage.AdminSessionEndReason
-Sa.HybridFileStorage.AdminSessionEndReason.Disposed = 0 -> Sa.HybridFileStorage.AdminSessionEndReason
-Sa.HybridFileStorage.AdminSessionEndReason.Expired = 1 -> Sa.HybridFileStorage.AdminSessionEndReason
-Sa.HybridFileStorage.AdminSessionEndReason.Revoked = 2 -> Sa.HybridFileStorage.AdminSessionEndReason
-Sa.HybridFileStorage.AdminSessionEndReason.ScopeEnded = 3 -> Sa.HybridFileStorage.AdminSessionEndReason
-Sa.HybridFileStorage.IHybridFileStorageAdmin.ExpiresAt.get -> System.DateTimeOffset
-Sa.HybridFileStorage.IHybridFileStorageAdmin.SessionId.get -> System.Guid
-Sa.HybridFileStorage.IHybridFileStorageAdminRevoker
-Sa.HybridFileStorage.IHybridFileStorageAdminRevoker.RevokeAsync(System.Guid sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
-Sa.HybridFileStorage.IStorageAdminRevocationAuthorization
-Sa.HybridFileStorage.IStorageAdminRevocationAuthorization.CanRevokeAsync(System.Guid sessionId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
-static Sa.HybridFileStorage.TenantExtensions.EnableTenantAdmin(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, System.TimeSpan? sessionTtl = null) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
+Sa.HybridFileStorage.AccessSessionEndReason
+Sa.HybridFileStorage.AccessSessionEndReason.Disposed = 0 -> Sa.HybridFileStorage.AccessSessionEndReason
+Sa.HybridFileStorage.AccessSessionEndReason.Expired = 1 -> Sa.HybridFileStorage.AccessSessionEndReason
+Sa.HybridFileStorage.AccessSessionEndReason.Revoked = 2 -> Sa.HybridFileStorage.AccessSessionEndReason
+Sa.HybridFileStorage.AccessSessionEndReason.ScopeEnded = 3 -> Sa.HybridFileStorage.AccessSessionEndReason
+Sa.HybridFileStorage.Domain.IFileStorage.IdFormat.get -> Sa.HybridFileStorage.FileIdFormat
+Sa.HybridFileStorage.IStorageAccess
+Sa.HybridFileStorage.IStorageAccess.CopyToTenantAsync(Sa.HybridFileStorage.FileId! source, int tenantId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult!>!
+Sa.HybridFileStorage.IStorageAccess.ExpiresAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.IStorageAccess.MoveToTenantAsync(Sa.HybridFileStorage.FileId! source, int tenantId, string! basket, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMoveResult!>!
+Sa.HybridFileStorage.IStorageAccess.SessionId.get -> System.Guid
+Sa.HybridFileStorage.IStorageAccessFactory
+Sa.HybridFileStorage.IStorageAccessFactory.CreateAsync(Sa.HybridFileStorage.StorageAccessRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.HybridFileStorage.IStorageAccess!>
+Sa.HybridFileStorage.IStorageAccessRevocationAuthorization
+Sa.HybridFileStorage.IStorageAccessRevocationAuthorization.CanRevokeAsync(System.Guid sessionId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
+Sa.HybridFileStorage.IStorageAccessRevoker
+Sa.HybridFileStorage.IStorageAccessRevoker.RevokeAsync(System.Guid sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+Sa.HybridFileStorage.IStorageAudit
+Sa.HybridFileStorage.IStorageAudit.Record(Sa.HybridFileStorage.StorageAuditEvent! entry) -> void
+Sa.HybridFileStorage.IStorageAuthorization
+Sa.HybridFileStorage.IStorageAuthorization.AuthorizeAsync(Sa.HybridFileStorage.StorageAccessRule! rule, Sa.HybridFileStorage.StorageAccessLimits! limits, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
+Sa.HybridFileStorage.StorageAuditEvent
+Sa.HybridFileStorage.StorageAuditEvent.<Clone>$() -> Sa.HybridFileStorage.StorageAuditEvent!
+Sa.HybridFileStorage.StorageAuditEvent.Basket.get -> string?
+Sa.HybridFileStorage.StorageAuditEvent.Basket.init -> void
+Sa.HybridFileStorage.StorageAuditEvent.Deconstruct(out System.Guid SessionId, out string! Operation, out Sa.HybridFileStorage.StorageAuditOutcome Outcome, out int? TenantId, out Sa.HybridFileStorage.StoragePermissions Permissions, out string? Basket, out string? Path) -> void
+Sa.HybridFileStorage.StorageAuditEvent.EndReason.get -> Sa.HybridFileStorage.AccessSessionEndReason?
+Sa.HybridFileStorage.StorageAuditEvent.EndReason.init -> void
+Sa.HybridFileStorage.StorageAuditEvent.Equals(Sa.HybridFileStorage.StorageAuditEvent? other) -> bool
+Sa.HybridFileStorage.StorageAuditEvent.Operation.get -> string!
+Sa.HybridFileStorage.StorageAuditEvent.Operation.init -> void
+Sa.HybridFileStorage.StorageAuditEvent.Outcome.get -> Sa.HybridFileStorage.StorageAuditOutcome
+Sa.HybridFileStorage.StorageAuditEvent.Outcome.init -> void
+Sa.HybridFileStorage.StorageAuditEvent.Path.get -> string?
+Sa.HybridFileStorage.StorageAuditEvent.Path.init -> void
+Sa.HybridFileStorage.StorageAuditEvent.Permissions.get -> Sa.HybridFileStorage.StoragePermissions
+Sa.HybridFileStorage.StorageAuditEvent.Permissions.init -> void
+Sa.HybridFileStorage.StorageAuditEvent.SessionId.get -> System.Guid
+Sa.HybridFileStorage.StorageAuditEvent.SessionId.init -> void
+Sa.HybridFileStorage.StorageAuditEvent.StorageAuditEvent(System.Guid SessionId, string! Operation, Sa.HybridFileStorage.StorageAuditOutcome Outcome, int? TenantId, Sa.HybridFileStorage.StoragePermissions Permissions, string? Basket, string? Path) -> void
+Sa.HybridFileStorage.StorageAuditEvent.TenantId.get -> int?
+Sa.HybridFileStorage.StorageAuditEvent.TenantId.init -> void
+Sa.HybridFileStorage.StorageAuditOutcome
+Sa.HybridFileStorage.StorageAuditOutcome.Allowed = 0 -> Sa.HybridFileStorage.StorageAuditOutcome
+Sa.HybridFileStorage.StorageAuditOutcome.Cancelled = 4 -> Sa.HybridFileStorage.StorageAuditOutcome
+Sa.HybridFileStorage.StorageAuditOutcome.Denied = 1 -> Sa.HybridFileStorage.StorageAuditOutcome
+Sa.HybridFileStorage.StorageAuditOutcome.Failed = 3 -> Sa.HybridFileStorage.StorageAuditOutcome
+Sa.HybridFileStorage.StorageAuditOutcome.Revoked = 5 -> Sa.HybridFileStorage.StorageAuditOutcome
+Sa.HybridFileStorage.StorageAuditOutcome.Succeeded = 2 -> Sa.HybridFileStorage.StorageAuditOutcome
+Sa.HybridFileStorage.StoragePermissions.CreateOnly = 16 -> Sa.HybridFileStorage.StoragePermissions
+Sa.HybridFileStorage.StoragePermissions.ReadOnly = Sa.HybridFileStorage.StoragePermissions.Read | Sa.HybridFileStorage.StoragePermissions.List -> Sa.HybridFileStorage.StoragePermissions
+override Sa.HybridFileStorage.StorageAccessLimits.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.StorageAccessLimits.GetHashCode() -> int
+override Sa.HybridFileStorage.StorageAccessLimits.ToString() -> string!
+override Sa.HybridFileStorage.StorageAccessRule.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.StorageAccessRule.GetHashCode() -> int
+override Sa.HybridFileStorage.StorageAccessRule.ToString() -> string!
+override Sa.HybridFileStorage.StorageAuditEvent.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.StorageAuditEvent.GetHashCode() -> int
+override Sa.HybridFileStorage.StorageAuditEvent.ToString() -> string!
+static Sa.HybridFileStorage.StorageAccessLimits.operator !=(Sa.HybridFileStorage.StorageAccessLimits? left, Sa.HybridFileStorage.StorageAccessLimits? right) -> bool
+static Sa.HybridFileStorage.StorageAccessLimits.operator ==(Sa.HybridFileStorage.StorageAccessLimits? left, Sa.HybridFileStorage.StorageAccessLimits? right) -> bool
+static Sa.HybridFileStorage.StorageAccessRule.operator !=(Sa.HybridFileStorage.StorageAccessRule? left, Sa.HybridFileStorage.StorageAccessRule? right) -> bool
+static Sa.HybridFileStorage.StorageAccessRule.operator ==(Sa.HybridFileStorage.StorageAccessRule? left, Sa.HybridFileStorage.StorageAccessRule? right) -> bool
+static Sa.HybridFileStorage.StorageAuditEvent.operator !=(Sa.HybridFileStorage.StorageAuditEvent? left, Sa.HybridFileStorage.StorageAuditEvent? right) -> bool
+static Sa.HybridFileStorage.StorageAuditEvent.operator ==(Sa.HybridFileStorage.StorageAuditEvent? left, Sa.HybridFileStorage.StorageAuditEvent? right) -> bool
+static Sa.HybridFileStorage.TenantExtensions.EnableAccess(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, System.TimeSpan? sessionTtl = null) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
+Sa.HybridFileStorage.IStorageAccess.Usage.get -> Sa.HybridFileStorage.StorageAccessUsage!
+Sa.HybridFileStorage.StorageAccessLimits
+Sa.HybridFileStorage.StorageAccessLimits.<Clone>$() -> Sa.HybridFileStorage.StorageAccessLimits!
+Sa.HybridFileStorage.StorageAccessLimits.Deconstruct(out long? MaxTotalReadBytes, out int? MaxOperations, out System.TimeSpan? Ttl) -> void
+Sa.HybridFileStorage.StorageAccessLimits.Equals(Sa.HybridFileStorage.StorageAccessLimits? other) -> bool
+Sa.HybridFileStorage.StorageAccessLimits.MaxOperations.get -> int?
+Sa.HybridFileStorage.StorageAccessLimits.MaxOperations.init -> void
+Sa.HybridFileStorage.StorageAccessLimits.MaxTotalReadBytes.get -> long?
+Sa.HybridFileStorage.StorageAccessLimits.MaxTotalReadBytes.init -> void
+Sa.HybridFileStorage.StorageAccessLimits.StorageAccessLimits(long? MaxTotalReadBytes = null, int? MaxOperations = null, System.TimeSpan? Ttl = null) -> void
+Sa.HybridFileStorage.StorageAccessLimits.Ttl.get -> System.TimeSpan?
+Sa.HybridFileStorage.StorageAccessLimits.Ttl.init -> void
+Sa.HybridFileStorage.StorageAccessRequest
+Sa.HybridFileStorage.StorageAccessRequest.ForTenant(int tenantId, Sa.HybridFileStorage.StoragePermissions permissions, string? basket = null, string? folder = null, System.Collections.Generic.IEnumerable<string!>? extensions = null, long? maxFileBytes = null) -> Sa.HybridFileStorage.StorageAccessRequest!
+Sa.HybridFileStorage.StorageAccessRequest.StorageAccessRequest() -> void
+Sa.HybridFileStorage.StorageAccessRequest.WithLimits(long? maxTotalReadBytes = null, int? maxOperations = null) -> Sa.HybridFileStorage.StorageAccessRequest!
+Sa.HybridFileStorage.StorageAccessRequest.WithTtl(System.TimeSpan ttl) -> Sa.HybridFileStorage.StorageAccessRequest!
+Sa.HybridFileStorage.StorageAccessRule
+Sa.HybridFileStorage.StorageAccessRule.<Clone>$() -> Sa.HybridFileStorage.StorageAccessRule!
+Sa.HybridFileStorage.StorageAccessRule.Basket.get -> string?
+Sa.HybridFileStorage.StorageAccessRule.Basket.init -> void
+Sa.HybridFileStorage.StorageAccessRule.Deconstruct(out int TenantId, out Sa.HybridFileStorage.StoragePermissions Permissions, out string? Basket, out string! Folder, out System.Collections.Generic.IReadOnlyList<string!>! Extensions, out long? MaxFileBytes) -> void
+Sa.HybridFileStorage.StorageAccessRule.Equals(Sa.HybridFileStorage.StorageAccessRule? other) -> bool
+Sa.HybridFileStorage.StorageAccessRule.Extensions.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Sa.HybridFileStorage.StorageAccessRule.Extensions.init -> void
+Sa.HybridFileStorage.StorageAccessRule.Folder.get -> string!
+Sa.HybridFileStorage.StorageAccessRule.Folder.init -> void
+Sa.HybridFileStorage.StorageAccessRule.MaxFileBytes.get -> long?
+Sa.HybridFileStorage.StorageAccessRule.MaxFileBytes.init -> void
+Sa.HybridFileStorage.StorageAccessRule.Permissions.get -> Sa.HybridFileStorage.StoragePermissions
+Sa.HybridFileStorage.StorageAccessRule.Permissions.init -> void
+Sa.HybridFileStorage.StorageAccessRule.StorageAccessRule(int TenantId, Sa.HybridFileStorage.StoragePermissions Permissions, string? Basket, string! Folder, System.Collections.Generic.IReadOnlyList<string!>! Extensions, long? MaxFileBytes) -> void
+Sa.HybridFileStorage.StorageAccessRule.TenantId.get -> int
+Sa.HybridFileStorage.StorageAccessRule.TenantId.init -> void
+Sa.HybridFileStorage.StorageAccessUsage
+Sa.HybridFileStorage.StorageAccessUsage.<Clone>$() -> Sa.HybridFileStorage.StorageAccessUsage!
+Sa.HybridFileStorage.StorageAccessUsage.BytesRead.get -> long
+Sa.HybridFileStorage.StorageAccessUsage.BytesRead.init -> void
+Sa.HybridFileStorage.StorageAccessUsage.BytesWritten.get -> long
+Sa.HybridFileStorage.StorageAccessUsage.BytesWritten.init -> void
+Sa.HybridFileStorage.StorageAccessUsage.Deconstruct(out long BytesRead, out long BytesWritten, out long OperationCount, out System.TimeSpan? RemainingTtl) -> void
+Sa.HybridFileStorage.StorageAccessUsage.Equals(Sa.HybridFileStorage.StorageAccessUsage? other) -> bool
+Sa.HybridFileStorage.StorageAccessUsage.OperationCount.get -> long
+Sa.HybridFileStorage.StorageAccessUsage.OperationCount.init -> void
+Sa.HybridFileStorage.StorageAccessUsage.RemainingTtl.get -> System.TimeSpan?
+Sa.HybridFileStorage.StorageAccessUsage.RemainingTtl.init -> void
+Sa.HybridFileStorage.StorageAccessUsage.StorageAccessUsage(long BytesRead, long BytesWritten, long OperationCount, System.TimeSpan? RemainingTtl) -> void
+override Sa.HybridFileStorage.StorageAccessUsage.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.StorageAccessUsage.GetHashCode() -> int
+override Sa.HybridFileStorage.StorageAccessUsage.ToString() -> string!
+static Sa.HybridFileStorage.StorageAccessUsage.operator !=(Sa.HybridFileStorage.StorageAccessUsage? left, Sa.HybridFileStorage.StorageAccessUsage? right) -> bool
+static Sa.HybridFileStorage.StorageAccessUsage.operator ==(Sa.HybridFileStorage.StorageAccessUsage? left, Sa.HybridFileStorage.StorageAccessUsage? right) -> bool
+Sa.HybridFileStorage.StorageAuditEvent.Limits.get -> Sa.HybridFileStorage.StorageAccessLimits?
+Sa.HybridFileStorage.StorageAuditEvent.Limits.init -> void
+Sa.HybridFileStorage.StorageAuditEvent.Rule.get -> Sa.HybridFileStorage.StorageAccessRule?
+Sa.HybridFileStorage.StorageAuditEvent.Rule.init -> void

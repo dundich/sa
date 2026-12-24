@@ -7,7 +7,7 @@ using static Sa.HybridFileStorage.StoragePermissions;
 
 namespace Sa.HybridFileStorageTests;
 
-public sealed class AdminLifetimeTests
+public sealed class AccessLifetimeTests
 {
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
@@ -58,15 +58,15 @@ public sealed class AdminLifetimeTests
         }
     }
 
-    private sealed class Access : IStorageAdminAuthorization, IStorageAdminRevocationAuthorization, IStorageAdminAudit
+    private sealed class TestPolicy : IStorageAuthorization, IStorageAccessRevocationAuthorization, IStorageAudit
     {
-        public ConcurrentQueue<AdminAuditEvent> Events { get; } = new();
+        public ConcurrentQueue<StorageAuditEvent> Events { get; } = new();
         public bool MayRevoke { get; set; }
-        public ValueTask<bool> AuthorizeAsync(int tenantId, StoragePermissions permissions, CancellationToken cancellationToken)
+        public ValueTask<bool> AuthorizeAsync(StorageAccessRule rule, StorageAccessLimits limits, CancellationToken cancellationToken)
             => ValueTask.FromResult(true);
         public ValueTask<bool> CanRevokeAsync(Guid sessionId, CancellationToken cancellationToken)
             => ValueTask.FromResult(MayRevoke);
-        public void Record(AdminAuditEvent entry) => Events.Enqueue(entry);
+        public void Record(StorageAuditEvent entry) => Events.Enqueue(entry);
     }
 
     private sealed class BlockRead : IDownloadInterceptor
@@ -88,22 +88,22 @@ public sealed class AdminLifetimeTests
             => ValueTask.CompletedTask;
     }
 
-    private static ServiceProvider Create(Clock clock, Access access, BlockRead? block = null)
+    private static ServiceProvider Create(Clock clock, TestPolicy policy, BlockRead? block = null)
         => new ServiceCollection()
             .AddSingleton<TimeProvider>(clock)
-            .AddSingleton<IStorageAdminAuthorization>(access)
-            .AddSingleton<IStorageAdminRevocationAuthorization>(access)
-            .AddSingleton<IStorageAdminAudit>(access)
+            .AddSingleton<IStorageAuthorization>(policy)
+            .AddSingleton<IStorageAccessRevocationAuthorization>(policy)
+            .AddSingleton<IStorageAudit>(policy)
             .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "docs" })
             .AddSaHybridFileStorage(b =>
             {
-                b.UseTenancy(TenantMode.SingleTenant, 42).EnableTenantAdmin(TimeSpan.FromMinutes(2));
+                b.UseTenancy(TenantMode.SingleTenant, 42).EnableAccess(TimeSpan.FromMinutes(2));
                 if (block is not null) b.ConfigureInterceptors((_, c) => c.AddDownloadInterceptor(block));
             }).BuildServiceProvider(validateScopes: true);
 
-    private static ValueTask<IHybridFileStorageAdmin> OpenAsync(IServiceScope scope)
-        => scope.ServiceProvider.GetRequiredService<IHybridFileStorageAdminFactory>().CreateAsync(
-            new AdminAccessRequest().ForTenant(42, Read | List | Write | Delete).ForTenant(100, Write), TestToken);
+    private static ValueTask<IStorageAccess> OpenAsync(IServiceScope scope)
+        => scope.ServiceProvider.GetRequiredService<IStorageAccessFactory>().CreateAsync(
+            new StorageAccessRequest().ForTenant(42, Read | List | Write | Delete).ForTenant(100, Write), TestToken);
 
     [Theory]
     [InlineData(true)]
@@ -111,45 +111,47 @@ public sealed class AdminLifetimeTests
     public async Task Expiry_RevokesReferencesAndIdsEvenIfTimerDelayed(bool fire)
     {
         var clock = new Clock();
-        var access = new Access();
-        using var root = Create(clock, access);
+        var policy = new TestPolicy();
+        using var root = Create(clock, policy);
         using var scope = root.CreateScope();
-        await using var admin = await OpenAsync(scope);
-        var file = admin.ForTenant(42).GetBasket("docs").File("a");
+        await using var access = await OpenAsync(scope);
+        var file = access.ForTenant(42).GetBasket("docs").File("a");
         var id = (await file.UploadAsync(Stream.Null, TestToken)).Id;
-        Assert.Equal(clock.GetUtcNow().AddMinutes(2), admin.ExpiresAt);
+        Assert.Equal(clock.GetUtcNow().AddMinutes(2), access.ExpiresAt);
         clock.Advance(TimeSpan.FromSeconds(119));
+        Assert.Equal(TimeSpan.FromSeconds(1), access.Usage.RemainingTtl);
         Assert.True(await file.ExistsAsync(TestToken));
         clock.Advance(TimeSpan.FromSeconds(1), fire);
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => admin.DeleteAsync(id, TestToken));
+        Assert.Equal(TimeSpan.Zero, access.Usage.RemainingTtl);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => access.DeleteAsync(id, TestToken));
         await Assert.ThrowsAsync<ObjectDisposedException>(() => file.GetInfoAsync(TestToken));
         clock.Advance(TimeSpan.FromHours(1));
-        await admin.DisposeAsync();
-        Assert.Equal(AdminSessionEndReason.Expired, Assert.Single(access.Events, e => e.EndReason.HasValue).EndReason);
+        await access.DisposeAsync();
+        Assert.Equal(AccessSessionEndReason.Expired, Assert.Single(policy.Events, e => e.EndReason.HasValue).EndReason);
     }
 
     [Fact]
     public async Task ExternalRevocation_RequiresIndependentPermissionAndAffectsOnlyOneSession()
     {
-        var access = new Access();
-        using var root = Create(new Clock(), access);
+        var policy = new TestPolicy();
+        using var root = Create(new Clock(), policy);
         using var owner = root.CreateScope();
         using var control = root.CreateScope();
-        await using var admin = await OpenAsync(owner);
+        await using var access = await OpenAsync(owner);
         await using var other = await OpenAsync(owner);
-        var revoker = control.ServiceProvider.GetRequiredService<IHybridFileStorageAdminRevoker>();
-        var folder = admin.ForTenant(42).GetBasket("docs").Folder();
+        var revoker = control.ServiceProvider.GetRequiredService<IStorageAccessRevoker>();
+        var folder = access.ForTenant(42).GetBasket("docs").Folder();
         var id = (await folder.File("a").UploadAsync(Stream.Null, TestToken)).Id;
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => revoker.RevokeAsync(admin.SessionId, TestToken).AsTask());
-        Assert.True(await admin.ExistsAsync(id, TestToken));
-        access.MayRevoke = true;
-        Assert.True(await revoker.RevokeAsync(admin.SessionId, TestToken));
-        Assert.False(await revoker.RevokeAsync(admin.SessionId, TestToken));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => revoker.RevokeAsync(access.SessionId, TestToken).AsTask());
+        Assert.True(await access.ExistsAsync(id, TestToken));
+        policy.MayRevoke = true;
+        Assert.True(await revoker.RevokeAsync(access.SessionId, TestToken));
+        Assert.False(await revoker.RevokeAsync(access.SessionId, TestToken));
         await Assert.ThrowsAsync<ObjectDisposedException>(() => folder.ListAsync(TestToken));
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => admin.GetInfoAsync(id, TestToken));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => access.GetInfoAsync(id, TestToken));
         Assert.True(await other.ExistsAsync(id, TestToken));
-        Assert.Contains(access.Events, e => e.SessionId == admin.SessionId && e.EndReason == AdminSessionEndReason.Revoked);
-        Assert.Contains(access.Events, e => e.Operation == "revoke" && e.Outcome == AdminAuditOutcome.Denied);
+        Assert.Contains(policy.Events, e => e.SessionId == access.SessionId && e.EndReason == AccessSessionEndReason.Revoked);
+        Assert.Contains(policy.Events, e => e.Operation == "revoke" && e.Outcome == StorageAuditOutcome.Denied);
     }
 
     [Theory]
@@ -158,42 +160,42 @@ public sealed class AdminLifetimeTests
     public async Task Revocation_CancelsInFlightFolderMoveAndRetainsUncommittedSources(bool expire, int parallelism)
     {
         var clock = new Clock();
-        var access = new Access { MayRevoke = true };
+        var policy = new TestPolicy { MayRevoke = true };
         var block = new BlockRead();
-        using var root = Create(clock, access, block);
+        using var root = Create(clock, policy, block);
         using var scope = root.CreateScope();
-        await using var admin = await OpenAsync(scope);
+        await using var access = await OpenAsync(scope);
         var docs = scope.ServiceProvider.GetRequiredService<IHybridFileStorage>().GetBasket("docs");
         await docs.UploadAsync("a", Stream.Null, TestToken);
         await docs.UploadAsync("b", Stream.Null, TestToken);
-        var source = admin.ForTenant(42).GetBasket("docs").Folder();
-        var target = admin.ForTenant(100).GetBasket("docs").Folder();
+        var source = access.ForTenant(42).GetBasket("docs").Folder();
+        var target = access.ForTenant(100).GetBasket("docs").Folder();
         var move = source.MoveToAsync(target, new BatchOptions { MaxDegreeOfParallelism = parallelism }, TestToken);
         await block.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
         if (expire) clock.Advance(TimeSpan.FromMinutes(2));
-        else await scope.ServiceProvider.GetRequiredService<IHybridFileStorageAdminRevoker>().RevokeAsync(admin.SessionId, TestToken);
+        else await scope.ServiceProvider.GetRequiredService<IStorageAccessRevoker>().RevokeAsync(access.SessionId, TestToken);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move.WaitAsync(TimeSpan.FromSeconds(5), TestToken));
         Assert.Equal(2, (await docs.ListAsync("", TestToken)).Count);
-        Assert.Contains(access.Events, e => e.Outcome == AdminAuditOutcome.Cancelled);
+        Assert.Contains(policy.Events, e => e.Outcome == StorageAuditOutcome.Cancelled);
     }
 
     [Fact]
     public async Task CallerCancellation_PreservesTokenAndScopeExitRevokesSession()
     {
-        var access = new Access();
-        using var root = Create(new Clock(), access);
+        var policy = new TestPolicy();
+        using var root = Create(new Clock(), policy);
         using var scope = root.CreateScope();
-        await using var admin = await OpenAsync(scope);
-        var file = admin.ForTenant(42).GetBasket("docs").File("a");
+        await using var access = await OpenAsync(scope);
+        var file = access.ForTenant(42).GetBasket("docs").File("a");
         var id = (await file.UploadAsync(Stream.Null, TestToken)).Id;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
-        var operation = admin.DownloadAsync(id, (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token), cts.Token);
+        var operation = access.DownloadAsync(id, (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token), cts.Token);
         await cts.CancelAsync();
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
         Assert.Equal(cts.Token, error.CancellationToken);
         Assert.True(await file.ExistsAsync(TestToken));
         scope.Dispose();
-        Assert.Contains(access.Events, e => e.EndReason == AdminSessionEndReason.ScopeEnded);
+        Assert.Contains(policy.Events, e => e.EndReason == AccessSessionEndReason.ScopeEnded);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => file.DeleteAsync(TestToken));
     }
 
@@ -201,12 +203,12 @@ public sealed class AdminLifetimeTests
     public async Task UncooperativeCallback_CannotReportSuccessAfterExpiration()
     {
         var clock = new Clock();
-        using var root = Create(clock, new Access());
+        using var root = Create(clock, new TestPolicy());
         using var scope = root.CreateScope();
-        await using var admin = await OpenAsync(scope);
-        var file = admin.ForTenant(42).GetBasket("docs").File("a");
+        await using var access = await OpenAsync(scope);
+        var file = access.ForTenant(42).GetBasket("docs").File("a");
         var id = (await file.UploadAsync(Stream.Null, TestToken)).Id;
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => admin.DownloadAsync(id, (_, _) =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => access.DownloadAsync(id, (_, _) =>
         {
             clock.Advance(TimeSpan.FromMinutes(2), fire: false);
             return Task.CompletedTask;
@@ -217,8 +219,24 @@ public sealed class AdminLifetimeTests
     public void InvalidTtl_IsRejectedAtRegistration()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new ServiceCollection().AddSaHybridFileStorage(
-            b => b.EnableTenantAdmin(TimeSpan.Zero)));
+            b => b.EnableAccess(TimeSpan.Zero)));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ServiceCollection().AddSaHybridFileStorage(
-            b => b.EnableTenantAdmin(TimeSpan.MaxValue)));
+            b => b.EnableAccess(TimeSpan.MaxValue)));
+    }
+
+    [Theory]
+    [InlineData(30, 30)]
+    [InlineData(180, 120)]
+    public async Task RequestTtl_IsCappedByRegistration(int requested, int effective)
+    {
+        var clock = new Clock();
+        using var root = Create(clock, new TestPolicy());
+        using var scope = root.CreateScope();
+        var request = new StorageAccessRequest().ForTenant(42, Read).WithTtl(TimeSpan.FromSeconds(requested));
+        await using var access = await scope.ServiceProvider.GetRequiredService<IStorageAccessFactory>().CreateAsync(request, TestToken);
+        Assert.Equal(TimeSpan.FromSeconds(effective), access.Usage.RemainingTtl);
+        clock.Advance(TimeSpan.FromSeconds(effective));
+        Assert.Equal(TimeSpan.Zero, access.Usage.RemainingTtl);
+        Assert.Throws<ObjectDisposedException>(() => access.GetBasket("docs"));
     }
 }

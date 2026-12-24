@@ -16,7 +16,8 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
     private bool _logged;
     private TenantMode? _mode;
     private int _tenantId;
-    internal TimeSpan? AdminLifetime { get; set; }
+    internal bool AccessEnabled { get; set; }
+    internal TimeSpan? AccessLifetime { get; set; }
 
     internal void SetTenancy(TenantMode mode, int tenantId)
     {
@@ -110,7 +111,7 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
         string[]? codeTypeOrder = _typeOrder;
         Dictionary<string, IEnumerable<string>> codeBasketTypeOrder = _basketTypeOrder;
 
-        bool restricted = AdminLifetime.HasValue || _mode is TenantMode.SingleTenant or TenantMode.StrictMultiTenant;
+        bool restricted = AccessEnabled || _mode is TenantMode.SingleTenant or TenantMode.StrictMultiTenant;
         if (restricted) PrivateStorage.Protect(services);
         services.TryAddSingleton<HybridRuntime>(sp =>
         {
@@ -170,16 +171,17 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
         foreach (var type in new[] { typeof(IFileReader), typeof(IFileWriter), typeof(IFileInfoProvider), typeof(IFileCopier) })
             services.TryAdd(ServiceDescriptor.Describe(type, sp => sp.GetRequiredService<IHybridFileStorage>(), lifetime));
 
-        if (AdminLifetime is { } ttl)
+        if (AccessEnabled)
         {
+            var ttl = AccessLifetime;
             services.TryAddSingleton(TimeProvider.System);
-            services.TryAddSingleton(sp => new AdminRegistry(sp.GetRequiredService<TimeProvider>(), ttl));
-            services.TryAddScoped<IHybridFileStorageAdminRevoker>(sp => new AdminRevoker(
-                sp.GetRequiredService<AdminRegistry>(), sp.GetRequiredService<IStorageAdminRevocationAuthorization>(),
-                sp.GetRequiredService<IStorageAdminAudit>()));
-            services.TryAddScoped<IHybridFileStorageAdminFactory>(sp => new AdminFactory(
-                sp.GetRequiredService<IStorageAdminAuthorization>(), sp.GetRequiredService<IStorageAdminAudit>(),
-                sp.GetRequiredService<HybridRuntime>(), sp.GetRequiredService<AdminRegistry>()));
+            services.TryAddSingleton(sp => new AccessRegistry(sp.GetRequiredService<TimeProvider>(), ttl));
+            services.TryAddScoped<IStorageAccessRevoker>(sp => new AccessRevoker(
+                sp.GetRequiredService<AccessRegistry>(), sp.GetRequiredService<IStorageAccessRevocationAuthorization>(),
+                sp.GetRequiredService<IStorageAudit>()));
+            services.TryAddScoped<IStorageAccessFactory>(sp => new AccessFactory(
+                sp.GetRequiredService<IStorageAuthorization>(), sp.GetRequiredService<IStorageAudit>(),
+                sp.GetRequiredService<HybridRuntime>(), sp.GetRequiredService<AccessRegistry>()));
         }
     }
 

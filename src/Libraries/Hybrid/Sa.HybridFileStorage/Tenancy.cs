@@ -38,14 +38,17 @@ public sealed class TenantFileStorage
     public FileBasket GetBasket(string basket) => _storage.GetBasket(basket).ForTenant(TenantId);
 }
 
-/// <summary>Administrative session limited to approved tenants and permissions.</summary>
-public interface IHybridFileStorageAdmin : IHybridFileStorage, IAsyncDisposable
+/// <summary>Access session limited to approved tenants and permissions.</summary>
+public interface IStorageAccess : IHybridFileStorage, IAsyncDisposable
 {
+    /// <summary>Current usage snapshot, also available after revocation.</summary>
+    StorageAccessUsage Usage { get; }
+
     /// <summary>Identifier for auditing and authorized revocation.</summary>
     Guid SessionId { get; }
 
-    /// <summary>Scheduled expiration in UTC.</summary>
-    DateTimeOffset ExpiresAt { get; }
+    /// <summary>Scheduled expiration in UTC, or null without a time limit.</summary>
+    DateTimeOffset? ExpiresAt { get; }
 
     /// <summary>Copies an exact key to a tenant and basket, retaining the relative name.</summary>
     Task<StorageResult> CopyToTenantAsync(FileId source, int tenantId, string basket, CancellationToken cancellationToken = default);
@@ -71,13 +74,15 @@ public static class TenantExtensions
     }
 
     /// <summary>Enables the scoped authorization factory. Application policy and audit services are required.</summary>
-    public static IHybridFileStorageConfiguration EnableTenantAdmin(this IHybridFileStorageConfiguration configuration, TimeSpan? sessionTtl = null)
+    public static IHybridFileStorageConfiguration EnableAccess(this IHybridFileStorageConfiguration configuration, TimeSpan? sessionTtl = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        var ttl = sessionTtl ?? TimeSpan.FromMinutes(15);
+        var ttl = sessionTtl;
         if (ttl < TimeSpan.FromMilliseconds(1) || ttl > TimeSpan.FromMilliseconds(uint.MaxValue - 1))
             throw new ArgumentOutOfRangeException(nameof(sessionTtl));
-        Builder(configuration).AdminLifetime = ttl;
+        var builder = Builder(configuration);
+        builder.AccessEnabled = true;
+        builder.AccessLifetime = ttl;
         return configuration;
     }
 

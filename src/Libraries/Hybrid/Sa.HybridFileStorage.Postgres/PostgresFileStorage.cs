@@ -89,6 +89,7 @@ internal sealed class PostgresFileStorage(
     private static string Qualify(PostgresFileStorageOptions options)
         => $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\".\"{options.TableName}\"";
 
+    public FileIdFormat IdFormat => FileIdFormat.WithTimestamp;
     public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete | StorageCapabilities.CreateNew);
     public string StorageType => options.StorageType;

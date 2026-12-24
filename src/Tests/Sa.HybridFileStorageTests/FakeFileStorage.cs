@@ -11,7 +11,8 @@ internal sealed class FakeFileStorage(
     string basket,
     string storageType,
     bool isReadOnly = false,
-    bool hasFileOnDownload = false) : IFileStorage
+    bool hasFileOnDownload = false,
+    Func<Stream>? open = null) : IFileStorage
 {
     public int UploadCount { get; private set; }
 
@@ -54,7 +55,7 @@ internal sealed class FakeFileStorage(
             return false;
         }
 
-        await using var data = new MemoryStream([1, 2, 3]);
+        await using var data = open?.Invoke() ?? new MemoryStream([1, 2, 3]);
         await loadStream(data, cancellationToken).ConfigureAwait(false);
         return true;
     }

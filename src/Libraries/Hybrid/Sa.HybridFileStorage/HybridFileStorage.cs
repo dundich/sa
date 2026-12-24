@@ -3,18 +3,22 @@ using Sa.HybridFileStorage.Domain;
 namespace Sa.HybridFileStorage;
 
 
-internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = null, AdminSession? admin = null) : IHybridFileStorage
+internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = null, AccessSession? access = null, bool nested = false) : IHybridFileStorage
 {
-    internal AdminSession? Admin { get; } = admin;
+    // Only internal steps of a charged operation may reuse its operation slot.
+    private readonly HybridFileStorage? _nested = access != null && !nested ? new(runtime, policy, access, true) : null;
+    internal HybridFileStorage Nested => _nested ?? this;
+    internal (string Name, bool Charge) Action(string name) => (name, _nested != null);
+    internal AccessSession? Access { get; } = access;
 
     public IEnumerable<IFileStorage> Storages
     {
         get
         {
-            Admin?.EnsureActive();
+            Access?.EnsureActive();
             if (runtime.Restricted)
             {
-                Admin?.Record("providers", AdminAuditOutcome.Denied);
+                Access?.Record("providers", StorageAuditOutcome.Denied);
                 throw new UnauthorizedAccessException("Raw providers are unavailable in protected storage.");
             }
             return runtime.Container.Storages;
@@ -24,7 +28,7 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
     internal void CheckTenant(int tenantId)
     {
         policy?.Check(tenantId);
-        Admin?.Demand(tenantId, StoragePermissions.None, "tenant");
+        Access?.Demand(tenantId, StoragePermissions.None, "tenant");
     }
 
     internal IReadOnlyList<IFileStorage> Providers(string basket, int tenantId)
@@ -36,24 +40,32 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
     internal IEnumerable<IFileStorage> MoveCandidates(FileId id)
     {
         CheckKey(id);
-        Admin?.Demand(id.TenantId, StoragePermissions.Read | StoragePermissions.Delete, "move", id.Basket, id.FileName);
+        Access?.Demand(id.TenantId, StoragePermissions.Read | StoragePermissions.Delete, "move", id.Basket, id.FileName);
         return runtime.Container.Storages;
     }
 
     private void CheckKey(FileId id)
     {
         policy?.Check(id);
-        if (Admin is null) return;
-        Admin.EnsureActive();
+        if (Access is null) return;
+        Access.EnsureActive();
         TenantPolicy.ValidateKey(id);
+        var format = id.Timestamp.HasValue ? FileIdFormat.WithTimestamp : FileIdFormat.WithoutTimestamp;
+        if (ReadCandidates(id).Any(p => p.IdFormat != format))
+        {
+            Access.Record("key", StorageAuditOutcome.Denied, id.TenantId, basket: id.Basket, path: id.FileName);
+            throw new UnauthorizedAccessException("File ID layout does not match the provider.");
+        }
     }
 
     internal UploadFileInput Bind(UploadFileInput input, string basket)
     {
-        if (Admin is null) return policy?.Bind(input) ?? input;
-        int tenant = input.HasTenantId ? input.TenantId : Admin.DefaultTenant;
-        Admin.Demand(tenant, StoragePermissions.Write, "upload", basket, input.FileName);
-        return input with { TenantId = tenant, FileName = FileBasket.Normalize(input.FileName) };
+        if (Access is null) return policy?.Bind(input) ?? input;
+        int tenant = input.HasTenantId ? input.TenantId : Access.DefaultTenant;
+        string name = FileBasket.Normalize(input.FileName);
+        var grant = Access.Demand(tenant, StoragePermissions.Write, "upload", basket, name);
+        var mode = grant.HasFlag(StoragePermissions.CreateOnly) ? FileWriteMode.CreateNew : input.Mode;
+        return input with { TenantId = tenant, FileName = name, Mode = mode };
     }
 
     private static bool Supports(IFileStorage storage, StorageCapabilities required)
@@ -66,6 +78,8 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
         if (!chain.Any(static s => !s.IsReadOnly && Supports(s, StorageCapabilities.Write)))
             throw new HybridFileStorageWritableException();
 
+        if (Access != null && input.Mode == FileWriteMode.CreateNew && chain.Count != 1)
+            throw new NotSupportedException("Atomic creation requires a single provider for this basket.");
         var required = input.Mode == FileWriteMode.CreateNew
             ? StorageCapabilities.Write | StorageCapabilities.CreateNew
             : StorageCapabilities.Write;
@@ -86,9 +100,9 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
 
         // One snapshot for the writability check and for the operation itself.
         input = Bind(input, basket);
-        if (Admin is not null)
+        if (Access is not null)
         {
-            return Admin.RunAsync("upload", input.TenantId, StoragePermissions.Write, basket, input.FileName,
+            return Access.RunAsync(Action("upload"), input.TenantId, StoragePermissions.Write, basket, input.FileName,
                 token => UploadCoreAsync(WriteCandidates(basket, input), input.Prepare(), fileStream, token), cancellationToken);
         }
         return UploadCoreAsync(WriteCandidates(basket, input), input.Prepare(), fileStream, cancellationToken);
@@ -101,9 +115,9 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(openStream);
         input = Bind(input, basket);
-        if (Admin is not null)
+        if (Access is not null)
         {
-            return Admin.RunAsync("upload", input.TenantId, StoragePermissions.Write, basket, input.FileName,
+            return Access.RunAsync(Action("upload"), input.TenantId, StoragePermissions.Write, basket, input.FileName,
                 token => UploadFromFactoryCoreAsync(WriteCandidates(basket, input), input.Prepare(), openStream, token), cancellationToken);
         }
         return UploadFromFactoryCoreAsync(WriteCandidates(basket, input), input.Prepare(), openStream, cancellationToken);
@@ -130,13 +144,13 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
                 ct.ThrowIfCancellationRequested();
                 using var attempt = HybridStorageTelemetry.Begin("upload", storage.StorageType, errors.Count != 0, ct);
                 using var observed = HybridStorageTelemetry.CountBytes(source, "upload", storage.StorageType);
-                result = await storage.UploadAsync(input, observed ?? source, ct).ConfigureAwait(false);
+                result = await StoreAsync(storage, input, observed ?? source, ct).ConfigureAwait(false);
                 attempt?.Complete(false);
             }
             catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 await runtime.Interceptors.ExecuteOnUploadErrorAsync(storage, error, ct).ConfigureAwait(false);
-                if (!input.CanFailOver(error)) throw;
+                if (!CanRetry(input, error)) throw;
                 errors.Add(error);
                 continue;
             }
@@ -148,6 +162,12 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
         if (errors.Count != 0) throw new HybridFileStorageAggregateException(errors);
         throw new HybridFileStorageNoAvailableException();
     }
+
+    private bool CanRetry(UploadFileInput input, Exception error)
+        => !(error is UnauthorizedAccessException && Access != null) && input.CanFailOver(error);
+
+    private Task<StorageResult> StoreAsync(IFileStorage storage, UploadFileInput input, Stream source, CancellationToken ct)
+        => Access == null ? storage.UploadAsync(input, source, ct) : Access.Budget.StoreAsync(storage, input, source, ct);
 
     private async Task<StorageResult> UploadCoreAsync(
         IEnumerable<IFileStorage> chain,
@@ -181,7 +201,7 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
             {
                 consumed = true;
                 using var observed = HybridStorageTelemetry.CountBytes(fileStream, "upload", storage.StorageType);
-                return await storage.UploadAsync(input, observed ?? fileStream, ct).ConfigureAwait(false);
+                return await StoreAsync(storage, input, observed ?? fileStream, ct).ConfigureAwait(false);
             },
             async (storage, result, ct) => await runtime.Interceptors.ExecuteAfterUploadAsync(storage, result, ct).ConfigureAwait(false),
             async (storage, e, ct) => await runtime.Interceptors.ExecuteOnUploadErrorAsync(storage, e, ct).ConfigureAwait(false),
@@ -191,7 +211,7 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
                 "upload",
                 static _ => false,
                 static () => throw new HybridFileStorageNoAvailableException(),
-                input.CanFailOver),
+                error => CanRetry(input, error)),
             cancellationToken
         ).ConfigureAwait(false);
     }
@@ -200,7 +220,7 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
     {
         ArgumentNullException.ThrowIfNull(basket);
         if (basket.Length != 0) StorageNaming.ValidateBasket(basket, nameof(basket));
-        return new(this, basket, policy?.TenantId ?? Admin?.DefaultTenant ?? 0);
+        return new(this, basket, policy?.TenantId ?? Access?.DefaultTenant ?? 0);
     }
 
     public Task<StorageResult> CopyAsync(FileId fileId, string basket, CancellationToken cancellationToken = default)
@@ -241,8 +261,8 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
         CheckKey(fileId);
         ArgumentNullException.ThrowIfNull(loadStream);
 
-        return Admin is null ? DownloadCoreAsync(fileId, loadStream, cancellationToken)
-            : Admin.RunAsync("download", fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
+        return Access is null ? DownloadCoreAsync(fileId, loadStream, cancellationToken)
+            : Access.RunAsync(Action("download"), fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
                 token => DownloadCoreAsync(fileId, loadStream, token), cancellationToken);
     }
 
@@ -263,7 +283,8 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
             ct.ThrowIfCancellationRequested();
             started = true;
             using var observed = HybridStorageTelemetry.CountBytes(stream, "download", provider);
-            await loadStream(observed ?? stream, ct).ConfigureAwait(false);
+            if (Access is null) await loadStream(observed ?? stream, ct).ConfigureAwait(false);
+            else await Access.Budget.ConsumeAsync(fileId, observed ?? stream, loadStream, ct).ConfigureAwait(false);
         }
 
         return await ExecuteStorageOperationAsync(
@@ -293,9 +314,9 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
         ArgumentNullException.ThrowIfNull(fileId);
         CheckKey(fileId);
 
-        if (Admin is not null)
+        if (Access is not null)
         {
-            return Admin.RunAsync("delete", fileId.TenantId, StoragePermissions.Delete, fileId.Basket, fileId.FileName,
+            return Access.RunAsync(Action("delete"), fileId.TenantId, StoragePermissions.Delete, fileId.Basket, fileId.FileName,
                 token => DeleteCheckedAsync(fileId, token), cancellationToken);
         }
         return DeleteCheckedAsync(fileId, cancellationToken);
@@ -344,8 +365,8 @@ internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = n
         ArgumentNullException.ThrowIfNull(fileId);
         CheckKey(fileId);
 
-        return Admin is null ? GetMetadataCoreAsync(fileId, cancellationToken)
-            : Admin.RunAsync("metadata", fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
+        return Access is null ? GetMetadataCoreAsync(fileId, cancellationToken)
+            : Access.RunAsync(Action("metadata"), fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
                 token => GetMetadataCoreAsync(fileId, token), cancellationToken);
     }
 

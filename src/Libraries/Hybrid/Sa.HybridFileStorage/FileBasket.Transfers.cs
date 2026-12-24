@@ -28,8 +28,8 @@ public sealed partial class FileBasket
     }
 
     private Task<IReadOnlyList<FileId>> FindAsync(string prefix, CancellationToken ct)
-        => _storage.Admin is { } admin
-            ? admin.RunAsync("list", _tenantId, StoragePermissions.List, _basket, prefix, token => FindCoreAsync(prefix, token), ct)
+        => _storage.Access is { } access
+            ? access.RunAsync(_storage.Action("list"), _tenantId, StoragePermissions.List, _basket, prefix, token => FindCoreAsync(prefix, token), ct)
             : FindCoreAsync(prefix, ct);
 
     private async Task<IReadOnlyList<FileId>> FindCoreAsync(string prefix, CancellationToken ct)
@@ -43,6 +43,11 @@ public sealed partial class FileBasket
                 if (!InScope(provider, id) || !id.FileName.StartsWith(prefix, StringComparison.Ordinal))
                 {
                     throw new InvalidDataException("Provider returned a key outside the requested scope.");
+                }
+                if (_storage.Access is { } access)
+                {
+                    TenantPolicy.ValidateKey(id);
+                    if (!access.CanList(id)) continue;
                 }
                 files.Add(id);
             }
@@ -79,11 +84,11 @@ public sealed partial class FileBasket
 
     private void CheckTransfer(FileBasket target, string path, string destination, bool move)
     {
-        if (_storage.Admin is not { } admin) return;
+        if (_storage.Access is not { } access) return;
         string operation = move ? "move" : "copy";
         var rights = move ? StoragePermissions.Read | StoragePermissions.Delete : StoragePermissions.Read;
-        admin.Demand(_tenantId, rights, operation, _basket, path);
-        admin.Demand(target._tenantId, StoragePermissions.Write, operation, target._basket, destination);
+        access.Demand(_tenantId, rights, operation, _basket, path);
+        access.Demand(target._tenantId, StoragePermissions.Write, operation, target._basket, destination);
     }
 
     private Task<FileId> ResolveSourceAsync(string path, FileReference destination, bool move, CancellationToken ct)
@@ -111,7 +116,7 @@ public sealed partial class FileBasket
     {
         var id = await ResolveSourceAsync(path, destination, false, ct).ConfigureAwait(false);
         var target = destination.Basket;
-        return await FileTransfers.CopyCoreAsync(_storage, id, target._basket,
+        return await FileTransfers.CopyCoreAsync(_storage.Nested, id, target._basket,
             m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
     }
 
@@ -128,7 +133,7 @@ public sealed partial class FileBasket
     {
         var id = await ResolveSourceAsync(path, destination, true, ct).ConfigureAwait(false);
         var target = destination.Basket;
-        return await FileOperations.MoveAsync(_storage, id, target._basket,
+        return await FileOperations.MoveAsync(_storage.Nested, id, target._basket,
             m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
     }
 
@@ -201,7 +206,7 @@ public sealed partial class FileBasket
                 ? FileTransfers.RequireDeletionAsync(FileOperations.MoveAsync(_storage, id, target._basket, Configure, null, token))
                 : _storage.CopyToBasketAsync(id, target._basket, Configure, token);
         }
-        return await HybridFileStorageBatchCopier.RunAsync(_storage.Admin, files, Transfer, options, ct).ConfigureAwait(false);
+        return await HybridFileStorageBatchCopier.RunAsync(_storage.Access, files, Transfer, options, ct).ConfigureAwait(false);
     }
 }
 #pragma warning restore RS0026

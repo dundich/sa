@@ -5,6 +5,7 @@ internal sealed class CountingStream(Stream source, string? operation = null, st
 {
     private long _bytes;
     private bool _reported;
+    internal long BytesRead => _bytes;
 
     public override bool CanRead => source.CanRead;
     public override bool CanWrite => source.CanWrite;

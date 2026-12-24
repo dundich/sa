@@ -55,28 +55,30 @@ internal sealed class TenantPolicy
 
 internal sealed record HybridRuntime(HybridFileStorageContainer Container, InterceptorContainer Interceptors, bool Restricted);
 
-internal sealed class HybridFileStorageAdmin(HybridRuntime runtime, AdminSession session)
-    : HybridFileStorage(runtime, admin: session), IHybridFileStorageAdmin
+internal sealed class ScopedStorageAccess(HybridRuntime runtime, AccessSession session)
+    : HybridFileStorage(runtime, access: session), IStorageAccess
 {
-    public Guid SessionId => Admin!.Id;
-    public DateTimeOffset ExpiresAt => Admin!.ExpiresAt;
+    public StorageAccessUsage Usage => Access!.Usage;
+    public Guid SessionId => Access!.Id;
+    public DateTimeOffset? ExpiresAt => Access!.ExpiresAt;
 
     public ValueTask DisposeAsync()
     {
-        Admin!.End(AdminSessionEndReason.Disposed);
+        Access!.End(AccessSessionEndReason.Disposed);
         return ValueTask.CompletedTask;
     }
 
     public Task<StorageResult> CopyToTenantAsync(FileId source, int tenantId, string basket, CancellationToken cancellationToken = default)
-        => CopyToBasketAsync(source, basket, Target(tenantId, basket), cancellationToken);
+        => CopyToBasketAsync(source, basket, Target(tenantId, basket, source), cancellationToken);
 
     public Task<FileMoveResult> MoveToTenantAsync(FileId source, int tenantId, string basket, CancellationToken cancellationToken = default)
-        => FileOperations.MoveAsync(this, source, basket, Target(tenantId, basket), null, cancellationToken);
+        => FileOperations.MoveAsync(this, source, basket, Target(tenantId, basket, source), null, cancellationToken);
 
-    private Func<FileMetadata, UploadFileInput> Target(int tenantId, string basket)
+    private Func<FileMetadata, UploadFileInput> Target(int tenantId, string basket, FileId source)
     {
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
-        Admin!.Demand(tenantId, StoragePermissions.Write, "target", basket);
+        Access!.Demand(tenantId, StoragePermissions.Write, "target", basket, source.FileName);
         return metadata => new UploadFileInput
         {
             TenantId = tenantId,
