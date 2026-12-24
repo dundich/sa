@@ -22,20 +22,23 @@ internal static class HybridFileStorageBatchCopier
         // Validation stays on the non-async path so a bad argument reaches the caller as a
         // synchronous throw instead of being captured in the returned task.
         ArgumentNullException.ThrowIfNull(storage);
+        if (storage is HybridFileStorage hybrid) hybrid.Admin?.EnsureActive();
         ArgumentNullException.ThrowIfNull(fileIds);
         ArgumentNullException.ThrowIfNull(basket);
 
-        return RunAsync(fileIds, (id, ct) => storage.CopyToBasketAsync(id, basket, configure, ct), options, cancellationToken);
+        return RunAsync((storage as HybridFileStorage)?.Admin, fileIds, (id, ct) => storage.CopyToBasketAsync(id, basket, configure, ct), options, cancellationToken);
     }
 
-    internal static Task<BatchResult<StorageResult>> RunAsync(IEnumerable<FileId> fileIds,
+    internal static Task<BatchResult<StorageResult>> RunAsync(AdminSession? admin, IEnumerable<FileId> fileIds,
         Func<FileId, CancellationToken, Task<StorageResult>> transfer, BatchOptions? options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileIds);
         var opts = options ?? new BatchOptions();
         opts.Validate();
         cancellationToken.ThrowIfCancellationRequested();
-        return RunCoreAsync(fileIds as IReadOnlyList<FileId> ?? [.. fileIds], transfer, opts, cancellationToken);
+        var files = fileIds as IReadOnlyList<FileId> ?? [.. fileIds];
+        return admin is null ? RunCoreAsync(files, transfer, opts, cancellationToken)
+            : admin.WithCancellationAsync(token => RunCoreAsync(files, transfer, opts, token), cancellationToken);
     }
 
     private static async Task<BatchResult<StorageResult>> RunCoreAsync(

@@ -59,7 +59,7 @@ await storage.UploadFromFactoryAsync("documents", input,
     _ => ValueTask.FromResult<Stream>(File.OpenRead(path)), ct);
 ```
 
-`ForTenant` задаёт значение для загрузки. Проверку прав выполняет приложение.
+По умолчанию действует `MultiTenant`. Для изоляции запросов настройте [тенантов](Registration-ru.md#тенанты) через `StrictMultiTenant` и `ITenantContext`.
 Для разбора сохранённого ключа без ввода-вывода используйте `FileId.Parse(key)`.
 По умолчанию только схема `pg` содержит метку времени. Для другой схемы PostgreSQL
 передайте `FileIdFormat.WithTimestamp`. В именах S3 и файловой системы каталог `2024/` сохраняется.

@@ -28,6 +28,7 @@ internal static class HybridFileStorageCopyService
         ArgumentNullException.ThrowIfNull(basket);
         ArgumentNullException.ThrowIfNull(input);
 
+        if (storage is HybridFileStorage hybrid) input = hybrid.Bind(input, basket);
         return CopyFromFileCoreAsync(storage, filePath, basket, input, bufferSize, ct);
     }
 
@@ -67,6 +68,11 @@ internal static class HybridFileStorageCopyService
         ArgumentNullException.ThrowIfNull(fileId);
         ArgumentNullException.ThrowIfNull(basket);
 
+        if (storage is HybridFileStorage { Admin: { } admin })
+        {
+            return admin.RunAsync("copy", fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
+                token => CopyToBasketCoreAsync(storage, fileId, basket, configure, token, progress), ct);
+        }
         return CopyToBasketCoreAsync(storage, fileId, basket, configure, ct, progress);
     }
 
@@ -91,6 +97,8 @@ internal static class HybridFileStorageCopyService
             FileName = metadata.FileName,
             ContentType = metadata.ContentType
         };
+
+        if (storage is HybridFileStorage hybrid) uploadInput = hybrid.Bind(uploadInput, basket);
 
         if (uploadInput.TenantId == metadata.TenantId
             && string.Equals(metadata.Basket, basket, StringComparison.Ordinal)

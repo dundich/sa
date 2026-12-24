@@ -129,6 +129,7 @@ internal static class HybridStorageRegistrar
 
             return new InMemoryFileStorage(instance, sp.GetRequiredService<TimeProvider>());
         });
+        PrivateStorage.ProtectIfNeeded(services);
     }
 
     /// <summary>
@@ -147,12 +148,7 @@ internal static class HybridStorageRegistrar
         {
             builder.ConfigureServices(register);
 
-            // Adding the resolved instance is a no-op when the container has already picked it up
-            // from sp.GetServices<IFileStorage>() — HybridFileStorageContainer de-duplicates by
-            // reference — and it keeps the pipeline's intent explicit.
-            return builder.ConfigureStorage((sp, container) =>
-                container.AddStorage(sp.GetServices<IFileStorage>()
-                    .First(s => s is InMemoryFileStorage)));
+            return builder;
         }
 
         return configuration.ConfigureStorage((sp, container) =>

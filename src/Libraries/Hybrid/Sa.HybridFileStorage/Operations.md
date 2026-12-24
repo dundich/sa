@@ -58,7 +58,7 @@ await storage.UploadFromFactoryAsync("documents", input,
     _ => ValueTask.FromResult<Stream>(File.OpenRead(path)), ct);
 ```
 
-`ForTenant` supplies the tenant for uploads. The application remains responsible for authorization.
+The default mode is `MultiTenant`. For per-request isolation configure [tenants](Registration.md#tenants) with `StrictMultiTenant` and `ITenantContext`.
 Parse persisted IDs offline with `FileId.Parse(key)`. Only `pg` defaults to timestamps.
 Pass `FileIdFormat.WithTimestamp` for custom PostgreSQL schemes. Numeric directories such as
 `2024/` are preserved in S3 and filesystem names.

@@ -17,7 +17,7 @@ public sealed partial class FileBasket
     private IEnumerable<(IFileStorage Provider, IFileBrowser Browser)> Browsers(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var providers = _storage.Providers(_basket);
+        var providers = _storage.Providers(_basket, _tenantId);
         if (providers.Count == 0) throw new HybridFileStorageNoAvailableException();
         foreach (var provider in providers)
         {
@@ -27,7 +27,12 @@ public sealed partial class FileBasket
         }
     }
 
-    private async Task<IReadOnlyList<FileId>> FindAsync(string prefix, CancellationToken ct)
+    private Task<IReadOnlyList<FileId>> FindAsync(string prefix, CancellationToken ct)
+        => _storage.Admin is { } admin
+            ? admin.RunAsync("list", _tenantId, StoragePermissions.List, _basket, prefix, token => FindCoreAsync(prefix, token), ct)
+            : FindCoreAsync(prefix, ct);
+
+    private async Task<IReadOnlyList<FileId>> FindCoreAsync(string prefix, CancellationToken ct)
     {
         List<FileId> files = [];
         foreach (var (provider, browser) in Browsers(ct))
@@ -72,11 +77,21 @@ public sealed partial class FileBasket
         return _tenantId == target._tenantId && _basket.Equals(target._basket, StringComparison.OrdinalIgnoreCase);
     }
 
-    private Task<FileId> ResolveSourceAsync(string path, FileReference destination, CancellationToken ct)
+    private void CheckTransfer(FileBasket target, string path, string destination, bool move)
+    {
+        if (_storage.Admin is not { } admin) return;
+        string operation = move ? "move" : "copy";
+        var rights = move ? StoragePermissions.Read | StoragePermissions.Delete : StoragePermissions.Read;
+        admin.Demand(_tenantId, rights, operation, _basket, path);
+        admin.Demand(target._tenantId, StoragePermissions.Write, operation, target._basket, destination);
+    }
+
+    private Task<FileId> ResolveSourceAsync(string path, FileReference destination, bool move, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (SharesScope(destination.Basket) && path.Equals(destination.Path, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Source and destination must be different.");
+        CheckTransfer(destination.Basket, path, destination.Path, move);
         return ResolveAsync(path, ct);
     }
 
@@ -94,7 +109,7 @@ public sealed partial class FileBasket
 
     internal async Task<StorageResult> CopyToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
-        var id = await ResolveSourceAsync(path, destination, ct).ConfigureAwait(false);
+        var id = await ResolveSourceAsync(path, destination, false, ct).ConfigureAwait(false);
         var target = destination.Basket;
         return await FileTransfers.CopyCoreAsync(_storage, id, target._basket,
             m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
@@ -111,7 +126,7 @@ public sealed partial class FileBasket
 
     internal async Task<FileMoveResult> MoveToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
-        var id = await ResolveSourceAsync(path, destination, ct).ConfigureAwait(false);
+        var id = await ResolveSourceAsync(path, destination, true, ct).ConfigureAwait(false);
         var target = destination.Basket;
         return await FileOperations.MoveAsync(_storage, id, target._basket,
             m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
@@ -169,6 +184,7 @@ public sealed partial class FileBasket
         {
             throw new InvalidOperationException("Source and destination folders overlap.");
         }
+        CheckTransfer(target, from, to, move);
         return TransferCoreAsync(from, target, to, options, move, ct);
     }
 
@@ -185,7 +201,7 @@ public sealed partial class FileBasket
                 ? FileTransfers.RequireDeletionAsync(FileOperations.MoveAsync(_storage, id, target._basket, Configure, null, token))
                 : _storage.CopyToBasketAsync(id, target._basket, Configure, token);
         }
-        return await HybridFileStorageBatchCopier.RunAsync(files, Transfer, options, ct).ConfigureAwait(false);
+        return await HybridFileStorageBatchCopier.RunAsync(_storage.Admin, files, Transfer, options, ct).ConfigureAwait(false);
     }
 }
 #pragma warning restore RS0026

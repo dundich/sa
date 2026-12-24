@@ -16,7 +16,9 @@ Replace `result.FileId` with `result.Id`. Persist `result.Id.ToString()` and res
 `FileId.Parse(key)`. Existing keys keep their wire format. Use `FileIdFormat.WithTimestamp`
 for custom PostgreSQL schemes. Use `LocalPath` for local paths and `DownloadUrl` for HTTP addresses.
 
-Inject any of the four interfaces below. They resolve to the same `IHybridFileStorage` singleton.
+The default mode is `MultiTenant`. For per-request isolation configure [tenants](Registration.md#tenants) with `StrictMultiTenant` and `ITenantContext`.
+
+Inject any of the four interfaces below. They resolve to the same `IHybridFileStorage` instance within a scope.
 Strict methods throw `FileNotFoundException` on a miss.
 
 | Contract | Operations | On a miss |

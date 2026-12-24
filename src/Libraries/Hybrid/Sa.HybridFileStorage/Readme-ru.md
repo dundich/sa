@@ -17,6 +17,8 @@ dotnet add package Sa.HybridFileStorage
 У нестандартной схемы PostgreSQL укажите `FileIdFormat.WithTimestamp`.
 Путь на диске доступен в `LocalPath`, HTTP-адрес — в `DownloadUrl`.
 
+По умолчанию действует `MultiTenant`. Для изоляции запросов настройте [тенантов](Registration-ru.md#тенанты) через `StrictMultiTenant` и `ITenantContext`.
+
 В DI можно запросить только нужный контракт. Все четыре интерфейса используют один экземпляр
 `IHybridFileStorage`. Методы без префикса `Try` при отсутствии файла выбрасывают `FileNotFoundException`.
 

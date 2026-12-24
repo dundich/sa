@@ -90,7 +90,8 @@ public static class FileOperations
         cancellationToken.ThrowIfCancellationRequested();
         // Memory providers recognize the whole scheme, but their dictionaries are per basket.
         string sourceBasket = fileId.Basket;
-        var sources = storage.Storages
+        var candidates = storage is HybridFileStorage hybrid ? hybrid.MoveCandidates(fileId) : storage.Storages;
+        var sources = candidates
             .Where(s => s.CanProcess(fileId.ToString()) && (s is not InMemoryFileStorage || s.Basket == sourceBasket))
             .Take(2).ToArray();
         if (sources.Length > 1)
@@ -98,6 +99,11 @@ public static class FileOperations
         if (sources.Length == 0) throw new HybridFileStorageNoAvailableException();
         if (sources[0].IsReadOnly || !sources[0].Capabilities.HasFlag(StorageCapabilities.Delete))
             throw new HybridFileStorageWritableException();
+        if (storage is HybridFileStorage { Admin: { } admin })
+        {
+            return admin.RunAsync("move", fileId.TenantId, StoragePermissions.Read | StoragePermissions.Delete,
+                fileId.Basket, fileId.FileName, token => MoveCoreAsync(storage, fileId, basket, configure, progress, token), cancellationToken);
+        }
         return MoveCoreAsync(storage, fileId, basket, configure, progress, cancellationToken);
     }
 

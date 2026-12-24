@@ -85,7 +85,7 @@ internal static class PostgresFileStorageRegistrar
             key,
             moduleKey,
             readOptions));
-        services.AddSingleton<IFileStorage>(sp => sp.GetRequiredKeyedService<IFileStorage>(key));
+        PrivateStorage.AddAlias(services, key);
 
         services.AddKeyedSingleton(key, new PostgresFileStorageRegistration(key, moduleKey, optionsName, partConfig));
 

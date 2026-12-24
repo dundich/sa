@@ -491,15 +491,23 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         return await reader.ReadToEndAsync();
     }
 
-    [Fact]
-    public async Task MoveFolder_PreservesNestedFileAndTenant()
+    private sealed record Tenant(int TenantId) : ITenantContext;
+
+    [Theory]
+    [InlineData(TenantMode.MultiTenant)]
+    [InlineData(TenantMode.StrictMultiTenant)]
+    public async Task MoveFolder_PreservesNestedFileAndTenant(TenantMode mode)
     {
         var ct = TestContext.Current.CancellationToken;
         using var provider = new ServiceCollection()
             .AddSingleton<IFileStorage>(Sub)
-            .AddSaHybridFileStorage().BuildServiceProvider();
-        var storage = provider.GetRequiredService<IHybridFileStorage>();
-        var docs = storage.GetBasket(Sub.Basket).ForTenant(42);
+            .AddScoped<ITenantContext>(_ => new Tenant(42))
+            .AddSaHybridFileStorage(b => b.UseTenancy(mode)).BuildServiceProvider(validateScopes: true);
+        using var scope = provider.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IHybridFileStorage>();
+        var docs = mode == TenantMode.StrictMultiTenant
+            ? storage.GetBasket(Sub.Basket)
+            : storage.GetBasket(Sub.Basket).ForTenant(42);
         using var stream = new MemoryStream("abc"u8.ToArray());
         var source = await docs.UploadAsync("transfer/sub/test.txt", stream, ct);
         var file = docs.Folder("transfer").File("sub/test.txt");

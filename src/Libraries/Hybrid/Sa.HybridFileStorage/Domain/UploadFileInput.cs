@@ -5,10 +5,13 @@ namespace Sa.HybridFileStorage.Domain;
 /// </summary>
 public sealed record UploadFileInput
 {
+    private readonly int? _tenantId;
+    internal bool HasTenantId => _tenantId.HasValue;
+
     /// <summary>
-    /// Gets or sets the tenant identifier associated with the file. Defaults to 0.
+    /// Defaults to the facade's tenant when omitted, or zero without a tenant policy.
     /// </summary>
-    public int TenantId { get; init; }
+    public int TenantId { get => _tenantId ?? 0; init => _tenantId = value; }
 
     /// <summary>
     /// Gets or sets the file name. Defaults to an empty string.

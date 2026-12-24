@@ -6,6 +6,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Sa.HybridFileStorage.FileSystem" />
+    <InternalsVisibleTo Include="Sa.HybridFileStorage.Postgres" />
+    <InternalsVisibleTo Include="Sa.HybridFileStorage.S3" />
     <Compile Include="..\..\Sa\Classes\MimeTypeMap.cs" Link="AsLink\MimeTypeMap.cs" />
     <!--
       Options + Options.ConfigurationExtensions дают AddOptions/Configure/IOptionsMonitor/

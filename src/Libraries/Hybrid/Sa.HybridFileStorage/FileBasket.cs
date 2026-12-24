@@ -2,7 +2,7 @@ using Sa.HybridFileStorage.Domain;
 
 namespace Sa.HybridFileStorage;
 
-/// <summary>Immutable basket and tenant scope. The tenant is a routing value, not an authorization check.</summary>
+/// <summary>Immutable basket and tenant scope. Tenant selection follows the configured storage policy.</summary>
 public sealed partial class FileBasket
 {
     private readonly HybridFileStorage _storage;
@@ -23,15 +23,24 @@ public sealed partial class FileBasket
     public int TenantId => _tenantId;
 
     /// <summary>Creates a file reference without contacting a provider.</summary>
-    public FileReference File(string path) => new(this, Normalize(path));
+    public FileReference File(string path)
+    {
+        _storage.Admin?.EnsureActive();
+        return new(this, Normalize(path));
+    }
 
     /// <summary>Creates a folder reference. The empty path selects the tenant root.</summary>
-    public FolderReference Folder(string path = "") => new(this, Prefix(path).TrimEnd('/'));
+    public FolderReference Folder(string path = "")
+    {
+        _storage.Admin?.EnsureActive();
+        return new(this, Prefix(path).TrimEnd('/'));
+    }
 
     /// <summary>Returns a new scope for this tenant.</summary>
     public FileBasket ForTenant(int tenantId)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
+        _storage.CheckTenant(tenantId);
         return new(_storage, _basket, tenantId);
     }
 
@@ -54,7 +63,7 @@ public sealed partial class FileBasket
 
     /// <summary>Returns false for a missing file. Ambiguous paths and provider errors propagate.</summary>
     public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
-        => await TryResolveAsync(Normalize(path), cancellationToken).ConfigureAwait(false) is not null;
+        => await TryResolveAsync(Normalize(path), StoragePermissions.Read, cancellationToken).ConfigureAwait(false) is not null;
 
     /// <summary>Gets metadata for one unambiguous file.</summary>
     public async Task<FileMetadata> GetInfoAsync(string path, CancellationToken cancellationToken = default)
@@ -66,14 +75,20 @@ public sealed partial class FileBasket
     /// <summary>Deletes one unambiguous file. A missing path throws FileNotFoundException.</summary>
     public async Task DeleteAsync(string path, CancellationToken cancellationToken = default)
     {
-        var id = await ResolveAsync(Normalize(path), cancellationToken).ConfigureAwait(false);
+        var id = await TryResolveAsync(Normalize(path), StoragePermissions.Delete, cancellationToken).ConfigureAwait(false)
+            ?? throw new FileNotFoundException("File not found.", path);
         await _storage.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
     internal async Task<FileId> ResolveAsync(string path, CancellationToken ct)
-        => await TryResolveAsync(path, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("File not found.", path);
+        => await TryResolveAsync(path, StoragePermissions.Read, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("File not found.", path);
 
-    private async Task<FileId?> TryResolveAsync(string path, CancellationToken ct)
+    private Task<FileId?> TryResolveAsync(string path, StoragePermissions permission, CancellationToken ct)
+        => _storage.Admin is { } admin
+            ? admin.RunAsync("resolve", _tenantId, permission, _basket, path, token => TryResolveCoreAsync(path, token), ct)
+            : TryResolveCoreAsync(path, ct);
+
+    private async Task<FileId?> TryResolveCoreAsync(string path, CancellationToken ct)
     {
         FileId? match = null;
         foreach (var (provider, browser) in Browsers(ct))

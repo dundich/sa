@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Sa.HybridFileStorage.Domain;
 using Sa.HybridFileStorage.Interceptors;
 
 namespace Sa.HybridFileStorage;
@@ -15,6 +14,16 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
     private readonly Dictionary<string, IEnumerable<string>> _basketTypeOrder = new(StringComparer.Ordinal);
     private string? _orderSectionPath;
     private bool _logged;
+    private TenantMode? _mode;
+    private int _tenantId;
+    internal TimeSpan? AdminLifetime { get; set; }
+
+    internal void SetTenancy(TenantMode mode, int tenantId)
+    {
+        if (_mode.HasValue) throw new InvalidOperationException("Tenant mode is already configured.");
+        _mode = mode;
+        _tenantId = tenantId;
+    }
 
     public IHybridFileStorageConfiguration ConfigureStorage(
         Action<IServiceProvider, HybridFileStorageContainerConfiguration> configure)
@@ -101,7 +110,9 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
         string[]? codeTypeOrder = _typeOrder;
         Dictionary<string, IEnumerable<string>> codeBasketTypeOrder = _basketTypeOrder;
 
-        services.TryAddSingleton<IHybridFileStorage>(sp =>
+        bool restricted = AdminLifetime.HasValue || _mode is TenantMode.SingleTenant or TenantMode.StrictMultiTenant;
+        if (restricted) PrivateStorage.Protect(services);
+        services.TryAddSingleton<HybridRuntime>(sp =>
         {
             InterceptorContainer interceptorContainer = new();
             interceptorContainer.AddLoggingInterceptors(
@@ -116,7 +127,7 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
 
             StorageTypeOrdering typeOrdering =
                 CreateTypeOrdering(sp, orderSectionPath, codeTypeOrder, codeBasketTypeOrder);
-            HybridFileStorageContainer storageContainer = new(sp.GetServices<IFileStorage>(), typeOrdering);
+            HybridFileStorageContainer storageContainer = new(PrivateStorage.Resolve(sp, restricted), typeOrdering);
 
             var storageConfig = new HybridFileStorageContainerConfiguration(storageContainer.AddStorage);
             foreach (var configure in _configureStorages)
@@ -136,20 +147,44 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
                     "or add one explicitly via IHybridFileStorageConfiguration.ConfigureStorage.");
             }
 
-            return new HybridFileStorage(storageContainer, interceptorContainer);
+            return new HybridRuntime(storageContainer, interceptorContainer, restricted);
         });
-        services.TryAddSingleton<IFileReader>(sp => sp.GetRequiredService<IHybridFileStorage>());
-        services.TryAddSingleton<IFileWriter>(sp => sp.GetRequiredService<IHybridFileStorage>());
-        services.TryAddSingleton<IFileInfoProvider>(sp => sp.GetRequiredService<IHybridFileStorage>());
-        services.TryAddSingleton<IFileCopier>(sp => sp.GetRequiredService<IHybridFileStorage>());
+        RegisterFacades(_mode ?? TenantMode.MultiTenant, _tenantId);
     }
 
-    /// <summary>
-    /// Builds the effective type ordering: the code lists alone when no section was given or no
-    /// <see cref="IConfiguration"/> is registered, otherwise the code lists merged with the
-    /// section — a non-empty code list wins per scope, an empty one is "no opinion" and the
-    /// configured list applies.
-    /// </summary>
+    private void RegisterFacades(TenantMode mode, int tenantId)
+    {
+        var lifetime = mode == TenantMode.StrictMultiTenant ? ServiceLifetime.Scoped : ServiceLifetime.Singleton;
+        services.TryAdd(ServiceDescriptor.Describe(typeof(IHybridFileStorage), sp =>
+        {
+            TenantPolicy? policy = mode switch
+            {
+                TenantMode.SingleTenant => new TenantPolicy(tenantId),
+                TenantMode.StrictMultiTenant => StrictPolicy(sp.GetRequiredService<ITenantContext>()),
+                TenantMode.MultiTenant => null,
+                _ => throw new InvalidOperationException("Unknown tenant mode.")
+            };
+            return new HybridFileStorage(sp.GetRequiredService<HybridRuntime>(), policy);
+        }, lifetime));
+
+        foreach (var type in new[] { typeof(IFileReader), typeof(IFileWriter), typeof(IFileInfoProvider), typeof(IFileCopier) })
+            services.TryAdd(ServiceDescriptor.Describe(type, sp => sp.GetRequiredService<IHybridFileStorage>(), lifetime));
+
+        if (AdminLifetime is { } ttl)
+        {
+            services.TryAddSingleton(TimeProvider.System);
+            services.TryAddSingleton(sp => new AdminRegistry(sp.GetRequiredService<TimeProvider>(), ttl));
+            services.TryAddScoped<IHybridFileStorageAdminRevoker>(sp => new AdminRevoker(
+                sp.GetRequiredService<AdminRegistry>(), sp.GetRequiredService<IStorageAdminRevocationAuthorization>(),
+                sp.GetRequiredService<IStorageAdminAudit>()));
+            services.TryAddScoped<IHybridFileStorageAdminFactory>(sp => new AdminFactory(
+                sp.GetRequiredService<IStorageAdminAuthorization>(), sp.GetRequiredService<IStorageAdminAudit>(),
+                sp.GetRequiredService<HybridRuntime>(), sp.GetRequiredService<AdminRegistry>()));
+        }
+    }
+
+    private static TenantPolicy StrictPolicy(ITenantContext context) => new(context.TenantId, context);
+
     private static StorageTypeOrdering CreateTypeOrdering(
         IServiceProvider sp,
         string? sectionPath,

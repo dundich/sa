@@ -47,12 +47,13 @@ public static class FileTransfers
         string basket, BatchOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(storage);
+        if (storage is HybridFileStorage hybrid) hybrid.Admin?.EnsureActive();
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(basket);
         cancellationToken.ThrowIfCancellationRequested();
         var snapshot = files.ToArray();
         EnsureUnique(snapshot);
-        return HybridFileStorageBatchCopier.RunAsync(snapshot,
+        return HybridFileStorageBatchCopier.RunAsync((storage as HybridFileStorage)?.Admin, snapshot,
             (id, ct) => RequireDeletionAsync(storage.MoveAsync(id, basket, ct)), options, cancellationToken);
     }
 

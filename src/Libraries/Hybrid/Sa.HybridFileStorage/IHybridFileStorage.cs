@@ -5,7 +5,7 @@ namespace Sa.HybridFileStorage;
 /// <summary>Logical file operations. Store the exact key with FileId.ToString and restore it with FileId.Parse.</summary>
 public interface IHybridFileStorage : IFileReader, IFileWriter, IFileInfoProvider, IFileCopier
 {
-    /// <summary>Registered low-level providers, in registration order.</summary>
+    /// <summary>Raw providers in registration order. Throws UnauthorizedAccessException on a tenant-restricted facade.</summary>
     IEnumerable<IFileStorage> Storages { get; }
 }
 

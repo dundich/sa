@@ -84,6 +84,7 @@ internal static class S3FileStorageRegistrar
             sp.GetRequiredKeyedService<IS3BucketClient>(optionsName),
             sp.GetRequiredService<IOptionsMonitor<S3FileStorageOptions>>().Get(optionsName),
             sp.GetRequiredService<TimeProvider>()));
+        PrivateStorage.ProtectIfNeeded(services);
 
         return services;
     }

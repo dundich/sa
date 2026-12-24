@@ -32,6 +32,27 @@ public sealed class FileSystemStorageRegistrationTests : IDisposable
     private static ITempFolder TempFolder(IServiceProvider provider)
         => provider.GetRequiredKeyedService<ITempFolder>(Name);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Restricted_HidesKeyedAndUnkeyedProviders(bool hybridFirst)
+    {
+        var services = new ServiceCollection();
+        if (hybridFirst) services.AddSaHybridFileStorage(b => b.UseTenancy(TenantMode.SingleTenant, 42));
+        services.AddFsStorageWithTempFolder(Name, tb =>
+            tb.Options(ob => ob.Configure(x => x.RootPath = _testDir)));
+        if (!hybridFirst) services.AddSaHybridFileStorage(b => b.UseTenancy(TenantMode.SingleTenant, 42));
+        using var provider = services.BuildServiceProvider();
+        Assert.Null(provider.GetKeyedService<IFileStorage>(Name));
+        Assert.Empty(provider.GetServices<IFileStorage>());
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var ct = TestContext.Current.CancellationToken;
+        var file = storage.GetBasket(Options(provider).Basket).File("file.txt");
+        var result = await file.UploadAsync(Stream.Null, ct);
+        Assert.Equal(42, result.Id.TenantId);
+        Assert.True(await file.ExistsAsync(ct));
+    }
+
     // ---------- null / argument checking ----------
 
     [Fact]
