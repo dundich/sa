@@ -36,9 +36,9 @@ internal static class Errors
     {
         var status = response.StatusCode;
         var reason = response.ReasonPhrase ?? status.ToString();
+        using var ownedResponse = response;
         var body = await ReadErrorBodyAsync(response, ct).ConfigureAwait(false);
-
-        response.Dispose();
+        ct.ThrowIfCancellationRequested();
 
         var message = $"Data has returned an unexpected result: {(int)status} {status} ({reason})";
         if (body.Length > 0)
@@ -72,7 +72,7 @@ internal static class Errors
         }
         catch (Exception)
         {
-            // Diagnostics must never mask the original failure (or a cancelled/closed response).
+            // Preserve the HTTP status when diagnostics fail. The caller checks cancellation.
             return string.Empty;
         }
     }
