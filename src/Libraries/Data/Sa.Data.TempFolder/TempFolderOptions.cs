@@ -13,6 +13,8 @@ namespace Sa.Data.TempFolder;
 /// calls made through <c>Options(...)</c>, then validation. Scalar values bind straight from
 /// <c>appsettings.json</c>; <see cref="OnVolumeExceeded"/> and <see cref="OnFreeSpaceReached"/>
 /// are code-only channels and are never produced by configuration binding.
+/// Timer delays are capped at 4,294,967,294 milliseconds. Nonzero periodic intervals
+/// must be at least one millisecond.
 /// </remarks>
 public sealed class TempFolderOptions
 {
@@ -221,10 +223,11 @@ public sealed class TempFolderOptions
         ValidateFolderPrefix();
         ValidateFolderNameFormat();
         ValidateMaxFoldersPerPass();
-        ValidateCleanupInterval();
-        ValidateScanAndTouchIntervals();
+        ValidateTimer(nameof(CleanupInterval), CleanupInterval, CleanupEnabled);
+        ValidateTimer(nameof(VolumeScanInterval), VolumeScanInterval, false);
+        ValidateTimer(nameof(TouchDebounce), TouchDebounce, false, periodic: false);
         ValidateSizeLimits();
-        ValidateFreeSpaceCheckInterval();
+        ValidateTimer(nameof(FreeSpaceCheckInterval), FreeSpaceCheckInterval, MinFreeSpace > 0);
         ValidateEnums();
         ValidateCleanupScope();
     }
@@ -337,25 +340,23 @@ public sealed class TempFolderOptions
         }
     }
 
-    private void ValidateCleanupInterval()
+    // Task.Delay and the system timer reserve uint.MaxValue for an infinite timeout.
+    private static readonly TimeSpan MaxTimerDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+    private static void ValidateTimer(string name, TimeSpan delay, bool required, bool periodic = true)
     {
-        if (CleanupInterval < TimeSpan.Zero || (CleanupInterval == TimeSpan.Zero && CleanupEnabled))
+        if (delay == TimeSpan.Zero && !required)
+        {
+            return;
+        }
+
+        // A periodic delay below one millisecond truncates to zero and spins.
+        var minimum = periodic ? TimeSpan.FromMilliseconds(1) : TimeSpan.Zero;
+        if (delay < minimum || delay > MaxTimerDelay)
         {
             throw new ValidationException(
-                $"CleanupInterval must be positive while the cleanup is enabled, but was {CleanupInterval}.");
-        }
-    }
-
-    private void ValidateScanAndTouchIntervals()
-    {
-        if (VolumeScanInterval < TimeSpan.Zero)
-        {
-            throw new ValidationException($"VolumeScanInterval cannot be negative, but was {VolumeScanInterval}.");
-        }
-
-        if (TouchDebounce < TimeSpan.Zero)
-        {
-            throw new ValidationException($"TouchDebounce cannot be negative, but was {TouchDebounce}.");
+                $"{name} must be between {minimum} and {MaxTimerDelay}" +
+                (required || !periodic ? "." : " or zero to disable the timer."));
         }
     }
 
@@ -369,16 +370,6 @@ public sealed class TempFolderOptions
         if (MinFreeSpace < 0)
         {
             throw new ValidationException($"MinFreeSpace cannot be negative, but was {MinFreeSpace}.");
-        }
-    }
-
-    private void ValidateFreeSpaceCheckInterval()
-    {
-        if (FreeSpaceCheckInterval < TimeSpan.Zero || (FreeSpaceCheckInterval == TimeSpan.Zero && MinFreeSpace > 0))
-        {
-            throw new ValidationException(
-                $"FreeSpaceCheckInterval must be positive while the free-space check is enabled " +
-                $"(MinFreeSpace > 0), but was {FreeSpaceCheckInterval}.");
         }
     }
 

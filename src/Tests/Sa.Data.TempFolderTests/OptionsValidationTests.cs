@@ -129,4 +129,42 @@ public sealed class OptionsValidationTests : IDisposable
 
         Assert.Contains(expected, ex.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("CleanupInterval", 4294967295L)]
+    [InlineData("VolumeScanInterval", 4294967295L)]
+    [InlineData("FreeSpaceCheckInterval", 4294967295L)]
+    [InlineData("TouchDebounce", 4294967295L)]
+    [InlineData("CleanupInterval", 0L)]
+    [InlineData("VolumeScanInterval", 0L)]
+    [InlineData("FreeSpaceCheckInterval", 0L)]
+    public void Timer_RejectsOverflowAndSubMillisecondLoops(string name, long milliseconds)
+    {
+        var delay = milliseconds == 0 ? TimeSpan.FromTicks(1) : TimeSpan.FromMilliseconds(milliseconds);
+        var error = ResolveWith(o =>
+        {
+            switch (name)
+            {
+                case nameof(o.CleanupInterval): o.CleanupInterval = delay; break;
+                case nameof(o.VolumeScanInterval): o.VolumeScanInterval = delay; break;
+                case nameof(o.FreeSpaceCheckInterval): o.FreeSpaceCheckInterval = delay; break;
+                case nameof(o.TouchDebounce): o.TouchDebounce = delay; break;
+            }
+        });
+        Assert.Contains(name, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Timer_AcceptsMaximumDelay()
+    {
+        var max = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+        new TempFolderOptions
+        {
+            RootPath = _root,
+            CleanupInterval = max,
+            VolumeScanInterval = max,
+            FreeSpaceCheckInterval = max,
+            TouchDebounce = max,
+        }.Validate();
+    }
 }

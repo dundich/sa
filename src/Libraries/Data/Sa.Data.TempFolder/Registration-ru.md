@@ -91,4 +91,6 @@ builder.Services.AddSaTempFolder("byday", b => b.Options(ob => ob.Configure(o =>
 | `OnVolumeExceeded` | `null` | Код-only edge-событие объёма; из конфигурации не биндится. |
 | `OnFreeSpaceReached` | `null` | Код-only edge-событие свободного места; из конфигурации не биндится. |
 
+Максимальная задержка таймера составляет 4 294 967 294 мс. Ненулевой период фонового цикла должен быть не меньше 1 мс.
+
 Валидация — явная, через `IValidateOptions` (`ValidateOnStart()`), а не `ValidateDataAnnotations()`: последнее помечено `RequiresUnreferencedCode` (IL2026) и ломает Native AOT.

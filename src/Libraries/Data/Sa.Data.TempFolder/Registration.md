@@ -91,4 +91,6 @@ The format is rendered with the invariant culture for the container's `TimeProvi
 | `OnVolumeExceeded` | `null` | Code-only edge-triggered volume event; never bound from configuration. |
 | `OnFreeSpaceReached` | `null` | Code-only edge-triggered free-space event; never bound from configuration. |
 
+Timer delays are limited to 4,294,967,294 ms. Nonzero periodic intervals must be at least 1 ms.
+
 Validation is an explicit `IValidateOptions` (`ValidateOnStart()`), not `ValidateDataAnnotations()` — the latter is `RequiresUnreferencedCode` (IL2026) and would break Native AOT.
