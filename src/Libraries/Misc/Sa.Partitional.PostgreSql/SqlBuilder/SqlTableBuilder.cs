@@ -9,6 +9,7 @@ internal sealed class SqlTableBuilder(ITableSettings settings) : ISqlTableBuilde
     public string FullName => settings.FullName;
 
     public ITableSettings Settings => settings;
+    public bool ListOnly => settings.ListOnly;
 
     public PgPartBy PartBy => settings.PartBy;
 

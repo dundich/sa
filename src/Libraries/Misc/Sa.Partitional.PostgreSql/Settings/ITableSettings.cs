@@ -6,6 +6,9 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public interface ITableSettings
 {
+    /// <summary>True when the final LIST level stores rows directly. Range settings are ignored.</summary>
+    bool ListOnly => false;
+
     /// <summary>
     /// Gets the fully qualified table name including schema (e.g. <c>"public.events"</c>).
     /// </summary>

@@ -33,6 +33,21 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
 
     private string? _timestamp;
     private PgPartBy? _partBy;
+    private bool _listOnly;
+
+    public ITableBuilder WithoutRange()
+    {
+        _listOnly = true;
+        return this;
+    }
+
+    private string RangeColumn()
+    {
+        if (!_listOnly) return _timestamp ?? Default.PartByRangeFieldName;
+        if (_parts.Count == 0 || _partBy != null || _timestamp != null || _rangeKey != null)
+            throw new InvalidOperationException("WithoutRange requires PartByList and excludes range settings.");
+        return string.Empty;
+    }
     private RangeKeyType? _rangeKey;
     private Func<PartitionNameContext, string>? _longPartitionName;
     private TableRootMode _rootMode = TableRootMode.Create;
@@ -254,7 +269,7 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
     public ITableSettings Build()
     {
         var databaseTableName = tableName.Trim('"');
-        var timestampField = _timestamp ?? Default.PartByRangeFieldName;
+        var timestampField = RangeColumn();
         string[] partByListFieldNames = [.. _parts];
 
         string idFieldName = GetIdFieldName();
@@ -266,7 +281,7 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
 
         ValidateMigrationBranches(partByListFieldNames);
 
-        RangeKeyType rangeKeyType = ResolveRangeKeyType(timestampField);
+        RangeKeyType rangeKeyType = _listOnly ? RangeKeyType.UnixSeconds : ResolveRangeKeyType(timestampField);
 
         if (!SqlFieldName.HasColumn(_fields, timestampField) && rangeKeyType != RangeKeyType.UnixSeconds)
         {
@@ -278,7 +293,7 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
 
         // A table that already exists cannot be extended by the library, so the range column has to
         // be part of it. For a table the library creates itself the column is added on the fly.
-        if (_rootMode == TableRootMode.Adopt && !SqlFieldName.HasColumn(_fields, timestampField))
+        if (!_listOnly && _rootMode == TableRootMode.Adopt && !SqlFieldName.HasColumn(_fields, timestampField))
         {
             throw new InvalidOperationException(
                 $"Table '{schemaName}.{tableName}' is adopted, but its range partition column "
@@ -348,7 +363,8 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
             PartTablePostfix: partTablePostfix,
 
             DefaultPartition: _defaultPartition
-        );
+        )
+        { ListOnly = _listOnly };
     }
 
     /// <summary>

@@ -44,6 +44,27 @@ SELECT relid FROM pg_partition_tree('public.events'::regclass);
 
 Use range partitions for time windows. Add list partitioning when tenants need separate branches. Set a retention policy only after deciding whether old data must be archived or deleted.
 
+## LIST without time partitions
+
+For a directory or file catalog, stop at the last LIST level.
+
+
+```csharp
+schema.AddTable("files", "path text", "tenant_id int")
+    .PartByList("tenant_id")
+    .WithoutRange()
+    .AddMigration([42]);
+
+await manager.MigrateAsync(ct);
+await manager.EnsureListAsync("files", [100], ct);
+```
+
+The key includes `path` and `tenant_id`. No `created_at` is added.
+Nested LIST keys and `WithDefaultPartition()` work. Supply one value per level.
+Migration emits each branch once per run regardless of the window. Date cleanup skips these tables.
+Omitting `WithoutRange()` preserves the default daily RANGE, including Outbox.
+Explicit range settings conflict with `WithoutRange()`. Use a new table when changing an existing tree.
+
 ## Guides
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Misc/Sa.Partitional.PostgreSql)

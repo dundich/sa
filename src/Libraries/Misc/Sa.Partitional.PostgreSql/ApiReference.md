@@ -39,6 +39,13 @@
 | `GetPartsFromDate` / `GetPartsToDate` | `GetPartsFromDateAsync` / `GetPartsToDateAsync` |
 | Integer migration result on the manager and migration service | Check `PartitionMigrationResult.Status` before using `ExecutedBatches`. The low-level repository still returns an integer. |
 
+## LIST-only tables
+
+Use `.PartByList("tenant_id").WithoutRange()` for a terminal LIST leaf. The primary key contains
+the ID and LIST columns. `ITableSettings.ListOnly` is true and `PartByRangeFieldName` is empty.
+Date-based cleanup skips this table in every mode. A mixed module can keep the existing migration
+and cleanup services. Range metadata queries report no periods for a LIST-only table.
+
 ## Registration
 
 Register each module once. Calling `AddSaPartitional` twice for the same key or configuring a missing module throws `InvalidOperationException`.
@@ -181,7 +188,10 @@ public interface IPartitionManager
     Task<PartitionMigrationResult> MigrateAsync();
     Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken);
 
-    /// <summary>Create partitions only for the specified dates.</summary>
+    /// <summary>Ensure a branch configured with PartByList(...).WithoutRange().</summary>
+    Task EnsureListAsync(string tableName, StrOrNum[] partValues, CancellationToken cancellationToken = default);
+
+    /// <summary>Use the specified dates for RANGE. LIST-only branches are ensured once.</summary>
     Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
 
     /// <summary>

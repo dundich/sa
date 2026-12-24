@@ -93,6 +93,14 @@ internal sealed partial class PartTableAdopter
     {
         ITableSettings settings = builder.Settings;
 
+        if (settings.ListOnly)
+        {
+            var branches = await ReadListValues(tx, settings, qualifiedBackup, cancellationToken).ConfigureAwait(false);
+            if (branches.Count > MaxPartitionsPerConversion) throw new InvalidOperationException("Too many LIST partitions.");
+            foreach (var branch in branches)
+                await ExecuteAsync(tx, builder.CreatePartSql(DateTimeOffset.UnixEpoch, branch), [], cancellationToken).ConfigureAwait(false);
+            return branches.Count;
+        }
         SourceColumns columns = await ReadColumnsAsync(tx, qualifiedBackup, cancellationToken).ConfigureAwait(false);
 
         if (!columns.Types.TryGetValue(settings.PartByRangeFieldName, out string? rangeType)

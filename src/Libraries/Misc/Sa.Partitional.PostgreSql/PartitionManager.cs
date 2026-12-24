@@ -14,6 +14,9 @@ internal sealed class PartitionManager(IPartCache cache, IPartitionMigrationServ
     public Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken = default)
         => cleanup.CleanAsync(toDate, cancellationToken);
 
+    public Task EnsureListAsync(string tableName, StrOrNum[] partValues, CancellationToken cancellationToken = default)
+        => cache.EnsureListAsync(tableName, partValues, cancellationToken);
+
     public Task EnsurePartsAsync(
         string tableName,
         DateTimeOffset periodStart,

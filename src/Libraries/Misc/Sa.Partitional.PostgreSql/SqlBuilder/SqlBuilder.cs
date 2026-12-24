@@ -102,6 +102,7 @@ internal sealed class SqlBuilder : ISqlBuilder
             yield break;
         }
 
+        if (builder.Settings.ListOnly) dates = [DateTimeOffset.UnixEpoch];
         bool rootEmitted = false;
 
         string Next(DateTimeOffset date, StrOrNum[] parts)

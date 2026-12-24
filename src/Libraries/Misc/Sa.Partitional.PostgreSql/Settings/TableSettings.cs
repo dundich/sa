@@ -30,4 +30,7 @@ internal sealed record TableSettings(
 
     bool DefaultPartition
 )
-: ITableSettings;
+: ITableSettings
+{
+    public bool ListOnly { get; init; }
+}

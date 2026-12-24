@@ -7,6 +7,7 @@ internal sealed class SqlPartRangeBuilder(ITableSettings settings)
 {
     public string CreateSql(DateTimeOffset date, StrOrNum[] partValues)
     {
+        if (settings.ListOnly) return string.Empty;
         if (!settings.DefaultPartition)
             return settings.CreatePartByRangeSql(date, partValues);
 

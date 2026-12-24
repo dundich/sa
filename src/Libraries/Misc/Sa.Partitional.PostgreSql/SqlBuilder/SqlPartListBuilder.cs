@@ -44,7 +44,8 @@ internal sealed class SqlPartListBuilder(ITableSettings settings)
             sql.Append(settings.CreateNestedSql(child));
 
             // The child's own default must exist before the staged rows are routed into it.
-            sql.Append(settings.CreateDefaultPartSql(child));
+            if (!settings.ListOnly || child.Length < values.Length)
+                sql.Append(settings.CreateDefaultPartSql(child));
 
             sql.Append(SqlTemplate.MoveRowsBackSql(settings.GetQualifiedTableName(child), temp));
         }

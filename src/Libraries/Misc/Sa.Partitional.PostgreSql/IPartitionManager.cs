@@ -5,6 +5,10 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public interface IPartitionManager
 {
+    /// <summary>Ensure one branch of a LIST-only table without a timestamp.</summary>
+    Task EnsureListAsync(string tableName, StrOrNum[] partValues, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
     /// <summary>Ensures the configured window. Returns Busy if the lock wait expires.
     /// Caller cancellation interrupts both the wait and execution.</summary>
     Task<PartitionMigrationResult> MigrateAsync() => MigrateAsync(CancellationToken.None);

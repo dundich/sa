@@ -5,6 +5,7 @@ internal interface ISqlTableBuilder
     string FullName { get; }
 
     ITableSettings Settings { get; }
+    bool ListOnly => false;
 
     /// <summary>
     /// The range strategy of the table, hoisted out of <see cref="Settings"/> so a caller that only

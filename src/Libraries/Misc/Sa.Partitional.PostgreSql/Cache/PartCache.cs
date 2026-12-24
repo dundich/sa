@@ -69,6 +69,14 @@ internal sealed class PartCache(
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
+    public Task EnsureListAsync(string table, StrOrNum[] values, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (sqlBuilder[table]?.ListOnly != true)
+            throw new InvalidOperationException("EnsureListAsync requires a LIST-only table.");
+        return EnsureCacheAsync(table, DateTimeOffset.UnixEpoch, values, ct);
+    }
+
     public async Task<bool> InCacheAsync(
         string tableName,
         DateTimeOffset date,
@@ -80,6 +88,11 @@ internal sealed class PartCache(
         // Resolve the builder once: this path runs for every EnsureParts call.
         ISqlTableBuilder? builder = sqlBuilder[tableName];
         if (builder is null) return false;
+        if (builder.ListOnly)
+        {
+            return _ensured.TryGetValue(EnsuredKeyOf(tableName, builder, date, partValues), out var until)
+                && until > _timeProvider.GetUtcNow();
+        }
 
         List<PartByRangeInfo> list = await GetPartsInCache(builder, tableName, cancellationToken).ConfigureAwait(false);
 
@@ -330,7 +343,7 @@ internal sealed class PartCache(
 
         return new EnsuredKey(
             CacheKey(tableName, builder),
-            partBy.GetRange(date).Start.ToUnixTimeSeconds(),
+            builder?.ListOnly == true ? 0 : partBy.GetRange(date).Start.ToUnixTimeSeconds(),
             SqlTemplate.StrOrNumsToFmtString(partValues));
     }
 

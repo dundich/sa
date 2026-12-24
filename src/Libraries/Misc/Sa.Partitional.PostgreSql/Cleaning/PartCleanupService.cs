@@ -21,6 +21,7 @@ internal sealed partial class PartCleanupService(
 
         foreach (ISqlTableBuilder table in sqlBuilder.Tables)
         {
+            if (table.ListOnly) continue;
             string tableName = table.FullName;
 
             try

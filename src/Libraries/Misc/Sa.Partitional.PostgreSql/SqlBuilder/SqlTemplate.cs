@@ -272,8 +272,9 @@ internal static class SqlTemplate
     /// </summary>
     public static string CreateRootSql(this ITableSettings settings)
     {
-        bool partByRangeExists = HasColumn(settings, settings.PartByRangeFieldName);
+        bool partByRangeExists = settings.ListOnly || HasColumn(settings, settings.PartByRangeFieldName);
         string pkColumns = GetPrimaryKeyColumns(settings);
+        if (!settings.ListOnly) pkColumns += "," + QuoteIdentifier(settings.PartByRangeFieldName);
 
         var rangeFieldDefinition = partByRangeExists
             ? string.Empty
@@ -292,7 +293,7 @@ CREATE SCHEMA IF NOT EXISTS {QuoteIdentifier(settings.DatabaseSchemaName)};
 CREATE TABLE IF NOT EXISTS {settings.GetQualifiedTableName()} (
   {settings.Fields.JoinByString($",{Environment.NewLine}  ")},
   {rangeFieldDefinition}
-  CONSTRAINT {QuoteIdentifier(settings.Pk())} PRIMARY KEY ({pkColumns},{QuoteIdentifier(settings.PartByRangeFieldName)})
+  CONSTRAINT {QuoteIdentifier(settings.Pk())} PRIMARY KEY ({pkColumns})
 ) {settings.GetPartitionalSql(0)};
 {defaultPartDefinition}
 -- post sql
@@ -799,7 +800,7 @@ UPDATE {settings.GetCacheByRangeTableName()} SET archived = TRUE WHERE id={Quote
     {
         // The range suffix is only known when a date is supplied; keep it beside the values so the
         // 63-byte error can report a real breakdown instead of guessing the fixed part.
-        string? suffix = date is null ? null : settings.PartBy.Fmt(date.Value);
+        string? suffix = settings.ListOnly || date is null ? null : settings.PartBy.Fmt(date.Value);
 
         return settings.GetQualifiedTableNameCore(settings.GetPartTableName(values, suffix), values, suffix);
     }
@@ -1034,6 +1035,7 @@ UPDATE {settings.GetCacheByRangeTableName()} SET archived = TRUE WHERE id={Quote
     static string GetPartitionalSql(this ITableSettings settings, int partIndex)
         => partIndex >= 0 && partIndex < settings.PartByListFieldNames.Count
             ? $"PARTITION BY LIST ({QuoteIdentifier(settings.PartByListFieldNames[partIndex])})"
+            : settings.ListOnly ? settings.GetFillFactorClause()
             : $"PARTITION BY RANGE ({QuoteIdentifier(settings.PartByRangeFieldName)})"
             ;
 

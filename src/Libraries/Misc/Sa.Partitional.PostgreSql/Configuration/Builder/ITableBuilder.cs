@@ -6,6 +6,9 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public interface ITableBuilder
 {
+    /// <summary>Store rows at the last LIST level. Requires PartByList and excludes all range settings.</summary>
+    ITableBuilder WithoutRange() => throw new NotSupportedException();
+
     /// <summary>
     /// Appends raw SQL field definitions to the table (e.g. <c>"created_at bigint NOT NULL"</c>).
     /// </summary>

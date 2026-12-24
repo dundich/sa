@@ -339,3 +339,6 @@ static Sa.Partitional.PostgreSql.Setup.AddSaPartitional(this Microsoft.Extension
 Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync() -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
 Sa.Partitional.PostgreSql.IPartitionMigrationService.MigrateAsync() -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
 Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync() -> System.Threading.Tasks.Task<int>!
+Sa.Partitional.PostgreSql.ITableSettings.ListOnly.get -> bool
+Sa.Partitional.PostgreSql.ITableBuilder.WithoutRange() -> Sa.Partitional.PostgreSql.ITableBuilder!
+Sa.Partitional.PostgreSql.IPartitionManager.EnsureListAsync(string! tableName, Sa.Partitional.PostgreSql.StrOrNum![]! partValues, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!

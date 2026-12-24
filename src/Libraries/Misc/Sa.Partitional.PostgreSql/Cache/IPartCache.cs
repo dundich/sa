@@ -2,6 +2,7 @@ namespace Sa.Partitional.PostgreSql.Cache;
 
 internal interface IPartCache
 {
+    Task EnsureListAsync(string table, StrOrNum[] values, CancellationToken ct);
     Task<bool> InCacheAsync(
         string tableName,
         DateTimeOffset date,
