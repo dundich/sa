@@ -33,19 +33,28 @@ Console.WriteLine(result.Id.ToString());
 ### Upload Non-Seekable Stream
 
 ```csharp
-// Non-seekable streams are automatically buffered into an internal pooled stream
 await using var nonSeekable = CreateNonSeekableStream();
 
 var result = await storage.UploadAsync(
     new UploadFileInput { FileName = "blob.dat", TenantId = 7 },
     nonSeekable, ct);
-
-// Internally: copied → buffered → upserted → buffer recycled
 ```
 
-> The whole stream is buffered in memory before it is written (Npgsql needs the length up front).
-> Set `MaxUploadSizeBytes` to bound that allocation — an oversized upload is rejected with
-> `InvalidOperationException` and no row is written.
+Npgsql requires the length in advance. Up to 1 MiB stays in memory. Larger streams
+spill to a temporary file deleted on close. Set `MaxUploadSizeBytes` to cap total size.
+Oversized uploads throw `InvalidOperationException` without inserting a row.
+
+### Folder browsing
+
+A recursive query seeks past each child prefix and fetches up to 256 folders at once.
+For large tables compare `EXPLAIN (ANALYZE, BUFFERS)` with these optional indexes
+matching name and key ordering. Substitute the configured table name and consider
+index maintenance costs before installing them.
+
+```sql
+CREATE INDEX ON public.files (tenant_id, basket, name COLLATE "C");
+CREATE INDEX ON public.files (tenant_id, basket, id COLLATE "C");
+```
 
 ### Download to Memory
 

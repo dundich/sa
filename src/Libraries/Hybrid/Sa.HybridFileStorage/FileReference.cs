@@ -3,7 +3,7 @@ using Sa.HybridFileStorage.Domain;
 namespace Sa.HybridFileStorage;
 
 /// <summary>An immutable path in a basket. Operations resolve the current file each time.</summary>
-public sealed class FileReference
+public sealed partial class FileReference
 {
     internal FileReference(FileBasket basket, string path)
     {

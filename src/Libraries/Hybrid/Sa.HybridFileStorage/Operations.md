@@ -41,6 +41,79 @@ Pass a target file reference to rename it. Both scopes must come from the same s
 instance. Folder transfers preserve nested paths. Supply `IProgress<int>` for one file
 or `BatchOptions` for a folder before the cancellation token.
 
+## Streaming transfers
+
+Use `CopyStreamAsync` or `MoveStreamAsync` for large folders. To transfer selected IDs use
+`storage.CopyStreamAsync(ids, "archive", options, ct)` or `MoveStreamAsync` with
+`IAsyncEnumerable<FileId>`. Neither path collects the whole input or all results.
+
+```csharp
+var source = storage.GetBasket("documents").Folder("reports");
+var target = storage.GetBasket("archive").Folder("2026");
+var options = new TransferOptions
+{
+    MaxDegreeOfParallelism = 4,
+    BufferCapacity = 16,
+    OperationTimeout = TimeSpan.FromMinutes(2),
+    ConflictPolicy = ConflictPolicy.Overwrite,
+    Progress = new Progress<TransferProgress>(p =>
+        Console.WriteLine($"{p.CompletedFiles} files, {p.BytesPerSecond:F0} B/s, {p.Percent:F1}%"))
+};
+
+await foreach (var item in source.CopyStreamAsync(target, options, ct))
+{
+    if (item.Error != null) Console.WriteLine($"{item.FileId} {item.Error.Message}");
+    else if (!item.Skipped) Console.WriteLine(item.Destination!.Id);
+}
+```
+
+At most `MaxDegreeOfParallelism` transfers run concurrently. Up to `BufferCapacity`
+outcomes wait for the consumer in completion order. Breaking cancels and joins workers.
+Committed changes remain. With `ContinueOnError = false` in-flight work may still complete.
+Item failures appear in `Error`. Enumeration failures and cancellation terminate the stream.
+
+For duplicate detection before writing use `await source.CopyToAsync(target, options, ct)`
+or `MoveToAsync`. These collect keys and outcomes. In streaming mode duplicate targets are
+processed independently and concurrent overwrites have no guaranteed winner.
+`Summary.Total` includes the whole input, `Processed` counts finished attempts and `Skipped`
+includes policy skips and unstarted work. Summary bytes cover successful transfers with
+`TransferOptions`. Legacy `BatchOptions` do not measure bytes. Progress reports average
+speed, throttled to 250 ms by default. Streaming totals and percentage can be null until
+completion. Native transfers report logical file size after the provider responds.
+
+### Files, ranges and source protection
+
+```csharp
+var file = source.File("annual.pdf");
+FileId key = await file.ResolveAsync(ct);
+await file.DownloadRangeAsync(0, 4096, output, ct);
+await storage.DownloadRangeAsync(key, 4096, 4096, output, ct);
+
+TransferResult copy = await storage.CopyAsync(key, "archive", options, ct);
+var strict = options with { RequireUnchangedSource = true, ConflictPolicy = ConflictPolicy.Fail };
+TransferResult moved = await file.MoveToAsync(target.File("signed.pdf"), strict, ct);
+```
+
+Ranges use zero-based offsets and stop at EOF. The destination stays open. Access checks
+the whole file size. Native requests charge the range consumed. Interceptors and providers
+without range support use the normal read pipeline, which may also charge skipped bytes
+and require staging the entire file.
+
+`Overwrite` follows destination policy by default. `Fail`, `Skip` and `Rename` require
+a single atomic CreateNew provider (InMemory or PostgreSQL, whose key includes the day).
+Skip preserves the source and sets `Skipped`. Rename retries once with a unique suffix.
+Access CreateOnly always prevents overwrites.
+
+Native transfers require an unambiguous route without interceptors or Access sessions.
+InMemory shares immutable payloads. PostgreSQL uses one statement on the same data source
+instance. Local files use staged copy or move within one TempFolder. S3 uses CopyObject
+within one physical bucket and multipart copy with ETag above 5 GiB. S3 moves delete
+the source separately. `RequireUnchangedSource = true` requires atomic source movement
+(InMemory and supported PostgreSQL routes). Unsupported guarantees throw
+`NotSupportedException` before writing. Otherwise exclude concurrent writers. If deletion
+fails after commit, recover the destination from `exception.Data["Destination"]` as a
+`StorageResult`.
+
 ## Streaming folder contents
 
 All enumeration uses `IAsyncEnumerable`. Reading starts on the first step of `await foreach`.
@@ -94,6 +167,26 @@ is case-insensitive. Unknown values fail the corresponding filter. Paths are bas
 Each folder appears once, with no key or metadata.
 Different keys sharing the same path remain distinct files.
 
+### Cursor settings and early release
+
+`MetadataLevel.Basic` is the default. `None` hides details after filters and Access checks.
+`Extended` enables additional provider requests. Maximum page size defaults to 1000.
+Release unwanted continuations immediately after leaving the enumeration.
+
+```csharp
+services.AddSaHybridFileStorage(b => b.ConfigureCursors(new CursorOptions
+{
+    MaxPending = 64,
+    MaxPageSize = 500,
+    IdleTimeout = TimeSpan.FromMinutes(3)
+}));
+
+var query = new FolderQuery { Metadata = MetadataLevel.None, PageSize = 25 };
+var first = await folder.EnumeratePagesAsync(query, ct).FirstOrDefaultAsync(ct);
+if (first?.ContinuationToken is { } unused)
+    await folder.ReleaseContinuationAsync(unused, ct);
+```
+
 ### Pages and continuation
 
 `PageSize` defaults to 100. `Offset` skips visible matches initially. `Limit` caps the
@@ -102,7 +195,7 @@ entry of lookahead. Continue with `await foreach` or pass `FolderPage.Continuati
 in the original `FolderQuery` for a later call. The last token is null.
 `NextOffset` starts a new scan that skips earlier results.
 
-Each token is single-use. Advancing the same iterator also consumes the token. It lasts
+Each token is single-use. Advancing the same iterator also consumes the token. By default it lasts
 two minutes from page delivery, including pauses inside a loop. Each facade or session
 allows up to 128 pending continuations. Cursors live in process memory. Use the same
 instance, tenant, basket, folder and query. Changed parameters, replay, expiry or another
@@ -134,7 +227,7 @@ the position, batch remainder, next visible entry and names of previously emitte
   or expired. Unrestricted shallow scans include empty directories. Metadata reads use stat.
 - S3 sends `max-keys` up to 1000 and uses `delimiter=/` with `CommonPrefixes` for shallow scans.
   LIST supplies size, modification time and `ETag`. The default content type is inferred.
-  `IncludeExtendedMetadata = true` or a `ContentType` filter requests headers through HEAD.
+  `Metadata = MetadataLevel.Extended` or a `ContentType` filter requests headers through HEAD.
   Clients without `IS3ObjectListing` fall back to listing keys and separate metadata requests.
 
 When Access hides parts of the tree, folders require a visible descendant. Rare patterns,
@@ -372,7 +465,7 @@ batchResult.ThrowIfHasErrors();  // throws BatchOperationException<StorageResult
 |--------|------|-------------|
 | `Succeeded` | `IReadOnlyList<T>` | Successful results |
 | `Failed` | `IReadOnlyList<BatchError>` | Errors with file ID and exception |
-| `Total` | `int` | Total items processed |
+| `Total` | `int` | Total input including skipped items |
 | `HasErrors` | `bool` | Whether any operation failed |
 | `ThrowIfHasErrors()` | `void` | Throws `BatchOperationException<T>` if failures occurred |
 

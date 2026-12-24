@@ -65,11 +65,16 @@ public sealed partial class FileBasket
 
     private Task<FileId> ResolveSourceAsync(string path, FileReference destination, bool move, CancellationToken ct)
     {
+        CheckDestination(path, destination, move);
+        return ResolveAsync(path, ct);
+    }
+
+    private void CheckDestination(string path, FileReference destination, bool move)
+    {
         ArgumentNullException.ThrowIfNull(destination);
         if (SharesScope(destination.Basket) && path.Equals(destination.Path, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Source and destination must be different.");
         CheckTransfer(destination.Basket, path, destination.Path, move);
-        return ResolveAsync(path, ct);
     }
 
     private UploadFileInput Target(string path, FileMetadata metadata)
@@ -86,6 +91,11 @@ public sealed partial class FileBasket
 
     internal async Task<StorageResult> CopyToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
+        if (progress == null && _storage.Direct)
+        {
+            var result = await TransferAsync(path, destination, new TransferOptions(), false, ct).ConfigureAwait(false);
+            return result.Destination!;
+        }
         var id = await ResolveSourceAsync(path, destination, false, ct).ConfigureAwait(false);
         var target = destination.Basket;
         return await FileTransfers.CopyCoreAsync(_storage.Nested, id, target._basket,
@@ -103,6 +113,11 @@ public sealed partial class FileBasket
 
     internal async Task<FileMoveResult> MoveToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
+        if (progress == null && _storage.Direct)
+        {
+            var result = await TransferAsync(path, destination, new TransferOptions(), true, ct).ConfigureAwait(false);
+            return new(result.Destination!, result.SourceDeleted);
+        }
         var id = await ResolveSourceAsync(path, destination, true, ct).ConfigureAwait(false);
         var target = destination.Basket;
         return await FileOperations.MoveAsync(_storage.Nested, id, target._basket,
@@ -156,13 +171,18 @@ public sealed partial class FileBasket
         options?.Validate();
         string from = Prefix(source);
         string to = Prefix(destination);
+        CheckFolders(target, from, to, move);
+        return TransferCoreAsync(from, target, to, options, move, ct);
+    }
+
+    private void CheckFolders(FileBasket target, string from, string to, bool move)
+    {
         if (SharesScope(target)
             && (from.StartsWith(to, StringComparison.OrdinalIgnoreCase) || to.StartsWith(from, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidOperationException("Source and destination folders overlap.");
         }
         CheckTransfer(target, from, to, move);
-        return TransferCoreAsync(from, target, to, options, move, ct);
     }
 
     private async Task<BatchResult<StorageResult>> TransferCoreAsync(string from, FileBasket target, string to,

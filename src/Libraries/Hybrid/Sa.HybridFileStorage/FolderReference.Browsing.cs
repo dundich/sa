@@ -42,5 +42,9 @@ public sealed partial class FolderReference
     /// <summary>Streams pages of the selected view. An explicit total requires a counting pass.</summary>
     public IAsyncEnumerable<FolderPage> EnumeratePagesAsync(FolderQuery query, CancellationToken cancellationToken = default)
         => Basket.PagesAsync(Path, query, cancellationToken);
+    /// <summary>Release an unused page continuation immediately.</summary>
+    public ValueTask ReleaseContinuationAsync(string token, CancellationToken ct = default)
+        => Basket.ReleaseAsync(Path, token, ct);
+
 #pragma warning restore RS0026
 }

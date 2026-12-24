@@ -53,7 +53,7 @@ internal sealed class TenantPolicy
     }
 }
 
-internal sealed record HybridRuntime(HybridFileStorageContainer Container, InterceptorContainer Interceptors, bool Restricted);
+internal sealed record HybridRuntime(HybridFileStorageContainer Container, InterceptorContainer Interceptors, bool Restricted, CursorOptions? Cursors = null);
 
 internal sealed class ScopedStorageAccess(HybridRuntime runtime, AccessSession session)
     : HybridFileStorage(runtime, access: session), IStorageAccess

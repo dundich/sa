@@ -15,7 +15,7 @@ namespace Sa.HybridFileStorage.FileSystem;
 internal sealed class FileSystemStorage(
     ITempFolder tempFolder,
     FileSystemStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, INativeTransfer, IRangeSource
 {
     private const string SchemeSeparator = "://";
 
@@ -38,7 +38,7 @@ internal sealed class FileSystemStorage(
 
     public string Basket => options.Basket;
     public string StorageType => _storageType;
-    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
+    public StorageCapabilities Capabilities => StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead | StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);
 
     public bool IsReadOnly => _isReadOnly;
@@ -59,6 +59,35 @@ internal sealed class FileSystemStorage(
             return false;
 
         return IsFileIdWithinBase(fileId);
+    }
+
+    async Task IRangeSource.ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
+    {
+        bool found = await DownloadAsync(id.ToString(), async (stream, token) =>
+        {
+            long size = stream.Length;
+            stream.Position = Math.Min(offset, size);
+            using var slice = new AccessReadStream(stream, Math.Min(size - stream.Position, length), static _ => { }, token);
+            await consume(slice, size, token).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+        if (!found) throw new FileNotFoundException();
+    }
+
+    private ITempFolder Folder => tempFolder;
+
+    async Task<StorageResult?> INativeTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
+        FileMetadata metadata, bool move, CancellationToken ct)
+    {
+        if (destination is not FileSystemStorage target || input.Mode != FileWriteMode.Overwrite
+            || tempFolder is not Sa.Data.TempFolder.TempFolder folder || !ReferenceEquals(tempFolder, target.Folder))
+        {
+            return null;
+        }
+        string name = PathSanitizer.SanitizeRelativePath(input.FileName).Replace(Path.DirectorySeparatorChar, '/');
+        string relative = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{name}");
+        var id = FileId.Parse(target._schemePrefix + relative, FileIdFormat.WithoutTimestamp);
+        var path = await folder.TransferWithinAsync(FileIdToPath(source.ToString()), relative, move, ct).ConfigureAwait(false);
+        return new StorageResult { Id = id, LocalPath = path, UploadedAt = target._timeProvider.GetUtcNow() };
     }
 
     public Task<StorageResult> UploadAsync(
@@ -272,7 +301,7 @@ internal sealed class FileSystemStorage(
         var id = FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);
         if (!scan.MatchesPath(id.FileName)) return null;
         Guard(key);
-        if (entry is not FileInfo file) return new StorageCandidate(id);
+        if (scan.OmitDetails || entry is not FileInfo file) return new StorageCandidate(id);
         var info = Describe(file, scan.TenantId, id.FileName);
         if (info == null || info.Length < scan.Query.MinBytes || info.Length > scan.Query.MaxBytes) return null;
         return new StorageCandidate(id, info);

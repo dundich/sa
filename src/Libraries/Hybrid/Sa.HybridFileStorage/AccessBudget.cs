@@ -68,7 +68,7 @@ internal sealed class AccessBudget(AccessPlan plan)
         await DeliverAsync(staged, staged.Length, consume, ct).ConfigureAwait(false);
     }
 
-    private static FileStream OpenTemporary()
+    internal static FileStream OpenTemporary()
     {
         var options = new FileStreamOptions
         {

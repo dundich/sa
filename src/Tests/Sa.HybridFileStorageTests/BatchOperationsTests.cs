@@ -67,7 +67,9 @@ public sealed class BatchOperationsTests : IAsyncLifetime
 
         // Assert — should stop after first failure (index 1)
         Assert.True(batchResult.HasErrors);
-        Assert.Equal(2, batchResult.Total);
+        Assert.Equal(3, batchResult.Total);
+        Assert.Equal(1, batchResult.Summary.Skipped);
+        Assert.Equal(2, batchResult.Summary.Processed);
         Assert.Single(batchResult.Succeeded);
         Assert.Single(batchResult.Failed);
         Assert.Equal(invalidFileId, batchResult.Failed[0].FileId);

@@ -33,19 +33,29 @@ Console.WriteLine(result.Id.ToString());
 ### Загрузка не-seekable потока
 
 ```csharp
-// Не-seekable потоки автоматически буферизуются во внутреннем пуле буфера
 await using var nonSeekable = CreateNonSeekableStream();
 
 var result = await storage.UploadAsync(
     new UploadFileInput { FileName = "blob.dat", TenantId = 7 },
     nonSeekable, ct);
-
-// Внутренне: скопирован → буферизован → upsert → буфер перезапущен
 ```
 
-> Поток целиком буферизуется в памяти перед записью (Npgsql нужна длина заранее). Задайте
-> `MaxUploadSizeBytes`, чтобы ограничить это выделение — слишком большая загрузка отклоняется
-> `InvalidOperationException`, строка не пишется.
+Npgsql нужна длина потока. До 1 МиБ хранится в памяти, при превышении порога
+данные переносятся во временный файл, который удаляется при закрытии.
+`MaxUploadSizeBytes` ограничивает полный объём. При превышении лимита операция
+завершается с `InvalidOperationException`, строка не записывается.
+
+### Просмотр папок
+
+Провайдер выбирает до 256 подпапок одним рекурсивным запросом с переходом за
+найденный префикс. Для больших таблиц проверьте `EXPLAIN (ANALYZE, BUFFERS)`
+с индексами под сортировку по имени и ключу. Их создание остаётся решением
+владельца базы. Подставьте имя своей таблицы и учтите стоимость записи в индексы.
+
+```sql
+CREATE INDEX ON public.files (tenant_id, basket, name COLLATE "C");
+CREATE INDEX ON public.files (tenant_id, basket, id COLLATE "C");
+```
 
 ### Скачивание в память
 

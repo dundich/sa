@@ -100,14 +100,10 @@ internal static class HybridFileStorageCopyService
 
         if (storage is HybridFileStorage hybrid) uploadInput = hybrid.Bind(uploadInput, basket);
 
-        if (uploadInput.TenantId == metadata.TenantId
-            && string.Equals(metadata.Basket, basket, StringComparison.Ordinal)
-            && string.Equals(metadata.FileName, uploadInput.FileName, StringComparison.Ordinal))
-        {
-            ThrowFileAlreadyInTargetScope();
-        }
-
+        CheckDestination(metadata, uploadInput, basket);
         progress?.Report(0);
+        if (progress == null && await NativeAsync(storage, fileId, basket, uploadInput, metadata, ct).ConfigureAwait(false) is { } native)
+            return native;
         int last = 0;
         void Report(long bytes)
         {
@@ -147,6 +143,31 @@ internal static class HybridFileStorageCopyService
         }
 
         return result;
+    }
+
+    private static void CheckDestination(FileMetadata metadata, UploadFileInput uploadInput, string basket)
+    {
+        if (uploadInput.TenantId == metadata.TenantId
+            && string.Equals(metadata.Basket, basket, StringComparison.Ordinal)
+            && string.Equals(metadata.FileName, uploadInput.FileName, StringComparison.Ordinal))
+        {
+            ThrowFileAlreadyInTargetScope();
+        }
+    }
+
+    private static async Task<StorageResult?> NativeAsync(IHybridFileStorage storage, FileId fileId, string basket,
+        UploadFileInput uploadInput, FileMetadata metadata, CancellationToken ct)
+    {
+        if (storage is HybridFileStorage { Direct: true } direct && uploadInput.Mode == FileWriteMode.Overwrite
+            && direct.UniqueSource(fileId) is INativeTransfer native
+            && direct.Providers(basket, uploadInput.TenantId) is [{ IsReadOnly: false } destination]
+            && uploadInput.ContentType == metadata.ContentType)
+        {
+            uploadInput.Validate();
+            ct.ThrowIfCancellationRequested();
+            return await native.TryTransferAsync(fileId, destination, uploadInput, metadata, false, ct).ConfigureAwait(false);
+        }
+        return null;
     }
 
     [DoesNotReturn]

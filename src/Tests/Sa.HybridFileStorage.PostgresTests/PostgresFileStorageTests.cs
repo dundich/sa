@@ -18,6 +18,65 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
     private IFileStorage Sub => fixture.Sub;
 
     [Fact]
+    public async Task SeekPlans_UseCollatedTenantIndexesOnRepresentativeData()
+    {
+        var ct = fixture.CancellationToken;
+        await using var connection = await fixture.DataSource.OpenDbConnectionAsync(ct);
+        await using var setup = connection.CreateCommand();
+        setup.CommandText = """
+            CREATE TEMP TABLE browse_plan AS
+              SELECT 42 AS tenant_id, 'docs'::text AS basket, 'pg://docs/42/' || n AS id,
+                     'reports/' || n || '/a' AS name FROM generate_series(1, 20000) n;
+            CREATE INDEX browse_name ON browse_plan(tenant_id, basket, name COLLATE "C");
+            CREATE INDEX browse_id ON browse_plan(tenant_id, basket, id COLLATE "C");
+            ANALYZE browse_plan;
+            """;
+        await setup.ExecuteNonQueryAsync(ct);
+        foreach (var column in new[] { "name", "id" })
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = $"""
+                EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM browse_plan
+                WHERE tenant_id = 42 AND basket = 'docs' AND starts_with(name, 'reports/')
+                  AND starts_with(id, 'pg://docs/') AND {column} COLLATE "C" > ''
+                ORDER BY {column} COLLATE "C" LIMIT 25
+                """;
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            var plan = new StringBuilder();
+            while (await reader.ReadAsync(ct)) plan.AppendLine(reader.GetString(0));
+            Assert.Contains($"browse_{column}", plan.ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task TransferAndRange_PreserveExactBytes()
+    {
+        var ct = fixture.CancellationToken;
+        using var root = new ServiceCollection().AddSingleton(Sub).AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = root.GetRequiredService<IHybridFileStorage>();
+        var basket = storage.GetBasket(Sub.Basket).ForTenant(621);
+        var source = basket.File("native/source.bin");
+        var target = basket.File("native/sub/target.bin");
+        using var data = new MemoryStream([1, 2, 3, 4]);
+        var uploaded = await source.UploadAsync(data, ct);
+        var copy = await source.CopyToAsync(target, new TransferOptions(), ct);
+        Assert.NotNull(copy.Destination);
+        Assert.Equal(4, copy.BytesTransferred);
+        using var output = new MemoryStream();
+        await storage.DownloadRangeAsync(copy.Destination.Id, 1, 2, output, ct);
+        await source.DownloadRangeAsync(3, 10, output, ct);
+        Assert.Equal(new byte[] { 2, 3, 4 }, output.ToArray());
+        var strict = new TransferOptions { RequireUnchangedSource = true };
+        var skipped = await source.MoveToAsync(target, strict with { ConflictPolicy = ConflictPolicy.Skip }, ct);
+        Assert.True(skipped.Skipped);
+        Assert.True(await storage.ExistsAsync(uploaded.Id, ct));
+        var moved = await source.MoveToAsync(basket.File("native/moved.bin"), strict, ct);
+        Assert.True(moved.SourceDeleted);
+        Assert.False(await storage.ExistsAsync(uploaded.Id, ct));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await storage.ReadAllBytesAsync(moved.Destination!.Id, 4, ct));
+    }
+
+    [Fact]
     public async Task UploadFileAsync()
     {
         // Arrange
@@ -231,13 +290,17 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         Assert.Equal(DataContent, actual);
     }
 
-    [Fact]
-    public async Task UploadAsync_NonSeekableStream_StoresTheWholeContent()
+    [Theory]
+    [InlineData(13)]
+    [InlineData(1048577)]
+    public async Task UploadAsync_NonSeekableStream_StoresTheWholeContent(int length)
     {
         // A non-seekable stream is buffered first; the buffer used to be left at its end, and
         // Npgsql writes a Stream parameter from its current position — the row was stored empty
         // while `size` recorded the real length.
-        byte[] payload = Encoding.UTF8.GetBytes(DataContent);
+        byte[] payload = new byte[length];
+        payload[0] = 17;
+        payload[^1] = 42;
 
         await using var inner = new MemoryStream(payload);
         await using var nonSeekable = new NonSeekableStream(inner);

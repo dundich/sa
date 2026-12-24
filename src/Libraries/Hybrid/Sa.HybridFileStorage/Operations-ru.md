@@ -42,6 +42,93 @@ result.ThrowIfHasErrors();
 одному экземпляру хранилища. Методы папки сохраняют структуру вложенных путей.
 Для одного файла передавайте `IProgress<int>` перед `ct`, для папки — `BatchOptions`.
 
+## Потоковый перенос и копирование
+
+Применяйте `CopyStreamAsync` и `MoveStreamAsync` для больших папок. Первый результат
+доступен по завершении одного файла. Общий список ключей и результатов не создаётся.
+Для выбранных ключей используйте `storage.CopyStreamAsync(ids, "archive", options, ct)`
+или `MoveStreamAsync`, где `ids` имеет тип `IAsyncEnumerable<FileId>`.
+
+```csharp
+var source = storage.GetBasket("documents").Folder("reports");
+var target = storage.GetBasket("archive").Folder("2026");
+var options = new TransferOptions
+{
+    MaxDegreeOfParallelism = 4,
+    BufferCapacity = 16,
+    OperationTimeout = TimeSpan.FromMinutes(2),
+    ConflictPolicy = ConflictPolicy.Overwrite,
+    Progress = new Progress<TransferProgress>(p =>
+        Console.WriteLine($"{p.CompletedFiles} files, {p.BytesPerSecond:F0} B/s, {p.Percent:F1}%"))
+};
+
+await foreach (var item in source.CopyStreamAsync(target, options, ct))
+{
+    if (item.Error != null) Console.WriteLine($"{item.FileId} {item.Error.Message}");
+    else if (!item.Skipped) Console.WriteLine(item.Destination!.Id);
+}
+```
+
+Результаты приходят по мере завершения. До `MaxDegreeOfParallelism` файлов обрабатываются
+параллельно, до `BufferCapacity` результатов ожидают потребителя. При `break` отменяются
+и дожидаются завершения фоновые операции. Уже записанные файлы сохраняются. Остановка
+при первой ошибке (`ContinueOnError = false`) допускает завершение начатых операций.
+Ошибки отдельных файлов доступны в `Error`. Ошибки перечисления и отмена прерывают поток.
+
+Для проверки уникальности имён до первой записи вызовите
+`await source.CopyToAsync(target, options, ct)` или `MoveToAsync`. Этот режим собирает
+ключи и результаты в памяти. В потоке повторяющиеся имена обрабатываются независимо.
+При параллельной перезаписи порядок победителей не гарантирован.
+
+`Summary.Total` учитывает весь вход, `Processed` — завершённые попытки, `Skipped` —
+пропуски по политике и незапущенные задания. `BytesTransferred` в сводке
+`TransferOptions` учитывает успешные передачи. Для старых `BatchOptions` байты не измеряются.
+Скорость прогресса усредняется за операцию, интервал уведомлений по умолчанию 250 мс.
+В потоке до окончания общее число и процент могут быть неизвестны. Для нативной операции
+байты отражают логический размер файла и учитываются после ответа провайдера.
+
+### Файл, диапазон и защита источника
+
+```csharp
+var file = source.File("annual.pdf");
+FileId key = await file.ResolveAsync(ct);
+await file.DownloadRangeAsync(0, 4096, output, ct);
+await storage.DownloadRangeAsync(key, 4096, 4096, output, ct);
+
+TransferResult copy = await storage.CopyAsync(key, "archive", options, ct);
+var strict = options with { RequireUnchangedSource = true, ConflictPolicy = ConflictPolicy.Fail };
+TransferResult moved = await file.MoveToAsync(target.File("signed.pdf"), strict, ct);
+```
+
+Смещение в байтах начинается с нуля. Чтение останавливается на границе диапазона или
+в конце файла. Поток назначения остаётся открытым. Access проверяет лимит всего файла.
+Нативное чтение расходует только байты диапазона. Для перехватчиков и провайдеров без
+поддержки диапазона применяется обычное чтение. В этом режиме возможны дополнительные
+затраты на пропуск начала и проверку полного размера.
+
+| Политика | При совпадении ключа назначения |
+|---|---|
+| `Overwrite` | Перезапись по правилам назначения, значение по умолчанию |
+| `Fail` | Ошибка без перезаписи |
+| `Skip` | `Skipped = true`, источник сохранён |
+| `Rename` | Одна повторная попытка с уникальным суффиксом |
+
+Последние три режима требуют единственного провайдера с атомарным `CreateNew`
+(InMemory или PostgreSQL, где ключ включает день). Access `CreateOnly` сохраняет запрет
+перезаписи при любом выборе. При неподдерживаемой гарантии вызывается `NotSupportedException`.
+
+Нативный путь доступен при однозначном маршруте без перехватчиков и сессии Access.
+InMemory переиспользует неизменяемые байты. PostgreSQL выполняет копирование или перенос
+одним запросом в пределах одного экземпляра источника данных. Файловая система использует
+копирование с промежуточным файлом или перемещение внутри одного TempFolder. S3 использует
+CopyObject внутри одного бакета, для файлов больше 5 ГиБ — multipart copy с ETag.
+Обычный перенос S3 удаляет источник отдельной операцией.
+
+`RequireUnchangedSource = true` допускает перенос только при атомарной работе с источником
+(InMemory и поддерживаемый маршрут PostgreSQL). В других случаях отказ происходит до записи.
+Обычный перенос требует исключить конкурентную запись. Если после записи удаление не удалось,
+ключ назначения можно получить через `exception.Data["Destination"]` как `StorageResult`.
+
 ## Потоковый просмотр папок
 
 Все методы перечисления работают через `IAsyncEnumerable`. Начало чтения откладывается
@@ -96,6 +183,27 @@ if (first?.ContinuationToken is { } token)
 Каждая папка выводится один раз. У неё нет ключа и метаданных.
 Разные ключи одного пути остаются отдельными файлами.
 
+### Настройки и освобождение курсора
+
+`MetadataLevel.Basic` используется по умолчанию. `None` скрывает метаданные после
+фильтров и проверок Access, `Extended` разрешает дополнительные запросы.
+Максимальный размер страницы по умолчанию 1000. Если продолжение не понадобится,
+освободите его сразу после выхода из перечисления.
+
+```csharp
+services.AddSaHybridFileStorage(b => b.ConfigureCursors(new CursorOptions
+{
+    MaxPending = 64,
+    MaxPageSize = 500,
+    IdleTimeout = TimeSpan.FromMinutes(3)
+}));
+
+var query = new FolderQuery { Metadata = MetadataLevel.None, PageSize = 25 };
+var first = await folder.EnumeratePagesAsync(query, ct).FirstOrDefaultAsync(ct);
+if (first?.ContinuationToken is { } unused)
+    await folder.ReleaseContinuationAsync(unused, ct);
+```
+
 ### Страницы и продолжение
 
 `PageSize` по умолчанию равен 100. `Offset` пропускает видимые совпадения при старте,
@@ -106,7 +214,7 @@ if (first?.ContinuationToken is { } token)
 `NextOffset` можно использовать для нового обхода с пропуском записей с начала.
 
 Токен одноразовый. Переход к следующей странице в том же цикле тоже расходует его.
-Он действует две минуты с момента выдачи страницы, включая паузу в цикле. В одном
+По умолчанию он действует две минуты с момента выдачи страницы, включая паузу в цикле. В одном
 экземпляре фасада или сессии доступно до 128 ожидающих продолжений. Курсор хранится
 только в памяти процесса. Используйте тот же экземпляр, тенанта, корзину, путь и запрос.
 Изменение параметров, повторное применение, истечение срока или другой экземпляр дают
@@ -142,7 +250,7 @@ if (first?.ContinuationToken is { } token)
   показывает и пустые каталоги. Метаданные получаются без открытия содержимого.
 - S3 передаёт `max-keys` до 1000, использует `delimiter=/` и `CommonPrefixes` для
   прямого просмотра. Размер, время изменения и `ETag` приходят с LIST. По умолчанию
-  тип выводится из расширения. `IncludeExtendedMetadata = true` или фильтр `ContentType`
+  тип выводится из расширения. `Metadata = MetadataLevel.Extended` или фильтр `ContentType`
   запрашивает заголовки через HEAD. Для клиентов без `IS3ObjectListing` доступен
   обычный обход ключей с отдельным получением метаданных.
 
@@ -386,7 +494,7 @@ batchResult.ThrowIfHasErrors();  // выбрасывает BatchOperationExcepti
 |------|-----|----------|
 | `Succeeded` | `IReadOnlyList<T>` | Успешные результаты |
 | `Failed` | `IReadOnlyList<BatchError>` | Ошибки с File ID и исключением |
-| `Total` | `int` | Всего обработано элементов |
+| `Total` | `int` | Всего входных элементов, включая пропущенные |
 | `HasErrors` | `bool` | Были ли ошибки |
 | `ThrowIfHasErrors()` | `void` | Выбрасывает `BatchOperationException<T>` при наличии ошибок |
 

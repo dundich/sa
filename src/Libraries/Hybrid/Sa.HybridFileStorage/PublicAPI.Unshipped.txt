@@ -443,6 +443,152 @@ Sa.HybridFileStorage.FolderPage.ContinuationToken.get -> string?
 Sa.HybridFileStorage.FolderPage.ContinuationToken.init -> void
 Sa.HybridFileStorage.FolderQuery.ContinuationToken.get -> string?
 Sa.HybridFileStorage.FolderQuery.ContinuationToken.init -> void
-Sa.HybridFileStorage.FolderQuery.IncludeExtendedMetadata.get -> bool
-Sa.HybridFileStorage.FolderQuery.IncludeExtendedMetadata.init -> void
 Sa.HybridFileStorage.StorageEntry.ETag.get -> string?
+Sa.HybridFileStorage.BatchResult<T>.Summary.get -> Sa.HybridFileStorage.BatchSummary!
+Sa.HybridFileStorage.BatchResult<T>.Summary.init -> void
+Sa.HybridFileStorage.BatchSummary
+Sa.HybridFileStorage.BatchSummary.<Clone>$() -> Sa.HybridFileStorage.BatchSummary!
+Sa.HybridFileStorage.BatchSummary.BatchSummary(long? Total, long Processed, long Succeeded, long Failed, long Skipped, long BytesTransferred, System.TimeSpan Duration) -> void
+Sa.HybridFileStorage.BatchSummary.BytesTransferred.get -> long
+Sa.HybridFileStorage.BatchSummary.BytesTransferred.init -> void
+Sa.HybridFileStorage.BatchSummary.Deconstruct(out long? Total, out long Processed, out long Succeeded, out long Failed, out long Skipped, out long BytesTransferred, out System.TimeSpan Duration) -> void
+Sa.HybridFileStorage.BatchSummary.Duration.get -> System.TimeSpan
+Sa.HybridFileStorage.BatchSummary.Duration.init -> void
+Sa.HybridFileStorage.BatchSummary.Equals(Sa.HybridFileStorage.BatchSummary? other) -> bool
+Sa.HybridFileStorage.BatchSummary.Failed.get -> long
+Sa.HybridFileStorage.BatchSummary.Failed.init -> void
+Sa.HybridFileStorage.BatchSummary.Processed.get -> long
+Sa.HybridFileStorage.BatchSummary.Processed.init -> void
+Sa.HybridFileStorage.BatchSummary.Skipped.get -> long
+Sa.HybridFileStorage.BatchSummary.Skipped.init -> void
+Sa.HybridFileStorage.BatchSummary.Succeeded.get -> long
+Sa.HybridFileStorage.BatchSummary.Succeeded.init -> void
+Sa.HybridFileStorage.BatchSummary.Total.get -> long?
+Sa.HybridFileStorage.BatchSummary.Total.init -> void
+Sa.HybridFileStorage.ConflictPolicy
+Sa.HybridFileStorage.ConflictPolicy.Fail = 1 -> Sa.HybridFileStorage.ConflictPolicy
+Sa.HybridFileStorage.ConflictPolicy.Overwrite = 0 -> Sa.HybridFileStorage.ConflictPolicy
+Sa.HybridFileStorage.ConflictPolicy.Rename = 3 -> Sa.HybridFileStorage.ConflictPolicy
+Sa.HybridFileStorage.ConflictPolicy.Skip = 2 -> Sa.HybridFileStorage.ConflictPolicy
+Sa.HybridFileStorage.FileReference.CopyToAsync(Sa.HybridFileStorage.FileBasket! destination, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.TransferResult!>!
+Sa.HybridFileStorage.FileReference.CopyToAsync(Sa.HybridFileStorage.FileReference! destination, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.TransferResult!>!
+Sa.HybridFileStorage.FileReference.MoveToAsync(Sa.HybridFileStorage.FileBasket! destination, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.TransferResult!>!
+Sa.HybridFileStorage.FileReference.MoveToAsync(Sa.HybridFileStorage.FileReference! destination, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.TransferResult!>!
+Sa.HybridFileStorage.FolderReference.CopyStreamAsync(Sa.HybridFileStorage.FolderReference! destination, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.TransferResult!>!
+Sa.HybridFileStorage.FolderReference.CopyStreamAsync(Sa.HybridFileStorage.FolderReference! destination, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.TransferResult!>!
+Sa.HybridFileStorage.FolderReference.CopyToAsync(Sa.HybridFileStorage.FolderReference! destination, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
+Sa.HybridFileStorage.FolderReference.MoveStreamAsync(Sa.HybridFileStorage.FolderReference! destination, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.TransferResult!>!
+Sa.HybridFileStorage.FolderReference.MoveStreamAsync(Sa.HybridFileStorage.FolderReference! destination, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.TransferResult!>!
+Sa.HybridFileStorage.FolderReference.MoveToAsync(Sa.HybridFileStorage.FolderReference! destination, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
+Sa.HybridFileStorage.KeyTransfers
+Sa.HybridFileStorage.TransferOptions
+Sa.HybridFileStorage.TransferOptions.<Clone>$() -> Sa.HybridFileStorage.TransferOptions!
+Sa.HybridFileStorage.TransferOptions.BufferCapacity.get -> int
+Sa.HybridFileStorage.TransferOptions.BufferCapacity.init -> void
+Sa.HybridFileStorage.TransferOptions.ConflictPolicy.get -> Sa.HybridFileStorage.ConflictPolicy
+Sa.HybridFileStorage.TransferOptions.ConflictPolicy.init -> void
+Sa.HybridFileStorage.TransferOptions.ContinueOnError.get -> bool
+Sa.HybridFileStorage.TransferOptions.ContinueOnError.init -> void
+Sa.HybridFileStorage.TransferOptions.Equals(Sa.HybridFileStorage.TransferOptions? other) -> bool
+Sa.HybridFileStorage.TransferOptions.MaxDegreeOfParallelism.get -> int
+Sa.HybridFileStorage.TransferOptions.MaxDegreeOfParallelism.init -> void
+Sa.HybridFileStorage.TransferOptions.OperationTimeout.get -> System.TimeSpan?
+Sa.HybridFileStorage.TransferOptions.OperationTimeout.init -> void
+Sa.HybridFileStorage.TransferOptions.Progress.get -> System.IProgress<Sa.HybridFileStorage.TransferProgress!>?
+Sa.HybridFileStorage.TransferOptions.Progress.init -> void
+Sa.HybridFileStorage.TransferOptions.ProgressInterval.get -> System.TimeSpan
+Sa.HybridFileStorage.TransferOptions.ProgressInterval.init -> void
+Sa.HybridFileStorage.TransferOptions.RequireUnchangedSource.get -> bool
+Sa.HybridFileStorage.TransferOptions.RequireUnchangedSource.init -> void
+Sa.HybridFileStorage.TransferOptions.TransferOptions() -> void
+Sa.HybridFileStorage.TransferProgress
+Sa.HybridFileStorage.TransferProgress.<Clone>$() -> Sa.HybridFileStorage.TransferProgress!
+Sa.HybridFileStorage.TransferProgress.BytesPerSecond.get -> double
+Sa.HybridFileStorage.TransferProgress.BytesPerSecond.init -> void
+Sa.HybridFileStorage.TransferProgress.CompletedFiles.get -> long
+Sa.HybridFileStorage.TransferProgress.CompletedFiles.init -> void
+Sa.HybridFileStorage.TransferProgress.CurrentFile.get -> Sa.HybridFileStorage.FileId?
+Sa.HybridFileStorage.TransferProgress.CurrentFile.init -> void
+Sa.HybridFileStorage.TransferProgress.Deconstruct(out Sa.HybridFileStorage.FileId? CurrentFile, out long? TotalFiles, out long CompletedFiles, out long? TotalBytes, out long TransferredBytes, out double? Percent, out double BytesPerSecond) -> void
+Sa.HybridFileStorage.TransferProgress.Equals(Sa.HybridFileStorage.TransferProgress? other) -> bool
+Sa.HybridFileStorage.TransferProgress.Percent.get -> double?
+Sa.HybridFileStorage.TransferProgress.Percent.init -> void
+Sa.HybridFileStorage.TransferProgress.Remaining.get -> System.TimeSpan?
+Sa.HybridFileStorage.TransferProgress.Remaining.init -> void
+Sa.HybridFileStorage.TransferProgress.TotalBytes.get -> long?
+Sa.HybridFileStorage.TransferProgress.TotalBytes.init -> void
+Sa.HybridFileStorage.TransferProgress.TotalFiles.get -> long?
+Sa.HybridFileStorage.TransferProgress.TotalFiles.init -> void
+Sa.HybridFileStorage.TransferProgress.TransferProgress(Sa.HybridFileStorage.FileId? CurrentFile, long? TotalFiles, long CompletedFiles, long? TotalBytes, long TransferredBytes, double? Percent, double BytesPerSecond) -> void
+Sa.HybridFileStorage.TransferProgress.TransferredBytes.get -> long
+Sa.HybridFileStorage.TransferProgress.TransferredBytes.init -> void
+Sa.HybridFileStorage.TransferResult
+Sa.HybridFileStorage.TransferResult.<Clone>$() -> Sa.HybridFileStorage.TransferResult!
+Sa.HybridFileStorage.TransferResult.BytesTransferred.get -> long
+Sa.HybridFileStorage.TransferResult.BytesTransferred.init -> void
+Sa.HybridFileStorage.TransferResult.Deconstruct(out Sa.HybridFileStorage.FileId! FileId, out Sa.HybridFileStorage.Domain.StorageResult? Destination, out long BytesTransferred, out bool SourceDeleted, out bool Skipped, out System.Exception? Error) -> void
+Sa.HybridFileStorage.TransferResult.Destination.get -> Sa.HybridFileStorage.Domain.StorageResult?
+Sa.HybridFileStorage.TransferResult.Destination.init -> void
+Sa.HybridFileStorage.TransferResult.Equals(Sa.HybridFileStorage.TransferResult? other) -> bool
+Sa.HybridFileStorage.TransferResult.Error.get -> System.Exception?
+Sa.HybridFileStorage.TransferResult.Error.init -> void
+Sa.HybridFileStorage.TransferResult.FileId.get -> Sa.HybridFileStorage.FileId!
+Sa.HybridFileStorage.TransferResult.FileId.init -> void
+Sa.HybridFileStorage.TransferResult.Skipped.get -> bool
+Sa.HybridFileStorage.TransferResult.Skipped.init -> void
+Sa.HybridFileStorage.TransferResult.SourceDeleted.get -> bool
+Sa.HybridFileStorage.TransferResult.SourceDeleted.init -> void
+Sa.HybridFileStorage.TransferResult.TransferResult(Sa.HybridFileStorage.FileId! FileId, Sa.HybridFileStorage.Domain.StorageResult? Destination, long BytesTransferred, bool SourceDeleted = false, bool Skipped = false, System.Exception? Error = null) -> void
+override Sa.HybridFileStorage.BatchSummary.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.BatchSummary.GetHashCode() -> int
+override Sa.HybridFileStorage.BatchSummary.ToString() -> string!
+override Sa.HybridFileStorage.TransferOptions.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.TransferOptions.GetHashCode() -> int
+override Sa.HybridFileStorage.TransferOptions.ToString() -> string!
+override Sa.HybridFileStorage.TransferProgress.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.TransferProgress.GetHashCode() -> int
+override Sa.HybridFileStorage.TransferProgress.ToString() -> string!
+override Sa.HybridFileStorage.TransferResult.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.TransferResult.GetHashCode() -> int
+override Sa.HybridFileStorage.TransferResult.ToString() -> string!
+static Sa.HybridFileStorage.BatchSummary.operator !=(Sa.HybridFileStorage.BatchSummary? left, Sa.HybridFileStorage.BatchSummary? right) -> bool
+static Sa.HybridFileStorage.BatchSummary.operator ==(Sa.HybridFileStorage.BatchSummary? left, Sa.HybridFileStorage.BatchSummary? right) -> bool
+static Sa.HybridFileStorage.KeyTransfers.CopyAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, Sa.HybridFileStorage.FileId! fileId, string! basket, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.TransferResult!>!
+static Sa.HybridFileStorage.KeyTransfers.CopyStreamAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.FileId!>! files, string! basket, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.TransferResult!>!
+static Sa.HybridFileStorage.KeyTransfers.MoveAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, Sa.HybridFileStorage.FileId! fileId, string! basket, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.TransferResult!>!
+static Sa.HybridFileStorage.KeyTransfers.MoveStreamAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.FileId!>! files, string! basket, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.HybridFileStorage.TransferResult!>!
+static Sa.HybridFileStorage.TransferOptions.operator !=(Sa.HybridFileStorage.TransferOptions? left, Sa.HybridFileStorage.TransferOptions? right) -> bool
+static Sa.HybridFileStorage.TransferOptions.operator ==(Sa.HybridFileStorage.TransferOptions? left, Sa.HybridFileStorage.TransferOptions? right) -> bool
+static Sa.HybridFileStorage.TransferProgress.operator !=(Sa.HybridFileStorage.TransferProgress? left, Sa.HybridFileStorage.TransferProgress? right) -> bool
+static Sa.HybridFileStorage.TransferProgress.operator ==(Sa.HybridFileStorage.TransferProgress? left, Sa.HybridFileStorage.TransferProgress? right) -> bool
+static Sa.HybridFileStorage.TransferResult.operator !=(Sa.HybridFileStorage.TransferResult? left, Sa.HybridFileStorage.TransferResult? right) -> bool
+static Sa.HybridFileStorage.TransferResult.operator ==(Sa.HybridFileStorage.TransferResult? left, Sa.HybridFileStorage.TransferResult? right) -> bool
+Sa.HybridFileStorage.CursorOptions
+Sa.HybridFileStorage.CursorOptions.<Clone>$() -> Sa.HybridFileStorage.CursorOptions!
+Sa.HybridFileStorage.CursorOptions.CursorOptions() -> void
+Sa.HybridFileStorage.CursorOptions.Equals(Sa.HybridFileStorage.CursorOptions? other) -> bool
+Sa.HybridFileStorage.CursorOptions.IdleTimeout.get -> System.TimeSpan
+Sa.HybridFileStorage.CursorOptions.IdleTimeout.init -> void
+Sa.HybridFileStorage.CursorOptions.MaxPageSize.get -> int
+Sa.HybridFileStorage.CursorOptions.MaxPageSize.init -> void
+Sa.HybridFileStorage.CursorOptions.MaxPending.get -> int
+Sa.HybridFileStorage.CursorOptions.MaxPending.init -> void
+Sa.HybridFileStorage.FileRanges
+Sa.HybridFileStorage.FileReference.DownloadRangeAsync(long offset, long length, System.IO.Stream! destination, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.FolderQuery.Metadata.get -> Sa.HybridFileStorage.MetadataLevel
+Sa.HybridFileStorage.FolderQuery.Metadata.init -> void
+Sa.HybridFileStorage.FolderReference.ReleaseContinuationAsync(string! token, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Sa.HybridFileStorage.MetadataLevel
+Sa.HybridFileStorage.MetadataLevel.Basic = 1 -> Sa.HybridFileStorage.MetadataLevel
+Sa.HybridFileStorage.MetadataLevel.Extended = 2 -> Sa.HybridFileStorage.MetadataLevel
+Sa.HybridFileStorage.MetadataLevel.None = 0 -> Sa.HybridFileStorage.MetadataLevel
+override Sa.HybridFileStorage.CursorOptions.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.CursorOptions.GetHashCode() -> int
+override Sa.HybridFileStorage.CursorOptions.ToString() -> string!
+static Sa.HybridFileStorage.CursorOptions.operator !=(Sa.HybridFileStorage.CursorOptions? left, Sa.HybridFileStorage.CursorOptions? right) -> bool
+static Sa.HybridFileStorage.CursorOptions.operator ==(Sa.HybridFileStorage.CursorOptions? left, Sa.HybridFileStorage.CursorOptions? right) -> bool
+static Sa.HybridFileStorage.FileRanges.DownloadRangeAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, Sa.HybridFileStorage.FileId! fileId, long offset, long length, System.IO.Stream! destination, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.CursorConfiguration
+static Sa.HybridFileStorage.CursorConfiguration.ConfigureCursors(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, Sa.HybridFileStorage.CursorOptions! options) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
+static Sa.HybridFileStorage.KeyTransfers.CopyAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, System.Collections.Generic.IEnumerable<Sa.HybridFileStorage.FileId!>! files, string! basket, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!
+static Sa.HybridFileStorage.KeyTransfers.MoveAsync(this Sa.HybridFileStorage.IHybridFileStorage! storage, System.Collections.Generic.IEnumerable<Sa.HybridFileStorage.FileId!>! files, string! basket, Sa.HybridFileStorage.TransferOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.BatchResult<Sa.HybridFileStorage.Domain.StorageResult!>!>!

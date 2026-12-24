@@ -5,6 +5,7 @@ namespace Sa.HybridFileStorage.Interceptors;
 
 internal sealed class InterceptorContainer : IInterceptorContainer
 {
+    internal bool Empty => _uploadInterceptors.Count + _downloadInterceptors.Count + _deleteInterceptors.Count == 0;
     private readonly List<IUploadInterceptor> _uploadInterceptors = [];
     private readonly List<IDownloadInterceptor> _downloadInterceptors = [];
     private readonly List<IDeleteInterceptor> _deleteInterceptors = [];

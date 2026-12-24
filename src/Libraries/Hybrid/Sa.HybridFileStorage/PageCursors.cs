@@ -4,9 +4,24 @@ internal sealed record PageScope(int Tenant, string Basket, string Prefix, Folde
 
 // Each facade has a private, bounded set of single-consumer cursors. No client-supplied
 // position is trusted. The suspended provider retains its native position and page remainder.
-internal sealed class PageCursors(AccessSession? access)
+internal sealed class PageCursors(AccessSession? access, CursorOptions settings)
 {
-    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(2);
+    internal void Validate(FolderQuery query)
+    {
+        if (query.PageSize > settings.MaxPageSize) throw new ArgumentOutOfRangeException(nameof(query), "Page size exceeds the configured maximum.");
+    }
+
+    internal ValueTask ReleaseAsync(string token, int tenant, string basket, string prefix)
+    {
+        PageScope scope;
+        lock (_pending)
+        {
+            if (!_pending.TryGetValue(token, out var ticket)) throw new InvalidOperationException("Unknown continuation.");
+            scope = new(tenant, basket, prefix, ticket.Reader.Scope.Query);
+        }
+        return Take(token, scope).DisposeAsync();
+    }
+
     private readonly Dictionary<string, Ticket> _pending = new(StringComparer.Ordinal);
     private readonly TimeProvider _clock = access?.Clock ?? TimeProvider.System;
 
@@ -21,7 +36,7 @@ internal sealed class PageCursors(AccessSession? access)
         string token = Guid.NewGuid().ToString("N");
         lock (_pending)
         {
-            if (_pending.Count >= 128) throw new InvalidOperationException("Too many pending folder cursors.");
+            if (_pending.Count >= settings.MaxPending) throw new InvalidOperationException("Too many pending folder cursors.");
             var stop = CancellationTokenSource.CreateLinkedTokenSource(access?.StopToken ?? CancellationToken.None);
             var ticket = new Ticket(reader, _clock.GetTimestamp(), stop);
             _pending.Add(token, ticket);
@@ -36,7 +51,7 @@ internal sealed class PageCursors(AccessSession? access)
         lock (_pending)
         {
             if (!_pending.TryGetValue(token, out var found) || found.Reader.Scope != scope
-                || _clock.GetElapsedTime(found.Started) >= Lifetime)
+                || _clock.GetElapsedTime(found.Started) >= settings.IdleTimeout)
             {
                 throw new InvalidOperationException("Invalid, expired or consumed folder continuation.");
             }
@@ -52,7 +67,7 @@ internal sealed class PageCursors(AccessSession? access)
     {
         try
         {
-            await Task.Delay(Lifetime, _clock, ticket.Stop.Token).ConfigureAwait(false);
+            await Task.Delay(settings.IdleTimeout, _clock, ticket.Stop.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ticket.Stop.IsCancellationRequested)
         {
@@ -123,4 +138,35 @@ internal sealed class PageReader : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _iterator.DisposeAsync();
+}
+
+/// <summary>Local limits for pending folder cursors.</summary>
+public sealed record CursorOptions
+{
+    /// <summary>Maximum idle cursors per facade.</summary>
+    public int MaxPending { get; init; } = 128;
+    /// <summary>Maximum time between page reads.</summary>
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(2);
+    /// <summary>Upper bound on a requested page size.</summary>
+    public int MaxPageSize { get; init; } = 1000;
+
+    internal void Validate()
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxPending);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxPageSize);
+        if (IdleTimeout <= TimeSpan.Zero || IdleTimeout.TotalMilliseconds > uint.MaxValue - 1)
+            throw new ArgumentOutOfRangeException(nameof(IdleTimeout));
+    }
+}
+
+/// <summary>Local continuation policy for the built-in Hybrid registration.</summary>
+public static class CursorConfiguration
+{
+    /// <summary>Set limits for parked folder pages.</summary>
+    public static IHybridFileStorageConfiguration ConfigureCursors(this IHybridFileStorageConfiguration configuration, CursorOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration is not HybridStorageBuilder builder) throw new NotSupportedException("Use AddSaHybridFileStorage to configure cursors.");
+        return builder.ConfigureCursors(options);
+    }
 }

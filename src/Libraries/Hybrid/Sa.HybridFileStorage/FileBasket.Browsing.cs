@@ -23,8 +23,17 @@ public sealed partial class FileBasket
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Validate();
+        _storage.Cursors.Validate(query);
         string prefix = Prefix(folder);
         return Protect(prefix, PageCoreAsync(prefix, query, ct), ct);
+    }
+
+    internal ValueTask ReleaseAsync(string path, string token, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        ct.ThrowIfCancellationRequested();
+        _storage.CheckTenant(_tenantId);
+        return _storage.Cursors.ReleaseAsync(token, _tenantId, _basket, Prefix(path));
     }
 
     private IAsyncEnumerable<T> Protect<T>(string prefix, IAsyncEnumerable<T> items, CancellationToken ct)
@@ -36,6 +45,7 @@ public sealed partial class FileBasket
         // Each enumerator gets its own window, shared across providers in registration order.
         var scan = new StorageScan(_tenantId, prefix, query)
         {
+            KeysOnly = keysOnly,
             Unfiltered = _storage.Access?.Unfiltered(_tenantId, _basket, prefix) != false
         };
         foreach (var (provider, browser) in Browsers(ct))

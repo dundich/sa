@@ -8,7 +8,7 @@ namespace Sa.HybridFileStorage.S3;
 internal sealed class S3FileStorage(
     IS3BucketClient client,
     S3FileStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IFileUrlProvider, IDisposable
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IFileUrlProvider, IDisposable, INativeTransfer, IRangeSource, IResolveCandidate
 {
     private const string SchemeSeparator = "://";
 
@@ -33,7 +33,8 @@ internal sealed class S3FileStorage(
 
     public string StorageType => _storageType;
     public bool IsReadOnly => _isReadOnly;
-    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata | StorageCapabilities.SignedUrl
+    public StorageCapabilities Capabilities => (client is S3BucketClient ? StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead : StorageCapabilities.None)
+        | StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata | StorageCapabilities.SignedUrl
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete);
     public string Basket => _pathPrefix;
 
@@ -269,7 +270,7 @@ internal sealed class S3FileStorage(
         if (item.IsPrefix ? !scan.GroupFolders : item.Key.EndsWith('/')) return null;
         var id = FileId.Parse(_schemePrefix + item.Key, FileIdFormat.WithoutTimestamp);
         if (!scan.MatchesPath(id.FileName)) return null;
-        if (item.Metadata is not { } info) return new StorageCandidate(id);
+        if (scan.OmitDetails || item.Metadata is not { } info) return new StorageCandidate(id);
         if (info.Length < scan.Query.MinBytes || info.Length > scan.Query.MaxBytes) return null;
         return new StorageCandidate(id, new FileMetadata
         {
@@ -302,5 +303,40 @@ internal sealed class S3FileStorage(
         string key = FormattableString.Invariant($"{Basket}/{tenantId}/{path}");
         if (!await client.IsFileExistsAsync(key, ct).ConfigureAwait(false)) return null;
         return FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);
+    }
+
+    private IS3BucketClient Client => client;
+    bool INativeTransfer.CopyOnly => true;
+
+    async Task<StorageCandidate?> IResolveCandidate.ResolveAsync(int tenant, string path, CancellationToken ct)
+    {
+        var id = FileId.Parse(FormattableString.Invariant($"{_fileIdPrefix}{tenant}/{path}"), FileIdFormat.WithoutTimestamp);
+        var metadata = await GetMetadataAsync(id.ToString(), ct).ConfigureAwait(false);
+        return metadata == null ? null : new(id, metadata);
+    }
+
+    Task IRangeSource.ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
+        => ((S3BucketClient)client).ReadRangeAsync(GetFilePath(id.ToString()), offset, length, consume, ct);
+
+    async Task<StorageResult?> INativeTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
+        FileMetadata metadata, bool move, CancellationToken ct)
+    {
+        if (move || client is not S3BucketClient from || destination is not S3FileStorage target
+            || target.Client is not S3BucketClient to || from.Endpoint != to.Endpoint || from.Bucket != to.Bucket
+            || metadata.Length == null)
+        {
+            return null;
+        }
+        string key = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{input.FileName}");
+        var id = FileId.Parse(target._schemePrefix + key, FileIdFormat.WithoutTimestamp);
+        await target.EnsureBucketAsync(ct).ConfigureAwait(false);
+        await to.CopyObjectAsync(GetFilePath(source.ToString()), key,
+            new(metadata.Length, metadata.ContentType, metadata.ETag, metadata.LastModifiedAt), ct).ConfigureAwait(false);
+        return new StorageResult
+        {
+            Id = id,
+            UploadedAt = target._timeProvider.GetUtcNow(),
+            DownloadUrl = Uri.TryCreate(to.BuildFileUrl(key), UriKind.Absolute, out var url) ? url : null
+        };
     }
 }

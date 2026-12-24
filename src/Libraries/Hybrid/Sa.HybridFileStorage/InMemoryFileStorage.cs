@@ -10,7 +10,7 @@ namespace Sa.HybridFileStorage;
 /// </summary>
 public sealed class InMemoryFileStorage(
     InMemoryFileStorageOptions? options = null,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IStorageCounter
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IStorageCounter, INativeTransfer, IRangeSource
 {
     private readonly InMemoryFileStorageOptions _options = options ?? new();
 
@@ -48,7 +48,7 @@ public sealed class InMemoryFileStorage(
     public bool IsReadOnly => _options.IsReadOnly;
 
     /// <inheritdoc />
-    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
+    public StorageCapabilities Capabilities => StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead | StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete | StorageCapabilities.CreateNew);
 
     /// <summary>
@@ -99,6 +99,55 @@ public sealed class InMemoryFileStorage(
             .ConfigureAwait(false);
         byte[] fileData = memoryStream.ToArray();
 
+        return Store(metadata, fileData);
+    }
+
+    Task IRangeSource.ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!_storage.TryGetValue(id.ToString(), out var entry)) throw new FileNotFoundException();
+        int start = (int)Math.Min(offset, entry.Data.Length);
+        int size = (int)Math.Min(length, entry.Data.Length - start);
+        return ReadSliceAsync(entry.Data, start, size, consume, ct);
+    }
+
+    private static async Task ReadSliceAsync(byte[] bytes, int start, int size, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
+    {
+        using var buffer = new MemoryStream(bytes, start, size, false);
+        await consume(buffer, bytes.Length, ct).ConfigureAwait(false);
+    }
+
+    bool INativeTransfer.AtomicMove => true;
+
+    private static long LastOrder;
+    private readonly long _lockOrder = Interlocked.Increment(ref LastOrder);
+
+    Task<StorageResult?> INativeTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
+        FileMetadata metadata, bool move, CancellationToken ct)
+    {
+        if (destination is not InMemoryFileStorage target) return Task.FromResult<StorageResult?>(null);
+        // Consistent ordering allows unrelated baskets to transfer in parallel.
+        var first = _lockOrder < target._lockOrder ? _gate : target._gate;
+        var second = _lockOrder < target._lockOrder ? target._gate : _gate;
+        lock (first)
+            lock (second)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!_storage.TryGetValue(source.ToString(), out var entry)) throw new FileNotFoundException();
+                long credit = move && ReferenceEquals(this, target) ? entry.Data.LongLength : 0;
+                var committed = target.Store(input with { ContentType = entry.ContentType }, entry.Data, credit);
+                if (move)
+                {
+                    _storage.TryRemove(source.ToString(), out _);
+                    _keys = _keys.Remove(source.ToString());
+                    _totalSizeBytes -= entry.Data.Length;
+                }
+                return Task.FromResult<StorageResult?>(committed);
+            }
+    }
+
+    private StorageResult Store(UploadFileInput metadata, byte[] fileData, long credit = 0)
+    {
         string path = Path.Combine(Basket, metadata.TenantId.ToString(System.Globalization.CultureInfo.InvariantCulture), metadata.FileName).Replace('\\', '/');
         //"storageType://basket/tenant/filename"
         string fileId = $"{StorageType}{SchemeSeparator}{path}";
@@ -120,7 +169,7 @@ public sealed class InMemoryFileStorage(
             if (_storage.TryGetValue(fileId, out var previous))
             {
                 if (metadata.Mode == FileWriteMode.CreateNew)
-                    throw new IOException("The file already exists.");
+                    throw TransferOperation.AlreadyExists();
 
                 created = previous.Created;
                 delta -= previous.Data.LongLength;
@@ -128,7 +177,7 @@ public sealed class InMemoryFileStorage(
 
             long newSize = _totalSizeBytes + delta;
 
-            if (delta > 0 && _options.MaxSizeBytes > 0 && newSize > _options.MaxSizeBytes)
+            if (delta > 0 && _options.MaxSizeBytes > 0 && newSize - credit > _options.MaxSizeBytes)
             {
                 throw new InvalidOperationException(
                     $"In-memory storage size limit ({_options.MaxSizeBytes} bytes) exceeded.");
@@ -273,17 +322,40 @@ public sealed class InMemoryFileStorage(
     private IEnumerable<StorageCandidate> MatchingFiles(StorageScan scan, CancellationToken ct)
     {
         string prefix = KeyPrefix(scan);
-        var keys = _keys;
-        int index = LowerBound(keys, prefix);
-        for (; index < keys.Count; index++)
+        var cursor = new KeyCursor(prefix);
+        while (cursor.Next(_keys) is { } key)
         {
             ct.ThrowIfCancellationRequested();
-            string key = keys[index];
-            if (!key.StartsWith(prefix, StringComparison.Ordinal)) yield break;
             var id = FileId.Parse(key, FileIdFormat.WithoutTimestamp);
             if (!scan.MatchesPath(id.FileName) || !_storage.TryGetValue(key, out var entry)) continue;
             if (entry.Data.LongLength < scan.Query.MinBytes || entry.Data.LongLength > scan.Query.MaxBytes) continue;
-            yield return new StorageCandidate(id, Describe(id, entry));
+            yield return new StorageCandidate(id, scan.OmitDetails ? null : Describe(id, entry));
+        }
+    }
+
+    // Only the last key is pinned while a page is parked. Re-seek after a mutation.
+    private sealed class KeyCursor(string prefix)
+    {
+        private WeakReference<ImmutableSortedSet<string>>? _snapshot;
+        private string? _after;
+        private int _index;
+
+        internal string? Next(ImmutableSortedSet<string> keys)
+        {
+            if (_snapshot == null)
+            {
+                _index = LowerBound(keys, prefix);
+                _snapshot = new(keys);
+            }
+            else if (!_snapshot.TryGetTarget(out var prior) || prior != keys)
+            {
+                int position = keys.IndexOf(_after!);
+                _index = position < 0 ? ~position : position + 1;
+                _snapshot.SetTarget(keys);
+            }
+            if (_index >= keys.Count) return null;
+            _after = keys[_index++];
+            return _after.StartsWith(prefix, StringComparison.Ordinal) ? _after : null;
         }
     }
 }

@@ -45,6 +45,7 @@ internal static class HybridFileStorageBatchCopier
         IReadOnlyList<FileId> fileList, Func<FileId, CancellationToken, Task<StorageResult>> transfer,
         BatchOptions opts, CancellationToken cancellationToken)
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var succeeded = new List<StorageResult>(fileList.Count);
         var failed = new List<BatchError>();
         var progress = opts.Progress;
@@ -56,7 +57,8 @@ internal static class HybridFileStorageBatchCopier
             MaxDegreeOfParallelism = opts.MaxDegreeOfParallelism
         };
 
-        await Parallel.ForEachAsync(fileList.Select((id, index) => (id, index)), parallelOptions, async (item, ct) =>
+        await Parallel.ForEachAsync(fileList.Select((id, index) => (id, index))
+            .TakeWhile(_ => opts.ContinueOnError || Volatile.Read(ref failedCount) == 0), parallelOptions, async (item, ct) =>
         {
             if (!opts.ContinueOnError && Volatile.Read(ref failedCount) > 0) return;
 
@@ -94,7 +96,9 @@ internal static class HybridFileStorageBatchCopier
         return new BatchResult<StorageResult>
         {
             Succeeded = succeeded.AsReadOnly(),
-            Failed = failed.AsReadOnly()
+            Failed = failed.AsReadOnly(),
+            Summary = new(fileList.Count, succeeded.Count + failed.Count, succeeded.Count, failed.Count,
+                fileList.Count - succeeded.Count - failed.Count, 0, watch.Elapsed)
         };
     }
 }

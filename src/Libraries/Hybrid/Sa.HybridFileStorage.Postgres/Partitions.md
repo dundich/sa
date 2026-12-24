@@ -12,7 +12,7 @@
 - **Upsert semantics** — `ON CONFLICT DO UPDATE` handles re-uploads transparently
 - **Scheduled migrations** — background job pre-creates future partitions
 - **Background cleanup** — drops old partitions beyond retention period
-- **Non-seekable stream handling** — buffers unseekable streams into an internal pooled stream
+- **Non-seekable stream handling** — spills past 1 MiB to a temporary file
 - **Timestamp in File ID** — includes Unix seconds for range partition resolution
 
 ## Partitioning

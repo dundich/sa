@@ -30,6 +30,8 @@ public sealed class StorageScan
     /// <summary>Current fetch hint. Continue fetching until the consumer stops or candidates run out.</summary>
     public int FetchSize => Math.Min(Query.PageSize, _left ?? int.MaxValue);
 
+    internal bool KeysOnly { get; init; }
+    internal bool OmitDetails => Unfiltered && !Query.NeedsMetadata && (KeysOnly || Query.Metadata == MetadataLevel.None);
     internal bool Unfiltered { get; init; } = true;
     internal bool GroupFolders => Unfiltered && Query.View is FolderView.Folders or FolderView.Entries;
     internal bool Complete => _left == 0;
@@ -64,11 +66,14 @@ public sealed class StorageScan
             }
             ct.ThrowIfCancellationRequested();
             _left--;
-            yield return entry;
+            yield return Visible(entry);
             if (Complete) yield break;
         }
         ct.ThrowIfCancellationRequested();
     }
+
+    private StorageEntry Visible(StorageEntry entry)
+        => Query.Metadata == MetadataLevel.None && entry.Metadata != null ? entry with { Metadata = null } : entry;
 
     private void Validate(IFileStorage provider, FileId id)
     {
@@ -92,7 +97,7 @@ public sealed class StorageScan
         if (access != null) TenantPolicy.ValidateKey(file.Id);
         var rule = access?.ListingRule(file.Id, Prefix);
         if (access != null && rule == null) return null;
-        bool expose = !folder && !keysOnly && CanRead(rule);
+        bool expose = !folder && !keysOnly && CanRead(rule) && (Query.Metadata != MetadataLevel.None || Query.NeedsMetadata);
         var metadata = expose || rule?.MaxFileBytes != null
             ? await InspectAsync(provider, file, ct).ConfigureAwait(false) : null;
         if (!Fits(rule, metadata)) return null;
@@ -115,7 +120,7 @@ public sealed class StorageScan
     private async ValueTask<FileMetadata?> InspectAsync(IFileStorage provider, StorageCandidate file, CancellationToken ct)
     {
         var metadata = file.Metadata;
-        bool enrich = file.CanEnrich && (Query.IncludeExtendedMetadata || Query.ContentType != null);
+        bool enrich = file.CanEnrich && (Query.Metadata == MetadataLevel.Extended || Query.ContentType != null);
         if ((metadata == null || enrich)
             && provider.Capabilities.HasFlag(StorageCapabilities.Metadata))
         {

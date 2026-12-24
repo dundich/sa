@@ -9,6 +9,33 @@ public class S3FileStorageTests(S3FileStorageFixture fixture) : IClassFixture<S3
     private IFileStorage Storage => fixture.Sub;
 
     [Fact]
+    public async Task TransferAndRange_PreserveExactBytes()
+    {
+        var ct = fixture.CancellationToken;
+        using var root = new ServiceCollection().AddSingleton(Storage).AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = root.GetRequiredService<IHybridFileStorage>();
+        var basket = storage.GetBasket(Storage.Basket).ForTenant(621);
+        var source = basket.File("native/source.bin");
+        var target = basket.File("native/sub/target.bin");
+        using var data = new MemoryStream([1, 2, 3, 4]);
+        var uploaded = await source.UploadAsync(data, ct);
+        var copy = await source.CopyToAsync(target, new TransferOptions(), ct);
+        Assert.NotNull(copy.Destination);
+        Assert.Equal(4, copy.BytesTransferred);
+        using var output = new MemoryStream();
+        await storage.DownloadRangeAsync(copy.Destination.Id, 1, 2, output, ct);
+        await source.DownloadRangeAsync(3, 10, output, ct);
+        Assert.Equal(new byte[] { 2, 3, 4 }, output.ToArray());
+        var strict = new TransferOptions { RequireUnchangedSource = true };
+        await Assert.ThrowsAsync<NotSupportedException>(() => source.MoveToAsync(target, strict, ct));
+        Assert.True(await storage.ExistsAsync(uploaded.Id, ct));
+        var moved = await source.MoveToAsync(basket.File("native/moved.bin"), new TransferOptions(), ct);
+        Assert.True(moved.SourceDeleted);
+        Assert.False(await storage.ExistsAsync(uploaded.Id, ct));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await storage.ReadAllBytesAsync(moved.Destination!.Id, 4, ct));
+    }
+
+    [Fact]
     public async Task Crud()
     {
         var metadata = new UploadFileInput { FileName = "test.txt", TenantId = 1 };

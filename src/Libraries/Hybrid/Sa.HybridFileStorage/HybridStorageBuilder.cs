@@ -35,6 +35,16 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
         return this;
     }
 
+    private CursorOptions _cursors = new();
+
+    internal IHybridFileStorageConfiguration ConfigureCursors(CursorOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+        _cursors = options;
+        return this;
+    }
+
     public IHybridFileStorageConfiguration ConfigureInterceptors(
         Action<IServiceProvider, IInterceptorContainer> configure)
     {
@@ -148,7 +158,7 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
                     "or add one explicitly via IHybridFileStorageConfiguration.ConfigureStorage.");
             }
 
-            return new HybridRuntime(storageContainer, interceptorContainer, restricted);
+            return new HybridRuntime(storageContainer, interceptorContainer, restricted, _cursors);
         });
         RegisterFacades(_mode ?? TenantMode.MultiTenant, _tenantId);
     }

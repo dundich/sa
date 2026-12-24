@@ -68,8 +68,8 @@ public sealed partial class FileBasket
     /// <summary>Gets metadata for one unambiguous file.</summary>
     public async Task<FileMetadata> GetInfoAsync(string path, CancellationToken cancellationToken = default)
     {
-        var id = await ResolveAsync(Normalize(path), cancellationToken).ConfigureAwait(false);
-        return await _storage.Nested.GetInfoAsync(id, cancellationToken).ConfigureAwait(false);
+        var resolved = await ResolveWithInfoAsync(Normalize(path), cancellationToken).ConfigureAwait(false);
+        return resolved.Metadata ?? await _storage.Nested.GetInfoAsync(resolved.Id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Deletes one unambiguous file. A missing path throws FileNotFoundException.</summary>
@@ -83,17 +83,29 @@ public sealed partial class FileBasket
     internal async Task<FileId> ResolveAsync(string path, CancellationToken ct)
         => await TryResolveAsync(path, StoragePermissions.Read, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("File not found.", path);
 
-    private Task<FileId?> TryResolveAsync(string path, StoragePermissions permission, CancellationToken ct)
+    private async Task<FileId?> TryResolveAsync(string path, StoragePermissions permission, CancellationToken ct)
+        => (await ResolveCandidateAsync(path, permission, ct).ConfigureAwait(false))?.Id;
+
+    private async Task<StorageCandidate> ResolveWithInfoAsync(string path, CancellationToken ct)
+        => await ResolveCandidateAsync(path, StoragePermissions.Read, ct).ConfigureAwait(false)
+            ?? throw new FileNotFoundException("File not found.", path);
+
+    private Task<StorageCandidate?> ResolveCandidateAsync(string path, StoragePermissions permission, CancellationToken ct)
         => _storage.Access is { } access
             ? access.RunAsync(_storage.Action("resolve"), _tenantId, permission, _basket, path, token => TryResolveCoreAsync(path, permission, token), ct)
             : TryResolveCoreAsync(path, permission, ct);
 
-    private async Task<FileId?> TryResolveCoreAsync(string path, StoragePermissions permission, CancellationToken ct)
+    private async Task<StorageCandidate?> TryResolveCoreAsync(string path, StoragePermissions permission, CancellationToken ct)
     {
-        FileId? match = null;
+        StorageCandidate? match = null;
         foreach (var (provider, browser) in Browsers(ct))
         {
-            var id = await browser.TryResolveAsync(_tenantId, path, ct).ConfigureAwait(false);
+            var candidate = browser is IResolveCandidate resolver && permission == StoragePermissions.Read
+                ? await resolver.ResolveAsync(_tenantId, path, ct).ConfigureAwait(false)
+                : null;
+            var id = browser is IResolveCandidate && permission == StoragePermissions.Read ? candidate?.Id
+                : await browser.TryResolveAsync(_tenantId, path, ct).ConfigureAwait(false);
+            var metadata = candidate?.Metadata;
             ct.ThrowIfCancellationRequested();
             if (id is null) continue;
             if (!InScope(provider, id) || id.FileName != path)
@@ -101,13 +113,18 @@ public sealed partial class FileBasket
             if (permission == StoragePermissions.Read && _storage.Access?.FileLimit(id) is { } limit
                 && provider.Capabilities.HasFlag(StorageCapabilities.Metadata))
             {
-                var metadata = await provider.GetMetadataAsync(id.ToString(), ct).ConfigureAwait(false);
+                metadata ??= await provider.GetMetadataAsync(id.ToString(), ct).ConfigureAwait(false);
                 if (metadata?.Length > limit) continue;
             }
             if (match is not null)
                 throw new InvalidOperationException($"Multiple files match '{path}'. Select an explicit FileId.");
-            match = id;
+            match = new(id, metadata);
         }
         return match;
     }
+}
+
+internal interface IResolveCandidate
+{
+    Task<StorageCandidate?> ResolveAsync(int tenant, string path, CancellationToken ct);
 }

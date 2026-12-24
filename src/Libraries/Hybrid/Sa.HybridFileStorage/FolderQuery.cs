@@ -24,13 +24,24 @@ public sealed record StorageEntry(StorageEntryKind Kind, string Name, string Pat
     public string? ContentType => Metadata?.ContentType;
 }
 
+/// <summary>Detail returned for visible files. Filters and session limits apply at every level.</summary>
+public enum MetadataLevel
+{
+    /// <summary>Keys and paths only.</summary>
+    None,
+    /// <summary>Inline provider information.</summary>
+    Basic,
+    /// <summary>Request extra provider lookups when available.</summary>
+    Extended
+}
+
 /// <summary>Filters and window applied after access checks. Unknown values fail the corresponding filter.</summary>
 public sealed record FolderQuery
 {
     /// <summary>Single-use local continuation from a previous page with the same query.</summary>
     public string? ContinuationToken { get; init; }
     /// <summary>Request provider-specific extended metadata, such as S3 Content-Type via HEAD.</summary>
-    public bool IncludeExtendedMetadata { get; init; }
+    public MetadataLevel Metadata { get; init; } = MetadataLevel.Basic;
     /// <summary>View for EnumeratePagesAsync. Named streams choose their own view.</summary>
     public FolderView View { get; init; }
     /// <summary>Page size and preferred provider fetch size.</summary>
@@ -58,6 +69,7 @@ public sealed record FolderQuery
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(Pattern);
         if (Pattern.Contains('/') || Pattern.Contains('\\')) throw new ArgumentException("Expected a name mask.", nameof(Pattern));
+        if (!Enum.IsDefined(Metadata)) throw new ArgumentOutOfRangeException(nameof(Metadata));
         if (!Enum.IsDefined(View)) throw new ArgumentOutOfRangeException(nameof(View));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageSize);
         ArgumentOutOfRangeException.ThrowIfNegative(Offset);

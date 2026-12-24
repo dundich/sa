@@ -3,14 +3,14 @@ using Sa.HybridFileStorage.Domain;
 namespace Sa.HybridFileStorage;
 
 
-internal class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = null, AccessSession? access = null, bool nested = false) : IHybridFileStorage
+internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? policy = null, AccessSession? access = null, bool nested = false) : IHybridFileStorage
 {
     // Only internal steps of a charged operation may reuse its operation slot.
     private readonly HybridFileStorage? _nested = access != null && !nested ? new(runtime, policy, access, true) : null;
     internal HybridFileStorage Nested => _nested ?? this;
     internal (string Name, bool Charge) Action(string name) => (name, _nested != null);
     internal AccessSession? Access { get; } = access;
-    internal PageCursors Cursors { get; } = new(access);
+    internal PageCursors Cursors { get; } = new(access, runtime.Cursors ?? new());
 
     public IEnumerable<IFileStorage> Storages
     {

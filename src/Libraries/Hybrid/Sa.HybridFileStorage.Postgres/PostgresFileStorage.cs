@@ -1,5 +1,4 @@
 using Npgsql;
-using Sa.Classes;
 using Sa.Data.PostgreSql;
 using Sa.HybridFileStorage.Domain;
 using Sa.Partitional.PostgreSql;
@@ -13,7 +12,7 @@ namespace Sa.HybridFileStorage.Postgres;
 /// <summary>
 /// pg://scope/tenant/timestamp/filename
 /// </summary>
-internal sealed class PostgresFileStorage(
+internal sealed partial class PostgresFileStorage(
     IPgDataSource dataSource,
     IPartitionManager partManager,
     PostgresFileStorageOptions options,
@@ -41,13 +40,21 @@ internal sealed class PostgresFileStorage(
 
     private readonly string _countSql = $"SELECT count(*) FROM {Qualify(options)} WHERE {ScopeSql} {FileFilter}";
 
-    // Seek past the entire child prefix after finding one representative, without a DISTINCT sort.
+    // One representative per folder. Each recursive step seeks beyond the previous child.
     private readonly string _childSql = $"""
-        SELECT id FROM {Qualify(options)}
-        WHERE {ScopeSql}
-          AND name COLLATE "C" >= @lower
-          AND strpos(substr(name, char_length(@prefix) + 1), '/') > 0
-        ORDER BY name COLLATE "C" LIMIT 1
+        WITH RECURSIVE children AS (
+            (SELECT id, name FROM {Qualify(options)} WHERE {ScopeSql}
+             AND name COLLATE "C" >= @lower
+             AND strpos(substr(name, char_length(@prefix) + 1), '/') > 0
+             ORDER BY name COLLATE "C" LIMIT 1)
+            UNION ALL
+            SELECT next_child.* FROM children c CROSS JOIN LATERAL (
+                SELECT f.id, f.name FROM {Qualify(options)} f WHERE {ScopeSql}
+                AND f.name COLLATE "C" >= (@prefix || split_part(substr(c.name, char_length(@prefix) + 1), '/', 1) || '0')
+                AND strpos(substr(f.name, char_length(@prefix) + 1), '/') > 0
+                ORDER BY f.name COLLATE "C" LIMIT 1
+            ) next_child
+        ) SELECT id FROM children LIMIT @batch_size
         """;
 
     private const string InsertSql =
@@ -114,7 +121,7 @@ internal sealed class PostgresFileStorage(
         => $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\".\"{options.TableName}\"";
 
     public FileIdFormat IdFormat => FileIdFormat.WithTimestamp;
-    public StorageCapabilities Capabilities => StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
+    public StorageCapabilities Capabilities => StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead | StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete | StorageCapabilities.CreateNew);
     public string StorageType => options.StorageType;
 
@@ -252,11 +259,7 @@ internal sealed class PostgresFileStorage(
         var id = FileId.Parse(fileId, FileIdFormat.WithTimestamp);
         long uploadSize = plan.UploadSize;
 
-        // If stream isn't seekable, copy into a pooled PooledMemoryStream first. Npgsql writes a
-        // Stream parameter from its *current* position, so the buffer has to be rewound before it
-        // is handed over — otherwise the copy (left at the end) was stored as an empty `data`.
-        // The whole block sits in the try: a failure while buffering (the size guard, a read error)
-        // must still return the buffer to the pool.
+        // A bytea parameter requires a length. Spill beyond the bounded in-memory prefix.
         Stream ms = fileStream;
         bool ownsMs = false;
 
@@ -264,10 +267,10 @@ internal sealed class PostgresFileStorage(
         {
             if (!fileStream.CanSeek)
             {
-                ms = new PooledMemoryStream();
+                ms = new MemoryStream();
                 ownsMs = true;
 
-                await CopyToBufferAsync(fileStream, ms, plan.MaxBytes, cancellationToken).ConfigureAwait(false);
+                ms = await CopyToBufferAsync(fileStream, ms, plan.MaxBytes, cancellationToken).ConfigureAwait(false);
                 ms.Position = 0;
                 uploadSize = ms.Length;
             }
@@ -287,7 +290,7 @@ internal sealed class PostgresFileStorage(
                 , new NpgsqlParameter<long>("created_at", plan.CreatedAt)
                 , new NpgsqlParameter<bool>("overwrite", plan.Overwrite)
             ], cancellationToken).ConfigureAwait(false);
-            if (written == 0) throw new IOException("The file already exists.");
+            if (written == 0) throw TransferOperation.AlreadyExists();
         }
         finally
         {
@@ -414,7 +417,7 @@ internal sealed class PostgresFileStorage(
 
         try
         {
-            reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            reader = await cmd.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
         }
         catch (PostgresException ex) when (IsMissingTable(ex))
         {
@@ -510,12 +513,13 @@ internal sealed class PostgresFileStorage(
     /// reads: the size of such a stream is unknown up front, and buffering it unbounded is an
     /// unbounded allocation.
     /// </summary>
-    private static async Task CopyToBufferAsync(
+    private static async Task<Stream> CopyToBufferAsync(
         Stream source,
         Stream target,
         long maxBytes,
         CancellationToken cancellationToken)
     {
+        Stream? spill = null;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
 
         try
@@ -534,10 +538,24 @@ internal sealed class PostgresFileStorage(
                     ThrowUploadTooLarge(total, maxBytes);
                 }
 
+                if (spill == null && total > 1024 * 1024)
+                {
+                    spill = AccessBudget.OpenTemporary();
+                    target.Position = 0;
+                    await target.CopyToAsync(spill, cancellationToken).ConfigureAwait(false);
+                    await target.DisposeAsync().ConfigureAwait(false);
+                    target = spill;
+                }
                 await target
                     .WriteAsync(buffer.AsMemory(0, read), cancellationToken)
                     .ConfigureAwait(false);
             }
+            return target;
+        }
+        catch
+        {
+            if (spill != null) await spill.DisposeAsync().ConfigureAwait(false);
+            throw;
         }
         finally
         {
@@ -626,22 +644,26 @@ internal sealed class PostgresFileStorage(
         string lower = scan.Prefix;
         while (true)
         {
+            int batch = Math.Min(256, scan.FetchSize);
             List<FileId> rows;
             try
             {
                 rows = await dataSource.ExecuteReaderListAsync(_childSql,
                     static row => FileId.Parse(row.GetString(0), FileIdFormat.WithTimestamp),
-                    [.. ScopeParameters(scan), new NpgsqlParameter<string>("lower", lower)], ct).ConfigureAwait(false);
+                    [.. ScopeParameters(scan), new NpgsqlParameter<string>("lower", lower), new NpgsqlParameter<int>("batch_size", batch)], ct).ConfigureAwait(false);
             }
             catch (PostgresException ex) when (IsMissingTable(ex))
             {
                 yield break;
             }
-            if (rows.Count == 0) yield break;
-            var id = rows[0];
-            int separator = id.FileName.IndexOf('/', scan.Prefix.Length);
-            lower = id.FileName[..separator] + "0"; // In C collation '0' immediately follows '/'.
-            if (scan.MatchesPath(id.FileName)) yield return new StorageCandidate(id);
+            foreach (var id in rows)
+            {
+                ct.ThrowIfCancellationRequested();
+                int separator = id.FileName.IndexOf('/', scan.Prefix.Length);
+                lower = id.FileName[..separator] + "0";
+                if (scan.MatchesPath(id.FileName)) yield return new StorageCandidate(id);
+            }
+            if (rows.Count < batch) yield break;
         }
     }
 
@@ -665,7 +687,7 @@ internal sealed class PostgresFileStorage(
                 files = await dataSource.ExecuteReaderListAsync(_browseSql, reader =>
                 {
                     var id = FileId.Parse(reader.GetString(0), FileIdFormat.WithTimestamp);
-                    return new StorageCandidate(id, new FileMetadata
+                    return new StorageCandidate(id, scan.OmitDetails ? null : new FileMetadata
                     {
                         StorageType = StorageType,
                         Basket = Basket,
