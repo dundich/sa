@@ -21,6 +21,8 @@ Where inside `AddSaOutboxUsingPostgreSql`:
 )
 ```
 
+During deserialization, `JsonException`, `InvalidDataException` and `FormatException` identify malformed messages for the poison handler. If your codec uses another exception for invalid bytes, wrap it in `InvalidDataException`. Other failures, including missing AOT metadata and I/O errors, abort the rent without moving the task to status 508.
+
 ### AOT-friendly serializer
 
 For Native AOT, avoid reflection-based serialization:
@@ -36,13 +38,15 @@ public class OrderSerializer : IOutboxMessageSerializer
     {
         Type t when t == typeof(OrderCreated) =>
             (T?)(object?)JsonSerializer.Deserialize(stream, OrderJsonContext.Default.OrderCreated),
-        _ => default
+        _ => throw new NotSupportedException(typeof(T).FullName)
     };
 
     public void Serialize<T>(Stream stream, T value)
     {
         if (typeof(T) == typeof(OrderCreated))
-            JsonSerializer.Serialize(stream, value!, OrderJsonContext.Default.OrderCreated);
+            JsonSerializer.Serialize(stream, (OrderCreated)(object)value!, OrderJsonContext.Default.OrderCreated);
+        else
+            throw new NotSupportedException(typeof(T).FullName);
     }
 }
 ```

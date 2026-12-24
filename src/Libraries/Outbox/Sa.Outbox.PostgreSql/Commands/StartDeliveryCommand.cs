@@ -1,10 +1,10 @@
 using Npgsql;
 using Sa.Data.PostgreSql;
-using Sa.Extensions;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.TypeResolve;
 using Sa.Outbox.Serialization;
+using System.Text.Json;
 
 namespace Sa.Outbox.PostgreSql.Commands;
 
@@ -59,9 +59,8 @@ internal sealed class StartDeliveryCommand(
                     haveOrdinals = true;
                 }
 
-                // Open the payload outside the serializer catch: a serializer failure
-                // is the poison case, while a malformed database row or a failed column read is an
-                // infrastructure failure and must abort the statement.
+                // Only data-format errors belong to a row. Configuration, I/O and lifetime
+                // failures must abort rent so a deployment issue cannot park the whole queue.
                 Guid outboxId = NpgsqlOutboxReader.TaskQueueReader.GetMgsId(reader, in ordinals);
                 long taskId = NpgsqlOutboxReader.TaskQueueReader.GetTaskId(reader, in ordinals);
                 string payloadId = NpgsqlOutboxReader.TaskQueueReader.GetMgsPayloadId(reader, in ordinals);
@@ -77,26 +76,28 @@ internal sealed class StartDeliveryCommand(
                     ? NpgsqlOutboxReader.MsgReader.GetMgsPayload(reader, in msgOrdinals)
                     : new MemoryStream(payloadBytes, writable: false);
                 TMessage payload;
-                try
+                using (stream)
                 {
-                    using (stream)
+                    try
+                    {
                         payload = serializer.Deserialize<TMessage>(stream)!;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException && !ex.IsCritical())
-                {
-                    state.AddFailure(new RentFailure(
-                        OutboxId: outboxId,
-                        TaskId: taskId,
-                        PayloadId: payloadId,
-                        TraceId: traceId,
-                        PayloadType: fullTypeName,
-                        ConsumerGroup: filter.ConsumerGroupId,
-                        TenantId: tenantId,
-                        Part: part,
-                        Attempt: attempt,
-                        Payload: payloadBytes ?? [],
-                        Exception: ex));
-                    return;
+                    }
+                    catch (Exception ex) when (ex is JsonException or InvalidDataException or FormatException)
+                    {
+                        state.AddFailure(new RentFailure(
+                            OutboxId: outboxId,
+                            TaskId: taskId,
+                            PayloadId: payloadId,
+                            TraceId: traceId,
+                            PayloadType: fullTypeName,
+                            ConsumerGroup: filter.ConsumerGroupId,
+                            TenantId: tenantId,
+                            Part: part,
+                            Attempt: attempt,
+                            Payload: payloadBytes ?? [],
+                            Exception: ex));
+                        return;
+                    }
                 }
 
                 OutboxDeliveryMessage<TMessage> deliveryMessage = Read<TMessage>(

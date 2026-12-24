@@ -21,9 +21,11 @@
 )
 ```
 
+Ошибки формата (`JsonException`, `InvalidDataException`, `FormatException`) при чтении сообщения передаются обработчику повреждённых данных. Если ваш кодек использует другой тип исключения для повреждённых байтов, оберните его в `InvalidDataException`. Остальные исключения, включая отсутствие метаданных AOT и сбои ввода-вывода, прерывают аренду без перевода задачи в статус 508.
+
 ### AOT-совместимый сериализатор
 
-Для Native AHT избегайте рефлексии:
+Для Native AOT избегайте рефлексии:
 
 ```csharp
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
@@ -36,13 +38,15 @@ public class OrderSerializer : IOutboxMessageSerializer
     {
         Type t when t == typeof(OrderCreated) =>
             (T?)(object?)JsonSerializer.Deserialize(stream, OrderJsonContext.Default.OrderCreated),
-        _ => default
+        _ => throw new NotSupportedException(typeof(T).FullName)
     };
 
     public void Serialize<T>(Stream stream, T value)
     {
         if (typeof(T) == typeof(OrderCreated))
-            JsonSerializer.Serialize(stream, value!, OrderJsonContext.Default.OrderCreated);
+            JsonSerializer.Serialize(stream, (OrderCreated)(object)value!, OrderJsonContext.Default.OrderCreated);
+        else
+            throw new NotSupportedException(typeof(T).FullName);
     }
 }
 ```

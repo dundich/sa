@@ -497,15 +497,41 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
         Assert.Equal(0, task.DeliveryId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CustomSerializer_DataFormatErrorsStillFinalizeOnlyTheMalformedTask(bool binary)
+    {
+        Exception error = binary ? new InvalidDataException("Invalid bytes") : new FormatException("Invalid text");
+        var now = DateTimeOffset.UtcNow;
+        await using var provider = TestOutboxHost.Build(fixture.ConnectionString,
+            binary ? "malformed_binary" : "malformed_text", new FixedTimeProvider(now),
+            serializer: new ThrowingDeserializeSerializer(error));
+        await TestOutboxHost.PublishAsync(provider, [new TestMessage { PayloadId = "bad" }],
+            m => m.PayloadId, TenantId, Part, now.AddMinutes(-1), Ct);
+
+        var filter = TestOutboxHost.Filter(Group, "bad-format", now);
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        int rented = await manager.RentDelivery<TestMessage>(new IOutboxContextOperations<TestMessage>[1],
+            TimeSpan.FromSeconds(30), filter, Ct);
+
+        Assert.Equal(0, rented);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, (await ReadMalformedTaskAsync(tables, "bad")).Status);
+    }
+
     [Fact]
-    public async Task DeserializationCancellationAndCriticalExceptions_Propagate()
+    public async Task SerializerInfrastructureFailures_PropagateWithoutPoisoning()
     {
         DateTimeOffset now = new(2026, 5, 6, 18, 0, 0, TimeSpan.Zero);
 
+        await AssertNotSwallowedAsync(new NotSupportedException("Missing AOT metadata"), customHandler: false);
+        await AssertNotSwallowedAsync(new InvalidOperationException("Missing serializer configuration"));
+        await AssertNotSwallowedAsync(new IOException("Payload stream disconnected"));
         await AssertNotSwallowedAsync(new OperationCanceledException("serializer cancelled"));
         await AssertNotSwallowedAsync(new OutOfMemoryException("serializer fatal"));
 
-        async Task AssertNotSwallowedAsync(Exception serializerFailure)
+        async Task AssertNotSwallowedAsync(Exception serializerFailure, bool customHandler = true)
         {
             string schema = $"malformed_ser_{Guid.NewGuid():N}";
             var handler = new RecordingPgPoisonHandler();
@@ -513,7 +539,7 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
                 fixture.ConnectionString,
                 schema,
                 new FixedTimeProvider(now),
-                handler,
+                customHandler ? handler : null,
                 serializer: new ThrowingDeserializeSerializer(serializerFailure));
 
             PgOutboxTableSettings tables = provider.GetRequiredService<PgOutboxTableSettings>();
