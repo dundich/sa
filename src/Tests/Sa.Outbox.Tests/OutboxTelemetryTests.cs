@@ -19,6 +19,60 @@ public partial class OutboxTelemetryTests
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task BrokenSpanStart_PreservesPublication(bool batch, bool store, bool sampling)
+    {
+        using var request = new Activity("request").SetIdFormat(ActivityIdFormat.W3C).Start();
+        using var telemetry = CreateTelemetry();
+        var target = store ? telemetry.Names.StoreSpanName : telemetry.Names.PublishSpanName;
+        int failures = 0;
+        void Fail(string name)
+        {
+            if (name != target) return;
+            failures++;
+            throw new InvalidOperationException("Tracing failed");
+        }
+
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source == telemetry.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
+            {
+                if (sampling) Fail(options.Name);
+                return ActivitySamplingResult.AllData;
+            },
+            ActivityStarted = span =>
+            {
+                if (!sampling) Fail(span.OperationName);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        var writer = new CapturingWriter();
+        var publisher = CreatePublisher(writer, telemetry);
+        string[] payloads = batch ? [.. Enumerable.Range(1, 17).Select(i => $"item-{i}")] : ["single"];
+        ulong sent = batch
+            ? await publisher.PublishBatchAsync(payloads, 7, default, TestToken)
+            : await publisher.PublishAsync(payloads[0], 7, default, TestToken);
+
+        Assert.Equal(batch && store ? 2 : 1, failures);
+        Assert.Equal((ulong)payloads.Length, sent);
+        Assert.Equal(payloads, writer.Seen.Select(item => item.Payload));
+        Assert.All(writer.Seen, item =>
+        {
+            Assert.Equal(request.TraceId.ToHexString(), item.TraceId.ToString("N"));
+            if (!store) Assert.Equal(request.SpanId.ToHexString(), item.ParentSpanId.ToString("x16"));
+        });
+        Assert.Same(request, Activity.Current);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

@@ -1,3 +1,4 @@
+using Sa.Extensions;
 using System.Diagnostics;
 
 namespace Sa.Outbox.Telemetry;
@@ -167,7 +168,39 @@ public sealed class OutboxTelemetry : IDisposable
     }
 
     private Activity? Start(string name, ActivityKind kind)
-        => Options.Enabled ? Source.StartActivity(name, kind) : null;
+    {
+        if (!Options.Enabled || !Source.HasListeners()) return null;
+
+        var ambient = Activity.Current;
+        try
+        {
+            return Source.StartActivity(name, kind);
+        }
+        catch (Exception ex) when (!ex.IsCritical())
+        {
+            RestoreAfterFailedStart(ambient);
+            return null;
+        }
+    }
+
+    internal void RestoreAfterFailedStart(Activity? ambient)
+    {
+        // Sampling can fail before allocation. ActivityStarted runs after Current changes.
+        var started = Activity.Current;
+        if (started == ambient) return;
+        try
+        {
+            if (started?.Source == Source) started.Dispose();
+        }
+        catch (Exception ex) when (!ex.IsCritical())
+        {
+            // The same observer may also throw from ActivityStopped.
+        }
+        finally
+        {
+            Activity.Current = ambient;
+        }
+    }
 
     private Activity? Start(string name, ActivityKind kind, ActivityContext parent)
         => Options.Enabled ? Source.StartActivity(name, kind, parent) : null;

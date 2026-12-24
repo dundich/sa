@@ -18,9 +18,7 @@ internal readonly struct ConsumerActivity(Activity? activity, Activity? previous
         }
         catch (Exception ex) when (!ex.IsCritical())
         {
-            // ActivityStarted can throw after the new activity has become current.
-            if (Activity.Current != ambient)
-                new ConsumerActivity(Activity.Current, ambient).Dispose();
+            telemetry.RestoreAfterFailedStart(ambient);
             return default;
         }
     }
