@@ -265,7 +265,14 @@ BEGIN
     WHERE table_schema = '{QuoteLiteral(settings.DatabaseSchemaName)}'
       AND table_name = '{QuoteLiteral(settings.Message.TableName)}'
       AND column_name = '{QuoteLiteral(settings.Message.Fields.MsgSeq)}')
+  AND EXISTS (
+    SELECT 1 FROM {settings.GetQualifiedOffsetTableName()}
+    WHERE {settings.Offset.Fields.GroupOffsetSeq}=0
+      AND {settings.Offset.Fields.GroupOffset}<>'{Guid.Empty}')
   THEN
+    -- COPY targets the parent. Drain writers before UPDATE takes its READ COMMITTED snapshot:
+    -- sequence numbers are allocated before commit, and different parts commit independently.
+    LOCK TABLE ONLY {settings.GetQualifiedMsgTableName()} IN SHARE MODE;
     UPDATE {settings.GetQualifiedOffsetTableName()} o
     SET {settings.Offset.Fields.GroupOffsetSeq} = COALESCE((
       SELECT COALESCE(
