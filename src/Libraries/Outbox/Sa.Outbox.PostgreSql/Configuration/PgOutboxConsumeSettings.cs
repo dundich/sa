@@ -25,8 +25,10 @@ public sealed class PgOutboxConsumeSettings
     /// cannot grow the process forever.
     /// </summary>
     private readonly Lock _floorLock = new();
-    private readonly Dictionary<(string GroupId, int TenantId, string Part), long> _resolvedFloors = new();
-    private readonly LinkedList<(string GroupId, int TenantId, string Part)> _floorLru = new();
+    private readonly Dictionary<FloorKey, (long Floor, LinkedListNode<FloorKey> Node)> _resolvedFloors = new();
+    private readonly LinkedList<FloorKey> _floorLru = new();
+
+    private readonly record struct FloorKey(string GroupId, int TenantId, string Part);
 
     /// <summary>Legacy floors given as a v7 message id, keyed by consumer group id.</summary>
     private readonly ConcurrentDictionary<string, Guid> _guidFloors = new();
@@ -57,34 +59,48 @@ public sealed class PgOutboxConsumeSettings
     {
         lock (_floorLock)
         {
-            return _resolvedFloors.TryGetValue((consumerGroupId, tenantId, part), out floor);
+            if (!_resolvedFloors.TryGetValue(new FloorKey(consumerGroupId, tenantId, part), out var cached))
+            {
+                floor = default;
+                return false;
+            }
+
+            Touch(cached.Node);
+            floor = cached.Floor;
+            return true;
         }
     }
 
     internal void SetResolvedFloor(string consumerGroupId, int tenantId, string part, long floor)
     {
-        var key = (consumerGroupId, tenantId, part);
-
+        var key = new FloorKey(consumerGroupId, tenantId, part);
         lock (_floorLock)
         {
-            if (_resolvedFloors.ContainsKey(key))
+            if (_resolvedFloors.TryGetValue(key, out var cached))
             {
-                // Освежить позицию в LRU: активно используемый пол не должен вытесняться.
-                _resolvedFloors[key] = floor;
-                _floorLru.Remove(key);
-                _floorLru.AddFirst(key);
+                Touch(cached.Node);
+                _resolvedFloors[key] = (floor, cached.Node);
                 return;
             }
 
-            while (_resolvedFloors.Count >= MaxResolvedFloors && _floorLru.Last is { } last)
+            if (_resolvedFloors.Count >= MaxResolvedFloors && _floorLru.Last is { } last)
             {
-                _floorLru.RemoveLast();
                 _resolvedFloors.Remove(last.Value);
+                last.Value = key;
+                Touch(last);
+                _resolvedFloors[key] = (floor, last);
+                return;
             }
 
-            _resolvedFloors[key] = floor;
-            _floorLru.AddFirst(key);
+            _resolvedFloors[key] = (floor, _floorLru.AddFirst(key));
         }
+    }
+
+    private void Touch(LinkedListNode<FloorKey> node)
+    {
+        if (node == _floorLru.First) return;
+        _floorLru.Remove(node);
+        _floorLru.AddFirst(node);
     }
 
     internal bool HasFloor(string consumerGroupId)
@@ -100,10 +116,16 @@ public sealed class PgOutboxConsumeSettings
     {
         lock (_floorLock)
         {
-            foreach (var key in _resolvedFloors.Keys.Where(k => string.Equals(k.GroupId, consumerGroupId, StringComparison.Ordinal)).ToArray())
+            var node = _floorLru.First;
+            while (node is not null)
             {
-                _resolvedFloors.Remove(key);
-                _floorLru.Remove(key);
+                var next = node.Next;
+                if (string.Equals(node.Value.GroupId, consumerGroupId, StringComparison.Ordinal))
+                {
+                    _resolvedFloors.Remove(node.Value);
+                    _floorLru.Remove(node);
+                }
+                node = next;
             }
         }
     }

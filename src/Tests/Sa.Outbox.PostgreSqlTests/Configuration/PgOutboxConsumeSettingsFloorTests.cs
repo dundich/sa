@@ -9,6 +9,29 @@ namespace Sa.Outbox.PostgreSqlTests.Configuration;
 public class PgOutboxConsumeSettingsFloorTests
 {
     [Fact]
+    public void ReadAndUpdate_KeepHotFloorsInCache()
+    {
+        var settings = new PgOutboxConsumeSettings();
+        int limit = PgOutboxConsumeSettings.MaxResolvedFloors;
+        for (int i = 0; i < limit; i++)
+            settings.SetResolvedFloor("grp", i, "orders", i);
+
+        Assert.True(settings.TryGetResolvedFloor("grp", 0, "orders", out _));
+        settings.SetResolvedFloor("grp", 1, "orders", 42);
+        settings.SetResolvedFloor("other", 0, "audit", 10);
+        settings.SetResolvedFloor("other", 1, "audit", 11);
+
+        Assert.False(settings.TryGetResolvedFloor("grp", 2, "orders", out _));
+        Assert.False(settings.TryGetResolvedFloor("grp", 3, "orders", out _));
+        Assert.True(settings.TryGetResolvedFloor("grp", 0, "orders", out _));
+        Assert.True(settings.TryGetResolvedFloor("grp", 1, "orders", out long updated));
+        Assert.Equal(42, updated);
+        settings.WithMinOffset("grp", Guid.CreateVersion7());
+        Assert.False(settings.TryGetResolvedFloor("grp", 0, "orders", out _));
+        Assert.True(settings.TryGetResolvedFloor("other", 0, "audit", out _));
+    }
+
+    [Fact]
     public void ResolvedFloor_IsScopedByTenant()
     {
         var settings = new PgOutboxConsumeSettings();
