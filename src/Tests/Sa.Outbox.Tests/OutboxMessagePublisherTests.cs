@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Outbox;
 using Sa.Outbox.Exceptions;
 using Sa.Outbox.IdGen;
@@ -5,7 +6,6 @@ using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
 using Sa.Outbox.Telemetry;
-using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.Tests;
