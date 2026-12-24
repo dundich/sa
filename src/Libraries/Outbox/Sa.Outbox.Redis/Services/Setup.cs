@@ -8,6 +8,7 @@ using Sa.Outbox.Redis.Configuration;
 using Sa.Outbox.Redis.Poison;
 using Sa.Outbox.Redis.Services.Plug;
 using Sa.Outbox.Serialization;
+using Sa.Outbox.Telemetry;
 using StackExchange.Redis;
 
 namespace Sa.Outbox.Redis.Services;
@@ -45,7 +46,8 @@ internal static class Setup
                 ResolvePoisonHandler(sp, providerKey),
                 sp.GetRequiredService<IOutboxContextFactory>(),
                 sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
-                sp.GetService<ILogger<RentDeliveryCommand>>()));
+                new RedisRentDiagnostics(providerKey, sp.GetRequiredService<OutboxMetrics>(),
+                    sp.GetService<ILogger<RentDeliveryCommand>>())));
 
         services.TryAddKeyedSingleton<FinishDeliveryCommand>(providerKey, (sp, _) =>
             new FinishDeliveryCommand(

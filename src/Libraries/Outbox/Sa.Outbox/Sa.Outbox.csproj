@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Sa.Outbox.PostgreSql" />
+    <InternalsVisibleTo Include="Sa.Outbox.Redis" />
     <InternalsVisibleTo Include="Sa.Outbox.Tests" />
     <InternalsVisibleTo Include="Sa.Outbox.PostgreSqlTests" />
     <InternalsVisibleTo Include="Sa.Outbox.Benchmarks" />

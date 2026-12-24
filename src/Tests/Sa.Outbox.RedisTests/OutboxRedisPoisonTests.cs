@@ -7,6 +7,7 @@ using Sa.Outbox.Redis.Configuration;
 using Sa.Outbox.Redis.Poison;
 using StackExchange.Redis;
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Text;
 
 namespace Sa.Outbox.RedisTests;
@@ -18,6 +19,7 @@ public sealed class RecordingPoisonHandler : IRedisOutboxPoisonHandler
 
     /// <summary>When set, <see cref="Handle"/> throws so the provider must leave the entry pending.</summary>
     public bool Throw { get; set; }
+    public Func<ValueTask>? BeforeAccept { get; set; }
 
     public RedisOutboxPoisonMessage[] Messages => [.. _messages];
 
@@ -25,6 +27,7 @@ public sealed class RecordingPoisonHandler : IRedisOutboxPoisonHandler
     {
         _messages.Clear();
         Throw = false;
+        BeforeAccept = null;
     }
 
     public ValueTask HandleAsync(RedisOutboxPoisonMessage message, CancellationToken cancellationToken)
@@ -33,7 +36,7 @@ public sealed class RecordingPoisonHandler : IRedisOutboxPoisonHandler
             throw new InvalidOperationException("poison handler failure");
 
         _messages.Enqueue(message);
-        return ValueTask.CompletedTask;
+        return BeforeAccept?.Invoke() ?? ValueTask.CompletedTask;
     }
 }
 
@@ -67,6 +70,68 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
     private IOutboxMessagePublisher Publisher => Services.GetRequiredService<IOutboxMessagePublisher>();
 
     private RedisOutboxSettings Settings => Services.GetRequiredService<RedisOutboxSettings>();
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(0, true)]
+    public async Task DeadMetric_OnlyCountsNewAcknowledgements(int alreadyAcked, bool refuse)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, $"dead-metric-{tenant}");
+        var stream = StreamKey(tenant, filter);
+        var recorded = new List<(long Count, object? Provider, object? Outcome)>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Name == "outbox.deliver.messages") current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, count, tags, _) =>
+        {
+            var values = tags.ToArray().ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (Equals(values["outbox.consumer_group"], filter.ConsumerGroupId))
+                recorded.Add((count, values["outbox.provider"], values["outbox.outcome"]));
+        });
+        listener.Start();
+        fixture.Handler.Reset();
+        try
+        {
+            Settings.ConsumeSettings.PendingClaimIdle = TimeSpan.FromMilliseconds(50);
+            Settings.ConsumeSettings.MaxDeliveryAttempts = 1;
+            await Publisher.PublishBatchAsync([new TestMessage("first"), new TestMessage("second")], tenant, ct);
+            var buffer = new IOutboxContextOperations<TestMessage>[2];
+            Assert.Equal(2, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+            fixture.Handler.Throw = refuse;
+            long competing = 0;
+            if (alreadyAcked > 0)
+            {
+                var entries = await Database.StreamRangeAsync(stream);
+                RedisValue[] ids = [.. entries.Take(alreadyAcked).Select(entry => entry.Id)];
+                fixture.Handler.BeforeAccept = async () =>
+                {
+                    fixture.Handler.BeforeAccept = null;
+                    competing = await Database.StreamAcknowledgeAsync(stream, filter.ConsumerGroupId, ids);
+                };
+            }
+
+            await Task.Delay(250, ct);
+            var later = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, filter.ConsumerGroupId, DateTimeOffset.UtcNow);
+            Assert.Equal(0, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), later, ct));
+            Assert.Equal(alreadyAcked, competing);
+            var pending = await Database.StreamPendingAsync(stream, filter.ConsumerGroupId);
+            Assert.Equal(refuse ? 2 : 0, pending.PendingMessageCount);
+            if (refuse || alreadyAcked == 2) Assert.Empty(recorded);
+            else Assert.Equal((2L - alreadyAcked, OutboxScope.DefaultKey, "dead"), Assert.Single(recorded));
+        }
+        finally
+        {
+            Settings.ConsumeSettings.PendingClaimIdle = RedisOutboxConsumeSettings.Defaults.PendingClaimIdle;
+            Settings.ConsumeSettings.MaxDeliveryAttempts = RedisOutboxConsumeSettings.Defaults.MaxDeliveryAttempts;
+            fixture.Handler.Reset();
+        }
+    }
 
     [Fact]
     public async Task MaxAttempts_InvokesHandlerAndAcknowledges()

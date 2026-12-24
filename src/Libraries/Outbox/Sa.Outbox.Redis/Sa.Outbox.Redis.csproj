@@ -16,11 +16,6 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<Compile Include="..\..\Sa\Extensions\DateTimeExtensions.cs" Link="AsLink\DateTimeExtensions.cs" />
-		<Compile Include="..\..\Sa\Extensions\ExceptionExtensions.cs" Link="AsLink\ExceptionExtensions.cs" />
-	</ItemGroup>
-
-	<ItemGroup>
 		<PackageReference Include="StackExchange.Redis" />
 		<!-- IConfiguration is only read for the "Redis" connection string default. -->
 		<PackageReference Include="Microsoft.Extensions.Configuration" />

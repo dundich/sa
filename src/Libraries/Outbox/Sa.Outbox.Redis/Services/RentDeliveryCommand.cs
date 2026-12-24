@@ -5,6 +5,7 @@ using Sa.Outbox.Redis.Commands;
 using Sa.Outbox.Redis.Configuration;
 using Sa.Outbox.Redis.Poison;
 using Sa.Outbox.Serialization;
+using Sa.Outbox.Telemetry;
 using StackExchange.Redis;
 
 namespace Sa.Outbox.Redis.Services;
@@ -34,12 +35,12 @@ internal sealed partial class RentDeliveryCommand(
     IRedisOutboxPoisonHandler poisonHandler,
     IOutboxContextFactory contextFactory,
     IOutboxMessageSerializer serializer,
-    ILogger<RentDeliveryCommand>? logger = null)
+    RedisRentDiagnostics diagnostics)
 {
     /// <summary>How many PEL entries one <c>XAUTOCLAIM</c> page may inspect.</summary>
     private const int AutoClaimPageSize = 100;
 
-    private readonly ILogger _logger = logger ?? NullLogger<RentDeliveryCommand>.Instance;
+    private readonly ILogger _logger = diagnostics.Logger ?? NullLogger<RentDeliveryCommand>.Instance;
 
     public async Task<int> ExecuteFillAsync<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
@@ -296,9 +297,17 @@ internal sealed partial class RentDeliveryCommand(
         if (acknowledged.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await database
+            long confirmed = await database
                 .StreamAcknowledgeAsync(streamKey, filter.ConsumerGroupId, [.. acknowledged])
                 .ConfigureAwait(false);
+
+            // Other workers may have acknowledged some IDs while the handler was running.
+            // These rows bypass DeliveryTenant, so report only the transitions confirmed here.
+            if (confirmed > 0)
+            {
+                diagnostics.Metrics.RecordDelivery(diagnostics.ProviderKey, filter.ConsumerGroupId,
+                    new DeliveryOutcomeCounts { Dead = checked((int)confirmed) });
+            }
             cancellationToken.ThrowIfCancellationRequested();
         }
     }
@@ -367,3 +376,8 @@ internal sealed partial class RentDeliveryCommand(
         Message = "Redis Outbox poison handler failed for {PayloadType}/{PayloadId}; the entry is left pending and will be claimed again.")]
     static partial void LogPoisonHandlerFailed(ILogger logger, string payloadType, string payloadId, Exception exception);
 }
+
+internal sealed record RedisRentDiagnostics(
+    string ProviderKey,
+    OutboxMetrics Metrics,
+    ILogger<RentDeliveryCommand>? Logger);

@@ -25,6 +25,8 @@ builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
 
 For regular batches the counter advances only after the whole batch is confirmed. PostgreSQL handles malformed payloads individually before invoking the consumer. Each confirmed transition to status 508 increments `dead` once. A lost lease or a failed poison handler leaves the counter unchanged.
 
+When Redis entries exceed `MaxDeliveryAttempts`, `dead` increases by the number of entries acknowledged by `XACK`. Handler failures and duplicate acknowledgements do not increase the counter.
+
 `outbox.outcome` is a bounded set — `ok` (`Ok`..298), `aborted` (299, a consumer that deliberately
 gave up on the message), `postponed` (103), `retry` (`Retry` and 4xx), `dead` (5xx, including
 `MaximumAttemptsError`), `skipped` (`MovedPermanently`/301 and anything outside those ranges) — so a
