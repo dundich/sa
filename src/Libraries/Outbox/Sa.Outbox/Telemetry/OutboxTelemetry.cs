@@ -169,12 +169,15 @@ public sealed class OutboxTelemetry : IDisposable
 
     private Activity? Start(string name, ActivityKind kind)
     {
-        if (!Options.Enabled || !Source.HasListeners()) return null;
+        return Options.Enabled && Source.HasListeners() ? Start(name, kind, default) : null;
+    }
 
+    private Activity? Start(string name, ActivityKind kind, ActivityContext parent)
+    {
         var ambient = Activity.Current;
         try
         {
-            return Source.StartActivity(name, kind);
+            return Source.StartActivity(name, kind, parent);
         }
         catch (Exception ex) when (!ex.IsCritical())
         {
@@ -201,9 +204,6 @@ public sealed class OutboxTelemetry : IDisposable
             Activity.Current = ambient;
         }
     }
-
-    private Activity? Start(string name, ActivityKind kind, ActivityContext parent)
-        => Options.Enabled ? Source.StartActivity(name, kind, parent) : null;
 
     /// <summary>Disposes the activity source.</summary>
     public void Dispose() => Source.Dispose();

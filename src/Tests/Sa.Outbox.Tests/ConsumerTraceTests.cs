@@ -13,6 +13,53 @@ public sealed class ConsumerTraceTests
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManualBatch_ListenerFailurePreservesAmbientAndProcessesEveryMessage(bool sampling)
+    {
+        using var worker = new Activity("worker").Start();
+        IOutboxContextOperations<string>[] messages = [Message(), Message()];
+        var calls = new List<Activity?>();
+        OutboxTelemetry telemetry = null!;
+        await using var provider = Provider(async _ =>
+        {
+            foreach (var message in messages)
+            {
+                using var span = telemetry.StartConsume(message);
+                Assert.Null(span);
+                await Task.Yield();
+                calls.Add(Activity.Current);
+            }
+        }, options => options.PropagateWithoutListener = false);
+        telemetry = provider.GetRequiredService<OutboxTelemetry>();
+        int failures = 0;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source == telemetry.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+            {
+                if (!sampling) return ActivitySamplingResult.AllData;
+                failures++;
+                throw new InvalidOperationException("Sampler failed");
+            },
+            ActivityStarted = _ =>
+            {
+                failures++;
+                throw new InvalidOperationException("Start failed");
+            },
+            ActivityStopped = _ => throw new InvalidOperationException("Stop failed"),
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        await Invoke(provider, false, 2, messages);
+
+        Assert.Equal(2, failures);
+        Assert.Equal(2, calls.Count);
+        Assert.All(calls, current => Assert.Same(worker, current));
+        Assert.Same(worker, Activity.Current);
+    }
+
+    [Theory]
     [InlineData(true, true, true)]
     [InlineData(false, true, false)]
     [InlineData(false, false, false)]
