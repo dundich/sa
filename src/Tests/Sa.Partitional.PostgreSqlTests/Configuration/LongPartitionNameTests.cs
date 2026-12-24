@@ -21,8 +21,7 @@ public class LongPartitionNameTests
 
         ITableBuilder table = builder
             .AddTable("t", "id bigint NOT NULL", "tenant text NOT NULL", "created_at bigint NOT NULL")
-            .PartByList("tenant")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByList("tenant").ThenByRange("created_at", PgPartBy.Day);
 
         if (defaultPartition) table.WithDefaultPartition();
         if (overflow is not null) table.WithLongPartitionName(overflow);

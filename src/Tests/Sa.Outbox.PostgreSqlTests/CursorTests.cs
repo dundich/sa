@@ -1,0 +1,148 @@
+using Npgsql;
+using Sa.Data.PostgreSql;
+using Sa.Data.PostgreSql.Fixture;
+using Sa.Outbox.PostgreSql;
+using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Partitional;
+using Sa.Outbox.PostgreSql.Tracking;
+using Sa.Partitional.PostgreSql;
+
+namespace Sa.Outbox.PostgreSqlTests;
+
+public sealed class CursorTests(PgDataSourceFixture fixture) : IClassFixture<PgDataSourceFixture>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private sealed class Clock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.FromUnixTimeSeconds(1704067300);
+    }
+
+    [Fact]
+    public void ProtectedMessagesRequireMatchingOrLongerTaskRetention()
+    {
+        var p = new PgOutboxPartitions();
+        p.Message.ByMonth().DropAfter(TimeSpan.FromDays(30)).RequireCompletedDeliveries();
+        p.Validate();
+        p.TaskQueue.ByDay().ArchiveAfter(TimeSpan.FromDays(7)).ToSchema("cold");
+        Assert.Throws<InvalidOperationException>(p.Validate);
+    }
+
+    [Fact]
+    public void ProtectionIsExplicitAndIndependent()
+    {
+        var p = new PgOutboxPartitions();
+        p.Message.ByDay().PreCreate(3).DropAfter(TimeSpan.Zero);
+        p.TaskQueue.ByMonth().ArchiveAfter(TimeSpan.FromDays(3)).ToSchema("cold");
+        Assert.False(p.ProtectMessages);
+        Assert.False(p.ProtectTasks);
+        p.Message.RequireCompletedDeliveries();
+        Assert.True(p.ProtectMessages);
+        Assert.False(p.ProtectTasks);
+        p.TaskQueue.RequireCompletedTasks();
+        Assert.True(p.ProtectTasks);
+        p.Validate();
+        p.Error.RequireCompletedTasks();
+        Assert.Throws<InvalidOperationException>(p.Validate);
+    }
+
+    [Fact]
+    public async Task ReadOnlyDiagnosticsAndRetirement()
+    {
+        var settings = new PgOutboxSettings();
+        var tables = settings.TableSettings.WithSchema("public").UseBaseTableName("diag");
+        var offsets = tables.GetQualifiedOffsetTableName();
+        var messages = tables.GetQualifiedMsgTableName();
+        var tasks = tables.GetQualifiedTaskTableName();
+        var types = tables.GetQualifiedTypeTableName();
+        OutboxRoute[] routes = [new("events", "Event", "g1"), new("events", "Event", "g2")];
+        IOutboxCursorManager manager = new OutboxCursorManager(fixture.DataSource, settings, routes, new Clock());
+        await using var connection = await fixture.DataSource.OpenDbConnectionAsync(Ct);
+        async Task Execute(string sql)
+        {
+            await using var cmd = new NpgsqlCommand(sql, connection);
+            await cmd.ExecuteNonQueryAsync(Ct);
+        }
+        await Execute($"""
+            CREATE TABLE {offsets}(tenant_id int,consumer_group text,group_offset_seq bigint,group_updated_at timestamptz);
+            INSERT INTO {offsets} VALUES(1,'g1',5,now()),(1,'g2',99,now()),(2,'g1',0,null);
+            """);
+        var light = Assert.IsType<OutboxCursor>(await manager.GetAsync(1, "g1", Ct));
+        Assert.Null(light.PendingMessageCount);
+        Assert.Null(await manager.GetAsync(1, "unknown", Ct));
+        Assert.Equal(3, await manager.EnumerateAsync(Ct).CountAsync(Ct));
+        var guard = new OutboxRetirementGuard(tables, routes, true);
+        await Execute($"""
+            CREATE TABLE {messages}(tenant_id int,msg_part text,msg_created_at bigint,msg_seq bigint,msg_id uuid,msg_payload_type bigint);
+            INSERT INTO {messages} SELECT 1,'events',1704067200,i,gen_random_uuid(),42 FROM (VALUES(3),(99)) a(i);
+            CREATE TABLE {types}(type_id bigint,type_name text);
+            INSERT INTO {types} VALUES(42,'Event');
+            {guard.SupportSql}
+            """);
+        var q = new OutboxCursorQuery { TenantId = 1, IncludeMessageCount = true, IncludeSequenceBounds = true };
+        var first = Assert.IsType<OutboxCursor>(await manager.GetAsync(1, "g1", q, Ct));
+        Assert.Equal(1, first.PendingMessageCount);
+        Assert.Equal(3, first.FirstAvailableSequence);
+        Assert.Equal(99, first.LastAvailableSequence);
+        Assert.Null(first.PendingTaskCount);
+        await Execute($"""
+            CREATE TABLE {tasks}(tenant_id int,msg_part text,msg_created_at bigint,msg_seq bigint,msg_id uuid,msg_payload_type bigint,
+                consumer_group text, delivery_status_code int,delivery_id bigint,task_created_at bigint,task_id bigserial);
+            INSERT INTO {tasks} SELECT m.*,grp,200,1,1704153600 FROM {messages} m CROSS JOIN (VALUES('g1'),('g2')) v(grp);
+            UPDATE {tasks} SET delivery_status_code=103,task_created_at=1704067220 WHERE msg_seq=3 AND consumer_group='g1';
+            """);
+        var page = await manager.EnumerateAsync(q with { IncludeTaskCount = true, IncludeLagAge = true }, Ct).ToArrayAsync(Ct);
+        Assert.Equal(2, page.Length);
+        var g1 = Assert.Single(page, x => x.ConsumerGroup == "g1");
+        Assert.Equal(1, g1.PendingTaskCount);
+        Assert.Equal(TimeSpan.FromSeconds(80), g1.OldestPendingTaskAge);
+        Assert.Equal(TimeSpan.FromSeconds(100), g1.OldestPendingMessageAge);
+        var g2 = Assert.Single(page, x => x.ConsumerGroup == "g2");
+        Assert.Equal(0, g2.PendingMessageCount);
+        Assert.Null(g2.OldestPendingTaskAge);
+        var part = new PartByRangeInfo
+        {
+            Id = messages,
+            RootTableName = messages,
+            PartBy = PgPartBy.Day,
+            PartValues = new StrOrNum[] { 1,
+            "events" },
+            FromDate = DateTimeOffset.FromUnixTimeSeconds(1704067200)
+        };
+        async Task<string> Check(bool plan)
+        {
+            await using var tx = await fixture.DataSource.BeginTransactionAsync(Ct);
+            var result = await guard.EvaluateAsync(new(tx, messages, part, plan), Ct);
+            return result.Reason;
+        }
+        Assert.Equal("unfinished_task", await Check(true));
+        await Execute($"UPDATE {tasks} SET delivery_status_code=200");
+        Assert.Equal("missing_route_or_offset", await Check(false));
+        await Execute($"UPDATE {offsets} SET group_offset_seq=99 WHERE tenant_id=1");
+        Assert.Equal("complete", await Check(true));
+        await using (var writer = await connection.BeginTransactionAsync(Ct))
+        {
+            await Execute($"UPDATE {tasks} SET delivery_status_code=104 WHERE msg_seq=99");
+            Assert.Equal("lock", await Check(false));
+            await writer.CommitAsync(Ct);
+        }
+        Assert.Equal("unfinished_task", await Check(false));
+        await Execute($"DELETE FROM {tasks} WHERE msg_seq=99");
+        Assert.Equal("missing_task", await Check(false));
+        await Execute($"UPDATE {offsets} SET group_offset_seq=5 WHERE tenant_id=1 AND consumer_group='g1'");
+        await using (var tx = await fixture.DataSource.BeginTransactionAsync(Ct))
+        {
+            await using var drop = new NpgsqlCommand($"TRUNCATE {messages}", tx.Connection, tx.Transaction);
+            await drop.ExecuteNonQueryAsync(Ct);
+            await tx.CommitAsync(Ct);
+        }
+        var after = Assert.IsType<OutboxCursor>(await manager.GetAsync(1, "g1", q, Ct));
+        Assert.Null(after.FirstAvailableSequence);
+        Assert.Null(after.LastAvailableSequence);
+        Assert.Equal(5, after.Offset);
+        Assert.Equal(0, after.PendingMessageCount);
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await manager.EnumerateAsync(cancel.Token).CountAsync(cancel.Token));
+    }
+}

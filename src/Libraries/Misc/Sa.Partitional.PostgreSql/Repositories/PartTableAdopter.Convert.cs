@@ -9,7 +9,6 @@ internal sealed partial class PartTableAdopter
     private async Task ConvertToPartitionedAsync(
         ISqlTableBuilder builder,
         string qualifiedTable,
-        string qualifiedCache,
         CancellationToken cancellationToken)
     {
         ITableSettings settings = builder.Settings;
@@ -20,7 +19,7 @@ internal sealed partial class PartTableAdopter
             [new NpgsqlParameter<string>("key", settings.FullName)], cancellationToken).ConfigureAwait(false);
 
         // Re-read under the lock: another host may have converted the table while this one waited.
-        TableState state = await ReadStateAsync(qualifiedTable, qualifiedCache, tx, cancellationToken).ConfigureAwait(false);
+        TableState state = await ReadStateAsync(qualifiedTable, tx, cancellationToken).ConfigureAwait(false);
 
         if (state.IsPartitioned && state.CacheExists)
         {
@@ -53,7 +52,6 @@ internal sealed partial class PartTableAdopter
         // The root DDL is the one normally emitted by Create mode: schema, root table, primary key,
         // optional DEFAULT partition and post-SQL hook.
         await ExecuteAsync(tx, builder.CreateRootSql(), [], cancellationToken).ConfigureAwait(false);
-        await ExecuteAsync(tx, builder.CreateCacheSql(), [], cancellationToken).ConfigureAwait(false);
 
         int partitions = await CreatePartitionsForExistingRowsAsync(
             tx, builder, qualifiedBackup, cancellationToken).ConfigureAwait(false);
@@ -93,23 +91,23 @@ internal sealed partial class PartTableAdopter
     {
         ITableSettings settings = builder.Settings;
 
-        if (settings.ListOnly)
+        if (settings.Layout.Range == null)
         {
             var branches = await ReadListValues(tx, settings, qualifiedBackup, cancellationToken).ConfigureAwait(false);
             if (branches.Count > MaxPartitionsPerConversion) throw new InvalidOperationException("Too many LIST partitions.");
             foreach (var branch in branches)
-                await ExecuteAsync(tx, builder.CreatePartSql(DateTimeOffset.UnixEpoch, branch), [], cancellationToken).ConfigureAwait(false);
+                await ExecuteAsync(tx, builder.CreatePartSql(null, branch), [], cancellationToken).ConfigureAwait(false);
             return branches.Count;
         }
         SourceColumns columns = await ReadColumnsAsync(tx, qualifiedBackup, cancellationToken).ConfigureAwait(false);
 
-        if (!columns.Types.TryGetValue(settings.PartByRangeFieldName, out string? rangeType)
-            || !IsRangeTypeCompatible(settings.RangeKeyType, rangeType))
+        if (!columns.Types.TryGetValue(settings.Layout.RequireRange().Column, out string? rangeType)
+            || !IsRangeTypeCompatible(settings.Layout.RequireRange().KeyType, rangeType))
         {
             throw new InvalidOperationException(
                 $"Table '{settings.FullName}' cannot be partitioned by range on "
-                + $"'{settings.PartByRangeFieldName}': its type is '{rangeType ?? "<missing>"}', which "
-                + $"does not match the configured range key '{settings.RangeKeyType}'.");
+                + $"'{settings.Layout.RequireRange().Column}': its type is '{rangeType ?? "<missing>"}', which "
+                + $"does not match the configured range key '{settings.Layout.RequireRange().KeyType}'.");
         }
 
         (DateTimeOffset? min, DateTimeOffset? max) = await ReadRangeBoundsAsync(tx, settings, qualifiedBackup, cancellationToken).ConfigureAwait(false);
@@ -117,7 +115,7 @@ internal sealed partial class PartTableAdopter
         // An empty table has no range to cover; the cache table created above is the adoption marker.
         if (min is null || max is null) return 0;
 
-        List<StrOrNum[]> partValues = settings.PartByListFieldNames.Count == 0
+        List<StrOrNum[]> partValues = settings.Layout.ListColumns.Count == 0
             ? [[]]
             : await ReadListValues(tx, settings, qualifiedBackup, cancellationToken).ConfigureAwait(false);
 
@@ -161,8 +159,8 @@ internal sealed partial class PartTableAdopter
 
     private static List<DateTimeOffset> BuildDateRange(ITableSettings settings, DateTimeOffset min, DateTimeOffset max)
     {
-        DateTimeOffset cursor = settings.PartBy.GetRange(min).Start;
-        DateTimeOffset end = settings.PartBy.GetRange(max).End;
+        DateTimeOffset cursor = settings.Layout.RequireRange().Period.GetRange(min).Start;
+        DateTimeOffset end = settings.Layout.RequireRange().Period.GetRange(max).End;
 
         List<DateTimeOffset> dates = [];
 
@@ -179,7 +177,7 @@ internal sealed partial class PartTableAdopter
 
             dates.Add(cursor);
 
-            cursor = settings.PartBy.GetRange(cursor).End;
+            cursor = settings.Layout.RequireRange().Period.GetRange(cursor).End;
         }
 
         return dates;

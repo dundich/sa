@@ -60,7 +60,7 @@ public sealed class OutboxScopeIsolationTests
         => services.AddSaPartitional(
             (_, builder) => builder.AddSchema(schema => schema
                 .AddTable("app_table", "id bigint NOT NULL", "created_at bigint NOT NULL")
-                .PartByRange(PgPartBy.Day)),
+                .PartitionByDay("created_at")),
             asBackgroundJob: true);
 
     [Fact]
@@ -89,12 +89,12 @@ public sealed class OutboxScopeIsolationTests
         IScheduleSettings outbox = sp.GetRequiredKeyedService<IScheduleSettings>(OutboxScope.DefaultKey);
         IScheduleSettings app = sp.GetRequiredService<IScheduleSettings>();
 
-        // Outbox schedule: migration + cleanup + the one delivery job.
-        Assert.Equal(3, outbox.GetJobSettings().Count());
+        // Outbox schedule: migration and delivery. Cleanup requires explicit retention.
+        Assert.Equal(2, outbox.GetJobSettings().Count());
         Assert.Contains(outbox.GetJobSettings(), j => j.Properties.JobName == "cg_scope_test");
 
-        // App default schedule: only its own migration + cleanup.
-        Assert.Equal(2, app.GetJobSettings().Count());
+        // App default schedule: only its own migration.
+        Assert.Single(app.GetJobSettings());
         Assert.DoesNotContain(app.GetJobSettings(), j => j.Properties.JobName == "cg_scope_test");
 
         // Table registries are independent.

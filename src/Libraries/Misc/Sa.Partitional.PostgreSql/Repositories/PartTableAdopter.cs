@@ -84,9 +84,8 @@ internal sealed partial class PartTableAdopter(
     {
         ITableSettings settings = builder.Settings;
         string qualifiedTable = SqlTemplate.QualifiedName(settings.DatabaseSchemaName, settings.DatabaseTableName);
-        string qualifiedCache = CacheTableName(settings);
 
-        TableState state = await ReadStateAsync(qualifiedTable, qualifiedCache, null, cancellationToken).ConfigureAwait(false);
+        TableState state = await ReadStateAsync(qualifiedTable, null, cancellationToken).ConfigureAwait(false);
 
         if (!state.Exists)
         {
@@ -102,7 +101,7 @@ internal sealed partial class PartTableAdopter(
             {
                 throw new InvalidOperationException(
                     $"Table '{settings.FullName}' is already partitioned, but it was not created by this "
-                    + "library: its cache table is missing. AdoptTable supports only tables without "
+                    + "library: its ownership marker is missing. AdoptTable supports only tables without "
                     + "partitions; partition ownership cannot be shared.");
             }
 
@@ -118,7 +117,7 @@ internal sealed partial class PartTableAdopter(
                 + "AdoptTable supports ordinary, non-partitioned tables only.");
         }
 
-        await ConvertToPartitionedAsync(builder, qualifiedTable, qualifiedCache, cancellationToken).ConfigureAwait(false);
+        await ConvertToPartitionedAsync(builder, qualifiedTable, cancellationToken).ConfigureAwait(false);
     }
 
     [LoggerMessage(

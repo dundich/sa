@@ -1,8 +1,12 @@
 # Sa.Partitional.PostgreSql
 
+[0.23 · LIST / RANGE · PreCreate · Retention · PlanCleanupAsync](Retention.md)
+
 [Русский](Readme-ru.md)
 
 Declarative PostgreSQL table partitioning library for .NET 10 — supports **range** (day / month / year) and **list** partitioning with automated migration, cleanup scheduling, and in-memory caching.
+
+[Choose LIST and RANGE](Layouts.md) · [Plan, inspect and clean up](Cleanup.md)
 
 ## Installation
 
@@ -32,8 +36,7 @@ builder.Services.AddSaPartitional(pg => pg
     })
     .WithTables((_, tables) => tables.AddSchema("public", schema =>
         schema.AddTable("events", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at")
-            .AddMigration())));
+            .PartitionByRange("created_at", PgPartBy.Day))));
 ```
 
 `ForwardDays = 3` covers today and the next two days. After the first pass, check the tree in PostgreSQL.
@@ -51,9 +54,8 @@ For a directory or file catalog, stop at the last LIST level.
 
 ```csharp
 schema.AddTable("files", "path text", "tenant_id int")
-    .PartByList("tenant_id")
-    .WithoutRange()
-    .AddMigration([42]);
+    .PartitionByList("tenant_id")
+    .WithBranches([42]);
 
 await manager.MigrateAsync(ct);
 await manager.EnsureListAsync("files", [100], ct);
@@ -62,8 +64,7 @@ await manager.EnsureListAsync("files", [100], ct);
 The key includes `path` and `tenant_id`. No `created_at` is added.
 Nested LIST keys and `WithDefaultPartition()` work. Supply one value per level.
 Migration emits each branch once per run regardless of the window. Date cleanup skips these tables.
-Omitting `WithoutRange()` preserves the default daily RANGE, including Outbox.
-Explicit range settings conflict with `WithoutRange()`. Use a new table when changing an existing tree.
+Use an explicit RANGE for time-based partitions. Changing the tree requires a separate data migration.
 
 ## Guides
 
@@ -79,3 +80,5 @@ Explicit range settings conflict with `WithoutRange()`. Use a new table when cha
 ## License
 
 MIT
+
+[Shared partition registry and PostgreSQL catalogs / Общий реестр и каталоги PostgreSQL](Catalog.md)

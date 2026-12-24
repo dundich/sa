@@ -29,16 +29,14 @@ public class SqlSmokeTests(SqlSmokeTests.Fixture fixture) : IClassFixture<SqlSmo
                     schema.AddTable("smoke",
                         "id INT NOT NULL",
                         "part TEXT NOT NULL")
-                    .PartByList("part")
-                    .TimestampAs("date");
+                    .PartitionByList("part").ThenByRange("date", PgPartBy.Day).DropAfter(TimeSpan.Zero);
 
                     // A quote in the table name: the identifier has to be escaped on every path that
                     // reads the name back (create, cache row, drop).
                     schema.AddTable("sm\"oke",
                         "id INT NOT NULL",
                         "part TEXT NOT NULL")
-                    .PartByList("part")
-                    .TimestampAs("date");
+                    .PartitionByList("part").ThenByRange("date", PgPartBy.Day).DropAfter(TimeSpan.Zero);
                 });
 
                 // A quote in the schema name as well.
@@ -47,8 +45,7 @@ public class SqlSmokeTests(SqlSmokeTests.Fixture fixture) : IClassFixture<SqlSmo
                     schema.AddTable("t",
                         "id INT NOT NULL",
                         "part TEXT NOT NULL")
-                    .PartByList("part")
-                    .TimestampAs("date");
+                    .PartitionByList("part").ThenByRange("date", PgPartBy.Day).DropAfter(TimeSpan.Zero);
                 });
             })
             .AddDataSource(configure => configure.Options(ob => ob.Configure(o => o.ConnectionString = this.ConnectionString)))

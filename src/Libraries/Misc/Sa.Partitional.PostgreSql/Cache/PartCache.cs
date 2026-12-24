@@ -5,9 +5,15 @@ using System.Collections.Concurrent;
 
 namespace Sa.Partitional.PostgreSql.Cache;
 
+internal interface ICatalogLookup
+{
+    Task<bool> ExistsAsync(ITableSettings table, StrOrNum[] values, DateTimeOffset? date, CancellationToken ct);
+}
+
 internal interface IPartitionRevision
 {
     long Revision { get; }
+    long Version(string table);
 }
 
 internal sealed class PartCache(
@@ -54,7 +60,32 @@ internal sealed class PartCache(
     private long _generation;
 
     // Each committed maintenance operation can retire leaves even if a later operation fails.
-    private void Refresh()
+    private readonly ConcurrentDictionary<string, long> _versions = new(StringComparer.Ordinal);
+
+    private void Refresh(ISqlTableBuilder? table)
+    {
+        if (table == null || repository is not IPartitionRevision source) return;
+        RefreshModule();
+        string name = table.FullName;
+        if (_versions.GetValueOrDefault(name) == source.Version(name)) return;
+        lock (_gate)
+        {
+            long version = source.Version(name);
+            if (_versions.GetValueOrDefault(name) == version) return;
+            Interlocked.Increment(ref _generation);
+            if (_cache.TryRemove(name, out var removed)) Discard(removed);
+            int count = _order.Count;
+            while (count-- > 0)
+            {
+                var key = _order.Dequeue();
+                if (key.Table == name) _ensured.TryRemove(key, out _);
+                else _order.Enqueue(key);
+            }
+            _versions[name] = version;
+        }
+    }
+
+    private void RefreshModule()
     {
         if (repository is not IPartitionRevision source || source.Revision == Volatile.Read(ref _revision)) return;
 
@@ -72,23 +103,25 @@ internal sealed class PartCache(
     public Task EnsureListAsync(string table, StrOrNum[] values, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (sqlBuilder[table]?.ListOnly != true)
+        if (sqlBuilder[table] is not { PartBy: null })
             throw new InvalidOperationException("EnsureListAsync requires a LIST-only table.");
-        return EnsureCacheAsync(table, DateTimeOffset.UnixEpoch, values, ct);
+        return EnsureCacheAsync(table, null, values, ct);
     }
 
     public async Task<bool> InCacheAsync(
         string tableName,
-        DateTimeOffset date,
+        DateTimeOffset? date,
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Refresh();
         // Resolve the builder once: this path runs for every EnsureParts call.
         ISqlTableBuilder? builder = sqlBuilder[tableName];
         if (builder is null) return false;
-        if (builder.ListOnly)
+        Refresh(builder);
+        if (repository is ICatalogLookup lookup)
+            return await lookup.ExistsAsync(builder.Settings, partValues, date, cancellationToken).ConfigureAwait(false);
+        if (builder.PartBy == null)
         {
             return _ensured.TryGetValue(EnsuredKeyOf(tableName, builder, date, partValues), out var until)
                 && until > _timeProvider.GetUtcNow();
@@ -103,7 +136,7 @@ internal sealed class PartCache(
         foreach (PartByRangeInfo cached in list)
         {
             if (SameValues(cached.PartValues, partValues)
-                && cached.PartBy.GetRange(cached.FromDate).InRange(date))
+                && cached.PartBy.GetRange(cached.FromDate).InRange(date ?? throw new InvalidOperationException("Missing RANGE date.")))
             {
                 return true;
             }
@@ -296,21 +329,21 @@ internal sealed class PartCache(
 
     public async Task EnsureCacheAsync(
         string tableName,
-        DateTimeOffset date,
+        DateTimeOffset? date,
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Refresh();
-        long generation = Volatile.Read(ref _generation);
         ISqlTableBuilder? builder = sqlBuilder[tableName];
+        Refresh(builder);
+        long generation = Volatile.Read(ref _generation);
         DateTimeOffset now = _timeProvider.GetUtcNow();
 
         EnsuredKey ensuredKey = EnsuredKeyOf(tableName, builder, date, partValues);
 
         if (_ensured.TryGetValue(ensuredKey, out DateTimeOffset expiresAt) && expiresAt > now) return;
 
-        if (await InCacheAsync(tableName, date, partValues, cancellationToken).ConfigureAwait(false))
+        if (repository is not ICatalogLookup && await InCacheAsync(tableName, date, partValues, cancellationToken).ConfigureAwait(false))
         {
             Remember(ensuredKey, now, generation);
             return;
@@ -336,14 +369,16 @@ internal sealed class PartCache(
     private static EnsuredKey EnsuredKeyOf(
         string tableName,
         ISqlTableBuilder? builder,
-        DateTimeOffset date,
+        DateTimeOffset? date,
         StrOrNum[] partValues)
     {
-        PgPartBy partBy = builder?.PartBy ?? PgPartBy.Day;
+        if (builder == null) throw new KeyNotFoundException(tableName);
+        if (date.HasValue != (builder.PartBy != null))
+            throw new InvalidOperationException($"Date does not match partition layout for {tableName}.");
 
         return new EnsuredKey(
             CacheKey(tableName, builder),
-            builder?.ListOnly == true ? 0 : partBy.GetRange(date).Start.ToUnixTimeSeconds(),
+            date is { } time ? builder.PartBy!.GetRange(time).Start.ToUnixTimeSeconds() : null,
             SqlTemplate.StrOrNumsToFmtString(partValues));
     }
 
@@ -394,5 +429,5 @@ internal sealed class PartCache(
     /// Key of one "already ensured" partition. A record, not a joined string: the parts are compared
     /// by value, so no separator inside a table name or a value can merge two different keys.
     /// </summary>
-    private readonly record struct EnsuredKey(string Table, long PeriodStart, string Values);
+    private readonly record struct EnsuredKey(string Table, long? PeriodStart, string Values);
 }

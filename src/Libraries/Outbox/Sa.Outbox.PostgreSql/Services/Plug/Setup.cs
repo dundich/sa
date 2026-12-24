@@ -23,6 +23,31 @@ internal static class Setup
         // prefers the keyed registration.
         services.TryAddSingleton<IPgOutboxPoisonHandler, NoOpPgOutboxPoisonHandler>();
 
+        services.TryAddKeyedSingleton<MetricPolicy>(providerKey, (sp, _) =>
+        {
+            var m = sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey).Metrics;
+            return new(m.Publication.Enabled, m.Delivery.Enabled, m.Database.Enabled, m.Backlog.Enabled,
+                m.Backlog.RefreshInterval, m.Tags.TenantId)
+            {
+                Provider = m.Tags.Provider,
+                Group = m.Tags.ConsumerGroup,
+                Operation = m.Tags.Operation,
+                Part = m.Tags.Part,
+                Outcome = m.Tags.Outcome
+            };
+        });
+        services.TryAddKeyedSingleton<IOutboxSampler>(providerKey, (sp, _) =>
+            new PgSampler(sp, providerKey, sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey),
+                sp.GetService<TimeProvider>() ?? TimeProvider.System));
+
+        services.TryAddKeyedSingleton<IOutboxLossReader>(providerKey, (sp, _) =>
+            new OutboxLossReader(PgDataSourceResolver.Resolve(sp, providerKey), sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey)));
+
+        services.TryAddKeyedSingleton<IOutboxCursorManager>(providerKey, (sp, _) =>
+            new OutboxCursorManager(PgDataSourceResolver.Resolve(sp, providerKey),
+                sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey),
+                Partitional.OutboxRetirementGuard.Routes(sp, providerKey), sp.GetService<TimeProvider>() ?? TimeProvider.System));
+
         services.TryAddKeyedSingleton<IPgOutboxDatabaseGuard>(providerKey, (sp, _) =>
             new PgOutboxDatabaseGuard(PgDataSourceResolver.Resolve(sp, providerKey)));
 
@@ -40,6 +65,9 @@ internal static class Setup
                 sp.GetKeyedService<IOutboxPartitionalSupport>(providerKey),
                 sp.GetRequiredKeyedService<PgOutboxBacklogSettings>(providerKey),
                 sp.GetService<TimeProvider>()));
+
+        services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(sp =>
+            new MissingOriginalWorker(sp, providerKey, sp.GetService<TimeProvider>() ?? TimeProvider.System));
 
         services.TryAddKeyedSingleton(providerKey, (sp, _) => new PgOutboxSchema(
             sp.GetRequiredKeyedService<IPartitionMigrationService>(providerKey),
@@ -78,7 +106,8 @@ internal static class Setup
                     sp.GetRequiredKeyedService<IBulkInsertMsgCommand>(providerKey),
                     sp.GetRequiredKeyedService<IOutboxPartRepository>(providerKey),
                     sp.GetRequiredKeyedService<IPgOutboxDatabaseGuard>(providerKey),
-                    sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey)))
+                    sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey),
+                    sp.GetService<TimeProvider>() ?? TimeProvider.System))
                 .WithDeliveryManager(sp => new OutboxDeliveryManager(
                     sp.GetRequiredKeyedService<IStartDeliveryCommand>(providerKey),
                     sp.GetRequiredKeyedService<IErrorDeliveryCommand>(providerKey),

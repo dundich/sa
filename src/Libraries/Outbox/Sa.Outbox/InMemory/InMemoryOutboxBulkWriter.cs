@@ -14,7 +14,7 @@ namespace Sa.Outbox.InMemory;
 /// </remarks>
 internal sealed class InMemoryOutboxBulkWriter(
     InMemoryOutboxStore store,
-    IOutboxMessageSerializer serializer) : IOutboxBulkWriter
+    IOutboxMessageSerializer serializer, TimeProvider clock) : IOutboxBulkWriter
 {
     public ValueTask<ulong> InsertBulk<TMessage>(
         OutboxMessageBatch<TMessage> batch,
@@ -33,6 +33,7 @@ internal sealed class InMemoryOutboxBulkWriter(
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        var createdAt = clock.GetUtcNow();
         ReadOnlySpan<OutboxMessageBatchItem<TMessage>> messages = batch.Messages.Span;
         List<InMemoryOutboxRecord> records = new(messages.Length);
 
@@ -48,7 +49,7 @@ internal sealed class InMemoryOutboxBulkWriter(
                 ParentSpanId = item.ParentSpanId,
                 TraceFlags = item.TraceFlags,
                 Payload = OutboxPayloadCodec.Serialize(serializer, item.Payload),
-                CreatedAt = batch.PartInfo.CreatedAt,
+                CreatedAt = createdAt,
             });
         }
 

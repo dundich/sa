@@ -80,7 +80,8 @@ public static class Setup
             provider => provider
                 .WithBulkWriter(sp => new InMemoryOutboxBulkWriter(
                     sp.GetRequiredKeyedService<InMemoryOutboxStore>(scopeKey),
-                    sp.GetRequiredService<IOutboxMessageSerializer>()))
+                    sp.GetRequiredService<IOutboxMessageSerializer>(),
+                    sp.GetService<TimeProvider>() ?? TimeProvider.System))
                 .WithDeliveryManager(sp => new InMemoryOutboxDeliveryManager(
                     sp.GetRequiredKeyedService<InMemoryOutboxStore>(scopeKey),
                     sp.GetRequiredService<IOutboxContextFactory>(),

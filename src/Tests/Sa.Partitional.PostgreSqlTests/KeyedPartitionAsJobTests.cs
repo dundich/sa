@@ -32,9 +32,9 @@ public class KeyedPartitionAsJobTests(KeyedPartitionAsJobTests.Fixture fixture)
                         "country TEXT NOT NULL",
                         "city TEXT NOT NULL")
                     .WithPartSeparator("_")
-                    .PartByList("country", "city")
-                    .AddMigrationChildren("RU", "Moscow", "Samara")
-                    .AddMigrationChildren("USA", "Alabama", "New York"));
+                    .PartitionByList("country", "city").ThenByRange("created_at", PgPartBy.Day)
+                    .WithChildren("RU", "Moscow", "Samara")
+                    .WithChildren("USA", "Alabama", "New York"));
             }, asBackgroundJob: true);
         }
     }

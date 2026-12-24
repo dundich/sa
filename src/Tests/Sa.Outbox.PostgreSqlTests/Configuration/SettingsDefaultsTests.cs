@@ -1,5 +1,4 @@
 using Sa.Outbox.PostgreSql.Configuration;
-using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSqlTests.Configuration;
 
@@ -15,23 +14,10 @@ public class CleanupSettingsDefaultsTests
         var settings = new PgOutboxCleanupSettings();
 
         Assert.True(settings.AsBackgroundJob);
-        Assert.Equal(TimeSpan.FromDays(30), settings.DropPartsAfterRetention);
         Assert.Equal(TimeSpan.FromHours(4), settings.ExecutionInterval);
-        Assert.Equal(PartCleanupMode.Drop, settings.CleanupMode);
-        Assert.Equal("archive", settings.ArchiveSchemaName);
-    }
-
-    [Fact]
-    public void CleanupMode_CanBeSetToArchive()
-    {
-        var settings = new PgOutboxCleanupSettings
-        {
-            CleanupMode = PartCleanupMode.Archive,
-            ArchiveSchemaName = "cold_storage"
-        };
-
-        Assert.Equal(PartCleanupMode.Archive, settings.CleanupMode);
-        Assert.Equal("cold_storage", settings.ArchiveSchemaName);
+        Assert.Null(settings.MaxRunDuration);
+        Assert.Null(settings.MaxBytesPerRun);
+        Assert.Null(settings.MaxPartitionsPerRun);
     }
 }
 

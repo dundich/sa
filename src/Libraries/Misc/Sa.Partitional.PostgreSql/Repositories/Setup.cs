@@ -25,7 +25,9 @@ internal static class Setup
                 PgDataSourceResolver.Resolve(sp, key),
                 sp.GetRequiredKeyedService<ISqlBuilder>(key),
                 sp.GetRequiredKeyedService<IPartTableAdopter>(key),
-                sp.GetRequiredService<ILogger<PartRepository>>()));
+                sp.GetRequiredService<ILogger<PartRepository>>(),
+                sp.GetService<TimeProvider>(),
+                sp.GetKeyedServices<IPartitionCleanupGuard>(key), sp.GetKeyedService<PartitionCleanupSettings>(key)));
         }
 
         return services;

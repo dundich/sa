@@ -37,25 +37,25 @@ public class SqlRangeColumnDetectionTests(SqlRangeColumnDetectionTests.Fixture f
                 {
                     // Unquoted in the configured name, quoted in the field list - the happy path.
                     schema.AddTable("plain", "id INT NOT NULL", Declared)
-                        .PartByRange(PgPartBy.Day, "created_at");
+                        .PartitionByRange("created_at", PgPartBy.Day);
 
                     // A leading quote used to hide the column from the lookup, which then added it a
                     // second time.
                     schema.AddTable("quoted", "id INT NOT NULL", Declared)
-                        .PartByRange(PgPartBy.Day, "created_at");
+                        .PartitionByRange("created_at", PgPartBy.Day);
 
                     // Whitespace around the quoted name.
                     schema.AddTable("padded", "id INT NOT NULL", DeclaredPadded)
-                        .PartByRange(PgPartBy.Day, "created_at");
+                        .PartitionByRange("created_at", PgPartBy.Day);
 
                     // A field whose name merely starts with the range field name must not satisfy the
                     // lookup - the real column is still missing and has to be added.
                     schema.AddTable("prefixed", "id INT NOT NULL", "\"created_at_idx\" bigint NOT NULL")
-                        .PartByRange(PgPartBy.Day, "created_at");
+                        .PartitionByRange("created_at", PgPartBy.Day);
 
                     // A range column under a custom name, declared nowhere.
                     schema.AddTable("missing", "id INT NOT NULL", "\"payload\" TEXT")
-                        .PartByRange(PgPartBy.Day, "ts");
+                        .PartitionByRange("ts", PgPartBy.Day);
                 });
             });
         }

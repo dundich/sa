@@ -36,6 +36,7 @@ internal sealed class FailRentedCommand(
         await Task.WhenAll(ensureDelivery, ensureError).ConfigureAwait(false);
 
         string commandText = persistError ? sql.SqlFailRentedTask : sql.SqlFailRentedTaskHandled;
+        if (failure.Expired) commandText = sql.SqlExpireTask;
 
         return await dataSource.ExecuteNonQueryAsync(commandText, cmd => cmd
             .AddParamTenantId(failure.TenantId)

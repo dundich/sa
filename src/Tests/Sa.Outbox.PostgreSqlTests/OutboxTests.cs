@@ -58,7 +58,6 @@ public class OutBoxTests(OutBoxTests.Fixture fixture) : IClassFixture<OutBoxTest
                     cfg.WithOutboxSettings((_, settings) =>
                     {
                         settings.TableSettings.DatabaseSchemaName = "test";
-                        settings.CleanupSettings.DropPartsAfterRetention = TimeSpan.FromDays(1);
                     });
                     cfg.WithMessageSerializer(OutboxMessageSerializer.Instance);
                 })

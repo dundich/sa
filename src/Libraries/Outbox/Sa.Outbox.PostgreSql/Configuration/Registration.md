@@ -108,7 +108,7 @@ The scalar part can live in `appsettings.json` instead of code:
           "Message":   { "TableName": "outbox__msg$" }
         },
         "Migration": { "ForwardDays": 3, "ExecutionInterval": "06:00:00" },
-        "Cleanup":   { "DropPartsAfterRetention": "30.00:00:00", "CleanupMode": "Drop" }
+        "Cleanup":   { "ExecutionInterval": "04:00:00" }
       }
     }
   }

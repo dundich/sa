@@ -1,8 +1,10 @@
 # Создание партиций и сроки хранения
 
+[FromConfiguration · WithPartitions · WithMetrics · IOutboxCursorManager](../Operations.md)
+
 [← Конфигурация](Readme-ru.md) · [English](Maintenance.md)
 
-`ForwardDays` задаёт запас партиций на будущее. `DropPartsAfterRetention` определяет срок хранения старых данных. При выборе срока учтите возможные простои, повторы и время на ручное восстановление.
+Для новых регистраций задайте [сроки хранения по таблицам](../Retention-ru.md). Параметры старого API ниже относятся к регистрации без `WithPartitions` и `FromConfiguration`.
 
 ## PgOutboxMigrationSettings
 
@@ -22,7 +24,7 @@
 | `WithExecutionInterval(TimeSpan interval)` | Устанавливает `ExecutionInterval`; бросает `ArgumentException`, если `interval <= TimeSpan.Zero` |
 | `UseProductionSettings()` | `AsBackgroundJob = true`, `ForwardDays = 7`, `ExecutionInterval = 6 ч + jitter 1–58 мин` |
 | `UseDevelopmentSettings()` | `AsBackgroundJob = true`, `ForwardDays = 1`, `ExecutionInterval = 1 ч` |
-| `UseTestSettings()` | `AsBackgroundJob = false`, `ForwardDays = 0` (без движения вперёд), `ExecutionInterval = 0` |
+| `UseTestSettings()` | `AsBackgroundJob = false`, 1 h |
 
 ### Пример
 
@@ -37,12 +39,11 @@ settings.MigrationSettings.ForwardDays = 3;
 
 ## PgOutboxCleanupSettings
 
-Управляет job-ом дропа партиций: дневные партиции старше окна retention дропаются из всех таблиц outbox.
+Настраивает расписание и лимиты. Без явной политики таблицы данные хранятся бессрочно.
 
 | Свойство | Тип | По умолчанию | Описание |
 |---|---|---|---|
 | `AsBackgroundJob` | `bool` | `true` | `true` — cleanup job работает по расписанию. `false` — job `Disable()`; `IPartitionCleanupService` по-прежнему резолвится для ручного запуска |
-| `DropPartsAfterRetention` | `TimeSpan` | `30 дней` | Окно retention: за один прогон дропаются партиции, чей timestamp-партиционирования старше `now − DropPartsAfterRetention`. Например, с дефолтом вчерашние партиции дропаются, когда им исполнится более 30 дней |
 | `ExecutionInterval` | `TimeSpan` | `4 ч` | Интервал повтора cleanup job (свойство по умолчанию — ровно 4 часа, без jitter; jitter добавляет только `UseProductionSettings()`) |
 
 ### Fluent-методы (`PgOutboxCleanupSettingsExtensions`)
@@ -52,13 +53,8 @@ settings.MigrationSettings.ForwardDays = 3;
 | `RunAsJob()` | `AsBackgroundJob = true` |
 | `RunImmediately()` | `AsBackgroundJob = false` |
 | `SetAsJob(bool asJob)` | Явно устанавливает `AsBackgroundJob` |
-| `WithRetentionPeriod(TimeSpan retentionPeriod)` | Устанавливает `DropPartsAfterRetention`; бросает `ArgumentException`, если `<= TimeSpan.Zero` |
-| `WithRetentionDays(int days)` | `DropPartsAfterRetention = TimeSpan.FromDays(days)`; бросает `ArgumentException`, если `days <= 0` |
-| `KeepForever()` | `DropPartsAfterRetention = TimeSpan.MaxValue` — партиции никогда не дропаются |
-| `UseAggressiveCleanup()` | `AsBackgroundJob = true`, retention `7 дней`, interval `1 ч` |
-| `UseConservativeCleanup()` | `AsBackgroundJob = true`, retention `90 дней`, interval `1 день` |
 | `UseProductionSettings()` | `AsBackgroundJob = true`, retention `30 дней`, interval `4 ч + jitter 1–58 мин` |
-| `UseTestSettings()` | `AsBackgroundJob = false`, retention `TimeSpan.MaxValue` (никогда не дропать), `ExecutionInterval = 0` |
+| `UseTestSettings()` | `AsBackgroundJob = false`, 1 h |
 
 Для cleanup нет `WithExecutionInterval` — для кастомного интервала задавайте свойство напрямую.
 
@@ -66,7 +62,7 @@ settings.MigrationSettings.ForwardDays = 3;
 
 ```csharp
 settings.CleanupSettings
-    .RunAsJob()
-    .WithRetentionDays(14);
+    .RunAsJob();
+settings.Partitions.Message.DropAfter(TimeSpan.FromDays(14)).RequireCompletedDeliveries();
 settings.CleanupSettings.ExecutionInterval = TimeSpan.FromHours(2);
 ```

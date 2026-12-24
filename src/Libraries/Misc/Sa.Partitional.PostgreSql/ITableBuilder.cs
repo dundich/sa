@@ -6,9 +6,6 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public interface ITableBuilder
 {
-    /// <summary>Store rows at the last LIST level. Requires PartByList and excludes all range settings.</summary>
-    ITableBuilder WithoutRange() => throw new NotSupportedException();
-
     /// <summary>
     /// Appends raw SQL field definitions to the table (e.g. <c>"created_at bigint NOT NULL"</c>).
     /// </summary>
@@ -16,61 +13,11 @@ public interface ITableBuilder
     /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
     ITableBuilder AddFields(params string[] sqlFields);
 
-    /// <summary>
-    /// Configures the table for <strong>list partitioning</strong> on the specified columns.
-    /// All listed fields must share the same type and participate in partition key resolution.
-    /// </summary>
-    /// <param name="fieldNames">Column names used as partition keys.</param>
-    /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder PartByList(params string[] fieldNames);
+    /// <summary>Partition by one or more ordered LIST columns. The last level stores rows unless ThenByRange is used.</summary>
+    IListPartitionBuilder PartitionByList(params string[] columns);
 
-    /// <summary>
-    /// Configures the table for <strong>range partitioning</strong> on a column holding either Unix
-    /// seconds (<c>bigint</c>, the default) or a timestamp/date value.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The range key type is detected from the declared column: <c>bigint</c>/<c>int8</c> means Unix
-    /// seconds, <c>timestamptz</c> and <c>timestamp [with|without time zone]</c> mean timestamps,
-    /// <c>date</c> means dates. A <c>timestamp without time zone</c> is treated as UTC. The cache
-    /// table keeps <c>from_date</c>/<c>to_date</c> as Unix seconds in every mode, so retention and
-    /// cleanup are unaffected.
-    /// </para>
-    /// <para>
-    /// When the column is not declared among the fields, the library adds
-    /// <c>"created_at" bigint NOT NULL</c> to the root table itself and uses the Unix-seconds mode.
-    /// Declare the column explicitly to use a timestamp/date key, or call
-    /// <see cref="ITableBuilder.WithRangeKey"/> for a domain/alias.
-    /// </para>
-    /// </remarks>
-    /// <param name="partBy">The partitioning granularity — day, month, or year.</param>
-    /// <param name="timestampFieldName">
-    /// The column to partition on. Used only when <see cref="TimestampAs"/> was not called - that call
-    /// is the more specific declaration and always wins, so the result does not depend on the order of
-    /// the two calls. When both are omitted, <c>created_at</c> is used.
-    /// </param>
-    /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder PartByRange(PgPartBy partBy, string? timestampFieldName = null);
-
-    /// <summary>
-    /// Overrides the auto-detected timestamp field name used for range partitioning.
-    /// </summary>
-    /// <param name="timestampFieldName">The column name to use as the partition key.</param>
-    /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder TimestampAs(string timestampFieldName);
-
-    /// <summary>
-    /// Overrides the type of the range partition column (auto-detected from its declaration by
-    /// default).
-    /// </summary>
-    /// <remarks>
-    /// Auto-detection understands <c>bigint</c>/<c>int8</c>, <c>timestamptz</c>,
-    /// <c>timestamp [with|without time zone]</c> and <c>date</c>. Use this method for a column
-    /// declared through a domain or an alias the detector does not recognise.
-    /// </remarks>
-    /// <param name="rangeKeyType">The type of the range key.</param>
-    /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder WithRangeKey(RangeKeyType rangeKeyType);
+    /// <summary>Partition by a time column. An undeclared column is created as bigint Unix seconds on new tables.</summary>
+    IRangePartitionBuilder PartitionByRange(string column, PgPartBy period);
 
     /// <summary>
     /// Supplies a replacement name when the regular partition name would exceed PostgreSQL's
@@ -91,8 +38,7 @@ public interface ITableBuilder
     /// <see cref="PartitionNameContext.IdealName"/> is a typical implementation.
     /// </para>
     /// <para>
-    /// The cache-table name is not affected: control it with
-    /// <see cref="WithPartTablePostfix"/>. The root table name itself cannot be replaced — a root
+    /// The root table name itself cannot be replaced — a root
     /// longer than 63 bytes is rejected by <see cref="Build"/>.
     /// </para>
     /// </remarks>
@@ -121,13 +67,6 @@ public interface ITableBuilder
     /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
     ITableBuilder WithFillFactor(int fillFactor);
 
-    /// <summary>
-    /// Sets the postfix of the cache table that tracks the existing range partitions
-    /// (default: <c>part$</c>).
-    /// </summary>
-    /// <param name="postfix">The suffix string; must not be <c>null</c> or whitespace.</param>
-    /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder WithPartTablePostfix(string postfix);
 
     /// <summary>
     /// Enables an optional <c>DEFAULT</c> partition at every partitioning level, so rows that do not
@@ -197,59 +136,59 @@ public interface ITableBuilder
     /// </summary>
     /// <param name="migrationSupport">The migration support implementation.</param>
     /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder AddMigration(IPartTableMigrationSupport migrationSupport);
+    ITableBuilder WithBranches(IPartTableMigrationSupport migrationSupport);
 
     /// <summary>
     /// Attaches a lazy migration callback that resolves partition values asynchronously.
     /// </summary>
     /// <param name="getPartValues">A function that returns partition values when triggered.</param>
     /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder AddMigration(Func<CancellationToken, Task<StrOrNum[][]>> getPartValues);
+    ITableBuilder WithBranches(Func<CancellationToken, Task<StrOrNum[][]>> getPartValues);
 
     /// <summary>
-    /// Declares <b>one</b> list-partition branch: one value per <c>PartByList</c> column, outermost
+    /// Declares <b>one</b> list-partition branch: one value per <c>PartitionByList</c> column, outermost
     /// level first.
     /// </summary>
-    /// <param name="branch">The values of one branch, in <c>PartByList</c> order.</param>
+    /// <param name="branch">The values of one branch, in <c>PartitionByList</c> order.</param>
     /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
     /// <remarks>For a table without list columns this is a configuration error (validated by
     /// <see cref="Build"/>).</remarks>
-    ITableBuilder AddMigration(StrOrNum[] branch);
+    ITableBuilder WithBranches(StrOrNum[] branch);
 
     /// <summary>
     /// Declares several list-partition branches.
     /// </summary>
-    /// <param name="branches">One array per branch, each with one value per <c>PartByList</c> column.</param>
+    /// <param name="branches">One array per branch, each with one value per <c>PartitionByList</c> column.</param>
     /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder AddMigration(params StrOrNum[][] branches);
+    ITableBuilder WithBranches(params StrOrNum[][] branches);
 
     /// <summary>
     /// Shorthand for a two-level list: declares one branch per child, each prefixed with
     /// <paramref name="parent"/>.
     /// </summary>
     /// <remarks>
-    /// <c>AddMigrationChildren("RU", "Moscow", "Samara")</c> declares the two branches
+    /// <c>WithChildren("RU", "Moscow", "Samara")</c> declares the two branches
     /// <c>["RU","Moscow"]</c> and <c>["RU","Samara"]</c>. A one-level list uses
-    /// <c>AddMigration(["tenant"])</c>; a deeper hierarchy uses full branches or
-    /// <see cref="AddMigrationTree"/>.
+    /// <c>WithBranches(["tenant"])</c>; a deeper hierarchy uses full branches or
+    /// <see cref="WithBranchTree"/>.
     /// </remarks>
     /// <param name="parent">The value of the outermost list level.</param>
     /// <param name="children">The values of the next level, one branch per value (at least one).</param>
     /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="children"/> is empty.</exception>
-    ITableBuilder AddMigrationChildren(StrOrNum parent, params StrOrNum[] children)
+    ITableBuilder WithChildren(StrOrNum parent, params StrOrNum[] children)
     {
         ArgumentNullException.ThrowIfNull(children);
 
         if (children.Length == 0)
         {
             throw new ArgumentException(
-                "AddMigrationChildren needs at least one child value. For a one-level list use "
-                + "AddMigration([parent]).",
+                "WithChildren needs at least one child value. For a one-level list use "
+                + "WithBranches([parent]).",
                 nameof(children));
         }
 
-        foreach (StrOrNum child in children) AddMigration([parent, child]);
+        foreach (StrOrNum child in children) WithBranches([parent, child]);
 
         return this;
     }
@@ -259,7 +198,7 @@ public interface ITableBuilder
     /// </summary>
     /// <remarks>
     /// <code>
-    /// .AddMigrationTree(t => t
+    /// .WithBranchTree(t => t
     ///     .Node("RU", ru => ru
     ///         .Branch("Moscow")
     ///         .Branch("Kazan"))
@@ -272,13 +211,13 @@ public interface ITableBuilder
     /// </remarks>
     /// <param name="tree">The tree description.</param>
     /// <returns>The same <see cref="ITableBuilder"/> for chaining.</returns>
-    ITableBuilder AddMigrationTree(Action<IMigrationTreeBuilder> tree)
+    ITableBuilder WithBranchTree(Action<IMigrationTreeBuilder> tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
 
         MigrationTreeBuilder builder = new();
         tree(builder);
 
-        return AddMigration([.. builder.Branches]);
+        return WithBranches([.. builder.Branches]);
     }
 }

@@ -45,7 +45,7 @@ public sealed class KeyedRegistrationTests
         bool? asBackgroundJob = null)
         => services.AddSaPartitional(key, (_, builder) => builder.AddSchema(schema => schema
             .AddTable(tableName, "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day)), asBackgroundJob);
+            .PartitionByRange("created_at", PgPartBy.Day).DropAfter(TimeSpan.FromDays(7))), asBackgroundJob);
 
     // ---------- independence of modules ----------
 
@@ -87,12 +87,12 @@ public sealed class KeyedRegistrationTests
 
         AddKeyedModule(services, "one", "t_one")
             .AddPartMigrationSchedule(b => b.Configure((_, s) => s.ForwardDays = 7))
-            .AddPartCleanupSchedule(b => b.Configure((_, s) => s.DropPartsAfterRetention = TimeSpan.FromDays(14)))
+            .AddPartCleanupSchedule(b => b.Configure((_, s) => s.InitialDelay = TimeSpan.FromDays(14)))
             .AddPartCache(b => b.Configure((_, s) => s.CacheTtl = TimeSpan.FromMinutes(1)));
 
         AddKeyedModule(services, "two", "t_two")
             .AddPartMigrationSchedule(b => b.Configure((_, s) => s.ForwardDays = 1))
-            .AddPartCleanupSchedule(b => b.Configure((_, s) => s.DropPartsAfterRetention = TimeSpan.FromDays(60)))
+            .AddPartCleanupSchedule(b => b.Configure((_, s) => s.InitialDelay = TimeSpan.FromDays(60)))
             .AddPartCache(b => b.Configure((_, s) => s.CacheTtl = TimeSpan.FromMinutes(9)));
 
         using ServiceProvider sp = services.BuildServiceProvider();
@@ -106,8 +106,8 @@ public sealed class KeyedRegistrationTests
         PartitionCleanupSettings cleanOne = sp.GetRequiredKeyedService<PartitionCleanupSettings>("one");
         PartitionCleanupSettings cleanTwo = sp.GetRequiredKeyedService<PartitionCleanupSettings>("two");
         Assert.NotSame(cleanOne, cleanTwo);
-        Assert.Equal(TimeSpan.FromDays(14), cleanOne.DropPartsAfterRetention);
-        Assert.Equal(TimeSpan.FromDays(60), cleanTwo.DropPartsAfterRetention);
+        Assert.Equal(TimeSpan.FromDays(14), cleanOne.InitialDelay);
+        Assert.Equal(TimeSpan.FromDays(60), cleanTwo.InitialDelay);
 
         PartitionCacheSettings cacheOne = sp.GetRequiredKeyedService<PartitionCacheSettings>("one");
         PartitionCacheSettings cacheTwo = sp.GetRequiredKeyedService<PartitionCacheSettings>("two");
@@ -160,7 +160,7 @@ public sealed class KeyedRegistrationTests
             .WithCache(c => c.MaxEnsuredEntries = 16)
             .WithMigration(m => m.ForwardDays = 4)
             .WithCleanup(c => c.PruneEmptyListParts = true)
-            .WithTables((_, tables) => tables.AddSchema(schema => schema.AddTable("orders", "id bigint").PartByRange(PgPartBy.Day))));
+            .WithTables((_, tables) => tables.AddSchema(schema => schema.AddTable("orders", "id bigint").PartitionByRange("created_at", PgPartBy.Day))));
         services.AddSaPartitional(_ => { });
         Assert.Throws<InvalidOperationException>(() => services.AddSaPartitional(_ => { }));
         services.ConfigureSaPartitional(pg => pg.WithCache(c => c.MaxEnsuredEntries = 8));
@@ -176,8 +176,6 @@ public sealed class KeyedRegistrationTests
     public void InvalidModesAndCacheLimitAreRejected()
     {
         Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(
-            () => new PartitionCleanupSettings { CleanupMode = (PartCleanupMode)42 }.Validate());
-        Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(
             () => new PartitionCleanupSettings { ArchiveCollisionMode = (ArchiveCollisionMode)42 }.Validate());
         Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(
             () => new PartitionCacheSettings { MaxEnsuredEntries = 0 }.Validate());
@@ -191,7 +189,7 @@ public sealed class KeyedRegistrationTests
         Assert.Throws<InvalidOperationException>(() => AddKeyedModule(services, "one", "t_b"));
         services.ConfigureSaPartitional("one", module => module.WithTables((_, builder) => builder.AddSchema(schema => schema
             .AddTable("t_b", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day))));
+            .PartitionByRange("created_at", PgPartBy.Day))));
 
         using ServiceProvider sp = services.BuildServiceProvider();
 
@@ -213,7 +211,7 @@ public sealed class KeyedRegistrationTests
 
         services.AddSaPartitional((_, builder) => builder.AddSchema(schema => schema
             .AddTable("t_default", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day)));
+            .PartitionByRange("created_at", PgPartBy.Day)));
 
         AddKeyedModule(services, "one", "t_one");
 
@@ -334,7 +332,7 @@ public sealed class KeyedRegistrationTests
 
         services.AddSaPartitional((_, builder) => builder.AddSchema(schema => schema
             .AddTable("t_default", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day)));
+            .PartitionByRange("created_at", PgPartBy.Day)));
 
         using ServiceProvider sp = services.BuildServiceProvider();
 

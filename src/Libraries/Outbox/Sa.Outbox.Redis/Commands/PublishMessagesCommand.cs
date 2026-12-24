@@ -13,7 +13,7 @@ internal sealed class PublishMessagesCommand(
     IDatabase database,
     RedisOutboxSettings settings,
     IOutboxMessageSerializer serializer,
-    RedisOutboxTrimmer trimmer)
+    RedisOutboxTrimmer trimmer, TimeProvider clock)
 {
     public async ValueTask<ulong> ExecuteAsync<TMessage>(
         OutboxMessageBatch<TMessage> batch,
@@ -28,7 +28,7 @@ internal sealed class PublishMessagesCommand(
 
         int tenantId = batch.PartInfo.TenantId;
         string part = batch.PartInfo.Part;
-        long createdAt = batch.PartInfo.CreatedAt.ToUnixTimeMilliseconds();
+        long createdAt = clock.GetUtcNow().ToUnixTimeMilliseconds();
 
         RedisKey streamKey = settings.KeySettings.StreamKey(tenantId, part, typeof(TMessage).Name);
         string typeName = typeof(TMessage).FullName ?? typeof(TMessage).Name;

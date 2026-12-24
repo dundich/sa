@@ -67,6 +67,12 @@ internal sealed class StartDeliveryCommand(
                 int tenantId = NpgsqlOutboxReader.TaskQueueReader.GetTenantId(reader, in ordinals);
                 string part = NpgsqlOutboxReader.TaskQueueReader.GetMsgPart(reader, in ordinals);
                 int attempt = NpgsqlOutboxReader.TaskQueueReader.GetDeliveryAttempt(reader, in ordinals);
+                if (reader.GetBoolean(reader.GetOrdinal("missing_original")))
+                {
+                    state.AddFailure(new RentFailure(outboxId, taskId, payloadId, Guid.Empty, fullTypeName,
+                        filter.ConsumerGroupId, tenantId, part, attempt, default, new InvalidOperationException("MessageExpired"), true));
+                    return;
+                }
                 Guid traceId = NpgsqlOutboxReader.MsgReader.GetTraceId(reader, in msgOrdinals);
                 // Only a custom poison handler needs the original bytes after the reader advances.
                 byte[]? payloadBytes = state.KeepOriginals
@@ -198,4 +204,5 @@ internal sealed class StartDeliveryCommand(
         DateTimeOffset createAt = NpgsqlOutboxReader.TaskQueueReader.GetDeliveryCreatedAt(reader, in o);
         return new DeliveryStatus((DeliveryStatusCode)code, message, createAt);
     }
+
 }

@@ -7,6 +7,7 @@ using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Commands;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Partitional;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.Tracking;
 using Sa.Outbox.Publication;
@@ -242,14 +243,22 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
             => Task.FromResult<IReadOnlyCollection<OutboxTenantPartPair>>([]);
     }
 
-    [Fact]
-    public async Task HonoursTheConfiguredMaxTaskAge()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HonoursTheConfiguredMaxTaskAge(bool replay)
     {
         await ClearTasksAsync();
 
         await PublishAsync("capped");
         await ProcessAsync();
         await SetTasksAsync(lockExpiresOn: 0, ageSeconds: 2 * 3600, payloadPrefix: "capped");
+
+        if (replay)
+        {
+            await fixture.DataSource.ExecuteNonQueryAsync(
+                $"UPDATE {TaskTable} SET task_id=-task_id WHERE msg_payload_id='capped'", Ct);
+        }
 
         // Two hours old against a one-hour limit: too old to count, so the gauge must not report it.
         // This is the documented trade-off of the option.
@@ -280,7 +289,12 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
         await fixture.DataSource.ExecuteNonQueryAsync(
             $"""
             CREATE SCHEMA {schema};
+            CREATE TABLE {settings.GetQualifiedMsgTableName()} (msg_seq bigint);
             CREATE TABLE {settings.GetQualifiedTaskTableName()} (
+              {settings.TaskQueue.Fields.TaskId} bigserial,
+              {settings.TaskQueue.Fields.MsgPart} text,
+              {settings.TaskQueue.Fields.MsgPayloadType} bigint,
+              {settings.TaskQueue.Fields.MsgSeq} bigint,
               {settings.TaskQueue.Fields.TenantId} integer NOT NULL,
               {settings.TaskQueue.Fields.ConsumerGroup} text NOT NULL,
               {settings.TaskQueue.Fields.MsgCreatedAt} bigint NOT NULL DEFAULT 0,

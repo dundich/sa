@@ -133,7 +133,7 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
         Assert.Empty(await Tracker.CountAsync(TenantId, cancellationToken: Ct));
         Assert.Empty(await Tracker.SearchAsync(new PgOutboxTaskQuery { TenantId = TenantId }, Ct));
         Assert.Empty(await Tracker.GetHistoryAsync(payloadId, TenantId, cancellationToken: Ct));
-        Assert.Equal(0, await Maintenance.RequeueAsync(payloadId, TenantId, cancellationToken: Ct));
+        Assert.Equal(0, (await Maintenance.RequeueAsync(payloadId, TenantId, cancellationToken: Ct)).Created);
     }
 
     [Fact]
@@ -169,6 +169,6 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
         Assert.Empty(await Tracker.CountAsync(TenantId, cancellationToken: Ct));
         Assert.Empty(await Tracker.SearchAsync(new PgOutboxTaskQuery { TenantId = TenantId }, Ct));
         Assert.Empty(await Tracker.GetHistoryAsync(payloadId, TenantId, cancellationToken: Ct));
-        Assert.Equal(0, await Maintenance.RequeueAsync(payloadId, TenantId, cancellationToken: Ct));
+        Assert.Equal(0, (await Maintenance.RequeueAsync(payloadId, TenantId, cancellationToken: Ct)).Created);
     }
 }

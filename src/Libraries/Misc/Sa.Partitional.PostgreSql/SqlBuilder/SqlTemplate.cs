@@ -61,7 +61,7 @@ internal static class SqlTemplate
     /// the remainder of the value be parsed as SQL.
     /// </para>
     /// </remarks>
-    private static string QuoteLiteral(string? value)
+    internal static string QuoteLiteral(string? value)
     {
         if (value is null) return "NULL";
 
@@ -272,13 +272,13 @@ internal static class SqlTemplate
     /// </summary>
     public static string CreateRootSql(this ITableSettings settings)
     {
-        bool partByRangeExists = settings.ListOnly || HasColumn(settings, settings.PartByRangeFieldName);
+        bool partByRangeExists = settings.Layout.Range == null || HasColumn(settings, settings.Layout.RequireRange().Column);
         string pkColumns = GetPrimaryKeyColumns(settings);
-        if (!settings.ListOnly) pkColumns += "," + QuoteIdentifier(settings.PartByRangeFieldName);
+        if (settings.Layout.Range != null) pkColumns += "," + QuoteIdentifier(settings.Layout.RequireRange().Column);
 
         var rangeFieldDefinition = partByRangeExists
             ? string.Empty
-            : $"{QuoteIdentifier(settings.PartByRangeFieldName)} bigint NOT NULL,";
+            : $"{QuoteIdentifier(settings.Layout.RequireRange().Column)} bigint NOT NULL,";
 
         // A partitioned table may hold at most one DEFAULT partition per parent, so the optional
         // catch-all sits directly under the root and is emitted from the root DDL (idempotent).
@@ -290,11 +290,13 @@ internal static class SqlTemplate
         return $"""
 CREATE SCHEMA IF NOT EXISTS {QuoteIdentifier(settings.DatabaseSchemaName)};
 
+{PartitionCatalog.Create(settings, [], null, $"""
 CREATE TABLE IF NOT EXISTS {settings.GetQualifiedTableName()} (
   {settings.Fields.JoinByString($",{Environment.NewLine}  ")},
   {rangeFieldDefinition}
   CONSTRAINT {QuoteIdentifier(settings.Pk())} PRIMARY KEY ({pkColumns})
 ) {settings.GetPartitionalSql(0)};
+""")}
 {defaultPartDefinition}
 -- post sql
 {settings.PostRootSql?.Invoke()}
@@ -348,7 +350,7 @@ DEFAULT
     /// <paramref name="value"/> owns, regardless of the deeper keys.
     /// </summary>
     internal static string ListPartPredicate(this ITableSettings settings, int fieldIndex, StrOrNum value)
-        => $"{QuoteIdentifier(settings.PartByListFieldNames[fieldIndex])} = {QuoteValue(value)}";
+        => $"{QuoteIdentifier(settings.Layout.ListColumns[fieldIndex])} = {QuoteValue(value)}";
 
     /// <summary>
     /// <c>range_field &gt;= start AND range_field &lt; end</c> — the rows the range leaf of
@@ -357,8 +359,8 @@ DEFAULT
     /// </summary>
     internal static string RangePartPredicate(this ITableSettings settings, DateTimeOffset date)
     {
-        LimSection<DateTimeOffset> range = settings.PartBy.GetRange(date);
-        string column = QuoteIdentifier(settings.PartByRangeFieldName);
+        LimSection<DateTimeOffset> range = settings.Layout.RequireRange().Period.GetRange(date);
+        string column = QuoteIdentifier(settings.Layout.RequireRange().Column);
 
         return $"{column} >= {settings.RangeBoundSql(range.Start)} AND {column} < {settings.RangeBoundSql(range.End)}";
     }
@@ -371,7 +373,7 @@ DEFAULT
     {
         DateTime utc = value.UtcDateTime;
 
-        return settings.RangeKeyType switch
+        return settings.Layout.RequireRange().KeyType switch
         {
             RangeKeyType.UnixSeconds
                 => value.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture),
@@ -386,7 +388,7 @@ DEFAULT
                 => QuoteLiteral(utc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
 
             _ => throw new InvalidOperationException(
-                $"Table '{settings.FullName}' has an unsupported range key type '{settings.RangeKeyType}'."),
+                $"Table '{settings.FullName}' has an unsupported range key type '{settings.Layout.RequireRange().KeyType}'."),
         };
     }
 
@@ -443,10 +445,10 @@ SELECT * FROM {QuoteIdentifier(tempTableName)};
 
     private static string GetPrimaryKeyColumns(ITableSettings settings)
     {
-        return settings.PartByListFieldNames.Contains(settings.IdFieldName)
-            ? settings.PartByListFieldNames.JoinByString(QuoteIdentifier, ",")
+        return settings.Layout.ListColumns.Contains(settings.IdFieldName)
+            ? settings.Layout.ListColumns.JoinByString(QuoteIdentifier, ",")
             : new string[] { settings.IdFieldName }
-                .Concat(settings.PartByListFieldNames)
+                .Concat(settings.Layout.ListColumns)
                 .JoinByString(QuoteIdentifier, ",");
     }
 
@@ -472,7 +474,7 @@ SELECT * FROM {QuoteIdentifier(tempTableName)};
     /// value literal is the last element — both read in place, no copy.
     /// </summary>
     internal static string CreateNestedSql(this ITableSettings settings, ReadOnlySpan<StrOrNum> values) =>
-$"""
+PartitionCatalog.Create(settings, values, null, $"""
 
 
 -- NESTED PARTITION
@@ -482,7 +484,7 @@ PARTITION OF {settings.GetQualifiedTableName(values[..^1])}
 FOR VALUES IN ({QuoteValue(values[^1])})
 {settings.GetPartitionalSql(values.Length)}
 ;
-""";
+""");
 
 
     // Helper
@@ -490,9 +492,14 @@ FOR VALUES IN ({QuoteValue(values[^1])})
     {
         // null means "not configured": the clause is omitted and PostgreSQL applies its own default
         // (100). A 0 would have meant the same thing, but as a value it read like a real setting.
-        return settings.FillFactor is int fillFactor && fillFactor > 0
-            ? $" WITH (fillfactor = {fillFactor})"
-            : "";
+        List<string> options = [];
+        if (settings.FillFactor is int fillFactor && fillFactor > 0) options.Add($"fillfactor = {fillFactor}");
+        if (settings.Layout.Range?.VacuumOptions is { } vacuum)
+        {
+            options.Add(FormattableString.Invariant($"autovacuum_vacuum_scale_factor = {vacuum.Vacuum}"));
+            options.Add(FormattableString.Invariant($"autovacuum_analyze_scale_factor = {vacuum.Analyze}"));
+        }
+        return options.Count == 0 ? "" : $" WITH ({string.Join(", ", options)})";
     }
 
     /// <summary>
@@ -503,14 +510,9 @@ FOR VALUES IN ({QuoteValue(values[^1])})
         // Hand the caller's array straight through as a span view (no copy): the leaf name is
         // built from the span plus the range suffix, and the parent name from the same span.
         string timeRangeTablename = settings.GetQualifiedTableName(date, values.AsSpan());
-        LimSection<DateTimeOffset> range = settings.PartBy.GetRange(date);
-        var partValues = StrOrNumsToFmtString(values);
-
-        return
-$"""
-
-
--- ({SqlTemplate.SingleLineCommentText(settings.PartByRangeFieldName)})  part by: {SqlTemplate.SingleLineCommentText(settings.PartBy.Name)}
+        LimSection<DateTimeOffset> range = settings.Layout.RequireRange().Period.GetRange(date);
+        return PartitionCatalog.Create(settings, values, date, $"""
+-- ({SqlTemplate.SingleLineCommentText(settings.Layout.RequireRange().Column)})  part by: {SqlTemplate.SingleLineCommentText(settings.Layout.RequireRange().Period.Name)}
 
 CREATE TABLE IF NOT EXISTS {timeRangeTablename}
 PARTITION OF {settings.GetQualifiedTableName(values.AsSpan())}
@@ -518,61 +520,17 @@ FOR VALUES FROM ({settings.RangeBoundSql(range.Start)}) TO ({settings.RangeBound
 {settings.GetFillFactorClause()}
 ;
 
--- cache
-
-INSERT INTO {settings.GetCacheByRangeTableName()} (id,root,part_values,part_by,from_date,to_date)
-VALUES ({QuoteLiteral(timeRangeTablename)},{QuoteLiteral(settings.FullName)},{QuoteLiteral(partValues)},{QuoteLiteral(settings.PartBy.Name)},{range.Start.ToUnixTimeSeconds()},{range.End.ToUnixTimeSeconds()})
-ON CONFLICT (id) DO UPDATE SET
-  root = EXCLUDED.root,
-  part_values = EXCLUDED.part_values,
-  part_by = EXCLUDED.part_by,
-  from_date = EXCLUDED.from_date,
-  to_date = EXCLUDED.to_date,
-  -- A partition that is created again belongs to the live schema again. Archiving only ever sets
-  -- archived = TRUE, so without this reset a re-created leaf (a backdated write after retention
-  -- moved the old data away) would stay invisible to the cache and to cleanup forever.
-  archived = FALSE
-;
-
-""";
+""");
     }
 
-    /// <summary>
-    /// Creates the partition cache table and upgrades an existing one (<c>archived</c> column).
-    /// </summary>
-    /// <remarks>
-    /// Emitted once per table, together with the root DDL (the first migration batch and every
-    /// <c>EnsureParts</c> call). The adoption path also needs it separately: the cache table is the
-    /// marker that tells a later start "this table is already managed", and an adopted table may
-    /// have no rows at all, so no leaf DDL would ever run.
-    /// </remarks>
-    public static string CreateCacheSql(this ITableSettings settings)
-    {
-        string cacheTablename = settings.GetCacheByRangeTableName();
-
-        return $"""
-CREATE TABLE IF NOT EXISTS {cacheTablename} (
-  id TEXT PRIMARY KEY,
-  root TEXT NOT NULL,
-  part_values TEXT NOT NULL,
-  part_by TEXT NOT NULL,
-  from_date bigint NOT NULL,
-  to_date bigint NOT NULL,
-  archived boolean NOT NULL DEFAULT FALSE
-)
-;
-
-ALTER TABLE IF EXISTS {cacheTablename} ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT FALSE;
-""";
-    }
 
     public static string SelectPartsFromDateSql(this ITableSettings settings)
     {
         return
 $"""
 SELECT id,root,part_values,part_by,from_date
-FROM {settings.GetCacheByRangeTableName()}
-WHERE root = {QuoteLiteral(settings.FullName)} AND archived = FALSE AND from_date >= @from_date
+FROM {settings.Leaves()} m
+WHERE root = {QuoteLiteral(settings.FullName)} AND from_date >= @from_date
 ORDER BY from_date DESC
 ;
 """;
@@ -584,8 +542,8 @@ ORDER BY from_date DESC
         return
 $"""
 SELECT id,root,part_values,part_by,from_date
-FROM {settings.GetCacheByRangeTableName()}
-WHERE root = {QuoteLiteral(settings.FullName)} AND archived = FALSE AND to_date <= @to_date
+FROM {settings.Leaves()} m
+WHERE root = {QuoteLiteral(settings.FullName)} AND from_date < @to_date AND to_date <= @to_date
 ORDER BY from_date ASC
 ;
 """;
@@ -596,28 +554,13 @@ ORDER BY from_date ASC
     {
         return $"""
 DROP TABLE IF EXISTS {RequoteStoredQualifiedName(qualifiedTableName)};
-DELETE FROM {settings.GetCacheByRangeTableName()} WHERE id={QuoteLiteral(qualifiedTableName)};
 """;
     }
 
-    /// <summary>
-    /// Removes the metadata row of a partition that exists in neither its source nor the archive
-    /// schema. Dropping an already-vanished table is the caller's decision; this only clears the
-    /// stale row so an archiving pass does not warn about the same ghost partition on every tick.
-    /// </summary>
-    public static string DeletePartCacheRowSql(this ITableSettings settings, string qualifiedTableName)
-        => $"DELETE FROM {settings.GetCacheByRangeTableName()} WHERE id={QuoteLiteral(qualifiedTableName)};\n";
-
-    /// <summary>
-    /// Ensures the archive schema and the <c>archived</c> column of the cache table exist. Idempotent,
-    /// so it runs on every archive pass: a cache table created before archiving was introduced is
-    /// upgraded in place, and a fresh one already carries the column.
-    /// </summary>
     public static string EnsureArchiveSql(this ITableSettings settings, string archiveSchemaName)
     {
         return $"""
 CREATE SCHEMA IF NOT EXISTS {QuoteIdentifier(archiveSchemaName)};
-ALTER TABLE IF EXISTS {settings.GetCacheByRangeTableName()} ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT FALSE;
 """;
     }
 
@@ -689,11 +632,12 @@ WITH RECURSIVE tree AS (
   FROM tree
   JOIN pg_inherits i ON i.inhparent = tree.oid
 )
-SELECT n.nspname, c.relname, t.depth
+SELECT n.nspname, c.relname, t.depth, c.oid,
+  convert_from(decode(split_part(obj_description(c.oid,'pg_class'),':',8),'hex'),'UTF8')
 FROM tree t
 JOIN pg_class c ON c.oid = t.oid
 JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE c.relkind = 'p'
+WHERE c.relkind = 'p' AND obj_description(c.oid,'pg_class') LIKE 'sa1:%'
 ORDER BY t.depth DESC, c.relname;
 """;
 
@@ -729,23 +673,6 @@ WHERE i.indrelid = to_regclass(@table);
     internal static string DropTableSql(string qualifiedName)
         => $"DROP TABLE {qualifiedName};\n";
 
-    // Resolve descendants while the locked subtree still exists, including renamed leaves.
-    internal static string DeleteSubtreeMetadataSql(this ITableSettings settings, string qualifiedName)
-        => $"""
-WITH RECURSIVE subtree(oid) AS (
-    SELECT to_regclass({QuoteLiteral(qualifiedName)})::oid
-    UNION ALL
-    SELECT i.inhrelid FROM pg_inherits i JOIN subtree s ON s.oid = i.inhparent
-)
-DELETE FROM {settings.GetCacheByRangeTableName()} m
-WHERE m.root = {QuoteLiteral(settings.FullName)} AND NOT m.archived
-  AND m.id IN (
-    SELECT '"' || replace(n.nspname, '"', '""') || '"."' || replace(c.relname, '"', '""') || '"'
-    FROM subtree s JOIN pg_class c ON c.oid = s.oid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-  );
-""";
-
     /// <summary>
     /// Uses ordinary DETACH when the parent has a default partition. Concurrent detach must be
     /// executed as a <b>single</b> statement: PostgreSQL forbids
@@ -771,16 +698,8 @@ WHERE m.root = {QuoteLiteral(settings.FullName)} AND NOT m.archived
     {
         return $"""
 ALTER TABLE {RequoteStoredQualifiedName(qualifiedPartName)} SET SCHEMA {QuoteIdentifier(archiveSchemaName)};
-UPDATE {settings.GetCacheByRangeTableName()} SET archived = TRUE WHERE id={QuoteLiteral(qualifiedPartName)};
 """;
     }
-
-    /// <summary>
-    /// Marks the metadata row as archived without touching the table — the partition already sits in
-    /// the archive schema (a run that moved it but did not get to the bookkeeping).
-    /// </summary>
-    public static string MarkArchivedSql(this ITableSettings settings, string qualifiedPartName)
-        => $"UPDATE {settings.GetCacheByRangeTableName()} SET archived = TRUE WHERE id={QuoteLiteral(qualifiedPartName)};\n";
 
     /// <summary>
     /// Quotes and qualifies a <c>schema.name</c> pair as two SQL identifiers.
@@ -800,15 +719,10 @@ UPDATE {settings.GetCacheByRangeTableName()} SET archived = TRUE WHERE id={Quote
     {
         // The range suffix is only known when a date is supplied; keep it beside the values so the
         // 63-byte error can report a real breakdown instead of guessing the fixed part.
-        string? suffix = settings.ListOnly || date is null ? null : settings.PartBy.Fmt(date.Value);
+        string? suffix = settings.Layout.Range == null || date is null ? null : settings.Layout.RequireRange().Period.Fmt(date.Value);
 
         return settings.GetQualifiedTableNameCore(settings.GetPartTableName(values, suffix), values, suffix);
     }
-
-    private static string GetCacheByRangeTableName(this ITableSettings settings)
-        => settings.GetQualifiedTableNameCore(
-            $"{settings.DatabaseTableName}{settings.SqlPartSeparator}{settings.PartTablePostfix}");
-
 
     /// <summary>
     /// Public entry point: builds the partition name from an array of values.
@@ -1028,15 +942,15 @@ UPDATE {settings.GetCacheByRangeTableName()} SET archived = TRUE WHERE id={Quote
             + (suffixBytes > 0 ? $", range suffix '{suffix}' {suffixBytes} byte(s)" : string.Empty)
             + ". Shorten the partition key values (tenant, message part, consumer group) by at least "
             + $"{bytes - MaxIdentifierBytes} byte(s), use a shorter separator with WithPartSeparator('_'), "
-            + "or choose a shorter table name. WithPartTablePostfix shortens only the cache table, not "
+            + "or choose a shorter table name. Check "
             + "the partition name.");
     }
 
     static string GetPartitionalSql(this ITableSettings settings, int partIndex)
-        => partIndex >= 0 && partIndex < settings.PartByListFieldNames.Count
-            ? $"PARTITION BY LIST ({QuoteIdentifier(settings.PartByListFieldNames[partIndex])})"
-            : settings.ListOnly ? settings.GetFillFactorClause()
-            : $"PARTITION BY RANGE ({QuoteIdentifier(settings.PartByRangeFieldName)})"
+        => partIndex >= 0 && partIndex < settings.Layout.ListColumns.Count
+            ? $"PARTITION BY LIST ({QuoteIdentifier(settings.Layout.ListColumns[partIndex])})"
+            : settings.Layout.Range == null ? settings.GetFillFactorClause()
+            : $"PARTITION BY RANGE ({QuoteIdentifier(settings.Layout.RequireRange().Column)})"
             ;
 
     static string Pk(this ITableSettings settings)

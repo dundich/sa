@@ -26,7 +26,7 @@ public class PgOutboxConsumeSettingsFloorTests
         Assert.True(settings.TryGetResolvedFloor("grp", 0, "orders", out _));
         Assert.True(settings.TryGetResolvedFloor("grp", 1, "orders", out long updated));
         Assert.Equal(42, updated);
-        settings.WithMinOffset("grp", Guid.CreateVersion7());
+        settings.WithMinOffset("grp", DateTimeOffset.UnixEpoch);
         Assert.False(settings.TryGetResolvedFloor("grp", 0, "orders", out _));
         Assert.True(settings.TryGetResolvedFloor("other", 0, "audit", out _));
     }

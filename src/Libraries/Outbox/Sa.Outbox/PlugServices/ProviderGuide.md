@@ -82,11 +82,11 @@ internal sealed class MyOutboxRecord
 
 ## 3. `IOutboxBulkWriter` — storing a batch
 
-The only required contract. One batch has one `PartInfo` (tenant, part, timestamp), so resolution
+The only required contract. One batch has one `PartInfo` (tenant, part), so resolution
 happens once:
 
 ```csharp
-internal sealed class MyOutboxBulkWriter(MyOutboxStore store, IOutboxMessageSerializer serializer)
+internal sealed class MyOutboxBulkWriter(MyOutboxStore store, IOutboxMessageSerializer serializer, TimeProvider clock)
     : IOutboxBulkWriter
 {
     public ValueTask<ulong> InsertBulk<TMessage>(
@@ -105,6 +105,7 @@ internal sealed class MyOutboxBulkWriter(MyOutboxStore store, IOutboxMessageSeri
         // would otherwise store a batch the caller already abandoned.
         cancellationToken.ThrowIfCancellationRequested();
 
+        var createdAt = clock.GetUtcNow();
         List<MyOutboxRecord> records = new(batch.Count);
 
         foreach (OutboxMessageBatchItem<TMessage> item in batch.Messages.Span)
@@ -116,7 +117,7 @@ internal sealed class MyOutboxBulkWriter(MyOutboxStore store, IOutboxMessageSeri
                 PayloadType = typeof(TMessage).Name,
                 PayloadId = item.PayloadId,
                 Payload = OutboxPayloadCodec.Serialize(serializer, item.Payload),
-                CreatedAt = batch.PartInfo.CreatedAt,
+                CreatedAt = createdAt,
             });
         }
 
@@ -287,7 +288,8 @@ public static IServiceCollection AddSaOutboxUsingMyStore(
         provider => provider
             .WithBulkWriter(sp => new MyOutboxBulkWriter(
                 sp.GetRequiredKeyedService<MyOutboxStore>(scopeKey),
-                sp.GetRequiredService<IOutboxMessageSerializer>()))
+                sp.GetRequiredService<IOutboxMessageSerializer>(),
+                sp.GetRequiredService<TimeProvider>()))
             .WithDeliveryManager(sp => new MyOutboxDeliveryManager(
                 sp.GetRequiredKeyedService<MyOutboxStore>(scopeKey),
                 sp.GetRequiredService<IOutboxContextFactory>(),
@@ -377,3 +379,11 @@ services should be keyed the same way, and the factories in §6 are what makes t
   and retry semantics spelled out
 - [`../Delivery/Cancellation.md`](../Delivery/Cancellation.md#cancellation) — what the pipeline does with the
   statuses you write
+
+
+## Write time
+
+A batch carries only `OutboxWriteTarget(TenantId, Part)`. Read the trusted
+`TimeProvider` once per nonempty InsertBulk invocation, including replay.
+Use this instant for the partition, message ID and persisted time. Keep business
+dates inside the payload.

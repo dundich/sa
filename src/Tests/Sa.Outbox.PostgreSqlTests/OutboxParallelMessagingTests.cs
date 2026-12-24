@@ -112,7 +112,6 @@ public class OutboxParallelMessagingTests(OutboxParallelMessagingTests.Fixture f
                         .WithOutboxSettings((_, settings) =>
                         {
                             settings.TableSettings.DatabaseSchemaName = "parallel";
-                            settings.CleanupSettings.DropPartsAfterRetention = TimeSpan.FromDays(1);
                         })
                         .WithMessageSerializer(OutboxMessageSerializer.Instance);
                 });

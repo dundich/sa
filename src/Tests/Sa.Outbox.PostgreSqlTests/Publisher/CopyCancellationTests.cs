@@ -26,7 +26,7 @@ public sealed class CopyCancellationTests(CopyCancellationTests.Fixture fixture)
         var writer = provider.GetRequiredService<IOutboxBulkWriter>();
         var batch = new OutboxMessageBatch<string>(
             new OutboxMessageBatchItem<string>[] { new("1", "first"), new("2", "second"), new("3", "third") },
-            new OutboxPartInfo(1, "part", DateTimeOffset.UtcNow));
+            new OutboxWriteTarget(1, "part"));
 
         await using var connection = new NpgsqlConnection(fixture.ConnectionString);
         await connection.OpenAsync(token);

@@ -4,44 +4,24 @@
 
 ## Requeue
 
-`IPgOutboxMessageMaintenance` (registered next to the tracker) resets a settled delivery so its group
-delivers the message again:
+A replay creates a new Pending task in the current partition. The original task,
+attempts, delivery log and cursor are preserved.
 
 ```csharp
-int reset = await maintenance.RequeueAsync(
-    payloadId: orderId, tenantId: 1, consumerGroup: "orders_group");
-
-int resetById = await maintenance.RequeueByMessageIdAsync(trace.MessageId, tenantId: 1);
+var maintenance = provider.GetRequiredKeyedService<IPgOutboxMessageMaintenance>(scopeKey);
+var result = await maintenance.RequeueAsync(orderId, 42, consumerGroup: "orders",
+    fromDate: start, cancellationToken: ct);
+Console.WriteLine((result.Created, result.MessageExpired));
+var next = await maintenance.RequeueTaskAsync(completedSuccessorId, 42, cancellationToken: ct);
 ```
 
-The `PgOutboxPoisonMessage.TaskId` the poison handler already holds is the usual requeue candidate:
+Payload and message-id calls target initial tasks only. To repeat a completed replay,
+supply its own task ID. Requeue is **non-idempotent**. Every matching invocation schedules a new task, including concurrent invocations. The UI must prevent accidental double submissions. Verify the outcome before retrying an ambiguous commit. Tracking shows all matching tasks within the window. Stage retains its error precedence, so a failed original remains visible even during a new delivery. A payload can match multiple
+messages and groups. The search window selects predecessor task dates, defaulting to seven
+days. Widen it to select older tasks. A replay can load an older original outside LookbackInterval.
+A missing original, active task or unknown status creates no successor. Consumers must be idempotent.
 
-```csharp
-int resetByTask = await maintenance.RequeueTaskAsync(poison.TaskId, tenantId: 1);
-```
-
-Only settled tasks are reset: `Pending`/`Processing`/`Postpone`/`Retry`/`Warn` are still owned by the
-delivery pipeline, so a requeue never steals a live lease or cancels a scheduled retry. The group's
-cursor is not touched (the task row already exists), and the requeue works only inside the group's
-delivery lookback — seven days by default. Delivery stays at-least-once: the consumer sees the message
-again and must be idempotent.
-
-Caveats: `msg_payload_id` is **not unique**, so the result is a list; `msg_seq` (not the v7 id) is the
-delivery order; rows older than `DropPartsAfterRetention` (30 days by default) are gone with their
-partitions; a publish inside the caller's transaction is invisible to the tracker until that
-transaction commits; and `msg_payload_id` is not indexed, so the lookup scans the matching daily
-leaves — pass a narrow `part`/`fromDate` for large tables. The same query then joins the task window on
-`task.msg_id`, which carries no index either (the task primary key leads with `task_id`), so that side
-is a scan of the window's task leaves; the tenant predicate arrives through the join rather than as a
-constant, so how well the partitions prune is planner-dependent — check `EXPLAIN` on a large queue
-before assuming the trace lookup is cheap.
-
-`GetAsync`/`GetManyAsync`/`GetByMessageIdAsync` fail with `InvalidOperationException` above
-`TrackingLimits.MaxRows` (5000) rows rather than returning a truncated trace, and `GetHistoryAsync`
-caps `limit` at the same number; `SearchAsync` keeps its own `PgOutboxTaskQuery.MaxLimit` (1000). The
-bound is part of the statement, not just of the reader: the `SqlTrackMessagesBy*`/`SqlTrackMessageById*`
-templates in `SqlOutboxBuilder` end with `LIMIT 5001`, so a copy executed by hand cannot return more
-either — the extra row is what makes the cap fail loudly instead of truncating silently.
+Ordinary task IDs are positive. Negative IDs are reserved for explicit replays and sort first when renting by task ID.
 
 ## Backlog metrics
 
@@ -72,5 +52,17 @@ services.AddSaOutboxUsingPostgreSql(pg => pg
 later of the group's lookback and `now - MaxTaskAge`, so a task older than that is not counted and
 `outbox.delivery.age` never exceeds it — a queue holding only stale work reads as empty. It changes
 nothing else: what the delivery loop rents still comes from each group's `LookbackInterval`, and
-retention from `DropPartsAfterRetention`. The value is read once, when the provider's services are
+retention from the [table policy](Retention.md). `MaxTaskAge` is read once, when the provider's services are
 resolved, and a non-positive one fails startup validation.
+
+Manual replays bypass the group lookback. An explicit `MaxTaskAge` still limits both the age of the original message and the age of the replay task in these gauges.
+
+## Original message expiry
+
+PgRequeueResult counts created tasks and missing originals. No matching settled task gives two zeros. A successful exact lookup by tenant, branch, type, message ID and publication time with no matching active original means MessageExpired regardless of cause. Rental records 410 and one Delivery entry without invoking handlers. SQL errors and cancellation abort processing. Active leases and delays are respected. Deleted tasks cannot be updated. Already materialized payloads may still be delivered.
+
+A Generic Host worker checks up to 256 orphan tasks per configured tenant and group every 15 minutes, including older work outside the rental window. The batch limit bounds writes. Detection may scan historical leaves. Without a host, or for retired groups, invoke maintenance explicitly.
+
+```csharp
+int expired = await maintenance.ExpireMissingAsync(42, "orders", 256, ct);
+```

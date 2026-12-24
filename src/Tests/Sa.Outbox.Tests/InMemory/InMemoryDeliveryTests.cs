@@ -51,7 +51,7 @@ public class InMemoryDeliveryTests
                         TraceId = traceId,
                     },
                 },
-                new OutboxPartInfo(1, "root", clock.Now)),
+                new OutboxWriteTarget(1, "root")),
             TestToken);
 
         IOutboxContextOperations<TestMessage>[] buffer = InMemoryTestHost.RentBuffer<TestMessage>(1);
@@ -176,7 +176,7 @@ public class InMemoryDeliveryTests
         using ServiceProvider provider = InMemoryTestHost.Build(clock: clock);
 
         await provider.Writer().InsertBulk(
-            InMemoryTestHost.Batch(new[] { new TestMessage("a"), new TestMessage("b") }, createdAt: clock.Now),
+            InMemoryTestHost.Batch(new[] { new TestMessage("a"), new TestMessage("b") }),
             TestToken);
 
         IOutboxContextOperations<TestMessage>[] buffer = InMemoryTestHost.RentBuffer<TestMessage>(2);
@@ -208,11 +208,11 @@ public class InMemoryDeliveryTests
         using ServiceProvider provider = InMemoryTestHost.Build(clock: clock);
 
         await provider.Writer().InsertBulk(
-            InMemoryTestHost.Batch(new[] { new TestMessage("t1") }, tenantId: 1, createdAt: clock.Now),
+            InMemoryTestHost.Batch(new[] { new TestMessage("t1") }, tenantId: 1),
             TestToken);
 
         await provider.Writer().InsertBulk(
-            InMemoryTestHost.Batch(new[] { new TestMessage("t2") }, tenantId: 2, createdAt: clock.Now),
+            InMemoryTestHost.Batch(new[] { new TestMessage("t2") }, tenantId: 2),
             TestToken);
 
         Assert.Equal(new[] { 1, 2 }, await provider.Detector().GetTenantIdsAsync(TestToken));
@@ -270,7 +270,7 @@ public class InMemoryDeliveryTests
 
     private static Task<ulong> PublishAsync(ServiceProvider provider, TestClock clock, string value)
         => provider.Writer()
-            .InsertBulk(InMemoryTestHost.Batch(new[] { new TestMessage(value) }, createdAt: clock.Now), TestToken)
+            .InsertBulk(InMemoryTestHost.Batch(new[] { new TestMessage(value) }), TestToken)
             .AsTask();
 
     private static Task<int> RentAsync(

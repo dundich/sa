@@ -477,12 +477,12 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
 
         Assert.Equal(
             1,
-            await Maintenance.RequeueAsync(payloadId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct));
+            (await Maintenance.RequeueAsync(payloadId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct)).Created);
 
         PgOutboxMessageTrace reset = Assert.Single(
             await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct));
 
-        PgOutboxDeliveryState state = Assert.Single(reset.Deliveries);
+        PgOutboxDeliveryState state = Assert.Single(reset.Deliveries, x => x.TaskId < 0);
 
         Assert.Equal(DeliveryStatusCode.Pending, state.StatusCode);
         Assert.Equal(0, state.Attempt);
@@ -491,7 +491,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         Assert.False(state.IsTerminal);
         Assert.Equal(PgOutboxMessageStage.InFlight, reset.Stage);
 
-        // The reset task is rentable again: the same message is delivered a second time.
+        // The successor is rentable: the same message is delivered a second time.
         Assert.Equal(1L, await ProcessAsync(Groups.Ok));
 
         IReadOnlyList<PgOutboxDeliveryAttempt> history = await Tracker.GetHistoryAsync(
@@ -514,7 +514,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         // Retry is still owned by the pipeline: resetting it would cancel the scheduled attempt.
         Assert.Equal(
             0,
-            await Maintenance.RequeueAsync(payloadId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct));
+            (await Maintenance.RequeueAsync(payloadId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct)).Created);
 
         PgOutboxDeliveryState state = (await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct))
             .Single().Deliveries.Single();
@@ -523,9 +523,9 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
     }
 
     [Fact]
-    public async Task Requeue_WithoutGroup_ResetsEverySettledTask()
+    public async Task Requeue_WithoutGroup_CreatesOneSuccessorPerSettledTask()
     {
-        string payloadId = PayloadId(nameof(Requeue_WithoutGroup_ResetsEverySettledTask));
+        string payloadId = PayloadId(nameof(Requeue_WithoutGroup_CreatesOneSuccessorPerSettledTask));
 
         await DrainAsync();
         await PublishAsync(payloadId);
@@ -534,21 +534,22 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         Assert.Equal(1L, await ProcessAsync(Groups.Ok));
         Assert.Equal(1L, await ProcessAsync(Groups.Error));
 
-        Assert.Equal(2, await Maintenance.RequeueAsync(payloadId, TenantId, cancellationToken: Ct));
+        Assert.Equal(2, (await Maintenance.RequeueAsync(payloadId, TenantId, cancellationToken: Ct)).Created);
 
         PgOutboxMessageTrace trace = Assert.Single(
             await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct));
 
-        Assert.Equal(2, trace.Deliveries.Count);
-        Assert.All(trace.Deliveries, d => Assert.Equal(DeliveryStatusCode.Pending, d.StatusCode));
-        Assert.All(trace.Deliveries, d => Assert.Null(d.ErrorId));
-        Assert.Equal(PgOutboxMessageStage.InFlight, trace.Stage);
+        Assert.Equal(4, trace.Deliveries.Count);
+        Assert.Equal(2, trace.Deliveries.Count(d => d.TaskId < 0 && d.StatusCode == DeliveryStatusCode.Pending && d.ErrorId == null));
+        // The original failed task is still visible. Stage prioritizes terminal errors.
+        Assert.Contains(trace.Deliveries, d => d.TaskId > 0 && d.ErrorId != null);
+        Assert.Equal(PgOutboxMessageStage.Failed, trace.Stage);
     }
 
     [Fact]
-    public async Task RequeueByMessageId_ResetsTheTask()
+    public async Task RequeueByMessageId_CreatesASuccessor()
     {
-        string payloadId = PayloadId(nameof(RequeueByMessageId_ResetsTheTask));
+        string payloadId = PayloadId(nameof(RequeueByMessageId_CreatesASuccessor));
 
         await DrainAsync();
         Plans.Set(payloadId, new Plan(PlanKind.Ok, TimeSpan.Zero));
@@ -560,11 +561,11 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
 
         Assert.Equal(
             1,
-            await Maintenance.RequeueByMessageIdAsync(
-                trace.MessageId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct));
+            (await Maintenance.RequeueByMessageIdAsync(
+                trace.MessageId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct)).Created);
 
         PgOutboxDeliveryState state = (await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct))
-            .Single().Deliveries.Single();
+            .Single().Deliveries.Single(d => d.TaskId < 0);
 
         Assert.Equal(DeliveryStatusCode.Pending, state.StatusCode);
         Assert.Equal(0, state.Attempt);
@@ -682,9 +683,9 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
     }
 
     [Fact]
-    public async Task RequeueTask_ResetsTheTask()
+    public async Task RequeueTask_CreatesASuccessor()
     {
-        string payloadId = PayloadId(nameof(RequeueTask_ResetsTheTask));
+        string payloadId = PayloadId(nameof(RequeueTask_CreatesASuccessor));
 
         await DrainAsync();
         Plans.Set(payloadId, new Plan(PlanKind.Ok, TimeSpan.Zero));
@@ -698,14 +699,15 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
 
         Assert.Equal(
             1,
-            await Maintenance.RequeueTaskAsync(delivered.TaskId.Value, TenantId, cancellationToken: Ct));
+            (await Maintenance.RequeueTaskAsync(delivered.TaskId.Value, TenantId, cancellationToken: Ct)).Created);
 
         PgOutboxDeliveryState reset = (await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct))
-            .Single().Deliveries.Single();
+            .Single().Deliveries.Single(d => d.TaskId < 0);
 
         Assert.Equal(DeliveryStatusCode.Pending, reset.StatusCode);
         Assert.Equal(0, reset.Attempt);
-        Assert.Equal(delivered.TaskId, reset.TaskId);
+        Assert.NotEqual(delivered.TaskId, reset.TaskId);
+        Assert.True(reset.TaskId < 0);
     }
 
     [Fact]
@@ -878,7 +880,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
 
         Assert.Equal(
             1,
-            await Maintenance.RequeueAsync(payloadId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct));
+            (await Maintenance.RequeueAsync(payloadId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct)).Created);
         Assert.Equal(1L, await ProcessAsync(Groups.Ok));
 
         IReadOnlyList<PgOutboxDeliveryAttempt> all = await Tracker.GetHistoryAsync(

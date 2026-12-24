@@ -1,5 +1,7 @@
 # Конфигурация
 
+[FromConfiguration · WithPartitions · WithMetrics · IOutboxCursorManager](../Operations.md)
+
 [English](Readme.md)
 
 [← Sa.Outbox.PostgreSql](../Readme-ru.md)
@@ -45,5 +47,5 @@
 |---|---|---|
 | `PgOutboxTableSettings` | `SqlOutboxBuilder` (все SQL-шаблоны) и `Partitional/Setup.cs` | Имена схемы / таблиц / колонок подставляются во все SQL-выражения; создание таблиц использует `PartByList` (tenant + part / consumer group), `TimestampAs` и `WithFillFactor` из этих настроек |
 | `PgOutboxMigrationSettings` | `AddPartMigrationSchedule` → migration job из `Sa.Partitional.PostgreSql` | Job `StartImmediate()` + `EveryTime(ExecutionInterval)`; за один прогон гарантирует существование дневных партиций на сегодня .. сегодня + `ForwardDays − 1`; `AsBackgroundJob = false` → job `Disable()` (остаётся резолвимым через `IPartitionMigrationService` для ручного запуска) |
-| `PgOutboxCleanupSettings` | `AddPartCleanupSchedule` → cleanup job из `Sa.Partitional.PostgreSql` | Job выполняется `EveryTime(ExecutionInterval)`; за один прогон дропает партиции старше `now − DropPartsAfterRetention` по всем таблицам outbox; `AsBackgroundJob = false` → job `Disable()` (остаётся резолвимым через `IPartitionCleanupService`) |
+| `PgOutboxCleanupSettings` | `AddPartCleanupSchedule` | Расписание и лимиты. [Сроки и защита](../Retention-ru.md) задаются для каждой таблицы. |
 | `PgOutboxConsumeSettings` | `OutboxTaskLoader` | Нижняя граница сохранённого offset по группе консьюмеров — см. секцию `PgOutboxConsumeSettings` |

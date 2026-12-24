@@ -58,7 +58,8 @@ internal static class Setup
             scopeKey,
             isSingleton,
             BuildSettings,
-            single));
+            single,
+            typeof(TMessage)));
 
         services.AddSaSchedule(scopeKey, builder =>
         {
@@ -75,9 +76,12 @@ internal static class Setup
 
                 // Read the same snapshot used by manual delivery, without re-running configure.
                 var manager = sp.GetRequiredService<IOutboxConsumerManager>();
-                OutboxConsumerSettings settings = manager.GetSettings(groupKey)
-                    ?? throw new InvalidOperationException(
-                        $"No OutboxConsumerSettings for consumer group '{groupKey}'.");
+                // The first schedule resolution can follow a runtime unregister.
+                if (manager.GetSettings(groupKey) is not { } settings)
+                {
+                    jobBuilder.Disable();
+                    return;
+                }
 
                 // Timing is adaptive: the job reports each run's outcome into this state and the
                 // timing reads it back here. Fixed-interval behavior is preserved when

@@ -1,8 +1,12 @@
 # Sa.Partitional.PostgreSql
 
+[0.23 · LIST / RANGE · PreCreate · Retention · PlanCleanupAsync](Retention.md)
+
 [English](Readme.md)
 
 Библиотека декларативного партиционирования таблиц PostgreSQL для .NET 10 — поддерживает **range** (день / месяц / год) и **list** партиционирование с автоматической миграцией, планировщиком очистки и in-memory кэшированием.
+
+[Выбор LIST и RANGE](Layouts-ru.md) · [План, статистика и очистка](Cleanup-ru.md)
 
 ## Установка
 
@@ -32,8 +36,7 @@ builder.Services.AddSaPartitional(pg => pg
     })
     .WithTables((_, tables) => tables.AddSchema("public", schema =>
         schema.AddTable("events", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at")
-            .AddMigration())));
+            .PartitionByRange("created_at", PgPartBy.Day))));
 ```
 
 `ForwardDays = 3` означает сегодня и два следующих дня. После первого прохода проверьте дерево в PostgreSQL.
@@ -51,9 +54,8 @@ SELECT relid FROM pg_partition_tree('public.events'::regclass);
 
 ```csharp
 schema.AddTable("files", "path text", "tenant_id int")
-    .PartByList("tenant_id")
-    .WithoutRange()
-    .AddMigration([42]);
+    .PartitionByList("tenant_id")
+    .WithBranches([42]);
 
 await manager.MigrateAsync(ct);
 await manager.EnsureListAsync("files", [100], ct);
@@ -62,8 +64,7 @@ await manager.EnsureListAsync("files", [100], ct);
 Ключ таблицы включает `path` и `tenant_id`. Библиотека не добавляет `created_at`.
 Можно задать несколько уровней LIST и `WithDefaultPartition()`. Передайте одно значение на уровень.
 Миграция создаёт ветку один раз за запуск независимо от временного окна. Очистка по дате пропускает
-эти таблицы. Без `WithoutRange()` сохраняется прежний дневной RANGE по умолчанию, в том числе
-для Outbox. Настройки временного ключа несовместимы с `WithoutRange()`.
+эти таблицы. Временную ось задавайте явно.
 Используйте новую таблицу при смене структуры существующего дерева.
 
 ## Оглавление
@@ -78,3 +79,5 @@ await manager.EnsureListAsync("files", [100], ct);
 ## Лицензия
 
 MIT
+
+[PostgreSQL catalogs and migration / Переход на каталоги PostgreSQL](Catalog.md)

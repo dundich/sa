@@ -8,6 +8,8 @@ public sealed record PartByRangeInfo
     /// <summary>The partition identity.</summary>
     public required string Id { get; init; }
 
+    internal uint? LeafOid { get; init; }
+
     /// <summary>The root table the partition belongs to.</summary>
     public required string RootTableName { get; init; }
 
@@ -31,7 +33,7 @@ public interface IPartRepository
     /// For range partitioning this creates a date-bounded child; for list partitioning it creates a value-constrained child.
     /// </summary>
     /// <param name="tableName">The root table name (schema-qualified or unqualified).</param>
-    /// <param name="periodStart">The reference date used to compute the partition boundary.</param>
+    /// <param name="periodStart">Reference date for RANGE, null for LIST.</param>
     /// <param name="partValues">Partition key values.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>
@@ -40,7 +42,7 @@ public interface IPartRepository
     /// </returns>
     Task<int> CreatePartAsync(
         string tableName,
-        DateTimeOffset periodStart,
+        DateTimeOffset? periodStart,
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default);
 

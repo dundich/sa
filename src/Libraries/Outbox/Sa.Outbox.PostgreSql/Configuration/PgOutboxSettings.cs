@@ -6,10 +6,16 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </summary>
 public sealed class PgOutboxSettings
 {
+
     /// <summary>
     /// Gets the settings related to the Outbox table configuration.
     /// </summary>
     public PgOutboxTableSettings TableSettings { get; } = new();
+
+    /// <summary>Time partitions of the four outbox tables.</summary>
+    public PgOutboxPartitions Partitions { get; } = new();
+    /// <summary>Local event and storage measurement settings.</summary>
+    public PgOutboxMetrics Metrics { get; } = new();
 
     /// <summary>
     /// Gets the settings related to migration of the Outbox schema.
@@ -55,6 +61,10 @@ public sealed class PgOutboxSettings
     internal void Validate(IReadOnlyCollection<string>? consumerGroupIds = null)
     {
         TableSettings.Validate(consumerGroupIds);
+        Metrics.Validate();
+        Partitions.Validate();
+        if (CleanupSettings.MaxPartitionsPerRun <= 0 || CleanupSettings.MaxBytesPerRun <= 0 || CleanupSettings.MaxRunDuration <= TimeSpan.Zero)
+            throw new InvalidOperationException("Cleanup limits must be positive.");
         BacklogSettings.Validate();
     }
 }

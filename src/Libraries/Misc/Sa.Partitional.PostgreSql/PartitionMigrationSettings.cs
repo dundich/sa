@@ -13,6 +13,7 @@ namespace Sa.Partitional.PostgreSql;
 /// </remarks>
 public sealed class PartitionMigrationSettings
 {
+    internal string Module { get; set; } = "";
     /// <summary>
     /// Upper bound of <see cref="ForwardDays"/>: ten years of daily partitions. It exists to turn a
     /// typo (<c>36500</c> instead of <c>365</c>) into a validation error instead of a migration tick

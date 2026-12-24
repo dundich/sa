@@ -25,8 +25,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
                         "part_1 TEXT NOT NULL",
                         "payload_id TEXT"
                      )
-                     .PartByList("tenant_id", "part", "part_1")
-                     .TimestampAs("date")
+                     .PartitionByList("tenant_id", "part", "part_1").ThenByRange("date", PgPartBy.Day)
                     ;
 
                     schema.AddTable("test_1",
@@ -36,15 +35,14 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
                         "lock_expires_on BIGINT NOT NULL",
                         "payload_id TEXT NOT NULL"
                     )
-                    .PartByList("part", "tenant_id")
-                    .TimestampAs("date")
+                    .PartitionByList("part", "tenant_id").ThenByRange("date", PgPartBy.Day)
                     ;
 
                     schema.AddTable("test_2",
                         "id INT NOT NULL",
                         "name TEXT NOT NULL"
                     )
-                    .PartByList("name")
+                    .PartitionByList("name").ThenByRange("created_at", PgPartBy.Day)
                     ;
 
                 });
@@ -56,7 +54,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
                     schema.AddTable("test_3",
                         "id INT NOT NULL",
                         "text TEXT NOT NULL"
-                    );
+                    ).PartitionByDay("created_at");
                 });
 
                 builder.AddSchema(schema =>
@@ -66,7 +64,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
                         .AddFields(
                             "id INT NOT NULL",
                             "text TEXT NOT NULL"
-                        );
+                        ).PartitionByDay("created_at");
 
                     schema
                         .AddTable("test_5",
@@ -80,8 +78,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
                             "tid INT NOT NULL",
                             "payload_id TEXT"
                         )
-                        .PartByList("tid", "p0", "p1", "p2", "p3", "p4", "p5")
-                        .TimestampAs("dt")
+                        .PartitionByList("tid", "p0", "p1", "p2", "p3", "p4", "p5").ThenByRange("dt", PgPartBy.Day)
                     ;
 
                 });
@@ -107,9 +104,9 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         var expected = ("tenant_id", "part", "part_1");
         var actual =
         (
-            build.Settings.PartByListFieldNames[0],
-            build.Settings.PartByListFieldNames[1],
-            build.Settings.PartByListFieldNames[2]
+            build.Settings.Layout.ListColumns[0],
+            build.Settings.Layout.ListColumns[1],
+            build.Settings.Layout.ListColumns[2]
         );
 
         Assert.Equal(expected, actual);
@@ -192,7 +189,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         ISqlTableBuilder? builder = sqlbuilder["test_5"];
 
         Assert.NotNull(builder);
-        Assert.Equal(7, builder.Settings.PartByListFieldNames.Count);
+        Assert.Equal(7, builder.Settings.Layout.ListColumns.Count);
 
         var now = DateTimeOffset.Now;
         string sql = builder.CreateSql(now, 7, "s0", "s1", "s2", "s3", "s4", "s5");
@@ -221,7 +218,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     public void IdFieldName_IsCutAtTheFirstWhitespace_AndUnquoted(string firstField, string expected)
     {
         SchemaBuilder builder = new("public");
-        builder.AddTable("tbl", firstField, "payload TEXT");
+        builder.AddTable("tbl", firstField, "payload TEXT").PartitionByDay("created_at");
 
         Assert.Equal(expected, builder.Build().Single().IdFieldName);
     }
@@ -236,16 +233,6 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         Assert.Contains("no_fields", error.Message);
     }
 
-    [Fact]
-    public void WithPartTablePostfix_RejectsNullAndWhitespace()
-    {
-        SchemaBuilder builder = new("public");
-
-        // The guard used to check nameof(postfix) - a constant "postfix" - so it never fired.
-        Assert.ThrowsAny<ArgumentException>(() => builder.CreateTable("t").WithPartTablePostfix(null!));
-        Assert.ThrowsAny<ArgumentException>(() => builder.CreateTable("t").WithPartTablePostfix(""));
-        Assert.ThrowsAny<ArgumentException>(() => builder.CreateTable("t").WithPartTablePostfix("   "));
-    }
 
     [Fact]
     public void WithPartSeparator_RejectsNullWhitespaceAndQuote()
@@ -267,8 +254,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("sep", "id INT NOT NULL", "part TEXT NOT NULL")
-            .PartByList("part")
-            .TimestampAs("date")
+            .PartitionByList("part").ThenByRange("date", PgPartBy.Day)
             .WithPartSeparator("-");
 
         Assert.Equal("-", builder.Build().Single().SqlPartSeparator);
@@ -278,7 +264,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     public void WithoutWithPartSeparator_TheDefaultIsUsed()
     {
         SchemaBuilder builder = new("public");
-        builder.AddTable("def", "id INT NOT NULL");
+        builder.AddTable("def", "id INT NOT NULL").PartitionByDay("created_at");
 
         Assert.Equal("__", builder.Build().Single().SqlPartSeparator);
     }
@@ -291,7 +277,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         string tooLong = new('t', 70);
 
         SchemaBuilder builder = new("public");
-        builder.AddTable(tooLong, "id INT NOT NULL");
+        builder.AddTable(tooLong, "id INT NOT NULL").PartitionByDay("created_at");
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -300,65 +286,30 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         Assert.Contains("over by 7 byte", error.Message);
     }
 
+
     [Fact]
-    public void Build_Fails_WhenTheCacheTableNameExceedsTheIdentifierLimit()
+    public void RejectsDuplicateRange()
     {
         SchemaBuilder builder = new("public");
-        builder.AddTable(new string('t', 50), "id INT NOT NULL")
-            .WithPartTablePostfix(new string('p', 20));
-
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
-
-        Assert.Contains("Cache table name", error.Message);
-        Assert.Contains("WithPartTablePostfix", error.Message);
-        Assert.Contains("over by 9 byte", error.Message);
+        var table = builder.AddTable("t", "id INT NOT NULL").PartitionByMonth("dt");
+        Assert.Throws<InvalidOperationException>(() => table.PartitionByDay("created_at"));
     }
 
     [Fact]
-    public void PartByRange_TimestampAsWins_RegardlessOfCallOrder()
-    {
-        ITableSettings first = BuildWithTimestampOrder(timestampAsFirst: true);
-        ITableSettings second = BuildWithTimestampOrder(timestampAsFirst: false);
-
-        // TimestampAs is the more specific declaration, so the result must not depend on the order
-        // of the two calls.
-        Assert.Equal("dt", first.PartByRangeFieldName);
-        Assert.Equal(first.PartByRangeFieldName, second.PartByRangeFieldName);
-    }
-
-    private static ITableSettings BuildWithTimestampOrder(bool timestampAsFirst)
-    {
-        SchemaBuilder builder = new("public");
-        ITableBuilder table = builder
-            .AddTable("t", "id INT NOT NULL", "created_at BIGINT NOT NULL", "dt BIGINT NOT NULL");
-
-        if (timestampAsFirst)
-        {
-            table.TimestampAs("dt").PartByRange(PgPartBy.Month, "created_at");
-        }
-        else
-        {
-            table.PartByRange(PgPartBy.Month, "created_at").TimestampAs("dt");
-        }
-
-        return builder.Build().Single();
-    }
-
-    [Fact]
-    public void PartByRange_FallsBackToItsArgument_WhenTimestampAsWasNotCalled()
+    public void RangeUsesDeclaredColumn()
     {
         SchemaBuilder builder = new("public");
         ITableBuilder table = builder.AddTable("t", "id INT NOT NULL", "created_at BIGINT NOT NULL");
-        table.PartByRange(PgPartBy.Month, "created_at");
+        table.PartitionByRange("created_at", PgPartBy.Month);
 
-        Assert.Equal("created_at", builder.Build().Single().PartByRangeFieldName);
+        Assert.Equal("created_at", builder.Build().Single().Layout.Range!.Column);
     }
 
     [Fact]
     public void WithDefaultPartition_IsOffByDefault()
     {
         SchemaBuilder builder = new("public");
-        builder.AddTable("t", "id INT NOT NULL", "part TEXT NOT NULL").PartByList("part");
+        builder.AddTable("t", "id INT NOT NULL", "part TEXT NOT NULL").PartitionByList("part").ThenByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = builder.Build().Single();
 
@@ -371,7 +322,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "part TEXT NOT NULL")
-            .PartByList("part")
+            .PartitionByList("part").ThenByRange("created_at", PgPartBy.Day)
             .WithDefaultPartition();
 
         ITableSettings settings = builder.Build().Single();
@@ -392,7 +343,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "part TEXT NOT NULL")
-            .PartByList("part")
+            .PartitionByList("part").ThenByRange("created_at", PgPartBy.Day)
             .WithPartSeparator("-")
             .WithDefaultPartition();
 
@@ -407,7 +358,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         // No list columns: the root is range-partitioned, so the default catches out-of-range dates.
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "created_at BIGINT NOT NULL")
-            .PartByRange(PgPartBy.Day)
+            .PartitionByRange("created_at", PgPartBy.Day)
             .WithDefaultPartition();
 
         ITableSettings settings = builder.Build().Single();
@@ -430,8 +381,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
                 "country TEXT NOT NULL",
                 "city TEXT NOT NULL",
                 "created_at BIGINT NOT NULL")
-            .PartByList("country", "city")
-            .PartByRange(PgPartBy.Day, "created_at")
+            .PartitionByList("country", "city").ThenByRange("created_at", PgPartBy.Day)
             .WithDefaultPartition();
 
         ITableSettings settings = builder.Build().Single();
@@ -452,7 +402,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         builder.AddTable("t",
                 "id BIGINT GENERATED ALWAYS AS IDENTITY",
                 "created_at BIGINT NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at")
+            .PartitionByRange("created_at", PgPartBy.Day)
             .WithDefaultPartition();
 
         string sql = new SqlTableBuilder(builder.Build().Single()).CreateSql(Date);
@@ -468,8 +418,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
                 "id INT NOT NULL",
                 "country TEXT NOT NULL",
                 "created_at BIGINT NOT NULL")
-            .PartByList("country")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByList("country").ThenByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = builder.Build().Single();
         string sql = new SqlTableBuilder(settings).CreateSql(Date, "RU");
@@ -501,7 +450,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "created_at BIGINT NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         ISqlTableBuilder tableBuilder = new SqlTableBuilder(builder.Build().Single());
 
@@ -514,7 +463,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "tenant TEXT NOT NULL")
-            .PartByList("tenant_id");
+            .PartitionByList("tenant_id").ThenByRange("created_at", PgPartBy.Day);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -527,7 +476,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "tenant TEXT NOT NULL")
-            .PartByList("tenant", "tenant");
+            .PartitionByList("tenant", "tenant").ThenByRange("created_at", PgPartBy.Day);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -545,7 +494,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         // valid range keys.
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", $"created_at {type} NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -566,9 +515,9 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", $"created_at {type} NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
-        Assert.Equal(expected, builder.Build().Single().RangeKeyType);
+        Assert.Equal(expected, builder.Build().Single().Layout.Range!.KeyType);
     }
 
     [Fact]
@@ -576,10 +525,10 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "created_at my_timestamp_domain NOT NULL")
-            .PartByRange(PgPartBy.Day)
+            .PartitionByRange("created_at", PgPartBy.Day)
             .WithRangeKey(RangeKeyType.TimestampTz);
 
-        Assert.Equal(RangeKeyType.TimestampTz, builder.Build().Single().RangeKeyType);
+        Assert.Equal(RangeKeyType.TimestampTz, builder.Build().Single().Layout.Range!.KeyType);
     }
 
     [Fact]
@@ -587,9 +536,9 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "created_at BIGINT NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
-        Assert.Equal("created_at", builder.Build().Single().PartByRangeFieldName);
+        Assert.Equal("created_at", builder.Build().Single().Layout.Range!.Column);
     }
 
     [Theory]
@@ -600,7 +549,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", $"created_at {type} NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = builder.Build().Single();
         DateTimeOffset date = new(2026, 10, 29, 0, 0, 0, TimeSpan.Zero);
@@ -609,8 +558,8 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
 
         Assert.Contains(expected, sql, StringComparison.Ordinal);
 
-        // The cache keeps Unix seconds regardless of the key type.
-        Assert.Contains($",{date.ToUnixTimeSeconds()},", sql, StringComparison.Ordinal);
+        // The marker carries Unix seconds regardless of the key type.
+        Assert.Contains($"{date.ToUnixTimeSeconds()}:", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -618,7 +567,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "created_at timestamptz NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = builder.Build().Single();
         string predicate = settings.RangePartPredicate(new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.Zero));
@@ -631,7 +580,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     public void Build_RejectsADuplicateColumnDeclaration()
     {
         SchemaBuilder builder = new("public");
-        builder.AddTable("t", "id INT NOT NULL", "payload TEXT", "id BIGINT NOT NULL");
+        builder.AddTable("t", "id INT NOT NULL", "payload TEXT", "id BIGINT NOT NULL").PartitionByDay("created_at");
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -645,8 +594,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         // background job that cannot name the declaration that caused it.
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id INT NOT NULL", "tenant TEXT NOT NULL")
-            .PartByList("tenant")
-            .TimestampAs("tenant");
+            .PartitionByList("tenant").ThenByRange("tenant", PgPartBy.Day);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -657,7 +605,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
     public void Build_RejectsAnIdColumnThatIsAlsoTheRangeColumn()
     {
         SchemaBuilder builder = new("public");
-        builder.AddTable("t", "created_at BIGINT NOT NULL", "payload TEXT");
+        builder.AddTable("t", "created_at BIGINT NOT NULL", "payload TEXT").PartitionByDay("created_at");
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -671,7 +619,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         // the second one on the table ("multiple primary keys ... are not allowed").
         SchemaBuilder builder = new("public");
         builder.AddTable("t", "id BIGINT PRIMARY KEY", "created_at BIGINT NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -684,8 +632,8 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         SchemaBuilder builder = new("public");
         ITableBuilder table = builder.AddTable("t", "id INT NOT NULL", "tenant TEXT NOT NULL");
 
-        Assert.ThrowsAny<ArgumentException>(() => table.PartByList("  "));
-        Assert.ThrowsAny<ArgumentException>(() => table.PartByList(null!));
+        Assert.ThrowsAny<ArgumentException>(() => table.PartitionByList("  ").ThenByRange("created_at", PgPartBy.Day));
+        Assert.ThrowsAny<ArgumentException>(() => table.PartitionByList(null!).ThenByRange("created_at", PgPartBy.Day));
     }
 
     [Fact]
@@ -694,7 +642,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         SchemaBuilder builder = new("public");
         ITableBuilder table = builder.AddTable("t", "id INT NOT NULL");
 
-        Assert.ThrowsAny<ArgumentException>(() => table.TimestampAs(" "));
+        Assert.ThrowsAny<ArgumentException>(() => table.PartitionByRange(" ", PgPartBy.Day));
     }
 
     [Fact]
@@ -704,8 +652,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         // list levels are emitted without it (a fillfactor on a partition parent has no effect).
         SchemaBuilder builder = new("public");
         builder.AddTable("ff", "id INT NOT NULL", "part TEXT NOT NULL", "created_at BIGINT NOT NULL")
-            .PartByList("part")
-            .PartByRange(PgPartBy.Day, "created_at")
+            .PartitionByList("part").ThenByRange("created_at", PgPartBy.Day)
             .WithFillFactor(70);
 
         string sql = new SqlTableBuilder(builder.Build().Single()).CreateSql(Date, "v");

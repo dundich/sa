@@ -23,7 +23,7 @@ public class PartCacheTests(PartCacheTests.Fixture fixture) : IClassFixture<Part
                         "part TEXT NOT NULL",
                         "payload_id TEXT"
                      )
-                     .PartByList("tenant_id", "part")
+                     .PartitionByList("tenant_id", "part").ThenByRange("created_at", PgPartBy.Day)
                     ;
 
                     schema.AddTable("test_21",
@@ -32,7 +32,7 @@ public class PartCacheTests(PartCacheTests.Fixture fixture) : IClassFixture<Part
                         "part TEXT NOT NULL",
                         "payload_id TEXT"
                      )
-                     .PartByList("tenant_id", "part")
+                     .PartitionByList("tenant_id", "part").ThenByRange("created_at", PgPartBy.Day)
                     ;
 
                     schema.AddTable("test_22",
@@ -41,13 +41,13 @@ public class PartCacheTests(PartCacheTests.Fixture fixture) : IClassFixture<Part
                         "part TEXT NOT NULL",
                         "payload_id TEXT"
                      )
-                     .PartByList("tenant_id", "part")
+                     .PartitionByList("tenant_id", "part").ThenByRange("created_at", PgPartBy.Day)
                      ;
 
 
                     schema.AddTable("test_23",
                         "id INT NOT NULL"
-                     )
+                     ).PartitionByDay("created_at")
                     ;
 
                     schema.AddTable("test_24",
@@ -56,7 +56,7 @@ public class PartCacheTests(PartCacheTests.Fixture fixture) : IClassFixture<Part
                         "part TEXT NOT NULL",
                         "payload_id TEXT"
                      )
-                     .PartByList("tenant_id", "part")
+                     .PartitionByList("tenant_id", "part").ThenByRange("created_at", PgPartBy.Day)
                      ;
 
                     // Month-partitioned: the partition being written to started on the 1st, which is
@@ -67,8 +67,7 @@ public class PartCacheTests(PartCacheTests.Fixture fixture) : IClassFixture<Part
                         "part TEXT NOT NULL",
                         "payload_id TEXT"
                      )
-                     .PartByList("tenant_id", "part")
-                     .PartByRange(PgPartBy.Month)
+                     .PartitionByList("tenant_id", "part").ThenByRange("created_at", PgPartBy.Month)
                      ;
 
                 });

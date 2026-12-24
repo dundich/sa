@@ -99,6 +99,20 @@ internal sealed class PgOutboxBacklogProbe(
         }
     }
 
+    internal async Task<List<(int Tenant, OutboxBacklogEntry Entry)>> ByTenantAsync(
+        IReadOnlyCollection<OutboxBacklogTarget> targets, CancellationToken ct)
+    {
+        List<(int, OutboxBacklogEntry)> results = [];
+        var tenants = await GetTenantIdsAsync(ct).ConfigureAwait(false);
+        var now = _timeProvider.GetUtcNow();
+        foreach (var tenant in tenants)
+        {
+            foreach (var entry in await MeasureAllAsync(targets, [tenant], now, ct).ConfigureAwait(false))
+                results.Add((tenant, entry));
+        }
+        return results;
+    }
+
     private async Task<IReadOnlyList<OutboxBacklogEntry>> MeasureAllAsync(
         IReadOnlyCollection<OutboxBacklogTarget> targets,
         int[] tenantIds,
@@ -133,12 +147,10 @@ internal sealed class PgOutboxBacklogProbe(
         // The configured age limit can only narrow that window, never widen it.
         DateTimeOffset windowFrom = now.StartOfDay() - target.LookbackInterval;
 
-        if (_maxTaskAge is { } maxTaskAge && now - maxTaskAge > windowFrom)
-        {
-            windowFrom = now - maxTaskAge;
-        }
-
+        // Replays bypass the rental lookback, but the explicit measurement cap applies to all tasks.
+        long backlogFrom = _maxTaskAge is { } age ? (now - age).ToUnixTimeSeconds() : long.MinValue;
         await using var command = new NpgsqlCommand(sql.SqlTrackBacklog, connection);
+        command.Parameters.AddWithValue(SqlParam.BacklogFrom, backlogFrom);
         command
             .AddParamTenantIds(tenantIds)
             .AddParamConsumerGroupId(target.ConsumerGroup)

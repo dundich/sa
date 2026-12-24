@@ -34,7 +34,7 @@ internal sealed class OutboxPartRepository(
         foreach (DateTimeOffset date in dates)
         {
             i++;
-            await partManager.EnsurePartsAsync(tableSettings.Error.TableName, date.StartOfDay(), [], cancellationToken);
+            await partManager.EnsureRangeAsync(tableSettings.Error.TableName, date.StartOfDay(), [], cancellationToken);
         }
 
         return i;
@@ -70,7 +70,7 @@ internal sealed class OutboxPartRepository(
 
             i++;
 
-            await partManager.EnsurePartsAsync(
+            await partManager.EnsureRangeAsync(
                 databaseTableName,
                 day,
                 [part.TenantId, part.Part],

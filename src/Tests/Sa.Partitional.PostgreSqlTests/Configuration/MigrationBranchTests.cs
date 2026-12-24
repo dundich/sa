@@ -24,10 +24,12 @@ public class MigrationBranchTests
 
         if (listLevels > 0)
         {
-            table.PartByList([.. Enumerable.Range(0, listLevels).Select(i => $"p{i}")]);
+            table.PartitionByList([.. Enumerable.Range(0, listLevels).Select(i => $"p{i}")]).ThenByRange("created_at", PgPartBy.Day);
         }
-
-        table.PartByRange(PgPartBy.Day, "created_at");
+        else
+        {
+            table.PartitionByDay("created_at");
+        }
 
         configure(table);
 
@@ -39,25 +41,25 @@ public class MigrationBranchTests
 
     [Fact]
     public async Task OneArray_IsExactlyOneBranch()
-        => Assert.Equal(["a|b"], await Branches(Build(t => t.AddMigration(["a", "b"]), listLevels: 2)));
+        => Assert.Equal(["a|b"], await Branches(Build(t => t.WithBranches(["a", "b"]), listLevels: 2)));
 
     [Fact]
     public async Task SeveralArrays_AreSeveralBranches()
         => Assert.Equal(
             ["a|b", "a|c"],
-            await Branches(Build(t => t.AddMigration(["a", "b"], ["a", "c"]), listLevels: 2)));
+            await Branches(Build(t => t.WithBranches(["a", "b"], ["a", "c"]), listLevels: 2)));
 
     [Fact]
     public async Task ParentPlusChildren_IsTheTwoLevelShorthand()
         => Assert.Equal(
             ["a|b", "a|c", "a|d"],
-            await Branches(Build(t => t.AddMigrationChildren("a", "b", "c", "d"), listLevels: 2)));
+            await Branches(Build(t => t.WithChildren("a", "b", "c", "d"), listLevels: 2)));
 
     [Fact]
     public void ChildrenWithoutValues_IsRejected()
     {
         ArgumentException ex = Assert.Throws<ArgumentException>(
-            () => Build(t => t.AddMigrationChildren("a"), listLevels: 2));
+            () => Build(t => t.WithChildren("a"), listLevels: 2));
 
         Assert.Contains("at least one child", ex.Message, StringComparison.Ordinal);
     }
@@ -65,7 +67,7 @@ public class MigrationBranchTests
     [Fact]
     public async Task Tree_MirrorsThePartitionTree()
     {
-        ITableSettings settings = Build(t => t.AddMigrationTree(tree => tree
+        ITableSettings settings = Build(t => t.WithBranchTree(tree => tree
             .Node("RU", ru => ru
                 .Branch("Moscow")
                 .Branch("Kazan"))
@@ -78,7 +80,7 @@ public class MigrationBranchTests
     [Fact]
     public async Task Tree_SupportsAnyDepth()
     {
-        ITableSettings settings = Build(t => t.AddMigrationTree(tree => tree
+        ITableSettings settings = Build(t => t.WithBranchTree(tree => tree
             .Node("EU", eu => eu
                 .Node("DE", de => de
                     .Branch("Berlin")
@@ -92,18 +94,18 @@ public class MigrationBranchTests
     public async Task Tree_FlatBranch_IsAOneLevelList()
         => Assert.Equal(
             ["acme"],
-            await Branches(Build(t => t.AddMigrationTree(tree => tree.Branch("acme")), listLevels: 1)));
+            await Branches(Build(t => t.WithBranchTree(tree => tree.Branch("acme")), listLevels: 1)));
 
     [Fact]
     public async Task Tree_Empty_DeclaresNothing()
-        => Assert.Empty(await Branches(Build(t => t.AddMigrationTree(_ => { }), listLevels: 2)));
+        => Assert.Empty(await Branches(Build(t => t.WithBranchTree(_ => { }), listLevels: 2)));
 
     [Fact]
     public void Tree_BranchWithTheWrongDepth_FailsAtBuild()
     {
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
             () => Build(
-                t => t.AddMigrationTree(tree => tree.Node("a", n => n.Node("b", m => m.Branch("c")))),
+                t => t.WithBranchTree(tree => tree.Node("a", n => n.Node("b", m => m.Branch("c")))),
                 listLevels: 2));
 
         Assert.Contains("3 value", ex.Message, StringComparison.Ordinal);
@@ -111,11 +113,11 @@ public class MigrationBranchTests
 
     [Fact]
     public async Task OneValue_IsOneBranchOfAOneLevelList()
-        => Assert.Equal(["tenant"], await Branches(Build(t => t.AddMigration(["tenant"]), listLevels: 1)));
+        => Assert.Equal(["tenant"], await Branches(Build(t => t.WithBranches(["tenant"]), listLevels: 1)));
 
     [Fact]
     public async Task NoArguments_IsANoOp()
-        => Assert.Empty(await Branches(Build(t => t.AddMigration(), listLevels: 2)));
+        => Assert.Empty(await Branches(Build(_ => { }, listLevels: 2)));
 
     [Fact]
     public void BranchWithTheWrongNumberOfValues_FailsAtBuild()
@@ -123,7 +125,7 @@ public class MigrationBranchTests
         // The call that used to "work" by binding to the params overload: one value for a two-level
         // list is a configuration error, and it is reported while the declaration is identifiable.
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
-            () => Build(t => t.AddMigration(["only-one"]), listLevels: 2));
+            () => Build(t => t.WithBranches(["only-one"]), listLevels: 2));
 
         Assert.Contains("migration branch", ex.Message, StringComparison.Ordinal);
         Assert.Contains("1 value", ex.Message, StringComparison.Ordinal);
@@ -134,21 +136,21 @@ public class MigrationBranchTests
     public void ValuesOnARangeOnlyTable_FailAtBuild()
     {
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
-            () => Build(t => t.AddMigration(["tenant"]), listLevels: 0));
+            () => Build(t => t.WithBranches(["tenant"]), listLevels: 0));
 
         Assert.Contains("range-partitioned only", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task NoArgumentsOnARangeOnlyTable_IsStillAllowed()
-        => Assert.Empty(await Branches(Build(t => t.AddMigration(), listLevels: 0)));
+        => Assert.Empty(await Branches(Build(_ => { }, listLevels: 0)));
 
     [Fact]
     public async Task DeclaredArray_IsCopied_SoLaterMutationDoesNotRewriteTheSnapshot()
     {
         StrOrNum[] branch = ["a", "b"];
 
-        ITableSettings settings = Build(t => t.AddMigration(branch), listLevels: 2);
+        ITableSettings settings = Build(t => t.WithBranches(branch), listLevels: 2);
 
         branch[0] = "mutated";
 

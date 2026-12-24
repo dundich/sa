@@ -208,8 +208,11 @@ public class DeliveryMinOffsetFloorTests(DeliveryMinOffsetFloorTests.Fixture fix
         internal const string GroupId = "c2_floor";
         internal const int TenantId = 2;
 
+        internal FixedTimeProvider Clock { get; } = new(new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
+
         public Fixture() : base()
         {
+            Services.AddSingleton<TimeProvider>(Clock);
             Services.AddSaOutbox(builder => builder
                 .WithMetadata((_, b) => b.AddMetadata<TestMessage>("root_1", m => m.PayloadId))
                 .WithTenants((_, s) => s.WithTenantIds(TenantId))
@@ -242,17 +245,14 @@ public class DeliveryMinOffsetFloorTests(DeliveryMinOffsetFloorTests.Fixture fix
 
         // The scheduler is deliberately not started yet: every published message must be in the
         // msg table before the floor is configured and the group first consumes.
-        var t0 = DateTimeOffset.UtcNow;
+        var floor = fixture.Clock.Now.AddSeconds(1);
         ulong sentM1 = await publisher.PublishAsync(
             new TestMessage { PayloadId = "below-floor", TenantId = Fixture.TenantId }, Fixture.TenantId, ct);
         Assert.Equal(1UL, sentM1);
 
-        // The floor sits one whole second after m1's (second-truncated) creation moment, and m2
-        // is written at least one second later — so with second truncation the ordering
-        // below/above the floor is guaranteed regardless of sub-second jitter.
-        await Task.Delay(1100, ct);
-
-        var floor = DateTimeOffset.FromUnixTimeSeconds(t0.ToUnixTimeSeconds() + 1);
+        // The writer stamps after schema preparation. Keep the first write strictly below
+        // the inclusive floor even when that preparation takes longer than one second.
+        fixture.Clock.Now = floor;
 
         // Configure mid-test: PgOutboxSettings is a singleton, the loader resolves the floor
         // lazily on the group's first load (inside the advisory lock) and caches it.
@@ -263,19 +263,24 @@ public class DeliveryMinOffsetFloorTests(DeliveryMinOffsetFloorTests.Fixture fix
             new TestMessage { PayloadId = "at-or-above-floor", TenantId = Fixture.TenantId }, Fixture.TenantId, ct);
         Assert.Equal(1UL, sentM2);
 
+        fixture.Clock.Now = floor.AddSeconds(1);
         var scheduler = fixture.ServiceProvider.GetRequiredKeyedService<IScheduler>(OutboxScope.DefaultKey);
         Assert.True(await scheduler.StartAsync(ct) >= 1);
 
         await WaitForAsync(() => FloorConsumer.Counter >= 1, ct);
 
-        // Give the group a chance to (wrongly) deliver m1, then prove it never did.
-        await Task.Delay(600, ct);
-        await scheduler.StopAsync(TestContext.Current.CancellationToken);
+        await scheduler.StopAsync(ct);
 
         Assert.Equal(1, FloorConsumer.Counter);
 
         var tableSettings = fixture.TableSettings;
         var fields = tableSettings.Message.Fields;
+
+        var task = tableSettings.TaskQueue.Fields;
+        long belowFloor = await fixture.DataSource.ExecuteReaderFirstAsync<long>(
+            $"SELECT COUNT(*) FROM {tableSettings.GetQualifiedTaskTableName()} WHERE {task.MsgPayloadId} = 'below-floor'",
+            ct);
+        Assert.Equal(0, belowFloor);
 
         // m1 still exists in the msg table — it is below the floor by design, not lost.
         long msgCount = await fixture.DataSource.ExecuteReaderFirstAsync<long>(

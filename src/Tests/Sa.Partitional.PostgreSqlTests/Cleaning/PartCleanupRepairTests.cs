@@ -31,36 +31,30 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
                 builder.AddSchema(schema =>
                 {
                     schema.AddTable("repair_live", "id INT NOT NULL")
-                        .PartByRange(PgPartBy.Day).WithDefaultPartition();
+                        .PartitionByRange("created_at", PgPartBy.Day).ArchiveAfter(TimeSpan.Zero).ToSchema(ArchiveSchema).WithDefaultPartition();
 
                     schema.AddTable("repair_ghost", "id INT NOT NULL")
-                        .PartByRange(PgPartBy.Day);
+                        .PartitionByRange("created_at", PgPartBy.Day).ArchiveAfter(TimeSpan.Zero).ToSchema(ArchiveSchema);
 
                     schema.AddTable("repair_rename", "id INT NOT NULL")
-                        .PartByRange(PgPartBy.Day);
+                        .PartitionByRange("created_at", PgPartBy.Day).ArchiveAfter(TimeSpan.Zero).ToSchema(ArchiveSchema);
 
                     schema.AddTable("repair_prune", "id INT NOT NULL", "tenant TEXT NOT NULL")
-                        .PartByList("tenant")
-                        .PartByRange(PgPartBy.Day)
-                        .AddMigration(["kept"]);
+                        .PartitionByList("tenant").ThenByRange("created_at", PgPartBy.Day).ArchiveAfter(TimeSpan.Zero).ToSchema(ArchiveSchema)
+                        .WithBranches(["kept"]);
 
                     // A declared one-level branch whose *parent* name is over 63 bytes, so the
                     // callback renames the parent as well (root 17 + sep 2 + tenant 50 > 63).
                     schema.AddTable("repair_prune_long", "id INT NOT NULL", "tenant TEXT NOT NULL")
-                        .PartByList("tenant")
-                        .PartByRange(PgPartBy.Day)
-                        .AddMigration([LongTenant])
+                        .PartitionByList("tenant").ThenByRange("created_at", PgPartBy.Day).ArchiveAfter(TimeSpan.Zero).ToSchema(ArchiveSchema)
+                        .WithBranches([LongTenant])
                         .WithLongPartitionName(ctx => ctx.RangeSuffix is null
                             ? $"{ctx.RootTableName}__h$parent"
                             : $"{ctx.RootTableName}__h$leaf");
                 });
             })
             .AddDataSource(configure => configure.Options(ob => ob.Configure(o => o.ConnectionString = this.ConnectionString)))
-            .AddPartCleanupSchedule(b => b.Configure((_, s) =>
-            {
-                s.CleanupMode = PartCleanupMode.Archive;
-                s.ArchiveSchemaName = ArchiveSchema;
-            }));
+            .AddPartCleanupSchedule();
         }
     }
 
@@ -125,7 +119,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         await Rep.ArchivePartsToDateAsync("repair_ghost", DateTimeOffset.UtcNow.AddDays(30), ArchiveSchema, Ct);
 
         // The stale row is gone, so the next pass does not warn about the same ghost partition again.
-        Assert.Equal(0, await Count("public.\"repair_ghost__part$\""));
+        Assert.Equal(0, await Count("pg_partition_tree('public.repair_ghost') WHERE isleaf AND relid::text NOT LIKE '%def$'"));
     }
 
     [Fact]
@@ -163,8 +157,8 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
     public async Task PruneEmptyListParts_DropsEmptyUndeclaredBranches_Only()
     {
         await Rep.MigrateAsync([Day], Ct);                                  // creates the declared "kept" branch
-        await Manager.EnsurePartsAsync("repair_prune", Day, ["transient"], Ct);
-        await Manager.EnsurePartsAsync("repair_prune", Day, ["busy"], Ct);
+        await Manager.EnsureRangeAsync("repair_prune", Day, ["transient"], Ct);
+        await Manager.EnsureRangeAsync("repair_prune", Day, ["busy"], Ct);
 
         await fixture.DataSource.ExecuteNonQueryAsync(
             $"INSERT INTO public.repair_prune (id, tenant, created_at) VALUES (3, 'busy', {Day.ToUnixTimeSeconds()});", Ct);
@@ -182,7 +176,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
             part => part.Id.Contains("transient", StringComparison.Ordinal));
         Assert.True(await Exists("public.\"repair_prune__kept\""));
         Assert.False(await Exists("public.\"repair_prune__transient\""));
-        await Manager.EnsurePartsAsync("repair_prune", Day, ["transient"], Ct);
+        await Manager.EnsureRangeAsync("repair_prune", Day, ["transient"], Ct);
         await fixture.DataSource.ExecuteNonQueryAsync(
             $"INSERT INTO public.repair_prune (id, tenant, created_at) VALUES (4, 'transient', {Day.ToUnixTimeSeconds()});", Ct);
         Assert.True(await Exists("public.\"repair_prune__busy\""));
@@ -192,7 +186,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
     public async Task PruneEmptyListParts_WaitsForTheRepositoryDdlGate()
     {
         await Rep.MigrateAsync([Day], Ct);
-        await Manager.EnsurePartsAsync("repair_prune", Day, ["gated"], Ct);
+        await Manager.EnsureRangeAsync("repair_prune", Day, ["gated"], Ct);
 
         var gate = (SemaphoreSlim)typeof(PartRepository)
             .GetField("_migrationSemaphore", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
@@ -223,7 +217,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
     public async Task PruneEmptyListParts_DoesNotDropABranchThatReceivesARowDuringTheCheck()
     {
         await Rep.MigrateAsync([Day], Ct);
-        await Manager.EnsurePartsAsync("repair_prune", Day, ["racing"], Ct);
+        await Manager.EnsureRangeAsync("repair_prune", Day, ["racing"], Ct);
 
         // Hold an uncommitted row in the branch. The emptiness check cannot see it, so a check and a
         // DROP in separate units of work would drop the table - and with it the row - as soon as this

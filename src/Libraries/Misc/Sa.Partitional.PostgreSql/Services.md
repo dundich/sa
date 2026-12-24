@@ -14,17 +14,17 @@ public interface IPartitionManager
     Task<PartitionMigrationResult> MigrateAsync();
     Task<PartitionMigrationResult> MigrateAsync(CancellationToken ct);
     Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
-    Task EnsurePartsAsync(string tableName, DateTimeOffset periodStart, StrOrNum[] partValues, CancellationToken ct = default);
+    Task EnsureRangeAsync(string tableName, DateTimeOffset periodStart, StrOrNum[] partValues, CancellationToken ct = default);
     Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);
-    Task<int> CleanAsync();
-    Task<int> CleanAsync(CancellationToken ct);
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
+    Task<PartitionCleanupResult> CleanAsync();
+    Task<PartitionCleanupResult> CleanAsync(CancellationToken ct);
+    Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
 }
 ```
 
 - [`MigrateAsync()`](#api-manager) — pre-create all missing partitions for today + the forward window
 - [`MigrateAsync(dates[])`](#api-manager) — pre-create only for specific dates
-- [`EnsurePartsAsync()`](#api-manager) — guarantee a specific partition exists (creates it if missing). It completes when the
+- [`EnsureRangeAsync()`](#api-manager) — guarantee a specific partition exists (creates it if missing). It completes when the
   partition exists and reports failures as exceptions; it does **not** return a bool, because a cache miss is not a failure
 
 ### <a name="api-migration"></a>IPartitionMigrationService
@@ -53,12 +53,11 @@ Caller cancellation throws `OperationCanceledException` during both waiting and 
 ```csharp
 public interface IPartitionCleanupService
 {
-    Task<int> CleanAsync(CancellationToken ct);          // older than DropPartsAfterRetention
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct);
+    Task<PartitionCleanupResult> CleanAsync(CancellationToken ct);
+    Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate, CancellationToken ct);
 }
 ```
 
-Cleanup retires ranges with `to_date <= cutoff`. Drop deletes them and Archive moves them into `ArchiveSchemaName`. A parent with a DEFAULT partition requires ordinary DETACH with an ACCESS EXCLUSIVE lock on the parent. Other parents use DETACH CONCURRENTLY.
 
 ### PgPartBy
 
@@ -112,7 +111,6 @@ Partitions follow predictable naming patterns (separator defaults to `"__"`):
 | Range (year) | `{table}{sep}y{YYYY}` | `events__y2026` |
 | List (nested) | `{table}{sep}{val1}{sep}{val2}` | `orders__RU__Moscow` |
 | List + range leaf | `{table}{sep}{val1}...{sep}y{YYYY}m{MM}d{DD}` | `orders__RU__y2026m06d26` |
-| Cache table | `{table}{sep}{postfix}` | `events__part$` |
 | Catch-all | `{table}{sep}def$` | `orders__def$` |
 
 **Constraints and guarantees:**
@@ -122,7 +120,6 @@ Partitions follow predictable naming patterns (separator defaults to `"__"`):
 - All identifiers and literals are quoted and escaped, so a key holding `"` or `'` cannot terminate them and append SQL.
 - Schemas are auto-created via `CREATE SCHEMA IF NOT EXISTS`.
 - Child partitions use `PARTITION OF parent FOR VALUES FROM (...) TO (...)` (range) or `FOR VALUES IN (...)` (list). Range bounds are integers for a `bigint` key and quoted timestamps/dates for a timestamp/date key.
-- After each range partition is created, a row is written into the cache table (`id`, `root`, `part_values`, `part_by`, `from_date`, `to_date`). The insert is an upsert (`ON CONFLICT (id) DO UPDATE`), so a partition re-created on a date whose earlier incarnation was archived becomes visible to the cache and to cleanup again (`archived` is reset to `FALSE`).
 
 ### Keeping identifiers under 63 bytes
 
@@ -134,7 +131,6 @@ breaks that down, reports how many bytes are over the limit, and names the lever
 | `WithPartSeparator("_")` | shrinks every separator in every partition name |
 | shorter table/root name | removes bytes from every name and from the cache table |
 | shorter key values (e.g. numeric tenant ids) | removes the value contribution |
-| `WithPartTablePostfix("meta$")` | shrinks **only** the cache table name, not partition names |
 
 Practical rules: prefer numeric ids over long strings for list keys, keep table names short, and do
 not build deep list hierarchies from long values. A name the *library derives itself* (the adoption
@@ -152,7 +148,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 schema.AddTable("orders", /* ... */)
-    .PartByRange(PgPartBy.Day, "created_at")
+    .PartitionByRange("created_at", PgPartBy.Day)
     .WithLongPartitionName(ctx =>
     {
         string token = Convert.ToHexString(
@@ -168,5 +164,4 @@ schema.AddTable("orders", /* ... */)
 - Result must be a bare name of at most 63 UTF-8 bytes; the library validates it.
 - Uniqueness is the callback's responsibility. A hash of `ctx.IdealName` is the usual approach;
   make sure the result fits even when the root name is long (otherwise fall back to `p_<hash>`).
-- The cache-table name is not affected — use `WithPartTablePostfix` for it; the root name itself
   cannot be replaced.

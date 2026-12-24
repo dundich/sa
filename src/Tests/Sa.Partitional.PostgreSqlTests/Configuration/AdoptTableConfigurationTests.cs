@@ -18,13 +18,13 @@ public class AdoptTableConfigurationTests
     {
         SchemaBuilder builder = new("public");
         builder.AdoptTable("t", Id, "payload text", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = builder.Build().Single();
 
         Assert.Equal(TableRootMode.Adopt, settings.RootMode);
         Assert.Equal("id", settings.IdFieldName);
-        Assert.Equal("created_at", settings.PartByRangeFieldName);
+        Assert.Equal("created_at", settings.Layout.Range!.Column);
     }
 
     [Fact]
@@ -33,12 +33,12 @@ public class AdoptTableConfigurationTests
         SchemaBuilder builder = new("public");
 
         builder.AdoptTable("t", Id, "payload text", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         // The module builder merges repeated declarations; repeating an identical adopt call must
         // not append the fields a second time.
         builder.AdoptTable("t", Id, "payload text", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = builder.Build().Single();
 
@@ -83,7 +83,7 @@ public class AdoptTableConfigurationTests
     {
         SchemaBuilder builder = new("public");
         builder.AdoptTable("t", Id, "payload text")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -95,7 +95,7 @@ public class AdoptTableConfigurationTests
     {
         SchemaBuilder builder = new("public");
         builder.AdoptTable("t", Id, "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         Assert.Equal(ConversionBackupMode.Keep, builder.Build().Single().ConversionBackup);
     }
@@ -105,7 +105,7 @@ public class AdoptTableConfigurationTests
     {
         SchemaBuilder builder = new("public");
         builder.AdoptTable("t", Id, "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at")
+            .PartitionByRange("created_at", PgPartBy.Day)
             .WithConversionBackup(ConversionBackupMode.Drop);
 
         Assert.Equal(ConversionBackupMode.Drop, builder.Build().Single().ConversionBackup);
@@ -116,7 +116,7 @@ public class AdoptTableConfigurationTests
     {
         SchemaBuilder builder = new("public");
         builder.AdoptTable("t", "id bigint PRIMARY KEY", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
 
@@ -138,7 +138,7 @@ public class AdoptTableConfigurationTests
 
         Assert.Same(quoted, plain);
 
-        quoted.AddFields(Id, "created_at bigint NOT NULL");
+        quoted.AddFields(Id, "created_at bigint NOT NULL").PartitionByDay("created_at");
 
         ITableSettings settings = Assert.Single(builder.Build());
         Assert.Equal("public.orders", settings.FullName);
@@ -149,14 +149,14 @@ public class AdoptTableConfigurationTests
     {
         SchemaBuilder builder = new("public");
         builder.AdoptTable("t", Id, "payload text", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = builder.Build().Single();
         string sql = new SqlTableBuilder(settings).CreateSql(DateTimeOffset.UnixEpoch);
 
         Assert.DoesNotContain("CREATE TABLE IF NOT EXISTS \"public\".\"t\" (", sql, StringComparison.Ordinal);
         Assert.Contains("PARTITION OF \"public\".\"t\"", sql, StringComparison.Ordinal);
-        Assert.Contains("\"public\".\"t__part$\"", sql, StringComparison.Ordinal);
+        Assert.Contains("COMMENT ON TABLE", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public class AdoptTableConfigurationTests
     {
         SchemaBuilder builder = new("public");
         builder.AddTable("t", Id, "payload text", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day, "created_at");
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = builder.Build().Single();
         string sql = new SqlTableBuilder(settings).CreateSql(DateTimeOffset.UnixEpoch);

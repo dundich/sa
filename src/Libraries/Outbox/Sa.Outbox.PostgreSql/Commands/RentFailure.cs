@@ -12,7 +12,8 @@ internal sealed record RentFailure(
     string Part,
     int Attempt,
     ReadOnlyMemory<byte> Payload,
-    Exception Exception);
+    Exception Exception,
+    bool Expired = false);
 
 internal interface IFailRentedCommand
 {

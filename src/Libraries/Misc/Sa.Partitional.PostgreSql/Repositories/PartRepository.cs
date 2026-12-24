@@ -27,7 +27,7 @@ internal sealed partial class PartRepository(
     IPartTableAdopter adopter,
     // Required, not optional: the [LoggerMessage] methods dereference it, so a null logger
     // turned the first drop/migrate into a NullReferenceException.
-    ILogger<PartRepository> logger) : IPartRepository, Cache.IPartitionRevision
+    ILogger<PartRepository> logger, TimeProvider? clock = null, IEnumerable<IPartitionCleanupGuard>? guards = null, PartitionCleanupSettings? limits = null) : IPartRepository, Cache.IPartitionRevision, Cache.ICatalogLookup
 {
 
     /// <summary>
@@ -50,14 +50,35 @@ internal sealed partial class PartRepository(
     /// </remarks>
     private readonly SemaphoreSlim _migrationSemaphore = new(1, 1);
 
-    /// <summary>
-    /// SQLSTATE of "object in use" — what PostgreSQL raises when a
-    /// <c>DETACH PARTITION CONCURRENTLY</c> left by an interrupted run is still pending.
-    /// </summary>
-    private const string ObjectInUseSqlState = "55006";
-
     public Task<int> ExecuteDDLAsync(string sql, CancellationToken cancellationToken)
         => ExecuteCoreAsync(sql, true, cancellationToken);
+
+    private DateTimeOffset RetirementLimit(ITableSettings table, DateTimeOffset requested)
+    {
+        if (table.Retention is not { } policy) return DateTimeOffset.MinValue;
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        if (policy.After > now - DateTimeOffset.MinValue) return DateTimeOffset.MinValue;
+        var allowed = now.Subtract(policy.After);
+        return requested < allowed ? requested : allowed;
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _versions = new(StringComparer.Ordinal);
+
+    long Cache.IPartitionRevision.Version(string table) => _versions.GetValueOrDefault(table);
+
+    private void Invalidate(string table) => _versions.AddOrUpdate(table, 1, static (_, previous) => previous + 1);
+
+    private async Task ExecuteTableAsync(string table, string sql, CancellationToken ct)
+    {
+        try
+        {
+            await ExecuteCoreAsync(sql, false, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Invalidate(table);
+        }
+    }
 
     private long _revision;
     long Cache.IPartitionRevision.Revision => Volatile.Read(ref _revision);
@@ -80,19 +101,28 @@ internal sealed partial class PartRepository(
 
     public async Task<int> CreatePartAsync(
         string tableName,
-        DateTimeOffset periodStart,
+        DateTimeOffset? periodStart,
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default)
     {
         ISqlTableBuilder builder = sqlBuilder[tableName] ?? throw new KeyNotFoundException(tableName);
 
+        string sql = builder.CreateSql(periodStart, partValues);
+
         // An adopted table is a plain table until this call converts it; creating a partition on a
         // plain table would fail, and the conversion is a no-op once it has happened.
         await adopter.EnsureAdoptedAsync(tableName, cancellationToken).ConfigureAwait(false);
 
-        string sql = builder.CreateSql(periodStart, partValues);
-
+        if (await ExistsAsync(builder.Settings, partValues, periodStart, cancellationToken).ConfigureAwait(false)) return 0;
         return await ExecuteCoreAsync(sql, false, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> ExistsAsync(ITableSettings table, StrOrNum[] values, DateTimeOffset? date, CancellationToken ct)
+    {
+        if (values.Length != table.Layout.ListColumns.Count || date.HasValue != (table.Layout.Range != null)) return false;
+        await using var connection = await dataSource.OpenDbConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand("SELECT " + PartitionCatalog.Lookup(table, values, date), connection);
+        return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is true;
     }
 
     public Task<int> MigrateAsync(
@@ -105,12 +135,45 @@ internal sealed partial class PartRepository(
         ArgumentNullException.ThrowIfNull(dates);
         ArgumentNullException.ThrowIfNull(resolve);
 
-        return MigrateCoreAsync(dates, resolve, cancellationToken);
+        return MigrateCoreAsync(dates, resolve, default, cancellationToken);
+    }
+
+    private async Task MeasureCreationAsync(MigrateBatch batch, CancellationToken ct)
+    {
+        // Only a subscriber pays for the catalog lookup. All commands are sent in one implicit transaction.
+        await _migrationSemaphore.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            bool created = await PgRetryStrategy.ExecuteWithRetry(async token =>
+            {
+                await using var connection = await dataSource.OpenDbConnectionAsync(token).ConfigureAwait(false);
+                string name = SqlTemplate.QuoteLiteral(batch.Leaf!);
+                await using var cmd = new NpgsqlCommand($"""
+                    SELECT to_regclass({name}) IS NULL AS absent;
+                    {batch.Sql}
+                    SELECT EXISTS(SELECT FROM pg_class WHERE oid=to_regclass({name}) AND relispartition
+                        AND xmin=pg_current_xact_id_if_assigned()::xid) AS created;
+                    """, connection);
+                await using var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+                bool absent = await reader.ReadAsync(token).ConfigureAwait(false) && reader.GetBoolean(0);
+                bool result = false;
+                while (await reader.NextResultAsync(token).ConfigureAwait(false))
+                    result = reader.GetName(0) == "created" && await reader.ReadAsync(token).ConfigureAwait(false) && reader.GetBoolean(0);
+                return absent && result;
+            }, cancellationToken: ct).ConfigureAwait(false);
+            if (created) PartitionTelemetry.RecordCreation(limits?.Module ?? "");
+        }
+        finally
+        {
+            Invalidate(batch.TableName);
+            _migrationSemaphore.Release();
+        }
     }
 
     private async Task<int> MigrateCoreAsync(
         DateTimeOffset[] dates,
         Func<string, Task<StrOrNum[][]>> resolve,
+        MigrationWindow window,
         CancellationToken cancellationToken)
     {
         int statements = 0;
@@ -124,7 +187,7 @@ internal sealed partial class PartRepository(
             await adopter.EnsureAdoptedAsync(table, cancellationToken).ConfigureAwait(false);
 
             return await resolve(table).ConfigureAwait(false);
-        }).ConfigureAwait(false))
+        }, window).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (batch.Error is { } resolutionError)
@@ -143,7 +206,10 @@ internal sealed partial class PartRepository(
 
             try
             {
-                await ExecuteDDLAsync(batch.Sql!, cancellationToken).ConfigureAwait(false);
+                if (PartitionTelemetry.TrackCreation && batch.Leaf != null)
+                    await MeasureCreationAsync(batch, cancellationToken).ConfigureAwait(false);
+                else
+                    await ExecuteTableAsync(batch.TableName, batch.Sql!, cancellationToken).ConfigureAwait(false);
                 statements++;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -170,17 +236,16 @@ internal sealed partial class PartRepository(
         return statements;
     }
 
-
     public Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dates);
 
-        return MigrateCoreAsync(dates, cancellationToken);
+        return MigrateCoreAsync(dates, default, cancellationToken);
     }
 
-    private async Task<int> MigrateCoreAsync(DateTimeOffset[] dates, CancellationToken cancellationToken)
+    internal async Task<int> MigrateCoreAsync(DateTimeOffset[] dates, MigrationWindow window, CancellationToken cancellationToken)
     {
-        int i = await MigrateAsync(dates, async table =>
+        int i = await MigrateCoreAsync(dates, async table =>
         {
             // The built-in settings always carry a migration support; it answers an empty series
             // when no list values were configured, which MigrateSql reports by skipping the table
@@ -191,7 +256,7 @@ internal sealed partial class PartRepository(
             if (builder?.Settings.Migration is not { } migration) return [];
 
             return await migration.GetPartsAsync(cancellationToken).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        }, window, cancellationToken).ConfigureAwait(false);
 
         return i;
     }
@@ -201,6 +266,7 @@ internal sealed partial class PartRepository(
         DateTimeOffset fromDate,
         CancellationToken cancellationToken = default)
     {
+        if (sqlBuilder[tableName] is { PartBy: null }) return [];
         string sql = sqlBuilder.SelectPartsFromDateSql(tableName);
         long unixTime = fromDate.ToUniversalTime().StartOfDay().ToUnixTimeSeconds();
 
@@ -216,6 +282,7 @@ internal sealed partial class PartRepository(
         DateTimeOffset toDate,
         CancellationToken cancellationToken = default)
     {
+        if (sqlBuilder[tableName] is { PartBy: null }) return [];
         string sql = sqlBuilder.SelectPartsToDateSql(tableName);
 
         // Deliberately NOT truncated to the start of the day, unlike GetPartsFromDateAsync. `to_date` in
@@ -267,6 +334,7 @@ internal sealed partial class PartRepository(
         return new PartByRangeInfo
         {
             Id = reader.GetString(0),
+            LeafOid = reader.FieldCount > 5 && !reader.IsDBNull(5) ? reader.GetFieldValue<uint>(5) : null,
             RootTableName = reader.GetString(1),
             // Wrapped: the metadata is read into an array, and the snapshot it lands in must not be
             // mutable through the public `StrOrNum[]`-looking property.
@@ -279,47 +347,7 @@ internal sealed partial class PartRepository(
     private static bool CanRetryByError(Exception ex, int _ = 0)
         => PgErrorCodes.CanRetryByError(ex);
 
-
     private static bool UndefinedTable(PostgresException ex) => PgErrorCodes.IsUndefinedTable(ex);
-
-
-    [LoggerMessage(
-    EventId = 101,
-    Level = LogLevel.Information,
-    Message = "Starting to drop parts for table {TableName} up to date {ToDate}.")]
-    partial void LogStartingToDrop(string tableName, DateTimeOffset toDate);
-
-    [LoggerMessage(
-        EventId = 202,
-        Level = LogLevel.Information,
-        Message = "Successfully dropped part with ID {PartId} from table {TableName}.")]
-    partial void LogSuccessfullyDropped(string partId, string tableName);
-
-    [LoggerMessage(
-        EventId = 403,
-        Level = LogLevel.Warning,
-        Message = "Skip to drop part with ID {PartId}.")]
-    partial void LogSkipToDrop(Exception exception, string partId);
-
-    [LoggerMessage(
-        EventId = 501,
-        Level = LogLevel.Error,
-        Message = "Failed to drop part with ID {PartId}.")]
-    partial void LogFailedToDrop(Exception exception, string partId);
-
-
-    [LoggerMessage(
-        EventId = 203,
-        Level = LogLevel.Information,
-        Message = "Finished dropping parts. Total dropped: {DroppedCount}.")]
-    partial void FinishedDropping(int droppedCount);
-
-
-    [LoggerMessage(
-        EventId = 102,
-        Level = LogLevel.Debug,
-        Message = "No settings found for root table {RootTableName}. Skipping part with ID {PartId}")]
-    partial void LogSkipToDropIfNoSettings(string rootTableName, string partId);
 
     [LoggerMessage(
         EventId = 104,
@@ -328,64 +356,10 @@ internal sealed partial class PartRepository(
     partial void LogTableMigrationFailed(Exception exception, string tableName);
 
     [LoggerMessage(
-        EventId = 204,
-        Level = LogLevel.Information,
-        Message = "Starting to archive parts for table {TableName} up to date {ToDate} into schema {ArchiveSchema}.")]
-    partial void LogStartingToArchive(string tableName, DateTimeOffset toDate, string archiveSchema);
-
-    [LoggerMessage(
-        EventId = 205,
-        Level = LogLevel.Information,
-        Message = "Successfully archived part with ID {PartId} from table {TableName}.")]
-    partial void LogSuccessfullyArchived(string partId, string tableName);
-
-    [LoggerMessage(
-        EventId = 206,
-        Level = LogLevel.Information,
-        Message = "Finished archiving parts. Total archived: {ArchivedCount}.")]
-    partial void FinishedArchiving(int archivedCount);
-
-    [LoggerMessage(
         EventId = 209,
         Level = LogLevel.Information,
         Message = "Pruned {PrunedCount} empty list-level partition(s) of table {TableName}.")]
     partial void LogPrunedListParts(string tableName, int prunedCount);
-
-    [LoggerMessage(
-        EventId = 407,
-        Level = LogLevel.Warning,
-        Message = "Skip to archive part with ID {PartId}.")]
-    partial void LogSkipToArchive(Exception exception, string partId);
-
-    [LoggerMessage(
-        EventId = 408,
-        Level = LogLevel.Warning,
-        Message = "Part with ID {PartId} was not found in its source or archive schema; removing its stale cache row.")]
-    partial void LogPartNotFound(string partId);
-
-    [LoggerMessage(
-        EventId = 409,
-        Level = LogLevel.Information,
-        Message = "A previous detach of part with ID {PartId} is pending; finalising it before archiving.")]
-    partial void LogFinalizeDetach(string partId);
-
-    [LoggerMessage(
-        EventId = 410,
-        Level = LogLevel.Warning,
-        Message = "Archive target {ArchiveTable} already exists for part with ID {PartId}. The part is left in place (attached, or already detached by an interrupted run); rename or drop the archived copy to let the new one in.")]
-    partial void LogArchiveTargetExists(string archiveTable, string partId);
-
-    [LoggerMessage(
-        EventId = 411,
-        Level = LogLevel.Warning,
-        Message = "Archived copy of part with ID {PartId} was renamed to {RenamedTable} to free the canonical archive name.")]
-    partial void LogRenamedArchivedCopy(string partId, string renamedTable);
-
-    [LoggerMessage(
-        EventId = 502,
-        Level = LogLevel.Error,
-        Message = "Failed to archive part with ID {PartId}.")]
-    partial void LogFailedToArchive(Exception exception, string partId);
 
     [LoggerMessage(
         EventId = 103,

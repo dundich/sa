@@ -182,3 +182,24 @@ Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext<T1>(System.Func
 Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext<T1, T2>(System.Func<TInput, Sa.Outbox.Delivery.IDeliveryContext!, T1, T2, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
 Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext<T1, T2, T3>(System.Func<TInput, Sa.Outbox.Delivery.IDeliveryContext!, T1, T2, T3, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
 Sa.Outbox.Delivery.ConsumerHandlerBuilder<TInput>.RunWithContext<T1, T2, T3, T4>(System.Func<TInput, Sa.Outbox.Delivery.IDeliveryContext!, T1, T2, T3, T4, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+const Sa.Outbox.Telemetry.OutboxTelemetryNames.MeterSuffix = "Sa.Outbox" -> string!
+const Sa.Outbox.Telemetry.OutboxTelemetryNames.SourceSuffix = "Sa.Outbox" -> string!
+*REMOVED*Sa.Outbox.PlugServices.OutboxMessageBatch<TMessage>.OutboxMessageBatch(System.ReadOnlyMemory<Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>> messages, Sa.Outbox.OutboxPartInfo partInfo) -> void
+*REMOVED*Sa.Outbox.PlugServices.OutboxMessageBatch<TMessage>.PartInfo.get -> Sa.Outbox.OutboxPartInfo
+Sa.Outbox.OutboxWriteTarget.TenantId.get -> int
+Sa.Outbox.OutboxWriteTarget.TenantId.init -> void
+Sa.Outbox.OutboxWriteTarget
+Sa.Outbox.OutboxWriteTarget.OutboxWriteTarget() -> void
+Sa.Outbox.OutboxWriteTarget.Part.get -> string!
+Sa.Outbox.OutboxWriteTarget.Part.init -> void
+~override Sa.Outbox.OutboxWriteTarget.ToString() -> string
+static Sa.Outbox.OutboxWriteTarget.operator !=(Sa.Outbox.OutboxWriteTarget left, Sa.Outbox.OutboxWriteTarget right) -> bool
+static Sa.Outbox.OutboxWriteTarget.operator ==(Sa.Outbox.OutboxWriteTarget left, Sa.Outbox.OutboxWriteTarget right) -> bool
+override Sa.Outbox.OutboxWriteTarget.GetHashCode() -> int
+~override Sa.Outbox.OutboxWriteTarget.Equals(object obj) -> bool
+Sa.Outbox.OutboxWriteTarget.Equals(Sa.Outbox.OutboxWriteTarget other) -> bool
+Sa.Outbox.OutboxWriteTarget.Deconstruct(out int TenantId, out string! Part) -> void
+Sa.Outbox.OutboxWriteTarget.OutboxWriteTarget(int TenantId, string! Part) -> void
+Sa.Outbox.PlugServices.OutboxMessageBatch<TMessage>.OutboxMessageBatch(System.ReadOnlyMemory<Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>> messages, Sa.Outbox.OutboxWriteTarget partInfo) -> void
+Sa.Outbox.PlugServices.OutboxMessageBatch<TMessage>.PartInfo.get -> Sa.Outbox.OutboxWriteTarget
+Sa.Outbox.Delivery.DeliveryStatusCode.MessageExpired = 410 -> Sa.Outbox.Delivery.DeliveryStatusCode

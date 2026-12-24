@@ -3,7 +3,6 @@ using NpgsqlTypes;
 using Sa.Classes;
 using Sa.Data.PostgreSql;
 using Sa.Outbox.IdGen;
-using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.TypeResolve;
@@ -19,10 +18,11 @@ internal sealed class BulkInsertMsgCommand(
     , IOutboxMessageSerializer serializer
     , IOutboxIdGenerator idGenerator
     , IOutboxTypeResolver hashResolver
+    , Telemetry.OutboxInstruments? instruments = null
 ) : IBulkInsertMsgCommand
 {
     public async ValueTask<ulong> ExecuteAsync<TMessage>(
-        OutboxMessageBatch<TMessage> batch,
+        PgWriteBatch<TMessage> batch,
         CancellationToken cancellationToken)
     {
         long typeCode = await hashResolver.GetHashCodeAsync(typeof(TMessage).Name, cancellationToken);
@@ -31,7 +31,7 @@ internal sealed class BulkInsertMsgCommand(
     }
 
     public ValueTask<ulong> ExecuteAsync<TMessage>(
-        OutboxMessageBatch<TMessage> batch,
+        PgWriteBatch<TMessage> batch,
         NpgsqlTransaction transaction,
         CancellationToken cancellationToken)
     {
@@ -43,7 +43,7 @@ internal sealed class BulkInsertMsgCommand(
     }
 
     private async ValueTask<ulong> ExecuteInTransactionCoreAsync<TMessage>(
-        OutboxMessageBatch<TMessage> batch,
+        PgWriteBatch<TMessage> batch,
         NpgsqlTransaction transaction,
         CancellationToken cancellationToken)
     {
@@ -78,13 +78,22 @@ internal sealed class BulkInsertMsgCommand(
     {
         if (keys.Length == 0) return;
 
+        using var timer = instruments?.Database("lock");
         await using var command = new NpgsqlCommand(sql.SqlLockPublishParts, connection, transaction);
         command.AddParamPublishLock(keys);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (NpgsqlException ex) when (ex is PostgresException { SqlState: "55P03" } || ex.InnerException is TimeoutException)
+        {
+            instruments?.Timeout();
+            throw;
+        }
     }
 
     private async Task<ulong> BulkWithRetry<TMessage>(
-        OutboxMessageBatch<TMessage> batch,
+        PgWriteBatch<TMessage> batch,
         long typeCode,
         CancellationToken cancellationToken)
     {
@@ -172,9 +181,11 @@ internal sealed class BulkInsertMsgCommand(
     private async ValueTask WriteRowsAsync<TMessage>(
         NpgsqlBinaryImporter writer,
         long payloadTypeCode,
-        OutboxMessageBatch<TMessage> batch,
+        PgWriteBatch<TMessage> batch,
         CancellationToken cancellationToken)
     {
+        using var copy = instruments?.Database("copy");
+        long bytes = 0;
         using PooledMemoryStream stream = new();
         OutboxPartInfo part = batch.PartInfo;
         long createdAt = part.CreatedAt.ToUnixTimeSeconds();
@@ -185,6 +196,7 @@ internal sealed class BulkInsertMsgCommand(
             var row = batch.Messages.Span[i];
             Guid id = idGenerator.GenId(part.CreatedAt);
             int length = WritePayload(stream, row.Payload);
+            bytes += length;
             cancellationToken.ThrowIfCancellationRequested();
 
             await writer.StartRowAsync(cancellationToken).ConfigureAwait(false);
@@ -200,6 +212,7 @@ internal sealed class BulkInsertMsgCommand(
             await writer.WriteAsync(length, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(createdAt, NpgsqlDbType.Bigint, cancellationToken).ConfigureAwait(false);
         }
+        instruments?.Bytes(bytes, part.TenantId);
     }
 
     private int WritePayload<TMessage>(PooledMemoryStream stream, TMessage? payload)

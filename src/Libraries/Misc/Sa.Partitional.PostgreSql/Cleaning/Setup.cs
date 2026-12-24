@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Sa.Partitional.PostgreSql.Cache;
 using Sa.Partitional.PostgreSql.Configuration;
 using Sa.Schedule;
 
@@ -59,6 +58,13 @@ internal static class Setup
         PartitionCleanupSettings options, IConfiguration configuration, string sectionPath)
         => configuration.GetSection(sectionPath).Bind(options);
 
+    private static bool Disabled(IServiceProvider sp, string? key, PartitionCleanupSettings settings)
+    {
+        if (!settings.AsBackgroundJob) return true;
+        var tables = key == null ? sp.GetRequiredService<ISqlBuilder>() : sp.GetRequiredKeyedService<ISqlBuilder>(key);
+        return !tables.Tables.Any(static t => t.PartBy != null && t.Retention != null);
+    }
+
     private static void RegisterScheduleJob(IServiceCollection services, string? key)
     {
         if (key is null)
@@ -82,7 +88,7 @@ internal static class Setup
                             .ThenAbortJob())
                     ;
 
-                    if (!settings.AsBackgroundJob)
+                    if (Disabled(sp, key, settings))
                     {
                         builder.Disable();
                     }
@@ -106,8 +112,7 @@ internal static class Setup
         if (already) return;
 
         services.AddKeyedScoped(jobId, (sp, _) => new PartCleanupJob(
-            sp.GetRequiredKeyedService<IPartitionCleanupService>(key),
-            sp.GetRequiredKeyedService<IPartCache>(key)));
+            sp.GetRequiredKeyedService<IPartitionCleanupService>(key)));
 
         services.AddSaSchedule(key, b => b
             .UseHostedService()
@@ -125,7 +130,7 @@ internal static class Setup
                         .ThenAbortJob())
                 ;
 
-                if (!settings.AsBackgroundJob)
+                if (Disabled(sp, key, settings))
                 {
                     builder.Disable();
                 }

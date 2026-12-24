@@ -30,11 +30,10 @@ public class PartRepositoryIsolationTests
         SchemaBuilder schema = new("public");
 
         schema.AddTable("broken", "id bigint NOT NULL", "tenant text NOT NULL", "created_at bigint NOT NULL")
-            .PartByList("tenant")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByList("tenant").ThenByRange("created_at", PgPartBy.Day);
 
         schema.AddTable("healthy", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         return schema;
     }

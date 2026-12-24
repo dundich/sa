@@ -57,8 +57,7 @@ public class InMemoryPublishTests
 
         await provider.Writer().InsertBulk(
             InMemoryTestHost.Batch(
-                new[] { new TestMessage("first"), new TestMessage("second"), new TestMessage("third") },
-                createdAt: clock.Now),
+                new[] { new TestMessage("first"), new TestMessage("second"), new TestMessage("third") }),
             TestToken);
 
         IOutboxContextOperations<TestMessage>[] buffer = InMemoryTestHost.RentBuffer<TestMessage>(3);
@@ -80,11 +79,11 @@ public class InMemoryPublishTests
         using ServiceProvider provider = InMemoryTestHost.Build(clock: clock);
 
         await provider.Writer().InsertBulk(
-            InMemoryTestHost.Batch(new[] { new TestMessage("tenant-1") }, tenantId: 1, createdAt: clock.Now),
+            InMemoryTestHost.Batch(new[] { new TestMessage("tenant-1") }, tenantId: 1),
             TestToken);
 
         await provider.Writer().InsertBulk(
-            InMemoryTestHost.Batch(new[] { new TestMessage("tenant-2") }, tenantId: 2, createdAt: clock.Now),
+            InMemoryTestHost.Batch(new[] { new TestMessage("tenant-2") }, tenantId: 2),
             TestToken);
 
         IOutboxContextOperations<TestMessage>[] buffer = InMemoryTestHost.RentBuffer<TestMessage>(4);
@@ -100,13 +99,27 @@ public class InMemoryPublishTests
     }
 
     [Fact]
+    public async Task ReplayUsesFreshClockInsteadOfBatchConstructionTime()
+    {
+        var clock = new TestClock(InMemoryTestHost.Start);
+        using var provider = InMemoryTestHost.Build(clock: clock);
+        var batch = InMemoryTestHost.Batch(new[] { new TestMessage("replay") });
+        await provider.Writer().InsertBulk(batch, TestToken);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await provider.Writer().InsertBulk(batch, TestToken);
+        var buffer = InMemoryTestHost.RentBuffer<TestMessage>(2);
+        var filter = InMemoryTestHost.Filter<TestMessage>("old", now: clock.Now) with { ToDate = clock.Now.AddMinutes(-1) };
+        Assert.Equal(1, await provider.Manager().RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(10), filter, TestToken));
+    }
+
+    [Fact]
     public async Task Rent_RespectsTheVisibilityWindow()
     {
         var clock = new TestClock(InMemoryTestHost.Start);
         using ServiceProvider provider = InMemoryTestHost.Build(clock: clock);
 
         await provider.Writer().InsertBulk(
-            InMemoryTestHost.Batch(new[] { new TestMessage("too-fresh") }, createdAt: clock.Now),
+            InMemoryTestHost.Batch(new[] { new TestMessage("too-fresh") }),
             TestToken);
 
         IOutboxContextOperations<TestMessage>[] buffer = InMemoryTestHost.RentBuffer<TestMessage>(1);

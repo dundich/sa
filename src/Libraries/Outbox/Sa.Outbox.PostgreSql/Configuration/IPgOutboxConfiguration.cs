@@ -12,6 +12,9 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </summary>
 public interface IPgOutboxConfiguration
 {
+    /// <summary>Bind the connection, provider settings, partition policies, metrics and shared telemetry.</summary>
+    IPgOutboxConfiguration FromConfiguration(string sectionPath);
+
     /// <summary>
     /// Whether the provider is registered at all. Default is <see langword="true"/>.
     /// </summary>

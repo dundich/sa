@@ -39,9 +39,10 @@ internal sealed class SqlBuilder : ISqlBuilder
 
     public IReadOnlyCollection<ISqlTableBuilder> Tables => builders.Values;
 
-    public async IAsyncEnumerable<MigrateBatch> MigrateSql(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve)
+    public async IAsyncEnumerable<MigrateBatch> MigrateSql(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve, MigrationWindow window = default)
     {
-        foreach (string table in builders.Keys)
+        IEnumerable<string> selected = window.Table == null ? builders.Keys : [this.ResolveTable(window.Table).FullName];
+        foreach (string table in selected)
         {
             SqlTableBuilder builder = builders[table];
 
@@ -49,7 +50,7 @@ internal sealed class SqlBuilder : ISqlBuilder
             // partition name over the identifier limit, a rejected value count) is reported as a
             // batch of its own instead of unwinding the whole run before the other tables start.
             await using IAsyncEnumerator<MigrateBatch> batches =
-                TableBatches(builder, dates, resolve).GetAsyncEnumerator();
+                TableBatches(builder, dates, resolve, window.Configured).GetAsyncEnumerator();
 
             while (true)
             {
@@ -89,11 +90,11 @@ internal sealed class SqlBuilder : ISqlBuilder
     private static async IAsyncEnumerable<MigrateBatch> TableBatches(
         SqlTableBuilder builder,
         DateTimeOffset[] dates,
-        Func<string, Task<StrOrNum[][]>> resolve)
+        Func<string, Task<StrOrNum[][]>> resolve, bool configured)
     {
         StrOrNum[][] parValues = await resolve(builder.FullName).ConfigureAwait(false);
 
-        if (parValues.Length == 0 && builder.Settings.PartByListFieldNames.Count > 0)
+        if (parValues.Length == 0 && builder.Settings.Layout.ListColumns.Count > 0)
         {
             // A list-partitioned table needs one value per list level; with none resolved there is
             // no leaf to create. This used to emit the root and the list levels only, producing a
@@ -102,34 +103,48 @@ internal sealed class SqlBuilder : ISqlBuilder
             yield break;
         }
 
-        if (builder.Settings.ListOnly) dates = [DateTimeOffset.UnixEpoch];
-        bool rootEmitted = false;
-
-        string Next(DateTimeOffset date, StrOrNum[] parts)
+        if (builder.PartBy == null)
         {
-            if (rootEmitted) return builder.CreatePartSql(date, parts);
-
-            rootEmitted = true;
-            return builder.CreateSql(date, parts);
-        }
-
-        if (parValues.Length > 0)
-        {
-            foreach (StrOrNum[] parts in parValues)
+            for (int i = 0; i < parValues.Length; i++)
             {
-                foreach (DateTimeOffset date in dates)
-                {
-                    yield return new MigrateBatch(builder.FullName, Next(date, parts), null);
-                }
+                string sql = i == 0 ? builder.CreateSql(null, parValues[i]) : builder.CreatePartSql(null, parValues[i]);
+                yield return new MigrateBatch(builder.FullName, sql, null, builder.Settings.GetQualifiedTableName(parValues[i].AsSpan()));
+            }
+            yield break;
+        }
+        if (configured && builder.Settings.Layout.Range is { PreCreate: { } count } range)
+            dates = Periods(range.Period, dates[0], count);
+        foreach (var batch in RangeBatches(builder, dates, parValues, configured))
+            yield return batch;
+    }
+
+    private static IEnumerable<MigrateBatch> RangeBatches(SqlTableBuilder builder, DateTimeOffset[] dates, StrOrNum[][] parValues, bool configured)
+    {
+        bool first = true;
+        if (parValues.Length == 0) parValues = [[]];
+        foreach (var branch in parValues)
+        {
+            bool cold = configured && branch.Length > 0 && builder.Settings.Layout.Range?.ActiveBranch?.Invoke(branch) == false;
+            foreach (var date in dates)
+            {
+                string sql = first ? builder.CreateSql(date, branch) : builder.CreatePartSql(date, branch);
+                first = false;
+                yield return new MigrateBatch(builder.FullName, sql, null, builder.Settings.GetQualifiedTableName(date, branch.AsSpan()));
+                if (cold) break;
             }
         }
-        else
+    }
+
+    private static DateTimeOffset[] Periods(PgPartBy period, DateTimeOffset start, int count)
+    {
+        var dates = new DateTimeOffset[checked(count + 1)];
+        for (int i = 0; i < dates.Length; i++)
         {
-            foreach (DateTimeOffset date in dates)
-            {
-                yield return new MigrateBatch(builder.FullName, Next(date, []), null);
-            }
+            var bounds = period.GetRange(start);
+            dates[i] = bounds.Start;
+            start = bounds.End;
         }
+        return dates;
     }
 
     public ISqlTableBuilder? this[string tableName] => Find(tableName ?? throw new ArgumentNullException(nameof(tableName)));

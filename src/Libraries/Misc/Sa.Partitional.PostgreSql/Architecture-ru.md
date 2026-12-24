@@ -12,14 +12,14 @@
 - **Защита от промахов.** «Промах» — INSERT в партицию, которой ещё нет: либо ошибка вставки, либо (с `WithDefaultPartition()`) попадание в catch-all. Миграция создаёт партиции заранее — на несколько дней/месяцев вперёд (`ForwardDays`), поэтому трафик не застывает «в пустоту». [`PartitionMigrationSettings`](Maintenance-ru.md#migration)
 - **Авто-очистка** — выводит старые партии из оборота: [`Drop`](Maintenance-ru.md#cleanup-mode-drop) (удаление) или [`Archive`](Maintenance-ru.md#cleanup-mode-archive) (перемещение в архивную схему). [`PartitionCleanupSettings`](Maintenance-ru.md#cleanup), [`IPartitionCleanupService`](Services-ru.md#api-cleanup)
 - **In-memory кэш** метаданных партий — проверка не ходит в базу при каждой операции. [`PartitionCacheSettings`](Maintenance-ru.md#partcache)
-- **Программный контроль** — [`IPartitionManager`](Services-ru.md#api-manager): `MigrateAsync`, `EnsurePartsAsync`, ручное управление окном.
+- **Программный контроль** — [`IPartitionManager`](Services-ru.md#api-manager): `MigrateAsync`, `EnsureRangeAsync`, ручное управление окном.
 - **Адоптация существующей таблицы** — [`AdoptTable`](Strategies-ru.md#адоптация-существующей-обычной-таблицы) один раз конвертирует обычную таблицу с данными и дальше управляет её партициями.
 
 ### Fluent Builder
 
 - **Range- и list-партиционирование**, комбинируемые иерархически до любого уровня вложенности. [`Поддерживаемые стратегии`](Strategies-ru.md#поддерживаемые-стратегии)
-- **Несколько уровней** на одной таблице: `PartByList` + `PartByRange` + `TimestampAs`. [`Fluent Builder API`](Tables-ru.md#fluent-builder-api)
-- **Тюнинг**: `WithFillFactor`, `WithPartSeparator`, `WithPartTablePostfix`, пользовательские constraint и post-SQL хуки.
+- **Несколько уровней** на одной таблице: `PartitionByList` + `ThenByRange`. [`Fluent Builder API`](Tables-ru.md#fluent-builder-api)
+- **Тюнинг**: `WithFillFactor`, `WithPartSeparator`, пользовательские constraint и post-SQL хуки.
 
 ### Дефолтная партиция
 
@@ -29,8 +29,6 @@
 
 ### Режимы очистки
 
-- **Drop** — физическое удаление (`DROP TABLE`). Подходит для временных данных (outbox, audit, логи). [`CleanupMode = Drop`](Maintenance-ru.md#cleanup-mode-drop)
-- **Archive** — перемещение в отдельную схему (`ALTER TABLE ... SET SCHEMA`). Архивная схема создаётся автоматически, таблица сохраняет имя. [`CleanupMode = Archive`](Maintenance-ru.md#cleanup-mode-archive)
 
 ### Именованные модули
 

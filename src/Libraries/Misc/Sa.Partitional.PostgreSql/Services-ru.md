@@ -14,17 +14,17 @@ public interface IPartitionManager
     Task<PartitionMigrationResult> MigrateAsync();
     Task<PartitionMigrationResult> MigrateAsync(CancellationToken ct);
     Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken ct = default);
-    Task EnsurePartsAsync(string tableName, DateTimeOffset periodStart, StrOrNum[] partValues, CancellationToken ct = default);
+    Task EnsureRangeAsync(string tableName, DateTimeOffset periodStart, StrOrNum[] partValues, CancellationToken ct = default);
     Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);
-    Task<int> CleanAsync();
-    Task<int> CleanAsync(CancellationToken ct);
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
+    Task<PartitionCleanupResult> CleanAsync();
+    Task<PartitionCleanupResult> CleanAsync(CancellationToken ct);
+    Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
 }
 ```
 
 - [`MigrateAsync()`](#api-manager) — предварительное создание всех отсутствующих партиций на сегодня + окно вперёд
 - [`MigrateAsync(dates[])`](#api-manager) — предварительное создание только для конкретных дат
-- [`EnsurePartsAsync()`](#api-manager) — гарантировать существование конкретной партиции (создаёт при необходимости). Завершается, когда партиция существует, а ошибки сообщает исключением; `bool` больше не возвращается, потому что промах кэша — не ошибка
+- [`EnsureRangeAsync()`](#api-manager) — гарантировать существование конкретной партиции (создаёт при необходимости). Завершается, когда партиция существует, а ошибки сообщает исключением; `bool` больше не возвращается, потому что промах кэша — не ошибка
 
 ### <a name="api-migration"></a>IPartitionMigrationService
 
@@ -52,12 +52,11 @@ public interface IPartitionMigrationService
 ```csharp
 public interface IPartitionCleanupService
 {
-    Task<int> CleanAsync(CancellationToken ct);          // старше DropPartsAfterRetention
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct);
+    Task<PartitionCleanupResult> CleanAsync(CancellationToken ct);
+    Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate, CancellationToken ct);
 }
 ```
 
-Очистка затрагивает диапазоны с `to_date <= cutoff`. Режим `Drop` удаляет партиции, `Archive` переносит их в `ArchiveSchemaName`. Если у непосредственного родителя есть DEFAULT, обычный DETACH требует блокировки ACCESS EXCLUSIVE на родителе. В остальных случаях используется DETACH CONCURRENTLY.
 
 ### PgPartBy
 
@@ -86,7 +85,6 @@ PgPartBy.FromPartName("root");         // из строки имени парт�
 | Range (год) | `{table}{sep}y{YYYY}` | `events__y2026` |
 | List (вложенный) | `{table}{sep}{val1}{sep}{val2}` | `orders__RU__Moscow` |
 | List + range-лист | `{table}{sep}{val1}...{sep}y{YYYY}m{MM}d{DD}` | `orders__RU__y2026m06d26` |
-| Кэш-таблица | `{table}{sep}{postfix}` | `events__part$` |
 | Catch-all | `{table}{sep}def$` | `orders__def$` |
 
 **Ограничения и гарантии:**
@@ -96,7 +94,6 @@ PgPartBy.FromPartName("root");         // из строки имени парт�
 - Все идентификаторы и литералы цитируются и экранируются, поэтому ключ с `"` или `'` не может закрыть их и дописать SQL.
 - Схемы автоматически создаются через `CREATE SCHEMA IF NOT EXISTS`.
 - Детские партиции используют `PARTITION OF parent FOR VALUES FROM (...) TO (...)` (range) или `FOR VALUES IN (...)` (list). Границы range — числа для `bigint`-ключа и timestamp/date-литералы для соответствующего типа.
-- После создания каждой range-партиции в кэш-таблицу пишется строка (`id`, `root`, `part_values`, `part_by`, `from_date`, `to_date`). Вставка — upsert (`ON CONFLICT (id) DO UPDATE`), поэтому партиция, пересозданная на дату, чья прошлая версия была заархивирована, снова видна кэшу и очистке (`archived` сбрасывается в `FALSE`).
 
 ### Как уложить идентификаторы в 63 байта
 
@@ -108,7 +105,6 @@ PgPartBy.FromPartName("root");         // из строки имени парт�
 | `WithPartSeparator("_")` | каждый разделитель во всех именах партиций |
 | короткое имя root-таблицы | все имена партиций и кэш-таблицу |
 | короткие значения ключей (например, числовые tenant id) | вклад значений |
-| `WithPartTablePostfix("meta$")` | **только** имя кэш-таблицы, не имена партиций |
 
 Практика: для list-ключей предпочитайте числовые id длинным строкам, держите имена таблиц
 короткими и не строите глубокую иерархию из длинных значений. Имя, которое библиотека *выводит
@@ -126,7 +122,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 schema.AddTable("orders", /* ... */)
-    .PartByRange(PgPartBy.Day, "created_at")
+    .PartitionByRange("created_at", PgPartBy.Day)
     .WithLongPartitionName(ctx =>
     {
         string token = Convert.ToHexString(
@@ -142,4 +138,3 @@ schema.AddTable("orders", /* ... */)
 - Результат — голое имя не длиннее 63 байт UTF-8; библиотека это проверяет.
 - Уникальность — ответственность коллбека. Обычно хешируют `ctx.IdealName`; учтите, что при
   длинном root имя с префиксом может не влезть — тогда используйте `p_<hash>`.
-- Имя кэш-таблицы не меняется — для него есть `WithPartTablePostfix`; само имя root заменить нельзя.

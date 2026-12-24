@@ -5,12 +5,12 @@ internal interface IPartCache
     Task EnsureListAsync(string table, StrOrNum[] values, CancellationToken ct);
     Task<bool> InCacheAsync(
         string tableName,
-        DateTimeOffset date,
+        DateTimeOffset? date,
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default);
     Task EnsureCacheAsync(
         string tableName,
-        DateTimeOffset date,
+        DateTimeOffset? date,
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default);
     Task RemoveCacheAsync(string tableName, CancellationToken cancellationToken = default);

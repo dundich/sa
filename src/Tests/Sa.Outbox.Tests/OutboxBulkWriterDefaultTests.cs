@@ -17,7 +17,7 @@ public class OutboxBulkWriterDefaultTests
     {
         var fake = new FakeBulkWriter();
         IOutboxBulkWriter writer = fake;
-        var part = new OutboxPartInfo(1, "part", DateTimeOffset.UtcNow);
+        var part = new OutboxWriteTarget(1, "part");
         var batch = new OutboxMessageBatch<string>(
             new[] { new OutboxMessageBatchItem<string>("id", "payload") },
             part);
@@ -35,7 +35,7 @@ public class OutboxBulkWriterDefaultTests
     {
         var fake = new FakeBulkWriter();
         IOutboxBulkWriter writer = fake;
-        var part = new OutboxPartInfo(1, "part", DateTimeOffset.UtcNow);
+        var part = new OutboxWriteTarget(1, "part");
         var batch = new OutboxMessageBatch<string>(
             new[] { new OutboxMessageBatchItem<string>("id", "payload") },
             part);
@@ -52,7 +52,7 @@ public class OutboxBulkWriterDefaultTests
 
         public object? LastContext { get; private set; }
 
-        public OutboxPartInfo LastPart { get; private set; }
+        public OutboxWriteTarget LastPart { get; private set; }
 
         public ValueTask<ulong> InsertBulk<TMessage>(
             OutboxMessageBatch<TMessage> batch,

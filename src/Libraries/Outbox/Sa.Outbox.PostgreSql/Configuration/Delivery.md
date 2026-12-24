@@ -4,22 +4,21 @@
 
 ## PgOutboxConsumeSettings
 
-`WithMinOffset` sets the earliest timestamp or UUID v7 for a group. On first load Outbox computes the boundary using only that tenant and message part. A higher sequence in another part may commit first and must not move this cursor.
+`WithMinOffset` sets the earliest timestamp for a group. On first load Outbox computes the boundary using only that tenant and message part. A higher sequence in another part may commit first and must not move this cursor.
 
-The boundary is `MIN(msg_seq) - 1` among qualifying messages. When none qualify, it is the highest sequence for the same tenant and part, or 0 if empty. The loader caches this value by group, tenant and part and also checks the timestamp or ID on each load.
+The boundary is `MIN(msg_seq) - 1` among qualifying messages. When none qualify, it is the highest sequence for the same tenant and part, or 0 if empty. The loader caches this value by group, tenant and part and also checks the timestamp on each load.
 
 | Member | Description |
 |---|---|
-| `WithMinOffset(string consumerGroupId, Guid offset)` | Skip messages with a `msg_id` below this UUID v7 |
 | `WithMinOffset(string consumerGroupId, DateTimeOffset offset)` | Skip messages with a `msg_created_at` before this instant, at one-second precision |
 
-The last value of each kind wins. When both are set, the UUID v7 takes precedence.
+The last configured date wins. When upgrading from the UUID overload, choose a publication time explicitly. UUID order can differ from publication order.
 
 ### How the cursor advances
 
 1. `OutboxTaskLoader` takes a transaction advisory lock for the group and tenant and reads the cursor from `__offset$`.
 2. If the cursor is missing, the loader initializes it to the computed boundary or zero when no floor is configured.
-3. The loader selects messages with `msg_seq` above the greater of the cursor and the boundary, checks the date or ID and orders by `msg_seq`.
+3. The loader selects messages with `msg_seq` above the greater of the cursor and the boundary, checks the date and orders by `msg_seq`.
 4. After loading a batch, the cursor advances to its highest `msg_seq`.
 
 `WithMinOffset(group, DateTimeOffset.UtcNow)` lets a new group skip the backlog. Earlier publish timestamps are excluded even on late arrivals. Changing the floor does not rewind a persisted cursor.
@@ -29,7 +28,7 @@ The last value of each kind wins. When both are set, the UUID v7 takes precedenc
 ```csharp
 settings.ConsumeSettings
     .WithMinOffset("cg_order_consumer", DateTimeOffset.UtcNow)  // skip everything published before now
-    .WithMinOffset("cg_analytics", Guid.Parse("01913a2e-8f3c-7a1e-8f3c-0a2b3c4d5e6f"));
+    .WithMinOffset("cg_analytics", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 ```
 
 ## PgOutboxDeliveryOptions

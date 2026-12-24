@@ -65,6 +65,7 @@ internal static class Setup
                 PgDataSourceResolver.Resolve(sp, scopeKey),
                 sp.GetRequiredKeyedService<SqlOutboxBuilder>(scopeKey),
                 sp.GetRequiredKeyedService<PgOutboxStorageTablesProbe>(scopeKey),
+                sp.GetRequiredKeyedService<IOutboxPartRepository>(scopeKey),
                 sp.GetService<TimeProvider>()));
 
         if (string.Equals(scopeKey, OutboxScope.DefaultKey, StringComparison.Ordinal))

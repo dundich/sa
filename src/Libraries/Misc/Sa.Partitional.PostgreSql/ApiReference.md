@@ -15,7 +15,7 @@
 │  ┌──────▼────────────────▼────────────────▼──────┐ │
 │  │           IPartitionManager                   │ │
 │  │   • MigrateAsync()                            │ │
-│  │   • EnsurePartsAsync()                         │ │
+│  │   • EnsureRangeAsync()                         │ │
 │  └───────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────┘
          │              │               │
@@ -41,8 +41,8 @@
 
 ## LIST-only tables
 
-Use `.PartByList("tenant_id").WithoutRange()` for a terminal LIST leaf. The primary key contains
-the ID and LIST columns. `ITableSettings.ListOnly` is true and `PartByRangeFieldName` is empty.
+Use `.PartitionByList("tenant_id")` for a terminal LIST leaf. The primary key contains
+the ID and LIST columns. `ITableSettings.Layout.Range` is null.
 Date-based cleanup skips this table in every mode. A mixed module can keep the existing migration
 and cleanup services. Range metadata queries report no periods for a LIST-only table.
 
@@ -56,9 +56,8 @@ services.ConfigureSaPartitional(pg => pg.WithCache(c => c.MaxEnsuredEntries = 20
 
 services.AddSaPartitional("sales", pg => pg
     .WithMigration(m => m.ForwardDays = 3)
-    .WithCleanup(c => c.DropPartsAfterRetention = TimeSpan.FromDays(30))
     .WithTables((_, tables) => tables.AddSchema(schema =>
-        schema.AddTable("orders", "id bigint NOT NULL").PartByRange(PgPartBy.Day))));
+        schema.AddTable("orders", "id bigint NOT NULL").PartitionByRange("created_at", PgPartBy.Day))));
 services.ConfigureSaPartitional("sales", pg => pg.WithMigration(m => m.AsBackgroundJob = true));
 ```
 
@@ -128,13 +127,13 @@ public interface ISchemaBuilder
 ```
 
 `ITableSettings.RootMode` reports the mode (`Create` or `Adopt`). The conversion is performed by
-`PartTableAdopter` the first time the table is touched by `MigrateAsync` or `EnsurePartsAsync`:
+`PartTableAdopter` the first time the table is touched by `MigrateAsync` or `EnsureRangeAsync`:
 
 | Observed state | Action |
 |---|---|
 | ordinary table (`relkind='r'`) | rename to `{table}__backup$`, create the partitioned root, create partitions for the existing rows, copy them, advance the identity sequence, verify the row counts, commit |
-| partitioned table **with** the library's cache table | already adopted: verify the declared columns, skip the conversion |
-| partitioned table **without** the cache table | rejected — the library does not take over somebody else's partitions |
+| partitioned table **with** the library's ownership marker | already adopted: verify the declared columns, skip the conversion |
+| partitioned table **without** the marker | rejected — the library does not take over somebody else's partitions |
 | missing table | rejected |
 
 The conversion holds a transaction-scoped advisory lock, so concurrent hosts convert once. Incoming
@@ -154,7 +153,7 @@ emitted:
 | `timestamp` / `timestamp without time zone` | `Timestamp` (UTC) | `FROM ('2026-10-29 00:00:00') TO (...)` |
 | `date` | `Date` | `FROM ('2026-10-29') TO ('2026-10-30')` |
 
-The cache table keeps `from_date`/`to_date` as Unix seconds in every mode, so cleanup and the
+The ownership marker records `from_date`/`to_date` as Unix seconds in every mode, so cleanup and the
 `DateTimeOffset` API are identical. `.WithRangeKey(RangeKeyType...)` overrides the detected type for
 a column declared through a domain or an alias; `time`, `integer` and `numeric` are rejected.
 
@@ -173,7 +172,6 @@ replacement, use `WithLongPartitionName`; the callback runs **only on overflow**
 
 It must be deterministic, return a bare name of at most 63 UTF-8 bytes, and own uniqueness; the
 library validates the length. It is called for intermediate list levels and `DEFAULT` partitions too.
-The cache-table name is controlled by `WithPartTablePostfix`; the root name itself cannot be replaced.
 
 ## Key Interfaces
 
@@ -184,32 +182,46 @@ Entry point for programmatic partition management. Registered as singleton via D
 ```csharp
 public interface IPartitionManager
 {
-    /// <summary>Create any missing partitions across all configured tables.</summary>
-    Task<PartitionMigrationResult> MigrateAsync();
-    Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken);
+    IAsyncEnumerable<PartitionCleanupItem> PlanCleanupAsync(CancellationToken cancellationToken);
+    IAsyncEnumerable<PartitionCleanupItem> PlanCleanupAsync(string tableName, CancellationToken cancellationToken);
+    Task<PartitionStatistics> GetStatisticsAsync(CancellationToken cancellationToken);
+    Task<PartitionStatistics> GetStatisticsAsync(string tableName, CancellationToken cancellationToken);
 
-    /// <summary>Ensure a branch configured with PartByList(...).WithoutRange().</summary>
+    Task<PartitionMigrationResult> MigrateAsync(string tableName, CancellationToken cancellationToken)
+        => throw new NotSupportedException();
+
+    Task<PartitionCleanupResult> CleanAsync(string tableName, CancellationToken cancellationToken);
+
     Task EnsureListAsync(string tableName, StrOrNum[] partValues, CancellationToken cancellationToken = default);
 
-    /// <summary>Use the specified dates for RANGE. LIST-only branches are ensured once.</summary>
-    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
+    Task<PartitionMigrationResult> MigrateAsync() => MigrateAsync(CancellationToken.None);
 
-    /// <summary>
-    /// Ensure a specific partition exists; create it if absent.
-    /// Checks the in-memory cache first, falls back to direct DDL if needed.
-    /// Completes when the partition exists; failures surface as exceptions, so there is no result
-    /// to inspect (a cache miss is not a failure).
-    /// </summary>
-    Task EnsurePartsAsync(
+    Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken);
+
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken);
+
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates) => MigrateAsync(dates, CancellationToken.None);
+
+
+    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
+
+    Task<PartitionCleanupResult> CleanAsync() => CleanAsync(CancellationToken.None);
+
+    Task<PartitionCleanupResult> CleanAsync(CancellationToken cancellationToken);
+
+    Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken);
+
+    Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate) => CleanAsync(toDate, CancellationToken.None);
+
+    Task EnsureRangeAsync(string tableName, DateTimeOffset periodStart, CancellationToken cancellationToken);
+
+    Task EnsureRangeAsync(
         string tableName,
         DateTimeOffset periodStart,
         StrOrNum[] partValues,
         CancellationToken cancellationToken = default);
-    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken ct = default);
-    Task<int> CleanAsync();
-    Task<int> CleanAsync(CancellationToken ct);
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken ct = default);
 }
+
 ```
 
 A window migration returns `Busy` when the lock wait expires. Explicit dates wait for the lock until cancellation.
@@ -228,7 +240,7 @@ public class MyService
     public async Task OnDataReceived(string tenant, DateTimeOffset now)
     {
         // Ensures partition for this tenant/date exists before writing data
-        await _parts.EnsurePartsAsync("events", now, new StrOrNum[] { tenant });
+        await _parts.EnsureRangeAsync("events", now, new StrOrNum[] { tenant });
     }
 }
 ```
@@ -291,10 +303,8 @@ public interface IPartRepository
 
     /// <summary>
     /// Drops list-level partitions whose whole subtree is empty and whose value the table's migration
-    /// support does not declare. Opt-in via PartitionCleanupSettings.PruneEmptyListParts.
     /// A branch renamed by WithLongPartitionName is recognised and left alone.
     /// </summary>
-    Task<int> PruneEmptyListPartsAsync(
         string tableName, CancellationToken cancellationToken = default);
 }
 ```
@@ -306,22 +316,49 @@ Automated pre-creation of future partitions. Runs on schedule or manually.
 ```csharp
 public interface IPartitionMigrationService
 {
-    /// <summary>Triggered after a successful migration cycle completes (one-shot).</summary>
+    Task<PartitionMigrationResult> MigrateAsync(string tableName, CancellationToken cancellationToken)
+        => throw new NotSupportedException();
+
     CancellationToken OnMigrated { get; }
 
-    /// <summary>Migrates all tables for the configured forward-days window.</summary>
-    Task<PartitionMigrationResult> MigrateAsync();
+    Task<PartitionMigrationResult> MigrateAsync() => MigrateAsync(CancellationToken.None);
+
     Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken);
 
-    /// <summary>Migrates only for the specified dates.</summary>
-    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Waits asynchronously (up to <paramref name="timeout"/>) for an in-flight migration to
-    /// complete. Returns <c>true</c> immediately when a migration has already completed - the signal
-    /// is one-shot, so it answers "has a migration ever completed". Timeout returns false. Cancellation throws.
-    /// </summary>
-    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates) => MigrateAsync(dates, CancellationToken.None);
+
+
+    Task<bool> WaitMigrationAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (OnMigrated.IsCancellationRequested) return Task.FromResult(true);
+
+        return WaitAsync();
+
+        async Task<bool> WaitAsync()
+        {
+            TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            // The registration is disposed on every exit path. Leaving it alive would keep this
+            // waiter subscribed to the migration's one-shot signal (and its task) for the lifetime
+            // of the service, no matter whether the migration or the timeout won the race.
+            using CancellationTokenRegistration registration = OnMigrated.Register(
+                static state => ((TaskCompletionSource)state!).TrySetResult(),
+                completion);
+
+            try
+            {
+                await completion.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+        }
+    }
 }
 ```
 
@@ -336,17 +373,19 @@ Automatic removal of old partitions past the retention window.
 ```csharp
 public interface IPartitionCleanupService
 {
-    /// <summary>Drops partitions older than the configured retention period.</summary>
-    Task<int> CleanAsync(CancellationToken cancellationToken);
+    IAsyncEnumerable<PartitionCleanupItem> PlanCleanupAsync(CancellationToken cancellationToken);
+    IAsyncEnumerable<PartitionCleanupItem> PlanCleanupAsync(string tableName, CancellationToken cancellationToken);
+    Task<PartitionStatistics> GetStatisticsAsync(CancellationToken cancellationToken);
+    Task<PartitionStatistics> GetStatisticsAsync(string tableName, CancellationToken cancellationToken);
 
-    /// <summary>Drops all partitions with exclusive range end ≤ <paramref name="toDate"/>.</summary>
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken);
+    Task<PartitionCleanupResult> CleanAsync(string tableName, CancellationToken cancellationToken);
+
+    Task<PartitionCleanupResult> CleanAsync(CancellationToken cancellationToken);
+    Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken);
 }
 ```
 
-`CleanAsync` follows `PartitionCleanupSettings.CleanupMode`: `Drop` deletes the partitions,
-`Archive` detaches them and moves them into `PartitionCleanupSettings.ArchiveSchemaName` (see
-`IPartRepository.ArchivePartsToDateAsync`). Manual and scheduled maintenance invalidate the local cache even after partial changes. Other processes can retain old entries for up to `CacheTtl`.
+[Table policies, budgets and transaction guards](Retention.md)
 
 ## Internal Components
 

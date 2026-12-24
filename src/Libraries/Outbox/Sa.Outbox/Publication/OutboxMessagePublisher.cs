@@ -34,6 +34,24 @@ internal sealed class OutboxMessagePublisher(
         OutboxPublishOptions options = default,
         CancellationToken cancellationToken = default)
     {
+        using var timer = Metrics?.For(ScopeKey).Publish(tenantId);
+        try
+        {
+            return await PublishBatchAsyncCore(messages, tenantId, options, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Metrics?.For(ScopeKey).Failure(ex, false);
+            throw;
+        }
+    }
+
+    private async ValueTask<ulong> PublishBatchAsyncCore<TMessage>(
+        IReadOnlyCollection<TMessage> messages,
+        int tenantId,
+        OutboxPublishOptions options,
+        CancellationToken cancellationToken)
+    {
         if (messages.Count == 0) return 0;
 
         // Checked before anything is stored: a provider whose commands cannot observe the token
@@ -52,13 +70,31 @@ internal sealed class OutboxMessagePublisher(
         OutboxPublishOptions options = default,
         CancellationToken cancellationToken = default)
     {
+        using var timer = Metrics?.For(ScopeKey).Publish(tenantId);
+        try
+        {
+            return await PublishAsyncCore(message, tenantId, options, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Metrics?.For(ScopeKey).Failure(ex, false);
+            throw;
+        }
+    }
+
+    private async ValueTask<ulong> PublishAsyncCore<TMessage>(
+        TMessage message,
+        int tenantId,
+        OutboxPublishOptions options,
+        CancellationToken cancellationToken)
+    {
         // Same reason as PublishBatchAsync: Send's per-chunk check does not exist on this path.
         cancellationToken.ThrowIfCancellationRequested();
 
         EnsureContextSupported(options.Context);
 
         OutboxMessageMetadata<TMessage> typeInfo = metadataProvider.GetMetadata<TMessage>();
-        var partInfo = new OutboxPartInfo(tenantId, typeInfo.PartName, timeProvider.GetUtcNow());
+        var partInfo = new OutboxWriteTarget(tenantId, typeInfo.PartName);
 
         // Started before the items are created so the message trace id can continue this span's
         // trace: the publish span inherits the ambient (HTTP / worker) trace, and a message published
@@ -74,7 +110,7 @@ internal sealed class OutboxMessagePublisher(
 
         try
         {
-            buffer[0] = CreateItem(message, typeInfo, partInfo.CreatedAt, options.TraceId, in parent);
+            buffer[0] = CreateItem(message, typeInfo, timeProvider.GetUtcNow(), options.TraceId, in parent);
 
             try
             {
@@ -125,9 +161,9 @@ internal sealed class OutboxMessagePublisher(
         int maxBatchSize = publishSettings.MaxBatchSize;
 
         // Every message of one publish call has the same tenant, part and timestamp, so one
-        // immutable OutboxPartInfo can be shared by the whole publish instead of allocating a
+        // immutable OutboxWriteTarget can be shared by the whole publish instead of allocating a
         // fresh record per message. The providers only read its fields.
-        var partInfo = new OutboxPartInfo(TenantId: tenantId, typeInfo.PartName, now);
+        var partInfo = new OutboxWriteTarget(tenantId, typeInfo.PartName);
 
         // One span for the whole call, including every chunk below. It also provides the trace id
         // for messages the caller did not tag itself.
@@ -243,6 +279,7 @@ internal sealed class OutboxMessagePublisher(
         object? context,
         CancellationToken cancellationToken)
     {
+        using var timing = Metrics?.For(ScopeKey).Store(batch.PartInfo, batch.Count);
         using PublicationActivity store = new(Telemetry?.StartStore(ProviderName, batch.Count));
 
         try
@@ -260,6 +297,7 @@ internal sealed class OutboxMessagePublisher(
         }
         catch (Exception ex)
         {
+            Metrics?.For(ScopeKey).Failure(ex, true);
             store.Span?.SetStatus(ActivityStatusCode.Error, ex.Message);
             throw;
         }

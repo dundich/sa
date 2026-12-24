@@ -57,14 +57,25 @@ public class PartitionGranularityTests(PartitionGranularityTests.Fixture fixture
         }
 
         private static void AddTable(ISchemaBuilder schema, string name, PgPartBy partBy)
-            => schema.AddTable(name,
+        {
+            foreach (bool archive in new[] { false, true })
+            {
+                var range = schema.AddTable(archive ? name + "_archive" : name,
                     "id INT NOT NULL",
                     "tenant_id INT NOT NULL",
                     "part TEXT NOT NULL",
                     "created_at BIGINT NOT NULL")
-                .PartByList("tenant_id", "part")
-                .TimestampAs("created_at")
-                .PartByRange(partBy);
+                .PartitionByList("tenant_id", "part").ThenByRange("created_at", partBy);
+                if (archive)
+                {
+                    range.ArchiveAfter(TimeSpan.Zero).ToSchema(ArchiveSchema);
+                }
+                else
+                {
+                    range.DropAfter(TimeSpan.Zero);
+                }
+            }
+        }
     }
 
     private IPartitionManager Parts => fixture.Sub;
@@ -153,7 +164,7 @@ public class PartitionGranularityTests(PartitionGranularityTests.Fixture fixture
         CancellationToken ct = TestContext.Current.CancellationToken;
         StrOrNum[] key = Key("cache");
 
-        await Parts.EnsurePartsAsync(table, Day, key, ct);
+        await Parts.EnsureRangeAsync(table, Day, key, ct);
 
         // The regression: before the fix the stored strategy of a month/year table resolved to Day, so
         // `InCache` only matched on the first day of the period and every write re-ran the DDL.
@@ -170,10 +181,10 @@ public class PartitionGranularityTests(PartitionGranularityTests.Fixture fixture
         CancellationToken ct = TestContext.Current.CancellationToken;
         StrOrNum[] key = Key("idem");
 
-        await Parts.EnsurePartsAsync(table, Day, key, ct);
+        await Parts.EnsureRangeAsync(table, Day, key, ct);
         int afterFirst = (await Relations(table, ct)).Length;
 
-        await Parts.EnsurePartsAsync(table, Day, key, ct);
+        await Parts.EnsureRangeAsync(table, Day, key, ct);
         int afterSecond = (await Relations(table, ct)).Length;
 
         Assert.Equal(afterFirst, afterSecond);
@@ -200,7 +211,7 @@ public class PartitionGranularityTests(PartitionGranularityTests.Fixture fixture
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
 
-        await Parts.EnsurePartsAsync(table, Day, Key("write"), ct);
+        await Parts.EnsureRangeAsync(table, Day, Key("write"), ct);
         await InsertRow(table, "write", id: 1, Day.AddHours(12), ct);
 
         Assert.Equal(1L, await Rows(table, "write", ct));
@@ -213,8 +224,8 @@ public class PartitionGranularityTests(PartitionGranularityTests.Fixture fixture
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
 
-        await Parts.EnsurePartsAsync(table, OlderDay, Key("drop"), ct);
-        await Parts.EnsurePartsAsync(table, Day, Key("drop"), ct);
+        await Parts.EnsureRangeAsync(table, OlderDay, Key("drop"), ct);
+        await Parts.EnsureRangeAsync(table, Day, Key("drop"), ct);
         await InsertRow(table, "drop", id: 1, OlderDay.AddHours(12), ct);
         await InsertRow(table, "drop", id: 2, Day.AddHours(12), ct);
 
@@ -232,7 +243,8 @@ public class PartitionGranularityTests(PartitionGranularityTests.Fixture fixture
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
 
-        await Parts.EnsurePartsAsync(table, OlderDay, Key("arch"), ct);
+        table += "_archive";
+        await Parts.EnsureRangeAsync(table, OlderDay, Key("arch"), ct);
         await InsertRow(table, "arch", id: 1, OlderDay.AddHours(12), ct);
 
         int archived = await Repository.ArchivePartsToDateAsync(table, Day, ArchiveSchema, ct);

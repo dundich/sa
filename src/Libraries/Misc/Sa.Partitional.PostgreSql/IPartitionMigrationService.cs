@@ -6,6 +6,10 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public interface IPartitionMigrationService
 {
+    /// <summary>Run the configured window for exactly one table.</summary>
+    Task<PartitionMigrationResult> MigrateAsync(string tableName, CancellationToken cancellationToken)
+        => throw new NotSupportedException();
+
     /// <summary>
     /// Gets a cancellation token that is triggered after a successful migration cycle completes.
     /// </summary>
@@ -22,7 +26,10 @@ public interface IPartitionMigrationService
 
     /// <summary>Waits for the lock and ensures explicit dates. Caller cancellation interrupts
     /// both the wait and execution. RunTimeout limits execution only.</summary>
-    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default);
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken);
+
+    /// <summary>Migrate explicit dates without cancellation.</summary>
+    Task<PartitionMigrationResult> MigrateAsync(DateTimeOffset[] dates) => MigrateAsync(dates, CancellationToken.None);
 
 
     /// <summary>

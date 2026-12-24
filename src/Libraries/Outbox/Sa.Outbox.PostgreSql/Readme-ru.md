@@ -1,8 +1,17 @@
 # Sa.Outbox.PostgreSql
 
+[FromConfiguration · WithPartitions · WithMetrics · IOutboxCursorManager](Operations.md)
+
 [English](Readme.md)
 
 Провайдер хранит исходящие сообщения в PostgreSQL. Чтобы заказ и событие записались вместе, передайте обеим операциям одну транзакцию. Для начала проверьте доставку отдельно.
+
+## Короткие инструкции
+
+- [Подключение через appsettings.json](QuickConfig-ru.md)
+- [Хранение и защита сообщений](Retention-ru.md)
+- [Курсоры и отставание групп](Cursors-ru.md)
+- [Метрики, профили и Sa.Otel](Signals-ru.md)
 
 ## Первый запуск
 

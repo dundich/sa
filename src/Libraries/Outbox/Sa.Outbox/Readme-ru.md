@@ -74,6 +74,14 @@ public sealed record OrderCreated(string Id);
 - [Реализация своего провайдера](ProviderContract-ru.md)
 - [Миграция на 0.23](Upgrading-ru.md)
 
+## PostgreSQL на практике
+
+[Подключение через appsettings.json](../Sa.Outbox.PostgreSql/QuickConfig-ru.md) · [Хранение и защита сообщений](../Sa.Outbox.PostgreSql/Retention-ru.md) · [Курсоры и отставание групп](../Sa.Outbox.PostgreSql/Cursors-ru.md) · [Метрики, профили и Sa.Otel](../Sa.Outbox.PostgreSql/Signals-ru.md)
+
 ## Лицензия
 
 MIT
+
+## Время публикации
+
+Для прямого IOutboxBulkWriter используйте OutboxWriteTarget вместо OutboxPartInfo в пакете. Дату назначает провайдер при каждом вызове через доверенный TimeProvider, включая повторную отправку готового пакета. Для тестов можно заменить часы. Дату бизнес-события храните в payload. Прямые записи в БД обходят контракт.

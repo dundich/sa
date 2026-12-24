@@ -71,7 +71,7 @@ internal sealed partial class PartMigrationService(
 
         try
         {
-            return await RunAsync(dates, cancellationToken).ConfigureAwait(false);
+            return await RunAsync(dates, default, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -79,7 +79,16 @@ internal sealed partial class PartMigrationService(
         }
     }
 
-    public async Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken = default)
+    public Task<PartitionMigrationResult> MigrateAsync(CancellationToken cancellationToken = default)
+        => MigrateWindowAsync(null, cancellationToken);
+
+    public Task<PartitionMigrationResult> MigrateAsync(string tableName, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
+        return MigrateWindowAsync(tableName, cancellationToken);
+    }
+
+    private async Task<PartitionMigrationResult> MigrateWindowAsync(string? tableName, CancellationToken cancellationToken)
     {
         // Bounded wait: a tick that cannot get the lock is skipped, not queued.
         if (!await _migrationLock.WaitAsync(settings.WaitMigrationTimeout, cancellationToken).ConfigureAwait(false))
@@ -98,7 +107,7 @@ internal sealed partial class PartMigrationService(
                 dates[i] = now.AddDays(i);
             }
 
-            return await RunAsync(dates, cancellationToken).ConfigureAwait(false);
+            return await RunAsync(dates, new MigrationWindow(true, tableName), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -106,17 +115,20 @@ internal sealed partial class PartMigrationService(
         }
     }
 
-    private async Task<PartitionMigrationResult> RunAsync(DateTimeOffset[] dates, CancellationToken callerToken)
+    private async Task<PartitionMigrationResult> RunAsync(DateTimeOffset[] dates, MigrationWindow window, CancellationToken callerToken)
     {
         using var deadlineCts = new CancellationTokenSource(settings.RunTimeout, timeProvider);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(deadlineCts.Token, callerToken);
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        int? batches = null;
         LogMigrating(dates.Length, settings.RunTimeout);
 
         try
         {
-            int result = await repository.MigrateAsync(dates, linkedCts.Token).ConfigureAwait(false);
+            int result = await RunRepositoryAsync(dates, window, linkedCts.Token).ConfigureAwait(false);
             linkedCts.Token.ThrowIfCancellationRequested();
-            SignalMigrated();
+            if (window.Table == null) SignalMigrated();
+            batches = result;
             LogMigrated(result);
             return new(PartitionMigrationStatus.Completed, result);
         }
@@ -134,12 +146,23 @@ internal sealed partial class PartMigrationService(
             LogMigrationFailed(ex);
             throw;
         }
+        finally
+        {
+            PartitionTelemetry.Migration(settings.Module, started, batches, timeProvider.GetUtcNow());
+        }
     }
 
     /// <summary>
     /// Releases the run lock. The semaphore is never disposed (see <see cref="Dispose"/>), so this
     /// cannot fail.
     /// </summary>
+    private Task<int> RunRepositoryAsync(DateTimeOffset[] dates, MigrationWindow window, CancellationToken ct)
+    {
+        if (repository is Repositories.PartRepository builtIn) return builtIn.MigrateCoreAsync(dates, window, ct);
+        if (window.Table != null) throw new NotSupportedException("Repository does not support table selection.");
+        return repository.MigrateAsync(dates, ct);
+    }
+
     private void ReleaseLock() => _migrationLock.Release();
 
     /// <summary>

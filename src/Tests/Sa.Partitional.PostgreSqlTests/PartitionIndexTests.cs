@@ -16,7 +16,7 @@ public class PartitionIndexTests(PartitionIndexTests.Fixture fixture) : IClassFi
                 {
                     schema.AddTable("test_61",
                         "id INT NOT NULL"
-                    )
+                    ).PartitionByDay("created_at")
                     ;
 
                 });

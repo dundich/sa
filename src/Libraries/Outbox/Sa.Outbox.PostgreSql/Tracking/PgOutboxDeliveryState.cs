@@ -15,6 +15,7 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// </remarks>
 public sealed record PgOutboxDeliveryState
 {
+
     /// <summary>The consumer group this state belongs to.</summary>
     public required string ConsumerGroup { get; init; }
 

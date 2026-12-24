@@ -77,7 +77,6 @@ public class OutboxTwoGroupsTests(OutboxTwoGroupsTests.Fixture fixture)
                     cfg.WithOutboxSettings((_, settings) =>
                     {
                         settings.TableSettings.DatabaseSchemaName = "test_gr";
-                        settings.CleanupSettings.DropPartsAfterRetention = TimeSpan.FromDays(1);
                     });
                     cfg.WithMessageSerializer(OutboxMessageSerializer.Instance);
                 });

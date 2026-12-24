@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Sa.Partitional.PostgreSql.Cache;
 using Sa.Partitional.PostgreSql.Configuration;
 using Sa.Schedule;
 
@@ -114,8 +113,7 @@ internal static class Setup
         // leaves it in place instead of replacing it with a bare DI resolve (which would look
         // for an unkeyed IPartitionMigrationService/IPartCache and fail).
         services.AddKeyedScoped(jobId, (sp, _) => new MigrationJob(
-            sp.GetRequiredKeyedService<IPartitionMigrationService>(key),
-            sp.GetRequiredKeyedService<IPartCache>(key)));
+            sp.GetRequiredKeyedService<IPartitionMigrationService>(key)));
 
         services.AddSaSchedule(key, b => b
             .UseHostedService()

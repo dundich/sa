@@ -9,31 +9,32 @@ internal sealed class SqlTableBuilder(ITableSettings settings) : ISqlTableBuilde
     public string FullName => settings.FullName;
 
     public ITableSettings Settings => settings;
-    public bool ListOnly => settings.ListOnly;
+    public PartitionRetention? Retention => settings.Retention;
 
-    public PgPartBy PartBy => settings.PartBy;
+    public PgPartBy? PartBy => settings.Layout.Range?.Period;
 
 
-    public string CreateSql(DateTimeOffset date, params StrOrNum[] partValues)
+    public string CreateSql(DateTimeOffset? date, params StrOrNum[] partValues)
         => Compose(date, partValues, includeRoot: true);
 
-    public string CreatePartSql(DateTimeOffset date, StrOrNum[] partValues)
+    public string CreatePartSql(DateTimeOffset? date, StrOrNum[] partValues)
         => Compose(date, partValues, includeRoot: false);
 
-    private string Compose(DateTimeOffset date, StrOrNum[] partValues, bool includeRoot)
+    private string Compose(DateTimeOffset? date, StrOrNum[] partValues, bool includeRoot)
     {
         ArgumentNullException.ThrowIfNull(partValues);
+        if (date.HasValue != (PartBy != null)) throw new InvalidOperationException($"Date does not match layout for {FullName}.");
 
         // The number of list levels is fixed by the configuration, so a different number of values
         // is a caller bug, not a variant of the DDL. This used to be tolerated under an
         // "-- incomplete number of parts" comment: the result was a partition tree whose deepest
         // level had no range leaf, so every INSERT for that date then failed with "no partition of
         // relation ... found for row" - although the call that produced the DDL reported success.
-        if (settings.PartByListFieldNames.Count != partValues.Length)
+        if (settings.Layout.ListColumns.Count != partValues.Length)
         {
             throw new ArgumentException(
-                $"Table '{settings.FullName}' has {settings.PartByListFieldNames.Count} list partition "
-                + $"field(s){Describe(settings.PartByListFieldNames)}, so exactly that many partition "
+                $"Table '{settings.FullName}' has {settings.Layout.ListColumns.Count} list partition "
+                + $"field(s){Describe(settings.Layout.ListColumns)}, so exactly that many partition "
                 + $"values are required, but {partValues.Length} were given.",
                 nameof(partValues));
         }
@@ -47,9 +48,6 @@ internal sealed class SqlTableBuilder(ITableSettings settings) : ISqlTableBuilde
         // missing). The root DDL is therefore reserved for Create mode and for the conversion itself
         // (see CreateRootSql).
         //
-        // The cache table is part of the root block on purpose: it is one table per root, so a
-        // migration that walks hundreds of list values must not re-run its DDL (and the
-        // ALTER TABLE ... ADD COLUMN upgrade that takes ACCESS EXCLUSIVE on it) per partition.
         string rootSql = includeRoot ? RootSql() : string.Empty;
 
         return
@@ -57,22 +55,22 @@ $"""
 -- {date:O}
 {rootSql}
 {partListBuilder.CreateSql(partValues)}
-{partRangeBuilder.CreateSql(date, partValues)}
+{(date is { } time ? partRangeBuilder.CreateSql(time, partValues) : string.Empty)}
 """;
     }
 
     public string CreateRootSql() => rootBuilder.CreateSql();
 
-    public string CreateCacheSql() => settings.CreateCacheSql();
 
     private string RootSql()
-        => (settings.RootMode == TableRootMode.Adopt ? string.Empty : rootBuilder.CreateSql())
-           + settings.CreateCacheSql();
+        => settings.RootMode == TableRootMode.Adopt
+            ? PartitionCatalog.Create(settings, [], null, "RAISE EXCEPTION 'Missing adopted root';")
+            : rootBuilder.CreateSql();
 
     private static string Describe(IReadOnlyList<string> fieldNames)
         => fieldNames.Count == 0 ? " (the table is range-partitioned only)" : $" ({string.Join(", ", fieldNames)})";
 
-    public override string ToString() => $"{FullName} {Settings.PartByListFieldNames}";
+    public override string ToString() => $"{FullName} {Settings.Layout.ListColumns}";
 
     public string SelectPartsFromDate { get; } = settings.SelectPartsFromDateSql();
 

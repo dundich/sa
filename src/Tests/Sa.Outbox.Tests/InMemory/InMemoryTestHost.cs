@@ -32,8 +32,7 @@ internal static class InMemoryTestHost
     public static OutboxMessageBatch<T> Batch<T>(
         T[] payloads,
         int tenantId = 1,
-        string part = "root",
-        DateTimeOffset? createdAt = null)
+        string part = "root")
     {
         OutboxMessageBatchItem<T>[] items = new OutboxMessageBatchItem<T>[payloads.Length];
 
@@ -45,7 +44,7 @@ internal static class InMemoryTestHost
             };
         }
 
-        return new OutboxMessageBatch<T>(items, new OutboxPartInfo(tenantId, part, createdAt ?? Start));
+        return new OutboxMessageBatch<T>(items, new OutboxWriteTarget(tenantId, part));
     }
 
     public static OutboxMessageFilter Filter<T>(

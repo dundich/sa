@@ -1,8 +1,10 @@
 # Create partitions and set retention
 
+[FromConfiguration · WithPartitions · WithMetrics · IOutboxCursorManager](../Operations.md)
+
 [← Configuration](Readme.md) · [Русский](Maintenance-ru.md)
 
-`ForwardDays` controls how far ahead partitions are prepared. `DropPartsAfterRetention` controls how long old data stays available. Allow time for outages, retries and replay before shortening retention.
+Use [per-table retention](../Retention.md) for new registrations. Legacy retention settings below apply only without `WithPartitions` and `FromConfiguration`.
 
 ## PgOutboxMigrationSettings
 
@@ -22,7 +24,7 @@ Controls the partition-creation job (daily partitions are created for the time-s
 | `WithExecutionInterval(TimeSpan interval)` | Sets `ExecutionInterval`; throws `ArgumentException` if `interval <= TimeSpan.Zero` |
 | `UseProductionSettings()` | `AsBackgroundJob = true`, `ForwardDays = 7`, `ExecutionInterval = 6 h + 1–58 min jitter` |
 | `UseDevelopmentSettings()` | `AsBackgroundJob = true`, `ForwardDays = 1`, `ExecutionInterval = 1 h` |
-| `UseTestSettings()` | `AsBackgroundJob = false`, `ForwardDays = 0` (no forward movement), `ExecutionInterval = 0` |
+| `UseTestSettings()` | `AsBackgroundJob = false`, 1 h |
 
 ### Example
 
@@ -37,12 +39,11 @@ settings.MigrationSettings.ForwardDays = 3;
 
 ## PgOutboxCleanupSettings
 
-Controls the partition-dropping job: daily partitions older than the retention window are dropped from every outbox table.
+Configures scheduling and budgets. Tables without an explicit policy are kept indefinitely.
 
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `AsBackgroundJob` | `bool` | `true` | `true` — the cleanup job runs on schedule. `false` — the job is `Disable()`; `IPartitionCleanupService` stays resolvable for manual runs |
-| `DropPartsAfterRetention` | `TimeSpan` | `30 days` | Retention window: each run drops partitions whose partition timestamp is older than `now − DropPartsAfterRetention`. E.g. with the default, yesterday's partitions are dropped once they are more than 30 days old |
 | `ExecutionInterval` | `TimeSpan` | `4 h` | Repeat interval of the cleanup job (the property default is a fixed 4 hours, no jitter — jitter is added only by `UseProductionSettings()`) |
 
 ### Fluent methods (`PgOutboxCleanupSettingsExtensions`)
@@ -52,13 +53,8 @@ Controls the partition-dropping job: daily partitions older than the retention w
 | `RunAsJob()` | `AsBackgroundJob = true` |
 | `RunImmediately()` | `AsBackgroundJob = false` |
 | `SetAsJob(bool asJob)` | Sets `AsBackgroundJob` explicitly |
-| `WithRetentionPeriod(TimeSpan retentionPeriod)` | Sets `DropPartsAfterRetention`; throws `ArgumentException` if `<= TimeSpan.Zero` |
-| `WithRetentionDays(int days)` | `DropPartsAfterRetention = TimeSpan.FromDays(days)`; throws `ArgumentException` if `days <= 0` |
-| `KeepForever()` | `DropPartsAfterRetention = TimeSpan.MaxValue` — never drop parts |
-| `UseAggressiveCleanup()` | `AsBackgroundJob = true`, retention `7 days`, interval `1 h` |
-| `UseConservativeCleanup()` | `AsBackgroundJob = true`, retention `90 days`, interval `1 day` |
-| `UseProductionSettings()` | `AsBackgroundJob = true`, retention `30 days`, interval `4 h + 1–58 min jitter` |
-| `UseTestSettings()` | `AsBackgroundJob = false`, retention `TimeSpan.MaxValue` (never drop), `ExecutionInterval = 0` |
+| `UseProductionSettings()` | `AsBackgroundJob = true`, 4 h + jitter |
+| `UseTestSettings()` | `AsBackgroundJob = false`, 1 h |
 
 There is no `WithExecutionInterval` for cleanup — set the property directly if you need a custom interval.
 
@@ -66,7 +62,7 @@ There is no `WithExecutionInterval` for cleanup — set the property directly if
 
 ```csharp
 settings.CleanupSettings
-    .RunAsJob()
-    .WithRetentionDays(14);
+    .RunAsJob();
+settings.Partitions.Message.DropAfter(TimeSpan.FromDays(14)).RequireCompletedDeliveries();
 settings.CleanupSettings.ExecutionInterval = TimeSpan.FromHours(2);
 ```

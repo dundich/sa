@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Intentional 0.23 breaking changes unify publication options, metadata and DI. Baseline remains 0.22. -->
+<!-- Intentional 0.23 API break against 0.22. Remove caller-controlled batch time and global retention, and report manual replay outcomes and add ExpireMissingAsync for out-of-window tasks. Earlier consumer, publication and provider breaks remain intentional. -->
+<!-- 0.23 removes the UUID floor. Use the publication date because UUID order can differ from publication order. -->
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
@@ -45,6 +47,132 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.get_ArchiveSchemaName</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.get_CleanupMode</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.get_DropPartsAfterRetention</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.set_ArchiveSchemaName(System.String)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.set_CleanupMode(System.Nullable{Sa.Partitional.PostgreSql.PartCleanupMode})</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.set_DropPartsAfterRetention(System.Nullable{System.TimeSpan})</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.get_ArchiveSchemaName</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.get_CleanupMode</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.get_DropPartsAfterRetention</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.set_ArchiveSchemaName(System.String)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.set_CleanupMode(Sa.Partitional.PostgreSql.PartCleanupMode)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.set_DropPartsAfterRetention(System.TimeSpan)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.KeepForever(Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.UseAggressiveCleanup(Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.UseConservativeCleanup(Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.WithRetentionDays(Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings,System.Int32)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.WithRetentionPeriod(Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings,System.TimeSpan)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxConsumeSettings.WithMinOffset(System.String,System.Guid)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.get_RetryCountOnError</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
@@ -67,6 +195,62 @@
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration},System.String)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueAsync(System.String,System.Int32,System.String,System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueByMessageIdAsync(System.Guid,System.Int32,System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueTaskAsync(System.Int64,System.Int32,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration.FromConfiguration(System.String)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.ExpireMissingAsync(System.Int32,System.String,System.Int32,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueAsync(System.String,System.Int32,System.String,System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueByMessageIdAsync(System.Guid,System.Int32,System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueTaskAsync(System.Int64,System.Int32,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

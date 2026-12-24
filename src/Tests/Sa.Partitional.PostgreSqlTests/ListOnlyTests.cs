@@ -13,8 +13,8 @@ public sealed class ListOnlyTests(ListOnlyTests.Fixture fixture) : IClassFixture
             Services.AddSaPartitional((_, builder) => builder.AddSchema(schema =>
             {
                 schema.AddTable("catalog", "path text", "tenant int", "area text")
-                    .PartByList("tenant", "area").WithoutRange().WithDefaultPartition()
-                    .AddMigration([42, "a"]);
+                    .PartitionByList("tenant").ThenByList("area").WithDefaultPartition()
+                    .WithBranches([42, "a"]);
             })).AddDataSource(b => b.Options(o => o.Configure(x => x.ConnectionString = ConnectionString)));
         }
     }
@@ -28,7 +28,7 @@ public sealed class ListOnlyTests(ListOnlyTests.Fixture fixture) : IClassFixture
         await fixture.Sub.MigrateAsync([day, day.AddYears(12)], ct);
         await db.ExecuteNonQueryAsync("INSERT INTO catalog VALUES ('foo',42,'a'),('foo',42,'b')", ct);
         await fixture.Sub.EnsureListAsync("catalog", [42, "b"], ct);
-        await fixture.Sub.EnsurePartsAsync("catalog", day.AddYears(40), [42, "b"], ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Sub.EnsureRangeAsync("catalog", day.AddYears(40), [42, "b"], ct));
         await fixture.Sub.CleanAsync(day.AddYears(100), ct);
         Assert.Equal(2, await db.ExecuteScalarTypedAsync<long>("SELECT count(*) FROM catalog", cancellationToken: ct));
         Assert.Equal(1, await db.ExecuteScalarTypedAsync<long>("SELECT count(*) FROM catalog__42__b", cancellationToken: ct));
@@ -38,8 +38,8 @@ public sealed class ListOnlyTests(ListOnlyTests.Fixture fixture) : IClassFixture
     [Fact]
     public void RequiresListAndRejectsRangeOptions()
     {
-        Assert.Throws<InvalidOperationException>(() => new TableBuilder("public", "t").AddFields("id int").WithoutRange().Build());
+        Assert.Throws<InvalidOperationException>(() => new TableBuilder("public", "t").AddFields("id int").Build());
         Assert.Throws<InvalidOperationException>(() => new TableBuilder("public", "t").AddFields("id int")
-            .PartByList("id").WithoutRange().PartByRange(PgPartBy.Month).Build());
+            .PartitionByList("id").PartitionByMonth("created_at").Build());
     }
 }

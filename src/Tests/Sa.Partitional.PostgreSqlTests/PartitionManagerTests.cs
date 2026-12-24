@@ -22,19 +22,16 @@ public class PartitionManagerTests(PartitionManagerTests.Fixture fixture)
                         "payload_id TEXT NOT NULL"
                     )
                     .WithPartSeparator("_")
-                    .PartByList("tenant_id", "gender")
-                    .AddMigrationChildren(1, "male", "female")
-                    .AddMigrationChildren(2, "male")
-                    .AddMigrationChildren(2, "female")
-                    .PartByRange(PgPartBy.Day, "created_at")
+                    .PartitionByList("tenant_id", "gender").ThenByRange("created_at", PgPartBy.Day)
+                    .WithChildren(1, "male", "female")
+                    .WithChildren(2, "male")
+                    .WithChildren(2, "female")
                     ;
 
                     schema.AddTable("test_empty",
                         "id INT NOT NULL"
                     )
-                    .AddMigration()
-                    // double check
-                    .AddMigration()
+                    .PartitionByDay("created_at")
                     ;
                 });
             })

@@ -12,14 +12,14 @@ The library gathers everything needed for partitioning into three setting types,
 - **Guard against gaps.** A *gap* is an INSERT into a partition that does not yet exist — either the insert fails, or (with [`WithDefaultPartition()`](Tables.md#fluent-builder-api)) it lands in the catch-all. Migration creates partitions ahead of time — for several days/months forward (`ForwardDays`) — so traffic never falls into a void. [`PartitionMigrationSettings`](Maintenance.md#migration)
 - **Auto-cleanup** — moves old partitions out of circulation: [`Drop`](Maintenance.md#cleanup-mode-drop) (delete) or [`Archive`](Maintenance.md#cleanup-mode-archive) (move into an archive schema), with an opt-in prune of empty list branches. [`PartitionCleanupSettings`](Maintenance.md#cleanup), [`IPartitionCleanupService`](Services.md#api-cleanup)
 - **In-memory cache** of partition metadata — a lookup never hits the database. [`PartitionCacheSettings`](Maintenance.md#partcache)
-- **Programmatic control** — [`IPartitionManager`](Services.md#api-manager): `MigrateAsync`, `EnsurePartsAsync`, manual window control.
+- **Programmatic control** — [`IPartitionManager`](Services.md#api-manager): `MigrateAsync`, `EnsureRangeAsync`, manual window control.
 - **Adoption of an existing table** — [`AdoptTable`](Strategies.md#adopting-an-existing-plain-table) converts a plain table with data once and continues managing its partitions.
 
 ### Fluent Builder
 
 - **Range and list partitioning**, combinable hierarchically to any nesting level. [`Supported strategies`](Strategies.md#supported-strategies)
-- **Multiple levels on one table**: `PartByList` + `PartByRange` + `TimestampAs`. [`Fluent Builder API`](Tables.md#fluent-builder-api)
-- **Tuning**: `WithFillFactor`, `WithPartSeparator`, `WithPartTablePostfix`, custom constraint and post-SQL hooks.
+- **Multiple levels on one table**: `PartitionByList` + `ThenByRange`. [`Fluent Builder API`](Tables.md#fluent-builder-api)
+- **Tuning**: `WithFillFactor`, `WithPartSeparator`, custom constraint and post-SQL hooks.
 
 ### Default partition
 
@@ -29,8 +29,6 @@ The library gathers everything needed for partitioning into three setting types,
 
 ### Cleanup modes
 
-- **Drop** — physical removal (`DROP TABLE`). Good for ephemeral data (outbox, audit, logs). [`CleanupMode = Drop`](Maintenance.md#cleanup-mode-drop)
-- **Archive** — move into a separate schema (`ALTER TABLE ... SET SCHEMA`). The archive schema is created automatically; the table keeps its name. [`CleanupMode = Archive`](Maintenance.md#cleanup-mode-archive)
 
 ### Named modules
 

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sa.Data.PostgreSql;
@@ -44,6 +45,18 @@ internal sealed class PgOutboxConfiguration(
     private bool _poisonConfigured;
 
     private bool _committed;
+    private string? _rootPath;
+
+    public IPgOutboxConfiguration FromConfiguration(string sectionPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sectionPath);
+        if (_rootPath != null) throw new InvalidOperationException("Only one root section per provider is allowed.");
+        _rootPath = sectionPath;
+        WithDataSource(b => b.Options(o => o.Configure<IConfiguration>((options, config) =>
+            options.ConnectionString = PgOutboxRoot.Connection(config, sectionPath))));
+        return WithOutboxSettings((sp, settings) => PgOutboxRoot.Apply(
+            sp.GetRequiredService<IConfiguration>().GetRequiredSection(sectionPath), settings));
+    }
 
     /// <summary>The provider key this configuration registers.</summary>
     internal string ProviderKey => providerKey;
@@ -166,6 +179,7 @@ internal sealed class PgOutboxConfiguration(
     {
         if (_committed) return;
         _committed = true;
+        if (_rootPath != null) PgOutboxRoot.Register(services, _rootPath);
 
         if (_settingsRequested)
         {

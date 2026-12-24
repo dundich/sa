@@ -27,11 +27,11 @@ public class PartitionAsJobTests(PartitionAsJobTests.Fixture fixture)
                     // разделить в таблицах меж партиций
                     .WithPartSeparator("_")
                     // Партиционирование по country и city (если не задан PartByRange то по дням)
-                    .PartByList("country", "city")
+                    .PartitionByList("country", "city").ThenByRange("created_at", PgPartBy.Day)
                     // Миграция партиций каждого тенанта по city
-                    .AddMigrationChildren("RU", "Moscow", "Samara")
-                    .AddMigrationChildren("USA", "Alabama", "New York")
-                    .AddMigrationChildren("FR", "Paris", "Lyon", "Bordeaux");
+                    .WithChildren("RU", "Moscow", "Samara")
+                    .WithChildren("USA", "Alabama", "New York")
+                    .WithChildren("FR", "Paris", "Lyon", "Bordeaux");
 
                 });
             }

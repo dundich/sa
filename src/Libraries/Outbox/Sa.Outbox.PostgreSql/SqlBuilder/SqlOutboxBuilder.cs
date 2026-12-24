@@ -79,13 +79,13 @@ WITH locked_tasks AS (
     t.{settings.TaskQueue.Fields.TaskId},
     t.{settings.TaskQueue.Fields.TenantId},
     t.{settings.TaskQueue.Fields.ConsumerGroup},
+    t.{settings.TaskQueue.Fields.TaskCreatedAt},
     t.{settings.TaskQueue.Fields.MsgId}
   FROM {settings.GetQualifiedTaskTableName()} t
   WHERE
     t.{settings.TaskQueue.Fields.TenantId} = {SqlParam.TenantId}
     AND t.{settings.TaskQueue.Fields.ConsumerGroup} = {SqlParam.ConsumerGroupId}
-    AND t.{settings.TaskQueue.Fields.TaskCreatedAt} >= {SqlParam.WindowFrom}
-    AND t.{settings.TaskQueue.Fields.MsgCreatedAt} >= {SqlParam.WindowFrom}
+    AND {RentalWindow(settings)}
     AND t.{settings.TaskQueue.Fields.MsgCreatedAt} <= {SqlParam.RetryAfter}
     AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN (
       {LockAndSelectStatusCodes}
@@ -106,6 +106,7 @@ updated_tasks AS (
   FROM locked_tasks nt
   WHERE
     t.{settings.TaskQueue.Fields.TaskId} = nt.{settings.TaskQueue.Fields.TaskId}
+    AND t.{settings.TaskQueue.Fields.TaskCreatedAt} = nt.{settings.TaskQueue.Fields.TaskCreatedAt}
     AND t.{settings.TaskQueue.Fields.TenantId} = nt.{settings.TaskQueue.Fields.TenantId}
     AND t.{settings.TaskQueue.Fields.ConsumerGroup} = nt.{settings.TaskQueue.Fields.ConsumerGroup}
   RETURNING
@@ -113,6 +114,7 @@ updated_tasks AS (
     t.{settings.TaskQueue.Fields.TenantId},
     t.{settings.TaskQueue.Fields.ConsumerGroup},
     t.{settings.TaskQueue.Fields.MsgId},
+    t.{settings.TaskQueue.Fields.MsgSeq},
     t.{settings.TaskQueue.Fields.MsgPart},
     t.{settings.TaskQueue.Fields.MsgPayloadId},
     t.{settings.TaskQueue.Fields.MsgPayloadType},
@@ -127,17 +129,17 @@ updated_tasks AS (
 )
 SELECT
   ut.*,
+  m.{settings.Message.Fields.MsgId} IS NULL AS missing_original,
   m.{settings.Message.Fields.MsgPayload},
   m.{settings.Message.Fields.MsgTraceId},
   m.{settings.Message.Fields.MsgSpanId},
   m.{settings.Message.Fields.MsgTraceFlags}
 FROM updated_tasks ut
-INNER JOIN {settings.GetQualifiedMsgTableName()} m
+LEFT JOIN {settings.GetQualifiedMsgTableName()} m
   ON ut.{settings.TaskQueue.Fields.MsgId} = m.{settings.Message.Fields.MsgId}
-WHERE
-  m.{settings.Message.Fields.TenantId} = {SqlParam.TenantId}
+  AND m.{settings.Message.Fields.TenantId} = {SqlParam.TenantId}
   AND m.{settings.Message.Fields.MsgPart} = {SqlParam.MsgPart}
-  AND m.{settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
+  AND m.{settings.Message.Fields.MsgCreatedAt}=ut.{settings.TaskQueue.Fields.MsgCreatedAt}
   AND m.{settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
 
 ORDER BY ut.{settings.TaskQueue.Fields.TaskId}
@@ -158,7 +160,7 @@ SET {settings.TaskQueue.Fields.TaskLockExpiresOn}={SqlParam.LockExpiresOn}
 WHERE
   {settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
   AND {settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
-  AND {settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate}
+  AND ({settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR {settings.TaskQueue.Fields.TaskId}<0)
   AND {settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
   AND {settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
   AND {settings.TaskQueue.Fields.MsgPayloadType}={SqlParam.TypeId}
@@ -346,25 +348,9 @@ SELECT pg_advisory_xact_lock({SqlParam.LockNamespace}, k) FROM keys
 
 
     // Publication serializes commits only inside (tenant, part). A visible sequence in a
-    // different part must never advance either boundary past an uncommitted local message.
+    // different part must never advance the boundary past an uncommitted local message.
     // Start just before the earliest qualifying sequence, or after the last visible local
-    // sequence when none qualifies. Loading also filters date/id because clocks can skew.
-    public readonly string SqlResolveMsgIdFloor =
-$"""
-SELECT COALESCE(
-  (SELECT MIN({settings.Message.Fields.MsgSeq}) - 1
-   FROM {settings.GetQualifiedMsgTableName()}
-   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}
-     AND {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}
-     AND {settings.Message.Fields.MsgId}>={SqlParam.MsgId}),
-  (SELECT MAX({settings.Message.Fields.MsgSeq})
-   FROM {settings.GetQualifiedMsgTableName()}
-   WHERE {settings.Message.Fields.TenantId}={SqlParam.TenantId}
-     AND {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}),
-  0)
-;
-""";
-
+    // sequence when none qualifies. Loading also filters by date because clocks can skew.
     public readonly string SqlResolveDateFloor =
 $"""
 SELECT COALESCE(
@@ -403,8 +389,9 @@ SELECT COALESCE(
     //
     // ALTER ... BIGSERIAL fills msg_seq on pre-existing rows in physical order. That is enough for
     // the cursor; renumber those rows by msg_id (an optional one-off operator step) only if exact
-    // historical ordering matters. The task table's msg_seq is denormalised for the loader's
-    // RETURNING and is not used by the consumption cursor, so it needs no backfill.
+    // historical ordering matters. Replay and retirement also need that same
+    // sequence on each legacy task. Backfill once per task column, including upgrades that
+    // already added the column with a zero default. Missing originals remain unproven.
     public readonly string SqlAddMsgSeqColumnToMsgTable =
 $"""
 ALTER TABLE {settings.GetQualifiedMsgTableName()}
@@ -412,11 +399,42 @@ ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgSeq} BIGSERIAL NOT NULL
 ;
 """;
 
+    private static string BackfillTaskSequences(PgOutboxTableSettings settings)
+    {
+        var m = settings.Message.Fields;
+        var t = settings.TaskQueue.Fields;
+        string done = settings.DatabaseSchemaName.EscapeIdentifier() + ".__sa_task_seq_upgrades";
+        return $"""
+CREATE TABLE IF NOT EXISTS {done} (root oid, col smallint, PRIMARY KEY(root,col));
+DO $task_upgrade$
+BEGIN
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('{QuoteLiteral(settings.GetQualifiedMsgTableName())}')
+      AND attname=(parse_ident('{QuoteLiteral(m.MsgSeq)}'))[1] AND NOT attisdropped) THEN
+    INSERT INTO {done}(root,col)
+      SELECT attrelid,attnum FROM pg_attribute
+      WHERE attrelid='{QuoteLiteral(settings.GetQualifiedTaskTableName())}'::regclass
+        AND attname=(parse_ident('{QuoteLiteral(t.MsgSeq)}'))[1] AND NOT attisdropped
+      ON CONFLICT DO NOTHING;
+    IF FOUND THEN
+      UPDATE {settings.GetQualifiedTaskTableName()} q SET {t.MsgSeq}=m.{m.MsgSeq}
+      FROM {settings.GetQualifiedMsgTableName()} m
+      WHERE q.{t.MsgSeq}=0 AND q.{t.TenantId}=m.{m.TenantId} AND q.{t.MsgPart}=m.{m.MsgPart}
+        AND q.{t.MsgId}=m.{m.MsgId} AND q.{t.MsgCreatedAt}=m.{m.MsgCreatedAt}
+        AND q.{t.MsgPayloadType}=m.{m.MsgPayloadType};
+    END IF;
+  END IF;
+END
+$task_upgrade$;
+""";
+    }
+
     public readonly string SqlAddMsgSeqColumnToTaskTable =
 $"""
 ALTER TABLE {settings.GetQualifiedTaskTableName()}
-ADD COLUMN IF NOT EXISTS {settings.TaskQueue.Fields.MsgSeq} BIGINT NOT NULL DEFAULT 0
-;
+ADD COLUMN IF NOT EXISTS {settings.TaskQueue.Fields.MsgSeq} BIGINT NOT NULL DEFAULT 0;
+{BackfillTaskSequences(settings)}
+CREATE SEQUENCE IF NOT EXISTS {settings.DatabaseSchemaName.EscapeIdentifier()}.__sa_replay_id
+    AS bigint INCREMENT BY -1 MINVALUE -4611686018427387903 MAXVALUE -1 START WITH -1 NO CYCLE;
 """;
 
     public readonly string SqlAddGroupOffsetSeqColumnToOffsetTable =
@@ -658,8 +676,9 @@ FROM {settings.GetQualifiedTaskTableName()} t
 WHERE
   t.{settings.TaskQueue.Fields.TenantId}=ANY({SqlParam.TenantIds})
   AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
-  AND t.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.WindowFrom}
-  AND t.{settings.TaskQueue.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
+  AND {RentalWindow(settings)}
+  AND t.{settings.TaskQueue.Fields.MsgCreatedAt}>={SqlParam.BacklogFrom}
+  AND t.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.BacklogFrom}
   AND t.{settings.TaskQueue.Fields.MsgCreatedAt}<={SqlParam.RetryAfter}
   AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
   AND t.{settings.TaskQueue.Fields.TaskLockExpiresOn}<{SqlParam.RetryAfter}
@@ -820,22 +839,18 @@ ORDER BY {settings.Offset.Fields.ConsumerGroup}
 """;
 
 
-    // Requeue resets a SETTLED task only: everything the lock-and-select query can still rent
-    // (Pending/Processing/Postpone/Retry/Warn) is left alone, so a requeue can never steal a task
-    // from a live worker or cancel a scheduled retry. The group's cursor is NOT touched: the task row
-    // already exists, and the loader only inserts rows for msg_seq > cursor, so a reset task is
-    // picked up by the next rent without replaying anything else.
-    public readonly string SqlRequeueByPayload = BuildRequeue(
+    // A broad retry addresses original tasks only. Continuing a chain requires the new task id.
+    public readonly RequeueTemplate SqlRequeueByPayload = BuildRequeue(
         settings,
-        $"{settings.TaskQueue.Fields.MsgPayloadId}={SqlParam.PayloadId}");
+        $"{settings.TaskQueue.Fields.MsgPayloadId}={SqlParam.PayloadId} AND q.{settings.TaskQueue.Fields.TaskId}>0");
 
-    public readonly string SqlRequeueByMessageId = BuildRequeue(
+    public readonly RequeueTemplate SqlRequeueByMessageId = BuildRequeue(
         settings,
-        $"{settings.TaskQueue.Fields.MsgId}={SqlParam.MsgId}");
+        $"{settings.TaskQueue.Fields.MsgId}={SqlParam.MsgId} AND q.{settings.TaskQueue.Fields.TaskId}>0");
 
     // The task id is what PgOutboxPoisonMessage hands the handler, and the task table's primary key
     // starts with it, so this is the cheapest requeue of all — no payload-id scan.
-    public readonly string SqlRequeueByTaskId = BuildRequeue(
+    public readonly RequeueTemplate SqlRequeueByTaskId = BuildRequeue(
         settings,
         $"{settings.TaskQueue.Fields.TaskId}={SqlParam.TaskId}");
 
@@ -950,38 +965,51 @@ WHERE
     }
 
 
-    /// <summary>
-    /// Resets settled tasks to <see cref="DeliveryStatusCode.Pending"/> and clears the delivery
-    /// bookkeeping, so the next rent re-delivers them. Tasks that are still rentable are excluded —
-    /// their status is proof someone else (or a scheduled retry) owns them.
-    /// </summary>
-    private static string BuildRequeue(PgOutboxTableSettings settings, string keyPredicate)
+    private static string RentalWindow(PgOutboxTableSettings settings)
     {
-        var task = settings.TaskQueue.Fields;
-
-        return $"""
-UPDATE {settings.GetQualifiedTaskTableName()}
-SET
-  {task.DeliveryStatusCode}={(int)DeliveryStatusCode.Pending},
-  {task.DeliveryStatusMessage}='',
-  {task.DeliveryAttempt}=0,
-  {task.DeliveryId}=0,
-  {task.DeliveryCreatedAt}=0,
-  {task.ErrorId}=0,
-  {task.TaskTransactId}='',
-  {task.TaskLockExpiresOn}=0
-WHERE
-  {task.TenantId}={SqlParam.TenantId}
-  AND {task.TaskCreatedAt}>={SqlParam.WindowFrom}
-  AND {task.TaskCreatedAt}<={SqlParam.WindowTo}
-  AND ({SqlParam.ConsumerGroupId} IS NULL OR {task.ConsumerGroup}={SqlParam.ConsumerGroupId})
-  AND ({SqlParam.MsgPart} IS NULL OR {task.MsgPart}={SqlParam.MsgPart})
-  AND {task.DeliveryStatusCode} NOT IN ({LockAndSelectStatusCodes})
-  AND {keyPredicate}
-;
-""";
+        var t = settings.TaskQueue.Fields;
+        return $"(t.{t.TaskId}<0 OR (t.{t.TaskCreatedAt}>={SqlParam.WindowFrom} AND t.{t.MsgCreatedAt}>={SqlParam.WindowFrom}))";
     }
 
+    internal sealed record RequeueTemplate(string Groups, string Insert);
+
+    private static RequeueTemplate BuildRequeue(PgOutboxTableSettings settings, string keyPredicate)
+    {
+        var task = settings.TaskQueue.Fields;
+        var msg = settings.Message.Fields;
+
+        var candidates = $"""
+WITH eligible AS MATERIALIZED (
+  SELECT q.*, EXISTS (
+      SELECT FROM {settings.GetQualifiedMsgTableName()} m
+      WHERE m.{msg.TenantId}=q.{task.TenantId} AND m.{msg.MsgPart}=q.{task.MsgPart}
+        AND m.{msg.MsgId}=q.{task.MsgId} AND m.{msg.MsgSeq}=q.{task.MsgSeq}
+        AND m.{msg.MsgCreatedAt}=q.{task.MsgCreatedAt}
+        AND m.{msg.MsgPayloadType}=q.{task.MsgPayloadType}) AS available FROM {settings.GetQualifiedTaskTableName()} q
+  WHERE q.{task.TenantId}={SqlParam.TenantId}
+    AND q.{task.TaskCreatedAt}>={SqlParam.WindowFrom} AND q.{task.TaskCreatedAt}<={SqlParam.WindowTo}
+    AND ({SqlParam.ConsumerGroupId} IS NULL OR q.{task.ConsumerGroup}={SqlParam.ConsumerGroupId})
+    AND ({SqlParam.MsgPart} IS NULL OR q.{task.MsgPart}={SqlParam.MsgPart})
+    AND q.{task.DeliveryStatusCode} IN (200,201,202,203,204,299,301,410,500,501,502,503,504,505,506,507,508)
+    AND q.{keyPredicate}
+
+)
+""";
+        return new(candidates + $" SELECT DISTINCT {task.ConsumerGroup} FROM eligible", $"""
+SELECT pg_advisory_xact_lock_shared(hashtextextended('{QuoteLiteral(settings.GetQualifiedMsgTableName())}',{SqlParam.TenantId}::bigint));
+{candidates}
+, scheduled AS (
+INSERT INTO {settings.GetQualifiedTaskTableName()} (
+  {task.TenantId},{task.ConsumerGroup},{task.MsgPart},{task.MsgId},{task.MsgSeq},{task.MsgPayloadType},
+  {task.MsgPayloadId},{task.MsgCreatedAt},{task.TaskCreatedAt},{task.TaskId})
+SELECT q.{task.TenantId},q.{task.ConsumerGroup},q.{task.MsgPart},q.{task.MsgId},q.{task.MsgSeq},q.{task.MsgPayloadType},
+  q.{task.MsgPayloadId},q.{task.MsgCreatedAt},{SqlParam.NowDate},nextval('{QuoteLiteral(settings.DatabaseSchemaName.EscapeIdentifier())}.__sa_replay_id')
+FROM eligible q WHERE q.available AND q.{task.ConsumerGroup}=ANY(@prepared)
+RETURNING 1)
+SELECT (SELECT count(*)::int FROM scheduled),
+       count(*) FILTER(WHERE NOT available)::int FROM eligible q;
+""");
+    }
 
     // Identifies the task-table partitions a load will need for future-dated messages. The loader
     // inserts such a task with task_created_at = msg_created_at, so its leaf must exist before the
@@ -1005,7 +1033,6 @@ FROM (
     AND msg.{settings.Message.Fields.TenantId}={SqlParam.TenantId}
     AND msg.{settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
     AND ({SqlParam.FloorDate} IS NULL OR msg.{settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate})
-    AND ({SqlParam.FloorId} IS NULL OR msg.{settings.Message.Fields.MsgId}>={SqlParam.FloorId})
     AND msg.{settings.Message.Fields.MsgSeq}>current_offset.seq
     AND msg.{settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
   ORDER BY msg.{settings.Message.Fields.MsgSeq}
@@ -1055,7 +1082,6 @@ WITH inserted_rows AS(
     AND {settings.Message.Fields.TenantId}={SqlParam.TenantId}
     AND {settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
     AND ({SqlParam.FloorDate} IS NULL OR {settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate})
-    AND ({SqlParam.FloorId} IS NULL OR {settings.Message.Fields.MsgId}>={SqlParam.FloorId})
     AND {settings.Message.Fields.MsgSeq}>{SqlParam.Offset}
     AND {settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
   ORDER BY {settings.Message.Fields.MsgSeq}
@@ -1081,7 +1107,26 @@ FROM inserted_rows
 
     public readonly string SqlFailRentedTaskHandled = BuildFailRentedTask(settings, persistError: false);
 
-    private static string BuildFailRentedTask(PgOutboxTableSettings settings, bool persistError)
+    public readonly string SqlExpireTask = BuildFailRentedTask(settings, false, DeliveryStatusCode.MessageExpired);
+
+    public readonly string SqlExpireMissing = BuildFailRentedTask(settings, false, DeliveryStatusCode.MessageExpired, true);
+
+    private static string MissingPredicate(PgOutboxTableSettings settings)
+    {
+        var t = settings.TaskQueue.Fields;
+        var m = settings.Message.Fields;
+        return $"""
+            t.{t.DeliveryStatusCode} IN ({LockAndSelectStatusCodes}) AND t.{t.TaskLockExpiresOn}<{SqlParam.CreatedAt}
+            AND NOT EXISTS (SELECT FROM {settings.GetQualifiedMsgTableName()} m
+                WHERE m.{m.TenantId}=t.{t.TenantId} AND m.{m.MsgPart}=t.{t.MsgPart}
+                  AND m.{m.MsgId}=t.{t.MsgId} AND m.{m.MsgPayloadType}=t.{t.MsgPayloadType}
+                  AND m.{m.MsgCreatedAt}=t.{t.MsgCreatedAt})
+            ORDER BY t.{t.TaskId} LIMIT {SqlParam.Limit} FOR UPDATE OF t SKIP LOCKED
+            """;
+    }
+
+    private static string BuildFailRentedTask(PgOutboxTableSettings settings, bool persistError,
+        DeliveryStatusCode status = DeliveryStatusCode.MaximumAttemptsError, bool sweep = false)
     {
         string errorCte = persistError
             ? $"""
@@ -1095,6 +1140,14 @@ error_row AS (
 """
             : string.Empty;
 
+        string predicate = sweep ? MissingPredicate(settings) : $"""
+    t.{settings.TaskQueue.Fields.TaskId}={SqlParam.TaskId}
+    AND t.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
+    AND t.{settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
+  FOR UPDATE
+""";
+        string ownership = sweep ? $"t.{settings.TaskQueue.Fields.TaskCreatedAt}=inserted.{settings.Delivery.Fields.TaskCreatedAt}"
+            : $"t.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}";
         string errorId = persistError ? SqlParam.ErrorId : "0";
 
         return $"""
@@ -1109,9 +1162,7 @@ WITH owned AS (
   WHERE
     t.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
     AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
-    AND t.{settings.TaskQueue.Fields.TaskId}={SqlParam.TaskId}
-    AND t.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
-  FOR UPDATE
+    AND {predicate}
 ),
 {errorCte}inserted AS (
   INSERT INTO {settings.GetQualifiedDeliveryTableName()} (
@@ -1128,7 +1179,7 @@ WITH owned AS (
     ,{settings.Delivery.Fields.ErrorId}
   )
   SELECT
-    {(int)DeliveryStatusCode.MaximumAttemptsError}
+    {(int)status}
     ,{SqlParam.StatusMessage}
     ,{SqlParam.CreatedAt}
     ,owned.{settings.TaskQueue.Fields.MsgPayloadId}
@@ -1156,7 +1207,7 @@ WHERE
   t.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
   AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
   AND t.{settings.TaskQueue.Fields.TaskId}=inserted.{settings.Delivery.Fields.TaskId}
-  AND t.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
+  AND {ownership}
 ;
 """;
     }
@@ -1263,8 +1314,9 @@ WHERE
   task.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
   AND task.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
   AND task.{settings.TaskQueue.Fields.TaskId}=inserted.{settings.Delivery.Fields.TaskId}
-  AND task.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate}
+  AND (task.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR task.{settings.TaskQueue.Fields.TaskId}<0)
   AND task.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
+  AND task.{settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
 ;
 """;
     }

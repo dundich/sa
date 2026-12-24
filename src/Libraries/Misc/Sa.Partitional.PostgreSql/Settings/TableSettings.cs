@@ -11,13 +11,11 @@ internal sealed record TableSettings(
     string IdFieldName,
     IReadOnlyList<string> Fields,
 
-    PgPartBy PartBy,
+    PartitionLayout Layout,
+    PartitionRetention? Retention,
     IPartTableMigrationSupport Migration,
 
-    string PartByRangeFieldName,
-    RangeKeyType RangeKeyType,
     Func<PartitionNameContext, string>? LongPartitionName,
-    IReadOnlyList<string> PartByListFieldNames,
 
     TableRootMode RootMode,
     ConversionBackupMode ConversionBackup,
@@ -26,11 +24,7 @@ internal sealed record TableSettings(
     Func<string>? PostRootSql,
     Func<string>? ConstraintPkSql,
     int? FillFactor,
-    string PartTablePostfix,
 
     bool DefaultPartition
 )
-: ITableSettings
-{
-    public bool ListOnly { get; init; }
-}
+: ITableSettings;

@@ -34,7 +34,7 @@ services.AddSaOutboxUsingPostgreSql("orders", pg => pg
     .WithTablePrefix("events"));
 
 services.ConfigureSaOutboxPostgreSql(
-    configure: (_, settings) => settings.CleanupSettings.WithRetentionDays(30),
+    configure: (_, settings) => settings.Partitions.Message.DropAfter(TimeSpan.FromDays(30)).RequireCompletedDeliveries(),
     configurePolling: (_, polling) => polling.WithPerTenantParallelism(2),
     scopeKey: "orders");
 ```

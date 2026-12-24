@@ -14,35 +14,20 @@ namespace Sa.Partitional.PostgreSql;
 /// </remarks>
 public sealed class PartitionCleanupSettings
 {
+    internal string Module { get; set; } = "";
     /// <summary>
     /// Gets or sets a value indicating whether the cleanup should be executed as a background job.
     /// Default is set to false, meaning the cleanup will not run as a job.
     /// </summary>
     public bool AsBackgroundJob { get; set; }
 
-    /// <summary>
-    /// Gets or sets the duration after which old parts will be dropped.
-    /// Default is set to 30 days.
-    /// </summary>
-    public TimeSpan DropPartsAfterRetention { get; set; } = TimeSpan.FromDays(30);
+    /// <summary>Maximum total drops and archives per run. Null means unlimited.</summary>
+    public int? MaxPartitionsPerRun { get; set; }
+    /// <summary>Stop starting operations after this elapsed time. Null means unlimited.</summary>
+    public TimeSpan? MaxRunDuration { get; set; }
 
-    /// <summary>
-    /// Gets or sets how expired parts are retired. Default is <see cref="PartCleanupMode.Drop"/> —
-    /// the historical behaviour. <see cref="PartCleanupMode.Archive"/> moves them into
-    /// <see cref="ArchiveSchemaName"/> instead of dropping them.
-    /// </summary>
-    public PartCleanupMode CleanupMode { get; set; } = PartCleanupMode.Drop;
-
-    /// <summary>
-    /// Gets or sets the schema that archived parts are moved into when
-    /// <see cref="CleanupMode"/> is <see cref="PartCleanupMode.Archive"/>. Default is <c>archive</c>.
-    /// </summary>
-    /// <remarks>
-    /// The archived table keeps its name — only the schema changes — so every module that archives
-    /// into the same schema must use distinct table names (an archive schema is shared, and a name
-    /// collision would fail the move). The property is ignored in <see cref="PartCleanupMode.Drop"/> mode.
-    /// </remarks>
-    public string ArchiveSchemaName { get; set; } = "archive";
+    /// <summary>Combined physical byte budget, null for unlimited.</summary>
+    public long? MaxBytesPerRun { get; set; }
 
     /// <summary>
     /// Gets or sets what happens when the archive schema already holds a table with the expired
@@ -90,7 +75,8 @@ public sealed class PartitionCleanupSettings
 
     internal void ValidateModes()
     {
-        if (!Enum.IsDefined(CleanupMode)) throw new ValidationException($"Invalid CleanupMode: {CleanupMode}.");
+        if (MaxPartitionsPerRun <= 0 || MaxBytesPerRun is <= 0 || MaxRunDuration <= TimeSpan.Zero)
+            throw new ValidationException("Cleanup limits must be positive.");
         if (!Enum.IsDefined(ArchiveCollisionMode)) throw new ValidationException($"Invalid ArchiveCollisionMode: {ArchiveCollisionMode}.");
     }
 
@@ -107,32 +93,6 @@ public sealed class PartitionCleanupSettings
     public void Validate()
     {
         ValidateModes();
-        if (DropPartsAfterRetention < TimeSpan.Zero)
-        {
-            throw new ValidationException(
-                $"PartitionCleanupSettings:DropPartsAfterRetention must not be negative, but was '{DropPartsAfterRetention}'.");
-        }
-
-        if (CleanupMode == PartCleanupMode.Archive)
-        {
-            if (string.IsNullOrWhiteSpace(ArchiveSchemaName))
-            {
-                throw new ValidationException(
-                    $"PartitionCleanupSettings:ArchiveSchemaName must not be blank when CleanupMode is '{nameof(PartCleanupMode.Archive)}'.");
-            }
-
-            // The archive schema becomes an identifier in `ALTER TABLE … SET SCHEMA`, and PostgreSQL
-            // truncates identifiers at 63 bytes: a longer name would send the partitions to a schema
-            // that does not match the one the operator configured.
-            if (System.Text.Encoding.UTF8.GetByteCount(ArchiveSchemaName) > 63)
-            {
-                throw new ValidationException(
-                    "PartitionCleanupSettings:ArchiveSchemaName must not exceed PostgreSQL's 63-byte "
-                    + $"identifier limit, but '{ArchiveSchemaName}' is "
-                    + $"{System.Text.Encoding.UTF8.GetByteCount(ArchiveSchemaName)} bytes.");
-            }
-        }
-
         if (ExecutionInterval <= TimeSpan.Zero)
         {
             throw new ValidationException(

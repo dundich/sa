@@ -1,4 +1,5 @@
 #nullable enable
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxConsumeSettings.WithMinOffset(string! consumerGroupId, System.Guid offset) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxConsumeSettings!
 *REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.RetryCountOnError.get -> int?
 *REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxDeliveryOptions.RetryCountOnError.set -> void
 Sa.Outbox.PostgreSql.Configuration.PgOutboxBacklogSettings
@@ -71,3 +72,242 @@ Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableField
 Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgTraceFlags.get -> string!
 Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgSpanId.set -> void
 Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgTraceFlags.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.PgOutboxPartition() -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.PgOutboxPartitions() -> void
+static Sa.Outbox.PostgreSql.Configuration.PgOutboxConfigurationExtensions.WithPartitions(this Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration! configuration, System.Action<Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions!>! configure) -> Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.Message.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.TaskQueue.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.Delivery.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.Error.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.ByDay() -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.ByMonth() -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.ByYear() -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxSettings.Partitions.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.PreCreate(int futurePeriods) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.DropAfter(System.TimeSpan age) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.ArchiveAfter(System.TimeSpan age) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.ToSchema(string! schema) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.RequireCompletedDeliveries() -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.RequireCompletedTasks() -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.MaxPartitionsPerRun.get -> int?
+Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.MaxBytesPerRun.get -> long?
+Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.MaxBytesPerRun.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.MaxPartitionsPerRun.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.MaxRunDuration.get -> System.TimeSpan?
+Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.MaxRunDuration.set -> void
+Sa.Outbox.PostgreSql.IOutboxCursorManager
+Sa.Outbox.PostgreSql.OutboxCursorQuery
+override Sa.Outbox.PostgreSql.OutboxCursorQuery.ToString() -> string!
+static Sa.Outbox.PostgreSql.OutboxCursorQuery.operator !=(Sa.Outbox.PostgreSql.OutboxCursorQuery? left, Sa.Outbox.PostgreSql.OutboxCursorQuery? right) -> bool
+static Sa.Outbox.PostgreSql.OutboxCursorQuery.operator ==(Sa.Outbox.PostgreSql.OutboxCursorQuery? left, Sa.Outbox.PostgreSql.OutboxCursorQuery? right) -> bool
+override Sa.Outbox.PostgreSql.OutboxCursorQuery.GetHashCode() -> int
+override Sa.Outbox.PostgreSql.OutboxCursorQuery.Equals(object? obj) -> bool
+Sa.Outbox.PostgreSql.OutboxCursorQuery.Equals(Sa.Outbox.PostgreSql.OutboxCursorQuery? other) -> bool
+Sa.Outbox.PostgreSql.OutboxCursorQuery.<Clone>$() -> Sa.Outbox.PostgreSql.OutboxCursorQuery!
+Sa.Outbox.PostgreSql.OutboxCursorQuery.OutboxCursorQuery() -> void
+Sa.Outbox.PostgreSql.OutboxCursor.TenantId.get -> int
+Sa.Outbox.PostgreSql.OutboxCursor.TenantId.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor.ConsumerGroup.get -> string!
+Sa.Outbox.PostgreSql.OutboxCursor.ConsumerGroup.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor.Offset.get -> long
+Sa.Outbox.PostgreSql.OutboxCursor.Offset.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor.UpdatedAt.get -> System.DateTimeOffset?
+Sa.Outbox.PostgreSql.OutboxCursor.UpdatedAt.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor
+override Sa.Outbox.PostgreSql.OutboxCursor.ToString() -> string!
+static Sa.Outbox.PostgreSql.OutboxCursor.operator !=(Sa.Outbox.PostgreSql.OutboxCursor? left, Sa.Outbox.PostgreSql.OutboxCursor? right) -> bool
+static Sa.Outbox.PostgreSql.OutboxCursor.operator ==(Sa.Outbox.PostgreSql.OutboxCursor? left, Sa.Outbox.PostgreSql.OutboxCursor? right) -> bool
+override Sa.Outbox.PostgreSql.OutboxCursor.GetHashCode() -> int
+override Sa.Outbox.PostgreSql.OutboxCursor.Equals(object? obj) -> bool
+Sa.Outbox.PostgreSql.OutboxCursor.Equals(Sa.Outbox.PostgreSql.OutboxCursor? other) -> bool
+Sa.Outbox.PostgreSql.OutboxCursor.<Clone>$() -> Sa.Outbox.PostgreSql.OutboxCursor!
+Sa.Outbox.PostgreSql.OutboxCursor.Deconstruct(out int TenantId, out string! ConsumerGroup, out long Offset, out System.DateTimeOffset? UpdatedAt) -> void
+Sa.Outbox.PostgreSql.IOutboxCursorManager.GetAsync(int tenantId, string! consumerGroup, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Outbox.PostgreSql.OutboxCursor?>!
+Sa.Outbox.PostgreSql.IOutboxCursorManager.GetAsync(int tenantId, string! consumerGroup, Sa.Outbox.PostgreSql.OutboxCursorQuery! query, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Outbox.PostgreSql.OutboxCursor?>!
+Sa.Outbox.PostgreSql.IOutboxCursorManager.EnumerateAsync(System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Sa.Outbox.PostgreSql.OutboxCursor!>!
+Sa.Outbox.PostgreSql.OutboxCursorQuery.TenantId.get -> int?
+Sa.Outbox.PostgreSql.IOutboxCursorManager.EnumerateAsync(Sa.Outbox.PostgreSql.OutboxCursorQuery! query, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Sa.Outbox.PostgreSql.OutboxCursor!>!
+Sa.Outbox.PostgreSql.OutboxCursorQuery.TenantId.init -> void
+Sa.Outbox.PostgreSql.OutboxCursorQuery.IncludeMessageCount.init -> void
+Sa.Outbox.PostgreSql.OutboxCursorQuery.IncludeMessageCount.get -> bool
+Sa.Outbox.PostgreSql.OutboxCursorQuery.IncludeTaskCount.get -> bool
+Sa.Outbox.PostgreSql.OutboxCursorQuery.IncludeTaskCount.init -> void
+Sa.Outbox.PostgreSql.OutboxCursorQuery.IncludeLagAge.get -> bool
+Sa.Outbox.PostgreSql.OutboxCursorQuery.IncludeLagAge.init -> void
+Sa.Outbox.PostgreSql.OutboxCursorQuery.IncludeSequenceBounds.init -> void
+Sa.Outbox.PostgreSql.OutboxCursorQuery.IncludeSequenceBounds.get -> bool
+Sa.Outbox.PostgreSql.OutboxCursor.OutboxCursor(int TenantId, string! ConsumerGroup, long Offset, System.DateTimeOffset? UpdatedAt) -> void
+Sa.Outbox.PostgreSql.OutboxCursor.FirstAvailableSequence.get -> long?
+Sa.Outbox.PostgreSql.OutboxCursor.FirstAvailableSequence.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor.LastAvailableSequence.get -> long?
+Sa.Outbox.PostgreSql.OutboxCursor.PendingMessageCount.get -> long?
+Sa.Outbox.PostgreSql.OutboxCursor.PendingMessageCount.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor.LastAvailableSequence.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor.PendingTaskCount.get -> long?
+Sa.Outbox.PostgreSql.OutboxCursor.OldestPendingMessageAge.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor.PendingTaskCount.init -> void
+Sa.Outbox.PostgreSql.OutboxCursor.OldestPendingMessageAge.get -> System.TimeSpan?
+Sa.Outbox.PostgreSql.OutboxCursor.OldestPendingTaskAge.get -> System.TimeSpan?
+Sa.Outbox.PostgreSql.OutboxCursor.OldestPendingTaskAge.init -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.ForActiveBranches(System.Func<System.ReadOnlyMemory<Sa.Partitional.PostgreSql.StrOrNum!>, bool>! isActive) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.WithFillFactor(int value) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.WithAutovacuum(decimal vacuumScaleFactor, decimal analyzeScaleFactor) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.MetricsCollectionMode.SingleInstance = 1 -> Sa.Outbox.PostgreSql.Configuration.MetricsCollectionMode
+Sa.Outbox.PostgreSql.Configuration.MetricsCollectionMode.PerInstance = 0 -> Sa.Outbox.PostgreSql.Configuration.MetricsCollectionMode
+Sa.Outbox.PostgreSql.Configuration.MetricsCollectionMode.Disabled = 2 -> Sa.Outbox.PostgreSql.Configuration.MetricsCollectionMode
+Sa.Outbox.PostgreSql.Configuration.MetricsCollectionMode
+Sa.Outbox.PostgreSql.Configuration.MetricsProfile.Minimal = 0 -> Sa.Outbox.PostgreSql.Configuration.MetricsProfile
+Sa.Outbox.PostgreSql.Configuration.MetricsProfile.Production = 1 -> Sa.Outbox.PostgreSql.Configuration.MetricsProfile
+Sa.Outbox.PostgreSql.Configuration.MetricsProfile.Diagnostics = 2 -> Sa.Outbox.PostgreSql.Configuration.MetricsProfile
+Sa.Outbox.PostgreSql.Configuration.MetricTags
+Sa.Outbox.PostgreSql.Configuration.MetricTags.MetricTags() -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics
+Sa.Outbox.PostgreSql.Configuration.MetricsProfile
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.PgOutboxMetrics() -> void
+Sa.Outbox.PostgreSql.Configuration.MetricGroup
+Sa.Outbox.PostgreSql.Configuration.MetricGroup.MetricGroup() -> void
+Sa.Outbox.PostgreSql.Configuration.SampledMetrics
+Sa.Outbox.PostgreSql.Configuration.SampledMetrics.SampledMetrics() -> void
+Sa.Outbox.PostgreSql.Configuration.CursorMetrics
+Sa.Outbox.PostgreSql.Configuration.CursorMetrics.CursorMetrics() -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxSettings.Metrics.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.Tags.get -> Sa.Outbox.PostgreSql.Configuration.MetricTags!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.IncludeTenantId.get -> bool
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.CollectionMode.get -> Sa.Outbox.PostgreSql.Configuration.MetricsCollectionMode
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.Publication.get -> Sa.Outbox.PostgreSql.Configuration.MetricGroup!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.CollectionMode.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.Delivery.get -> Sa.Outbox.PostgreSql.Configuration.MetricGroup!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.Database.get -> Sa.Outbox.PostgreSql.Configuration.MetricGroup!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.Backlog.get -> Sa.Outbox.PostgreSql.Configuration.SampledMetrics!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.Cursors.get -> Sa.Outbox.PostgreSql.Configuration.CursorMetrics!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.Partitions.get -> Sa.Outbox.PostgreSql.Configuration.SampledMetrics!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.IncludeTenantId.set -> void
+Sa.Outbox.PostgreSql.Configuration.CursorMetrics.IncludeMessageCount.get -> bool
+Sa.Outbox.PostgreSql.Configuration.CursorMetrics.IncludeMessageCount.set -> void
+Sa.Outbox.PostgreSql.Configuration.CursorMetrics.IncludeLagAge.get -> bool
+Sa.Outbox.PostgreSql.Configuration.CursorMetrics.IncludeTaskCount.set -> void
+Sa.Outbox.PostgreSql.Configuration.CursorMetrics.IncludeLagAge.set -> void
+Sa.Outbox.PostgreSql.Configuration.SampledMetrics.RefreshInterval.get -> System.TimeSpan
+Sa.Outbox.PostgreSql.Configuration.SampledMetrics.RefreshInterval.set -> void
+Sa.Outbox.PostgreSql.Configuration.SampledMetrics.IncludeTenantId.get -> bool?
+Sa.Outbox.PostgreSql.Configuration.MetricGroup.Enabled.get -> bool
+Sa.Outbox.PostgreSql.Configuration.CursorMetrics.IncludeTaskCount.get -> bool
+Sa.Outbox.PostgreSql.Configuration.SampledMetrics.IncludeTenantId.set -> void
+Sa.Outbox.PostgreSql.Configuration.MetricTags.Provider.get -> bool
+Sa.Outbox.PostgreSql.Configuration.MetricGroup.Enabled.set -> void
+Sa.Outbox.PostgreSql.Configuration.MetricTags.Provider.set -> void
+Sa.Outbox.PostgreSql.Configuration.MetricTags.ConsumerGroup.set -> void
+Sa.Outbox.PostgreSql.Configuration.MetricTags.ConsumerGroup.get -> bool
+Sa.Outbox.PostgreSql.Configuration.MetricTags.Outcome.get -> bool
+Sa.Outbox.PostgreSql.Configuration.MetricTags.Outcome.set -> void
+Sa.Outbox.PostgreSql.Configuration.MetricTags.Operation.get -> bool
+Sa.Outbox.PostgreSql.Configuration.MetricTags.Operation.set -> void
+Sa.Outbox.PostgreSql.Configuration.MetricTags.TenantId.get -> bool
+Sa.Outbox.PostgreSql.Configuration.MetricTags.Part.get -> bool
+Sa.Outbox.PostgreSql.Configuration.MetricTags.TenantId.set -> void
+Sa.Outbox.PostgreSql.Configuration.MetricTags.Part.set -> void
+static Sa.Outbox.PostgreSql.Configuration.PgOutboxConfigurationExtensions.WithMetrics(this Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration! configuration, System.Action<Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics!>! configure) -> Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!
+static Sa.Outbox.PostgreSql.Configuration.PgOutboxConfigurationExtensions.WithMetrics(this Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration! configuration, Sa.Outbox.PostgreSql.Configuration.MetricsProfile profile, System.Action<Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics!>? configure = null) -> Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!
+const Sa.Outbox.PostgreSql.Configuration.PgOutboxMetrics.RetentionMeterName = "Sa.Outbox.PostgreSql.Retention" -> string!
+Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration.FromConfiguration(string! sectionPath) -> Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration!
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.DropPartsAfterRetention.get -> System.TimeSpan
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.DropPartsAfterRetention.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.CleanupMode.get -> Sa.Partitional.PostgreSql.PartCleanupMode
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.CleanupMode.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.ArchiveSchemaName.get -> string!
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings.ArchiveSchemaName.set -> void
+*REMOVED*static Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.WithRetentionPeriod(this Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings! settings, System.TimeSpan retentionPeriod) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings!
+*REMOVED*static Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.WithRetentionDays(this Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings! settings, int days) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings!
+*REMOVED*static Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.KeepForever(this Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings! settings) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings!
+*REMOVED*static Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.UseAggressiveCleanup(this Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings! settings) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings!
+*REMOVED*static Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettingsExtensions.UseConservativeCleanup(this Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings! settings) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupSettings!
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.DropPartsAfterRetention.get -> System.TimeSpan?
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.DropPartsAfterRetention.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.CleanupMode.get -> Sa.Partitional.PostgreSql.PartCleanupMode?
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.ArchiveSchemaName.get -> string?
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.ArchiveSchemaName.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.CleanupMode.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueAsync(string! payloadId, int tenantId, string? consumerGroup = null, string? part = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueByMessageIdAsync(System.Guid messageId, int tenantId, string? consumerGroup = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueTaskAsync(long taskId, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Created.get -> int
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Created.init -> void
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.MessageExpired.get -> int
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.MessageExpired.init -> void
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.PgRequeueResult() -> void
+~override Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.ToString() -> string
+static Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.operator !=(Sa.Outbox.PostgreSql.Tracking.PgRequeueResult left, Sa.Outbox.PostgreSql.Tracking.PgRequeueResult right) -> bool
+static Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.operator ==(Sa.Outbox.PostgreSql.Tracking.PgRequeueResult left, Sa.Outbox.PostgreSql.Tracking.PgRequeueResult right) -> bool
+override Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.GetHashCode() -> int
+~override Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Equals(object obj) -> bool
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Equals(Sa.Outbox.PostgreSql.Tracking.PgRequeueResult other) -> bool
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Deconstruct(out int Created, out int MessageExpired) -> void
+Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueAsync(string! payloadId, int tenantId, string? consumerGroup = null, string? part = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgRequeueResult>
+Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueTaskAsync(long taskId, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgRequeueResult>
+Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueByMessageIdAsync(System.Guid messageId, int tenantId, string? consumerGroup = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgRequeueResult>
+Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.PgRequeueResult(int Created, int MessageExpired) -> void
+Sa.Outbox.PostgreSql.OutboxLoss
+override Sa.Outbox.PostgreSql.OutboxLoss.ToString() -> string!
+static Sa.Outbox.PostgreSql.OutboxLoss.operator !=(Sa.Outbox.PostgreSql.OutboxLoss? left, Sa.Outbox.PostgreSql.OutboxLoss? right) -> bool
+static Sa.Outbox.PostgreSql.OutboxLoss.operator ==(Sa.Outbox.PostgreSql.OutboxLoss? left, Sa.Outbox.PostgreSql.OutboxLoss? right) -> bool
+override Sa.Outbox.PostgreSql.OutboxLoss.GetHashCode() -> int
+override Sa.Outbox.PostgreSql.OutboxLoss.Equals(object? obj) -> bool
+Sa.Outbox.PostgreSql.OutboxLoss.Equals(Sa.Outbox.PostgreSql.OutboxLoss? other) -> bool
+Sa.Outbox.PostgreSql.OutboxLoss.<Clone>$() -> Sa.Outbox.PostgreSql.OutboxLoss!
+Sa.Outbox.PostgreSql.OutboxLoss.OutboxLoss() -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.TenantId.get -> int?
+Sa.Outbox.PostgreSql.OutboxLossQuery.TenantId.init -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery
+override Sa.Outbox.PostgreSql.OutboxLossQuery.ToString() -> string!
+static Sa.Outbox.PostgreSql.OutboxLossQuery.operator !=(Sa.Outbox.PostgreSql.OutboxLossQuery? left, Sa.Outbox.PostgreSql.OutboxLossQuery? right) -> bool
+static Sa.Outbox.PostgreSql.OutboxLossQuery.operator ==(Sa.Outbox.PostgreSql.OutboxLossQuery? left, Sa.Outbox.PostgreSql.OutboxLossQuery? right) -> bool
+override Sa.Outbox.PostgreSql.OutboxLossQuery.GetHashCode() -> int
+override Sa.Outbox.PostgreSql.OutboxLossQuery.Equals(object? obj) -> bool
+Sa.Outbox.PostgreSql.OutboxLossQuery.Equals(Sa.Outbox.PostgreSql.OutboxLossQuery? other) -> bool
+Sa.Outbox.PostgreSql.OutboxLossQuery.<Clone>$() -> Sa.Outbox.PostgreSql.OutboxLossQuery!
+Sa.Outbox.PostgreSql.OutboxLossQuery.Deconstruct(out int? TenantId, out string? ConsumerGroup, out string? Part, out long? MessageTypeId, out string? Source, out string? Reason, out System.DateTimeOffset? From, out System.DateTimeOffset? Until) -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.ConsumerGroup.get -> string?
+Sa.Outbox.PostgreSql.OutboxLossQuery.ConsumerGroup.init -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.Part.get -> string?
+Sa.Outbox.PostgreSql.OutboxLossQuery.Part.init -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.MessageTypeId.get -> long?
+Sa.Outbox.PostgreSql.OutboxLossQuery.MessageTypeId.init -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.Source.get -> string?
+Sa.Outbox.PostgreSql.OutboxLossQuery.Source.init -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.Reason.get -> string?
+Sa.Outbox.PostgreSql.OutboxLossQuery.Reason.init -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.From.get -> System.DateTimeOffset?
+Sa.Outbox.PostgreSql.OutboxLossQuery.From.init -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.Until.get -> System.DateTimeOffset?
+Sa.Outbox.PostgreSql.OutboxLossQuery.Until.init -> void
+Sa.Outbox.PostgreSql.IOutboxLossReader
+Sa.Outbox.PostgreSql.OutboxLoss.TenantId.get -> int
+Sa.Outbox.PostgreSql.OutboxLoss.TenantId.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.ConsumerGroup.get -> string!
+Sa.Outbox.PostgreSql.OutboxLoss.ConsumerGroup.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.Part.get -> string!
+Sa.Outbox.PostgreSql.OutboxLoss.Part.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.MessageTypeId.get -> long
+Sa.Outbox.PostgreSql.OutboxLoss.MessageTypeId.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.PeriodStart.get -> System.DateTimeOffset
+Sa.Outbox.PostgreSql.OutboxLoss.PeriodStart.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.PeriodEnd.get -> System.DateTimeOffset
+Sa.Outbox.PostgreSql.OutboxLoss.PeriodEnd.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.Source.get -> string!
+Sa.Outbox.PostgreSql.OutboxLoss.Source.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.Reason.get -> string!
+Sa.Outbox.PostgreSql.OutboxLoss.Reason.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.LostCount.get -> long
+Sa.Outbox.PostgreSql.OutboxLoss.LostCount.init -> void
+Sa.Outbox.PostgreSql.OutboxLoss.DetectedAt.get -> System.DateTimeOffset
+Sa.Outbox.PostgreSql.OutboxLoss.DetectedAt.init -> void
+Sa.Outbox.PostgreSql.OutboxLossQuery.OutboxLossQuery(int? TenantId = null, string? ConsumerGroup = null, string? Part = null, long? MessageTypeId = null, string? Source = null, string? Reason = null, System.DateTimeOffset? From = null, System.DateTimeOffset? Until = null) -> void
+Sa.Outbox.PostgreSql.IOutboxLossReader.EnumerateAsync(Sa.Outbox.PostgreSql.OutboxLossQuery? query = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Sa.Outbox.PostgreSql.OutboxLoss!>!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.Lost.get -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.LostTableName.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.LostTableName.get -> string?
+Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.TrackLosses(bool enabled = true) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
+Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.ExpireMissingAsync(int tenantId, string! consumerGroup, int limit, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<int>

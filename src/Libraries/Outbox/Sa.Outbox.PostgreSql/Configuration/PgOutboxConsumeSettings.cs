@@ -8,7 +8,7 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </summary>
 /// <remarks>
 /// Since the C2 fix the cursor is a <c>msg_seq</c> (BIGINT, database-assigned insertion order),
-/// so a floor configured as a v7 <see cref="Guid"/> or as a <see cref="DateTimeOffset"/> has to be
+/// so a floor configured as a <see cref="DateTimeOffset"/> has to be
 /// translated into a seq before it can be compared. The translation needs a database round trip,
 /// which this settings object cannot perform on its own — <see cref="OutboxTaskLoader"/> resolves
 /// the floor on first load per (consumer group, tenant, part) and caches the resolved seq here.
@@ -30,19 +30,8 @@ public sealed class PgOutboxConsumeSettings
 
     private readonly record struct FloorKey(string GroupId, int TenantId, string Part);
 
-    /// <summary>Legacy floors given as a v7 message id, keyed by consumer group id.</summary>
-    private readonly ConcurrentDictionary<string, Guid> _guidFloors = new();
-
     /// <summary>Floors given as a date, keyed by consumer group id.</summary>
     private readonly ConcurrentDictionary<string, DateTimeOffset> _dateFloors = new();
-
-    /// <summary>Legacy overload, kept for API compatibility: "start consuming from this message onward".</summary>
-    public PgOutboxConsumeSettings WithMinOffset(string consumerGroupId, Guid offset)
-    {
-        _guidFloors[consumerGroupId] = offset;
-        InvalidateResolvedFloors(consumerGroupId);
-        return this;
-    }
 
     /// <summary>Sets the earliest message timestamp the consumer group reads for one group.</summary>
     /// <param name="consumerGroupId">The consumer group id.</param>
@@ -104,10 +93,7 @@ public sealed class PgOutboxConsumeSettings
     }
 
     internal bool HasFloor(string consumerGroupId)
-        => _guidFloors.ContainsKey(consumerGroupId) || _dateFloors.ContainsKey(consumerGroupId);
-
-    internal bool TryGetGuidFloor(string consumerGroupId, out Guid floor)
-        => _guidFloors.TryGetValue(consumerGroupId, out floor);
+        => _dateFloors.ContainsKey(consumerGroupId);
 
     internal bool TryGetDateFloor(string consumerGroupId, out DateTimeOffset floor)
         => _dateFloors.TryGetValue(consumerGroupId, out floor);

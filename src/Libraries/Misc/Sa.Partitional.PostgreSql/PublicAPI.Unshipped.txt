@@ -81,6 +81,12 @@
 *REMOVED*static Sa.RangeExtensions.GetLength(this Sa.Section<long>! range) -> long
 *REMOVED*static Sa.RangeExtensions.GetLength(this Sa.Section<float>! range) -> float
 *REMOVED*static Sa.RangeExtensions.GetLength(this Sa.Section<double>! range) -> double
+override Sa.Partitional.PostgreSql.PartitionLayout.Equals(object? obj) -> bool
+override Sa.Partitional.PostgreSql.PartitionLayout.GetHashCode() -> int
+override Sa.Partitional.PostgreSql.PartitionLayout.ToString() -> string!
+override Sa.Partitional.PostgreSql.PartitionRetention.Equals(object? obj) -> bool
+override Sa.Partitional.PostgreSql.PartitionRetention.GetHashCode() -> int
+override Sa.Partitional.PostgreSql.PartitionRetention.ToString() -> string!
 Sa.Classes.HalfSection<T>
 Sa.Classes.HalfSection<T>.End.get -> T?
 Sa.Classes.HalfSection<T>.End.init -> void
@@ -103,6 +109,54 @@ Sa.Classes.Section<T>.Section() -> void
 Sa.Classes.Section<T>.Section(Sa.Classes.Section<T>! original) -> void
 Sa.Classes.Section<T>.Start.get -> T
 Sa.Classes.Section<T>.Start.init -> void
+Sa.Partitional.PostgreSql.IArchivePartitionBuilder
+Sa.Partitional.PostgreSql.IArchivePartitionBuilder.ToSchema(string! schema) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.IListPartitionBuilder
+Sa.Partitional.PostgreSql.IListPartitionBuilder.ThenByList(string! column) -> Sa.Partitional.PostgreSql.IListPartitionBuilder!
+Sa.Partitional.PostgreSql.IListPartitionBuilder.ThenByRange(string! column, Sa.Partitional.PostgreSql.PgPartBy! period) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.IPartitionManager.EnsureRangeAsync(string! tableName, System.DateTimeOffset periodStart, Sa.Partitional.PostgreSql.StrOrNum![]! partValues, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.Partitional.PostgreSql.IPartitionManager.EnsureRangeAsync(string! tableName, System.DateTimeOffset periodStart, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync(string! tableName, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
+Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync(System.DateTimeOffset[]! dates) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
+Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync(System.DateTimeOffset[]! dates, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
+Sa.Partitional.PostgreSql.IPartitionMigrationService.MigrateAsync(string! tableName, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
+Sa.Partitional.PostgreSql.IPartitionMigrationService.MigrateAsync(System.DateTimeOffset[]! dates) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
+Sa.Partitional.PostgreSql.IPartitionMigrationService.MigrateAsync(System.DateTimeOffset[]! dates, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
+Sa.Partitional.PostgreSql.IPartRepository.CreatePartAsync(string! tableName, System.DateTimeOffset? periodStart, Sa.Partitional.PostgreSql.StrOrNum![]! partValues, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Sa.Partitional.PostgreSql.IRangePartitionBuilder
+Sa.Partitional.PostgreSql.IRangePartitionBuilder.ArchiveAfter(System.TimeSpan age) -> Sa.Partitional.PostgreSql.IArchivePartitionBuilder!
+Sa.Partitional.PostgreSql.IRangePartitionBuilder.DropAfter(System.TimeSpan age) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.IRangePartitionBuilder.PreCreate(int futurePeriods) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.IRangePartitionBuilder.WithRangeKey(Sa.Partitional.PostgreSql.RangeKeyType rangeKeyType) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.PartitionByList(params string![]! columns) -> Sa.Partitional.PostgreSql.IListPartitionBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.PartitionByRange(string! column, Sa.Partitional.PostgreSql.PgPartBy! period) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.WithBranches(params Sa.Partitional.PostgreSql.StrOrNum![]![]! branches) -> Sa.Partitional.PostgreSql.ITableBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.WithBranches(Sa.Partitional.PostgreSql.IPartTableMigrationSupport! migrationSupport) -> Sa.Partitional.PostgreSql.ITableBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.WithBranches(Sa.Partitional.PostgreSql.StrOrNum![]! branch) -> Sa.Partitional.PostgreSql.ITableBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.WithBranches(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.StrOrNum![]![]!>!>! getPartValues) -> Sa.Partitional.PostgreSql.ITableBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.WithBranchTree(System.Action<Sa.Partitional.PostgreSql.IMigrationTreeBuilder!>! tree) -> Sa.Partitional.PostgreSql.ITableBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.WithChildren(Sa.Partitional.PostgreSql.StrOrNum! parent, params Sa.Partitional.PostgreSql.StrOrNum![]! children) -> Sa.Partitional.PostgreSql.ITableBuilder!
+Sa.Partitional.PostgreSql.ITableSettings.Layout.get -> Sa.Partitional.PostgreSql.PartitionLayout!
+Sa.Partitional.PostgreSql.ITableSettings.Retention.get -> Sa.Partitional.PostgreSql.PartitionRetention?
+Sa.Partitional.PostgreSql.PartitionLayout
+Sa.Partitional.PostgreSql.PartitionLayout.<Clone>$() -> Sa.Partitional.PostgreSql.PartitionLayout!
+Sa.Partitional.PostgreSql.PartitionLayout.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! ListColumns, out Sa.Partitional.PostgreSql.RangePartitionOptions? Range) -> void
+Sa.Partitional.PostgreSql.PartitionLayout.Equals(Sa.Partitional.PostgreSql.PartitionLayout? other) -> bool
+Sa.Partitional.PostgreSql.PartitionLayout.ListColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Sa.Partitional.PostgreSql.PartitionLayout.ListColumns.init -> void
+Sa.Partitional.PostgreSql.PartitionLayout.PartitionLayout(System.Collections.Generic.IReadOnlyList<string!>! ListColumns, Sa.Partitional.PostgreSql.RangePartitionOptions? Range) -> void
+Sa.Partitional.PostgreSql.PartitionLayout.Range.get -> Sa.Partitional.PostgreSql.RangePartitionOptions?
+Sa.Partitional.PostgreSql.PartitionLayout.Range.init -> void
+Sa.Partitional.PostgreSql.PartitionPeriodExtensions
+Sa.Partitional.PostgreSql.PartitionRetention
+Sa.Partitional.PostgreSql.PartitionRetention.<Clone>$() -> Sa.Partitional.PostgreSql.PartitionRetention!
+Sa.Partitional.PostgreSql.PartitionRetention.After.get -> System.TimeSpan
+Sa.Partitional.PostgreSql.PartitionRetention.After.init -> void
+Sa.Partitional.PostgreSql.PartitionRetention.ArchiveSchema.get -> string?
+Sa.Partitional.PostgreSql.PartitionRetention.ArchiveSchema.init -> void
+Sa.Partitional.PostgreSql.PartitionRetention.Deconstruct(out System.TimeSpan After, out string? ArchiveSchema) -> void
+Sa.Partitional.PostgreSql.PartitionRetention.Equals(Sa.Partitional.PostgreSql.PartitionRetention? other) -> bool
+Sa.Partitional.PostgreSql.PartitionRetention.PartitionRetention(System.TimeSpan After, string? ArchiveSchema) -> void
 Sa.Partitional.PostgreSql.PgPartBy.GetRange.get -> System.Func<System.DateTimeOffset, Sa.Classes.LimSection<System.DateTimeOffset>!>!
 override Sa.Classes.HalfSection<T>.Equals(object? obj) -> bool
 override Sa.Classes.HalfSection<T>.GetHashCode() -> int
@@ -117,6 +171,17 @@ override Sa.Classes.Section<T>.Equals(object? obj) -> bool
 override Sa.Classes.Section<T>.GetHashCode() -> int
 override Sa.Classes.Section<T>.ToString() -> string!
 override sealed Sa.Classes.LimSection<T>.Equals(Sa.Classes.Section<T>? other) -> bool
+Sa.Partitional.PostgreSql.RangePartitionOptions
+Sa.Partitional.PostgreSql.RangePartitionOptions.Column.get -> string!
+Sa.Partitional.PostgreSql.RangePartitionOptions.Column.init -> void
+Sa.Partitional.PostgreSql.RangePartitionOptions.Guard.init -> void
+Sa.Partitional.PostgreSql.RangePartitionOptions.KeyType.get -> Sa.Partitional.PostgreSql.RangeKeyType
+Sa.Partitional.PostgreSql.RangePartitionOptions.KeyType.init -> void
+Sa.Partitional.PostgreSql.RangePartitionOptions.Period.get -> Sa.Partitional.PostgreSql.PgPartBy!
+Sa.Partitional.PostgreSql.RangePartitionOptions.Period.init -> void
+Sa.Partitional.PostgreSql.RangePartitionOptions.PreCreate.get -> int?
+Sa.Partitional.PostgreSql.RangePartitionOptions.PreCreate.init -> void
+Sa.Partitional.PostgreSql.RangePartitionOptions.RangePartitionOptions(string! Column, Sa.Partitional.PostgreSql.PgPartBy! Period, Sa.Partitional.PostgreSql.RangeKeyType KeyType) -> void
 static Sa.Classes.HalfSection<T>.operator !=(Sa.Classes.HalfSection<T>? left, Sa.Classes.HalfSection<T>? right) -> bool
 static Sa.Classes.HalfSection<T>.operator ==(Sa.Classes.HalfSection<T>? left, Sa.Classes.HalfSection<T>? right) -> bool
 static Sa.Classes.LimSection<T>.operator !=(Sa.Classes.LimSection<T>? left, Sa.Classes.LimSection<T>? right) -> bool
@@ -154,6 +219,13 @@ static Sa.Classes.RangeExtensions.SplitInterval<T>(this Sa.Classes.Section<T>! s
 static Sa.Classes.RangeExtensions.SplitInterval<T>(this Sa.Classes.Section<T>! self, params T[]! points) -> System.Collections.Generic.List<Sa.Classes.Section<T>!>!
 static Sa.Classes.Section<T>.operator !=(Sa.Classes.Section<T>? left, Sa.Classes.Section<T>? right) -> bool
 static Sa.Classes.Section<T>.operator ==(Sa.Classes.Section<T>? left, Sa.Classes.Section<T>? right) -> bool
+static Sa.Partitional.PostgreSql.PartitionLayout.operator !=(Sa.Partitional.PostgreSql.PartitionLayout? left, Sa.Partitional.PostgreSql.PartitionLayout? right) -> bool
+static Sa.Partitional.PostgreSql.PartitionLayout.operator ==(Sa.Partitional.PostgreSql.PartitionLayout? left, Sa.Partitional.PostgreSql.PartitionLayout? right) -> bool
+static Sa.Partitional.PostgreSql.PartitionPeriodExtensions.PartitionByDay(this Sa.Partitional.PostgreSql.ITableBuilder! table, string! column) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+static Sa.Partitional.PostgreSql.PartitionPeriodExtensions.PartitionByMonth(this Sa.Partitional.PostgreSql.ITableBuilder! table, string! column) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+static Sa.Partitional.PostgreSql.PartitionPeriodExtensions.PartitionByYear(this Sa.Partitional.PostgreSql.ITableBuilder! table, string! column) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+static Sa.Partitional.PostgreSql.PartitionRetention.operator !=(Sa.Partitional.PostgreSql.PartitionRetention? left, Sa.Partitional.PostgreSql.PartitionRetention? right) -> bool
+static Sa.Partitional.PostgreSql.PartitionRetention.operator ==(Sa.Partitional.PostgreSql.PartitionRetention? left, Sa.Partitional.PostgreSql.PartitionRetention? right) -> bool
 virtual Sa.Classes.HalfSection<T>.<Clone>$() -> Sa.Classes.HalfSection<T>!
 virtual Sa.Classes.HalfSection<T>.EqualityContract.get -> System.Type!
 virtual Sa.Classes.HalfSection<T>.Equals(Sa.Classes.HalfSection<T>? other) -> bool
@@ -200,23 +272,16 @@ Sa.Partitional.PostgreSql.PartitionCacheSettings.CacheTtl.set -> void
 *REMOVED*Sa.Partitional.PostgreSql.PartCacheSettings.Validate() -> void
 Sa.Partitional.PostgreSql.PartitionCacheSettings.Validate() -> void
 *REMOVED*Sa.Partitional.PostgreSql.IPartCleanupService.CleanAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
-Sa.Partitional.PostgreSql.IPartitionCleanupService.CleanAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
 *REMOVED*Sa.Partitional.PostgreSql.IPartCleanupService.CleanAsync(System.DateTimeOffset toDate, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
-Sa.Partitional.PostgreSql.IPartitionCleanupService.CleanAsync(System.DateTimeOffset toDate, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.AsBackgroundJob.get -> bool
 Sa.Partitional.PostgreSql.PartitionCleanupSettings.AsBackgroundJob.get -> bool
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.AsBackgroundJob.set -> void
 Sa.Partitional.PostgreSql.PartitionCleanupSettings.AsBackgroundJob.set -> void
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.DropPartsAfterRetention.get -> System.TimeSpan
-Sa.Partitional.PostgreSql.PartitionCleanupSettings.DropPartsAfterRetention.get -> System.TimeSpan
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.CleanupMode.get -> Sa.Partitional.PostgreSql.PartCleanupMode
-Sa.Partitional.PostgreSql.PartitionCleanupSettings.CleanupMode.get -> Sa.Partitional.PostgreSql.PartCleanupMode
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.DropPartsAfterRetention.set -> void
-Sa.Partitional.PostgreSql.PartitionCleanupSettings.DropPartsAfterRetention.set -> void
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.CleanupMode.set -> void
-Sa.Partitional.PostgreSql.PartitionCleanupSettings.CleanupMode.set -> void
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.ArchiveSchemaName.get -> string!
-Sa.Partitional.PostgreSql.PartitionCleanupSettings.ArchiveSchemaName.get -> string!
 *REMOVED*Sa.Partitional.PostgreSql.ISettingsBuilder.DefaultSchema.get -> string!
 Sa.Partitional.PostgreSql.IPartitionSettingsBuilder.DefaultSchema.get -> string!
 *REMOVED*Sa.Partitional.PostgreSql.ISettingsBuilder.AddSchema(System.Action<Sa.Partitional.PostgreSql.ISchemaBuilder!>! schemaBuilder) -> Sa.Partitional.PostgreSql.ISettingsBuilder!
@@ -238,15 +303,12 @@ Sa.Partitional.PostgreSql.IPartitionBuilder.AddPartMigrationSchedule(System.Acti
 *REMOVED*Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
 *REMOVED*Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync(System.DateTimeOffset[]! dates, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
-Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync(System.DateTimeOffset[]! dates, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
 *REMOVED*Sa.Partitional.PostgreSql.IMigrationService.MigrateAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Sa.Partitional.PostgreSql.IPartitionMigrationService.MigrateAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
 *REMOVED*Sa.Partitional.PostgreSql.IMigrationService.OnMigrated.get -> System.Threading.CancellationToken
 Sa.Partitional.PostgreSql.IPartitionMigrationService.OnMigrated.get -> System.Threading.CancellationToken
 *REMOVED*Sa.Partitional.PostgreSql.IMigrationService.MigrateAsync(System.DateTimeOffset[]! dates, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
-Sa.Partitional.PostgreSql.IPartitionMigrationService.MigrateAsync(System.DateTimeOffset[]! dates, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.ArchiveSchemaName.set -> void
-Sa.Partitional.PostgreSql.PartitionCleanupSettings.ArchiveSchemaName.set -> void
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.ArchiveCollisionMode.get -> Sa.Partitional.PostgreSql.ArchiveCollisionMode
 Sa.Partitional.PostgreSql.PartitionCleanupSettings.ArchiveCollisionMode.get -> Sa.Partitional.PostgreSql.ArchiveCollisionMode
 *REMOVED*Sa.Partitional.PostgreSql.PartCleanupScheduleSettings.ArchiveCollisionMode.set -> void
@@ -301,8 +363,6 @@ Sa.Partitional.PostgreSql.PartitionCleanupSettings.Validate() -> void
 static Sa.Partitional.PostgreSql.Setup.AddSaPartitional(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<System.IServiceProvider!, Sa.Partitional.PostgreSql.IPartitionSettingsBuilder!>! configure, bool? asBackgroundJob) -> Sa.Partitional.PostgreSql.IPartitionBuilder!
 *REMOVED*static Sa.Partitional.PostgreSql.Setup.AddSaPartitional(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<System.IServiceProvider!, Sa.Partitional.PostgreSql.ISettingsBuilder!>! configure, bool? asBackgroundJob = null) -> Sa.Partitional.PostgreSql.IPartConfiguration!
 static Sa.Partitional.PostgreSql.Setup.AddSaPartitional(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<System.IServiceProvider!, Sa.Partitional.PostgreSql.IPartitionSettingsBuilder!>! configure, bool? asBackgroundJob) -> Sa.Partitional.PostgreSql.IPartitionBuilder!
-Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync(System.DateTimeOffset toDate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
-Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
 Sa.Partitional.PostgreSql.IPartitionManager.WaitMigrationAsync(System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Sa.Partitional.PostgreSql.PartitionBuilderExtensions
 Sa.Partitional.PostgreSql.PartitionCacheSettings.MaxEnsuredEntries.get -> int
@@ -338,7 +398,180 @@ static Sa.Partitional.PostgreSql.Setup.AddSaPartitional(this Microsoft.Extension
 static Sa.Partitional.PostgreSql.Setup.AddSaPartitional(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<System.IServiceProvider!, Sa.Partitional.PostgreSql.IPartitionSettingsBuilder!>! configure) -> Sa.Partitional.PostgreSql.IPartitionBuilder!
 Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync() -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
 Sa.Partitional.PostgreSql.IPartitionMigrationService.MigrateAsync() -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionMigrationResult>!
-Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync() -> System.Threading.Tasks.Task<int>!
-Sa.Partitional.PostgreSql.ITableSettings.ListOnly.get -> bool
-Sa.Partitional.PostgreSql.ITableBuilder.WithoutRange() -> Sa.Partitional.PostgreSql.ITableBuilder!
 Sa.Partitional.PostgreSql.IPartitionManager.EnsureListAsync(string! tableName, Sa.Partitional.PostgreSql.StrOrNum![]! partValues, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.PartByList(params string![]! fieldNames) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.PartByRange(Sa.Partitional.PostgreSql.PgPartBy! partBy, string? timestampFieldName = null) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.TimestampAs(string! timestampFieldName) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.WithRangeKey(Sa.Partitional.PostgreSql.RangeKeyType rangeKeyType) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.AddMigration(Sa.Partitional.PostgreSql.IPartTableMigrationSupport! migrationSupport) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.AddMigration(params Sa.Partitional.PostgreSql.StrOrNum![]![]! branches) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.AddMigration(Sa.Partitional.PostgreSql.StrOrNum![]! branch) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.AddMigration(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.StrOrNum![]![]!>!>! getPartValues) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.IPartitionManager.EnsurePartsAsync(string! tableName, System.DateTimeOffset periodStart, Sa.Partitional.PostgreSql.StrOrNum![]! partValues, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.AddMigrationChildren(Sa.Partitional.PostgreSql.StrOrNum! parent, params Sa.Partitional.PostgreSql.StrOrNum![]! children) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.IPartRepository.CreatePartAsync(string! tableName, System.DateTimeOffset periodStart, Sa.Partitional.PostgreSql.StrOrNum![]! partValues, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+*REMOVED*Sa.Partitional.PostgreSql.ITableSettings.PartByListFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*Sa.Partitional.PostgreSql.ITableSettings.PartByRangeFieldName.get -> string!
+*REMOVED*Sa.Partitional.PostgreSql.ITableSettings.PartBy.get -> Sa.Partitional.PostgreSql.PgPartBy!
+*REMOVED*Sa.Partitional.PostgreSql.ITableSettings.RangeKeyType.get -> Sa.Partitional.PostgreSql.RangeKeyType
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.AddMigrationTree(System.Action<Sa.Partitional.PostgreSql.IMigrationTreeBuilder!>! tree) -> Sa.Partitional.PostgreSql.ITableBuilder!
+override Sa.Partitional.PostgreSql.RangePartitionOptions.ToString() -> string!
+static Sa.Partitional.PostgreSql.RangePartitionOptions.operator !=(Sa.Partitional.PostgreSql.RangePartitionOptions? left, Sa.Partitional.PostgreSql.RangePartitionOptions? right) -> bool
+static Sa.Partitional.PostgreSql.RangePartitionOptions.operator ==(Sa.Partitional.PostgreSql.RangePartitionOptions? left, Sa.Partitional.PostgreSql.RangePartitionOptions? right) -> bool
+override Sa.Partitional.PostgreSql.RangePartitionOptions.GetHashCode() -> int
+override Sa.Partitional.PostgreSql.RangePartitionOptions.Equals(object? obj) -> bool
+Sa.Partitional.PostgreSql.RangePartitionOptions.Equals(Sa.Partitional.PostgreSql.RangePartitionOptions? other) -> bool
+Sa.Partitional.PostgreSql.RangePartitionOptions.<Clone>$() -> Sa.Partitional.PostgreSql.RangePartitionOptions!
+Sa.Partitional.PostgreSql.RangePartitionOptions.Deconstruct(out string! Column, out Sa.Partitional.PostgreSql.PgPartBy! Period, out Sa.Partitional.PostgreSql.RangeKeyType KeyType) -> void
+Sa.Partitional.PostgreSql.PartitionCleanupContext.Transaction.get -> Sa.Data.PostgreSql.PgTransaction!
+Sa.Partitional.PostgreSql.PartitionCleanupContext.Transaction.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupContext.Partition.get -> Sa.Partitional.PostgreSql.PartByRangeInfo!
+Sa.Partitional.PostgreSql.PartitionCleanupContext.Partition.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupContext.QualifiedLeaf.get -> string!
+Sa.Partitional.PostgreSql.PartitionCleanupContext.QualifiedLeaf.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupContext.IsPlan.get -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupContext.IsPlan.init -> void
+Sa.Partitional.PostgreSql.IPartitionCleanupGuard
+Sa.Partitional.PostgreSql.PartitionCleanupContext
+override Sa.Partitional.PostgreSql.PartitionCleanupContext.ToString() -> string!
+static Sa.Partitional.PostgreSql.PartitionCleanupContext.operator !=(Sa.Partitional.PostgreSql.PartitionCleanupContext? left, Sa.Partitional.PostgreSql.PartitionCleanupContext? right) -> bool
+static Sa.Partitional.PostgreSql.PartitionCleanupContext.operator ==(Sa.Partitional.PostgreSql.PartitionCleanupContext? left, Sa.Partitional.PostgreSql.PartitionCleanupContext? right) -> bool
+override Sa.Partitional.PostgreSql.PartitionCleanupContext.GetHashCode() -> int
+override Sa.Partitional.PostgreSql.PartitionCleanupContext.Equals(object? obj) -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupContext.Equals(Sa.Partitional.PostgreSql.PartitionCleanupContext? other) -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupContext.<Clone>$() -> Sa.Partitional.PostgreSql.PartitionCleanupContext!
+Sa.Partitional.PostgreSql.PartitionCleanupContext.Deconstruct(out Sa.Data.PostgreSql.PgTransaction! Transaction, out string! QualifiedLeaf, out Sa.Partitional.PostgreSql.PartByRangeInfo! Partition, out bool IsPlan) -> void
+Sa.Partitional.PostgreSql.PartitionCleanupDecision.Allowed.get -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupDecision.Allowed.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupDecision
+Sa.Partitional.PostgreSql.PartitionCleanupDecision.PartitionCleanupDecision() -> void
+~override Sa.Partitional.PostgreSql.PartitionCleanupDecision.ToString() -> string
+static Sa.Partitional.PostgreSql.PartitionCleanupDecision.operator !=(Sa.Partitional.PostgreSql.PartitionCleanupDecision left, Sa.Partitional.PostgreSql.PartitionCleanupDecision right) -> bool
+static Sa.Partitional.PostgreSql.PartitionCleanupDecision.operator ==(Sa.Partitional.PostgreSql.PartitionCleanupDecision left, Sa.Partitional.PostgreSql.PartitionCleanupDecision right) -> bool
+override Sa.Partitional.PostgreSql.PartitionCleanupDecision.GetHashCode() -> int
+~override Sa.Partitional.PostgreSql.PartitionCleanupDecision.Equals(object obj) -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupDecision.Equals(Sa.Partitional.PostgreSql.PartitionCleanupDecision other) -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupDecision.Reason.get -> string!
+Sa.Partitional.PostgreSql.PartitionCleanupDecision.Reason.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupDecision.Deconstruct(out bool Allowed, out string! Reason) -> void
+Sa.Partitional.PostgreSql.IPartitionCleanupGuard.EvaluateAsync(Sa.Partitional.PostgreSql.PartitionCleanupContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Sa.Partitional.PostgreSql.PartitionCleanupDecision>
+Sa.Partitional.PostgreSql.PartitionCleanupContext.PartitionCleanupContext(Sa.Data.PostgreSql.PgTransaction! Transaction, string! QualifiedLeaf, Sa.Partitional.PostgreSql.PartByRangeInfo! Partition, bool IsPlan) -> void
+Sa.Partitional.PostgreSql.PartitionCleanupDecision.PartitionCleanupDecision(bool Allowed, string! Reason) -> void
+Sa.Partitional.PostgreSql.IRangePartitionBuilder.GuardWith(Sa.Partitional.PostgreSql.IPartitionCleanupGuard! guard) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.RangePartitionOptions.Guard.get -> Sa.Partitional.PostgreSql.IPartitionCleanupGuard?
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Table.get -> string!
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Partition.get -> string!
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Partition.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Bytes.get -> long?
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Bytes.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Reason.get -> string!
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Reason.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupItem
+override Sa.Partitional.PostgreSql.PartitionCleanupItem.ToString() -> string!
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Action.get -> Sa.Partitional.PostgreSql.PartitionCleanupAction
+Sa.Partitional.PostgreSql.PartitionStatistics.PartitionCount.get -> long
+Sa.Partitional.PostgreSql.PartitionStatistics.PartitionCount.init -> void
+Sa.Partitional.PostgreSql.PartitionStatistics
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Table.init -> void
+override Sa.Partitional.PostgreSql.PartitionStatistics.ToString() -> string!
+static Sa.Partitional.PostgreSql.PartitionStatistics.operator !=(Sa.Partitional.PostgreSql.PartitionStatistics? left, Sa.Partitional.PostgreSql.PartitionStatistics? right) -> bool
+static Sa.Partitional.PostgreSql.PartitionStatistics.operator ==(Sa.Partitional.PostgreSql.PartitionStatistics? left, Sa.Partitional.PostgreSql.PartitionStatistics? right) -> bool
+override Sa.Partitional.PostgreSql.PartitionStatistics.GetHashCode() -> int
+override Sa.Partitional.PostgreSql.PartitionStatistics.Equals(object? obj) -> bool
+Sa.Partitional.PostgreSql.PartitionStatistics.Equals(Sa.Partitional.PostgreSql.PartitionStatistics? other) -> bool
+Sa.Partitional.PostgreSql.PartitionStatistics.<Clone>$() -> Sa.Partitional.PostgreSql.PartitionStatistics!
+Sa.Partitional.PostgreSql.PartitionStatistics.Deconstruct(out long PartitionCount, out long DataBytes, out long IndexBytes, out long IndexCount, out long LargestPartitionBytes, out long LargestIndexBytes, out int Blocked, out System.DateTimeOffset? Oldest) -> void
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Action.init -> void
+static Sa.Partitional.PostgreSql.PartitionCleanupItem.operator !=(Sa.Partitional.PostgreSql.PartitionCleanupItem? left, Sa.Partitional.PostgreSql.PartitionCleanupItem? right) -> bool
+static Sa.Partitional.PostgreSql.PartitionCleanupItem.operator ==(Sa.Partitional.PostgreSql.PartitionCleanupItem? left, Sa.Partitional.PostgreSql.PartitionCleanupItem? right) -> bool
+override Sa.Partitional.PostgreSql.PartitionCleanupItem.GetHashCode() -> int
+override Sa.Partitional.PostgreSql.PartitionCleanupItem.Equals(object? obj) -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Equals(Sa.Partitional.PostgreSql.PartitionCleanupItem? other) -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupItem.<Clone>$() -> Sa.Partitional.PostgreSql.PartitionCleanupItem!
+Sa.Partitional.PostgreSql.PartitionCleanupItem.Deconstruct(out string! Table, out string! Partition, out long? Bytes, out Sa.Partitional.PostgreSql.PartitionCleanupAction Action, out string! Reason) -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.IndexCount.get -> long
+Sa.Partitional.PostgreSql.PartitionStatistics.IndexBytes.get -> long
+Sa.Partitional.PostgreSql.PartitionStatistics.LargestPartitionBytes.get -> long
+Sa.Partitional.PostgreSql.PartitionStatistics.IndexBytes.init -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.IndexCount.init -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.LargestPartitionBytes.init -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.LargestIndexBytes.get -> long
+Sa.Partitional.PostgreSql.PartitionStatistics.Oldest.get -> System.DateTimeOffset?
+Sa.Partitional.PostgreSql.PartitionStatistics.Blocked.get -> int
+Sa.Partitional.PostgreSql.PartitionStatistics.LargestIndexBytes.init -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.Oldest.init -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.Blocked.init -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.DataBytes.get -> long
+Sa.Partitional.PostgreSql.PartitionStatistics.DataBytes.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Dropped.get -> int
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Dropped.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Blocked.get -> int
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Blocked.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Skipped.get -> int
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Skipped.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Archived.get -> int
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Archived.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Failed.get -> int
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Failed.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupResult.FreedBytes.get -> long
+Sa.Partitional.PostgreSql.PartitionCleanupResult.FreedBytes.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Duration.get -> System.TimeSpan
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Duration.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupAction.Blocked = 1 -> Sa.Partitional.PostgreSql.PartitionCleanupAction
+Sa.Partitional.PostgreSql.PartitionCleanupAction.Drop = 2 -> Sa.Partitional.PostgreSql.PartitionCleanupAction
+Sa.Partitional.PostgreSql.PartitionCleanupResult.LimitReached.get -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupResult.LimitReached.init -> void
+Sa.Partitional.PostgreSql.PartitionCleanupAction.Archive = 3 -> Sa.Partitional.PostgreSql.PartitionCleanupAction
+Sa.Partitional.PostgreSql.PartitionCleanupResult
+override Sa.Partitional.PostgreSql.PartitionCleanupResult.ToString() -> string!
+static Sa.Partitional.PostgreSql.PartitionCleanupResult.operator !=(Sa.Partitional.PostgreSql.PartitionCleanupResult? left, Sa.Partitional.PostgreSql.PartitionCleanupResult? right) -> bool
+static Sa.Partitional.PostgreSql.PartitionCleanupResult.operator ==(Sa.Partitional.PostgreSql.PartitionCleanupResult? left, Sa.Partitional.PostgreSql.PartitionCleanupResult? right) -> bool
+override Sa.Partitional.PostgreSql.PartitionCleanupResult.GetHashCode() -> int
+override Sa.Partitional.PostgreSql.PartitionCleanupResult.Equals(object? obj) -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Equals(Sa.Partitional.PostgreSql.PartitionCleanupResult? other) -> bool
+Sa.Partitional.PostgreSql.PartitionCleanupResult.<Clone>$() -> Sa.Partitional.PostgreSql.PartitionCleanupResult!
+Sa.Partitional.PostgreSql.PartitionCleanupResult.Deconstruct(out int Dropped, out int Archived, out int Blocked, out int Skipped, out int Failed, out bool LimitReached, out long FreedBytes, out System.TimeSpan Duration) -> void
+Sa.Partitional.PostgreSql.PartitionCleanupAction
+Sa.Partitional.PostgreSql.PartitionCleanupAction.Skip = 0 -> Sa.Partitional.PostgreSql.PartitionCleanupAction
+Sa.Partitional.PostgreSql.IPartitionCleanupService.PlanCleanupAsync(string! tableName, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Sa.Partitional.PostgreSql.PartitionCleanupItem!>!
+Sa.Partitional.PostgreSql.IPartitionCleanupService.PlanCleanupAsync(System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Sa.Partitional.PostgreSql.PartitionCleanupItem!>!
+Sa.Partitional.PostgreSql.IPartitionCleanupService.CleanAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!
+Sa.Partitional.PostgreSql.IPartitionCleanupService.GetStatisticsAsync(string! tableName, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionStatistics!>!
+Sa.Partitional.PostgreSql.IPartitionCleanupService.CleanAsync(string! tableName, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!
+Sa.Partitional.PostgreSql.IPartitionCleanupService.CleanAsync(System.DateTimeOffset toDate, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!
+Sa.Partitional.PostgreSql.IPartitionCleanupService.GetStatisticsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionStatistics!>!
+Sa.Partitional.PostgreSql.IPartitionManager.PlanCleanupAsync(System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Sa.Partitional.PostgreSql.PartitionCleanupItem!>!
+Sa.Partitional.PostgreSql.IPartitionManager.PlanCleanupAsync(string! tableName, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Sa.Partitional.PostgreSql.PartitionCleanupItem!>!
+Sa.Partitional.PostgreSql.IPartitionManager.GetStatisticsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionStatistics!>!
+Sa.Partitional.PostgreSql.IPartitionManager.GetStatisticsAsync(string! tableName, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionStatistics!>!
+Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync(string! tableName, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!
+Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync() -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!
+Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!
+Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync(System.DateTimeOffset toDate, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!
+Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync(System.DateTimeOffset toDate) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!
+Sa.Partitional.PostgreSql.PartitionCleanupResult.PartitionCleanupResult(int Dropped, int Archived, int Blocked, int Skipped, int Failed, bool LimitReached, long FreedBytes, System.TimeSpan Duration) -> void
+static Sa.Partitional.PostgreSql.PartitionCleanupResult.FromException(System.Exception! exception) -> Sa.Partitional.PostgreSql.PartitionCleanupResult?
+Sa.Partitional.PostgreSql.PartitionCleanupItem.PartitionCleanupItem(string! Table, string! Partition, long? Bytes, Sa.Partitional.PostgreSql.PartitionCleanupAction Action, string! Reason) -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.PartitionStatistics(long PartitionCount, long DataBytes, long IndexBytes, long IndexCount, long LargestPartitionBytes, long LargestIndexBytes, int Blocked, System.DateTimeOffset? Oldest) -> void
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.MaxPartitionsPerRun.get -> int?
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.MaxPartitionsPerRun.set -> void
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.MaxBytesPerRun.get -> long?
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.MaxBytesPerRun.set -> void
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.MaxRunDuration.get -> System.TimeSpan?
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.MaxRunDuration.set -> void
+Sa.Partitional.PostgreSql.IRangePartitionBuilder.ForActiveBranches(System.Func<System.ReadOnlyMemory<Sa.Partitional.PostgreSql.StrOrNum!>, bool>! isActive) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.IRangePartitionBuilder.WithAutovacuum(decimal vacuumScaleFactor, decimal analyzeScaleFactor) -> Sa.Partitional.PostgreSql.IRangePartitionBuilder!
+Sa.Partitional.PostgreSql.PartitionStatistics.EligibleBytes.get -> long
+Sa.Partitional.PostgreSql.PartitionStatistics.EligibleBytes.init -> void
+const Sa.Partitional.PostgreSql.PartitionTelemetry.MeterName = "Sa.Partitional.PostgreSql" -> string!
+Sa.Partitional.PostgreSql.PartitionTelemetry
+Sa.Partitional.PostgreSql.IPartitionCleanupPreparation
+Sa.Partitional.PostgreSql.IPartitionCleanupPreparation.PrepareAsync(Sa.Partitional.PostgreSql.PartitionCleanupContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Sa.Partitional.PostgreSql.PartitionCleanupDecision>
+Sa.Partitional.PostgreSql.PartitionStatistics.Coverage.init -> void
+Sa.Partitional.PostgreSql.PartitionStatistics.Coverage.get -> System.TimeSpan?
+Sa.Partitional.PostgreSql.IPartitionCleanupPreparation.ArmAsync(Sa.Partitional.PostgreSql.PartitionCleanupContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Sa.Partitional.PostgreSql.PartitionCleanupDecision>
+Sa.Partitional.PostgreSql.IPartitionCleanupPreparation.ReleaseAsync(uint leafOid, Sa.Data.PostgreSql.PgTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+Sa.Partitional.PostgreSql.IPartitionCleanupPreparation.BeforeLockAsync(Sa.Partitional.PostgreSql.PartitionCleanupContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Sa.Partitional.PostgreSql.PartitionCleanupDecision>
+Sa.Partitional.PostgreSql.IPartitionCleanupPreparation.EnsureDependenciesAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+*REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.WithPartTablePostfix(string! postfix) -> Sa.Partitional.PostgreSql.ITableBuilder!
+*REMOVED*Sa.Partitional.PostgreSql.ITableSettings.PartTablePostfix.get -> string!

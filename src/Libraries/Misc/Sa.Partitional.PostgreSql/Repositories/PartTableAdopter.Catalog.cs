@@ -10,24 +10,23 @@ internal sealed partial class PartTableAdopter
 {
     private async Task<TableState> ReadStateAsync(
         string qualifiedTable,
-        string qualifiedCache,
         PgTransaction? tx,
         CancellationToken cancellationToken)
     {
         const string sql = """
 SELECT COALESCE((SELECT relkind::text FROM pg_class WHERE oid = to_regclass(@table)), ''),
-       (to_regclass(@cache) IS NOT NULL);
+       EXISTS(SELECT FROM pg_class WHERE oid=to_regclass(@table)
+          AND obj_description(oid,'pg_class')='sa1:'||oid::text||':0:::::');
 """;
 
         List<TableState> rows = await Query(tx, sql,
             static reader => new TableState(reader.GetString(0), reader.GetBoolean(1)),
             [
                 new NpgsqlParameter<string>("table", qualifiedTable),
-                new NpgsqlParameter<string>("cache", qualifiedCache),
             ],
             cancellationToken).ConfigureAwait(false);
 
-        return rows.Count > 0 ? rows[0] : default;
+        return rows.FirstOrDefault();
     }
 
     /// <summary>
@@ -53,12 +52,12 @@ SELECT COALESCE((SELECT relkind::text FROM pg_class WHERE oid = to_regclass(@tab
                     $"Table '{settings.FullName}' is adopted, but its column '{name}' does not exist.");
             }
 
-            if (string.Equals(name, settings.PartByRangeFieldName, StringComparison.Ordinal)
-                && !IsRangeTypeCompatible(settings.RangeKeyType, type))
+            if (string.Equals(name, settings.Layout.Range?.Column, StringComparison.Ordinal)
+                && !IsRangeTypeCompatible(settings.Layout.RequireRange().KeyType, type))
             {
                 throw new InvalidOperationException(
                     $"Table '{settings.FullName}' partitions by range on '{name}', but the column type is "
-                    + $"'{type}', which does not match the configured range key '{settings.RangeKeyType}'.");
+                    + $"'{type}', which does not match the configured range key '{settings.Layout.RequireRange().KeyType}'.");
             }
         }
     }
@@ -69,9 +68,9 @@ SELECT COALESCE((SELECT relkind::text FROM pg_class WHERE oid = to_regclass(@tab
         string qualifiedBackup,
         CancellationToken cancellationToken)
     {
-        string column = SqlTemplate.QuoteIdentifier(settings.PartByRangeFieldName);
+        string column = SqlTemplate.QuoteIdentifier(settings.Layout.RequireRange().Column);
 
-        return settings.RangeKeyType == RangeKeyType.UnixSeconds
+        return settings.Layout.RequireRange().KeyType == RangeKeyType.UnixSeconds
             ? await ReadUnixSecondsBoundsAsync(tx, column, qualifiedBackup, cancellationToken).ConfigureAwait(false)
             : await ReadTimestampBoundsAsync(tx, column, qualifiedBackup, cancellationToken).ConfigureAwait(false);
     }
@@ -145,17 +144,17 @@ SELECT COALESCE((SELECT relkind::text FROM pg_class WHERE oid = to_regclass(@tab
         string qualifiedBackup,
         CancellationToken cancellationToken)
     {
-        string columns = string.Join(", ", settings.PartByListFieldNames.Select(SqlTemplate.QuoteIdentifier));
+        string columns = string.Join(", ", settings.Layout.ListColumns.Select(SqlTemplate.QuoteIdentifier));
 
         List<StrOrNum[]> rows = await Query(tx,
             $"SELECT DISTINCT {columns} FROM {qualifiedBackup};",
             reader =>
             {
-                StrOrNum[] values = new StrOrNum[settings.PartByListFieldNames.Count];
+                StrOrNum[] values = new StrOrNum[settings.Layout.ListColumns.Count];
 
                 for (int i = 0; i < values.Length; i++)
                 {
-                    values[i] = ToPartValue(reader.GetValue(i), settings.FullName, settings.PartByListFieldNames[i]);
+                    values[i] = ToPartValue(reader.GetValue(i), settings.FullName, settings.Layout.ListColumns[i]);
                 }
 
                 return values;
@@ -284,11 +283,6 @@ WHERE d.refobjid = to_regclass(@table)
                 baseName, SqlTemplate.MaxIdentifierBytes - Encoding.UTF8.GetByteCount(suffix)) + suffix;
         }
     }
-
-    private static string CacheTableName(ITableSettings settings)
-        => SqlTemplate.QualifiedName(
-            settings.DatabaseSchemaName,
-            $"{settings.DatabaseTableName}{settings.SqlPartSeparator}{settings.PartTablePostfix}");
 
     /// <summary>
     /// Reports whether a PostgreSQL column type can serve as the configured range key.

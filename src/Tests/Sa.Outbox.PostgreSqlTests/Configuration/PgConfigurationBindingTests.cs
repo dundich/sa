@@ -307,9 +307,6 @@ public class PgConfigurationBindingTests
             ["Sa:Outbox:Pg:Tables:Message:TableName"] = "orders_msg$",
             ["Sa:Outbox:Pg:Migration:ForwardDays"] = "3",
             ["Sa:Outbox:Pg:Migration:ExecutionInterval"] = "06:00:00",
-            ["Sa:Outbox:Pg:Cleanup:DropPartsAfterRetention"] = "14.00:00:00",
-            ["Sa:Outbox:Pg:Cleanup:CleanupMode"] = "Archive",
-            ["Sa:Outbox:Pg:Cleanup:ArchiveSchemaName"] = "cold",
         });
 
         var services = new ServiceCollection();
@@ -327,9 +324,6 @@ public class PgConfigurationBindingTests
         Assert.Equal("orders_msg$", settings.TableSettings.Message.TableName);
         Assert.Equal(3, settings.MigrationSettings.ForwardDays);
         Assert.Equal(TimeSpan.FromHours(6), settings.MigrationSettings.ExecutionInterval);
-        Assert.Equal(TimeSpan.FromDays(14), settings.CleanupSettings.DropPartsAfterRetention);
-        Assert.Equal(Sa.Partitional.PostgreSql.PartCleanupMode.Archive, settings.CleanupSettings.CleanupMode);
-        Assert.Equal("cold", settings.CleanupSettings.ArchiveSchemaName);
     }
 
     [Fact]
@@ -350,7 +344,6 @@ public class PgConfigurationBindingTests
 
         Assert.Equal("messaging", settings.TableSettings.DatabaseSchemaName);
         Assert.Equal(PgOutboxTableSettings.Defaults.DatabaseTableName, settings.TableSettings.TaskQueue.TableName);
-        Assert.Equal(TimeSpan.FromDays(30), settings.CleanupSettings.DropPartsAfterRetention);
     }
 
     [Fact]

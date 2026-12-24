@@ -6,30 +6,20 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public interface IPartitionCleanupService
 {
-    /// <summary>
-    /// Asynchronously cleans up Outbox message parts.
-    /// This method removes parts that are no longer needed based on the retention policy.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The built-in repository invalidates local cache entries after maintenance.
-    /// </para>
-    /// <para>
-    /// The count includes the list-level partitions dropped by
-    /// <see cref="PartitionCleanupSettings.PruneEmptyListParts"/> when it is enabled.
-    /// </para>
-    /// </remarks>
-    /// <param name="cancellationToken">A cancellation token to signal the operation's cancellation.</param>
-    /// <returns>A task representing the asynchronous operation, containing the number of parts cleaned up.</returns>
-    Task<int> CleanAsync(CancellationToken cancellationToken);
+    /// <summary>Read-only streaming plan. No decision grants permission for a later run.</summary>
+    IAsyncEnumerable<PartitionCleanupItem> PlanCleanupAsync(CancellationToken cancellationToken);
+    /// <summary>Read-only plan for one table.</summary>
+    IAsyncEnumerable<PartitionCleanupItem> PlanCleanupAsync(string tableName, CancellationToken cancellationToken);
+    /// <summary>Physical leaf sizes and blocked candidates for the current module.</summary>
+    Task<PartitionStatistics> GetStatisticsAsync(CancellationToken cancellationToken);
+    /// <summary>Physical leaf sizes and blocked candidates for one table.</summary>
+    Task<PartitionStatistics> GetStatisticsAsync(string tableName, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Asynchronously cleans up Outbox message parts up to a specified date.
-    /// This method removes parts that are older than the provided date.
-    /// </summary>
-    /// <remarks>Cached partition metadata is not invalidated - see the note on the other overload.</remarks>
-    /// <param name="toDate">The date up to which parts should be cleaned up.</param>
-    /// <param name="cancellationToken">A cancellation token to signal the operation's cancellation.</param>
-    /// <returns>A task representing the asynchronous operation, containing the number of parts cleaned up.</returns>
-    Task<int> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken);
+    /// <summary>Apply retention to one table. No action without a policy.</summary>
+    Task<PartitionCleanupResult> CleanAsync(string tableName, CancellationToken cancellationToken);
+
+    /// <summary>Use the per-table policy.</summary>
+    Task<PartitionCleanupResult> CleanAsync(CancellationToken cancellationToken);
+    /// <summary>Restrict the policy to an earlier cutoff.</summary>
+    Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate, CancellationToken cancellationToken);
 }

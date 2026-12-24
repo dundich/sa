@@ -21,9 +21,9 @@ public class PartCleanupServiceTests(PartCleanupServiceTests.Fixture fixture) : 
                         "tenant_id INT NOT NULL",
                         "payload_id TEXT NOT NULL"
                     )
-                    .PartByList("tenant_id", "city")
-                    .AddMigrationChildren(1, "New York", "London")
-                    .AddMigrationChildren(2, "Moscow", "Kazan", "Yekaterinburg")
+                    .PartitionByList("tenant_id", "city").ThenByRange("created_at", PgPartBy.Day).DropAfter(TimeSpan.FromDays(30))
+                    .WithChildren(1, "New York", "London")
+                    .WithChildren(2, "Moscow", "Kazan", "Yekaterinburg")
                     ;
 
                 });
@@ -38,13 +38,13 @@ public class PartCleanupServiceTests(PartCleanupServiceTests.Fixture fixture) : 
     private IPartitionCleanupService Sub => fixture.Sub;
 
     private Task<List<PartByRangeInfo>> GetParts()
-        => GetPartRep().GetPartsFromDateAsync("test_70", DateTimeOffset.Now);
+        => GetPartRep().GetPartsFromDateAsync("test_70", DateTimeOffset.UtcNow.AddDays(-40));
 
     private IPartRepository GetPartRep() => fixture.ServiceProvider.GetRequiredService<IPartRepository>();
 
     private async Task MigrateTest()
     {
-        await GetPartRep().MigrateAsync([DateTimeOffset.Now], CancellationToken.None);
+        await GetPartRep().MigrateAsync([DateTimeOffset.UtcNow.AddDays(-40)], CancellationToken.None);
     }
 
     [Fact]
@@ -56,12 +56,12 @@ public class PartCleanupServiceTests(PartCleanupServiceTests.Fixture fixture) : 
         var result = await manager.MigrateAsync([day], token);
         Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
         Assert.True(await manager.WaitMigrationAsync(TimeSpan.Zero, token));
-        await manager.EnsurePartsAsync("test_70", day, [1, "London"], token);
-        Assert.True(await manager.CleanAsync(token) > 0);
+        await manager.EnsureRangeAsync("test_70", day, [1, "London"], token);
+        Assert.True((await manager.CleanAsync(token)).Dropped > 0);
         Assert.Empty(await GetPartRep().GetPartsToDateAsync("test_70", day.AddDays(1), token));
-        await manager.EnsurePartsAsync("test_70", day, [1, "London"], token);
+        await manager.EnsureRangeAsync("test_70", day, [1, "London"], token);
         Assert.Single(await GetPartRep().GetPartsToDateAsync("test_70", day.AddDays(1), token));
-        Assert.Equal(1, await manager.CleanAsync(day.AddDays(1), token));
+        Assert.Equal(1, (await manager.CleanAsync(day.AddDays(1), token)).Dropped);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public class PartCleanupServiceTests(PartCleanupServiceTests.Fixture fixture) : 
 
         DateTimeOffset toDate = DateTimeOffset.UtcNow.AddDays(1);
 
-        int i = await Sub.CleanAsync(toDate, CancellationToken.None);
+        int i = (await Sub.CleanAsync(toDate, TestContext.Current.CancellationToken)).Dropped;
         Assert.Equal(branches, i);
 
         int expected = list.Count - i;
@@ -88,7 +88,7 @@ public class PartCleanupServiceTests(PartCleanupServiceTests.Fixture fixture) : 
         Assert.Equal(expected, list.Count);
     }
 
-    /// <summary>The branches the fixture's single table declares through AddMigration.</summary>
+    /// <summary>The branches the fixture's single table declares through WithBranches.</summary>
     private async Task<StrOrNum[][]> DeclaredBranches()
         => await fixture.ServiceProvider
             .GetRequiredService<IPartitionSettingsBuilder>()

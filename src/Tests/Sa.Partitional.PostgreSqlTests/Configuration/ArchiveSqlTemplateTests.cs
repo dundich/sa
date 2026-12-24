@@ -27,8 +27,7 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
                         "id INT NOT NULL",
                         "city TEXT NOT NULL"
                     )
-                    .PartByList("city")
-                    .TimestampAs("date")
+                    .PartitionByList("city").ThenByRange("date", PgPartBy.Day)
                     ;
                 });
             });
@@ -55,7 +54,7 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
 
         string sql = builder.CreateSql(FixedDate, "Moscow");
 
-        Assert.Contains("archived boolean NOT NULL DEFAULT FALSE", sql);
+        Assert.Contains("COMMENT ON TABLE", sql);
     }
 
     [Fact]
@@ -64,7 +63,7 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
         string sql = Settings.EnsureArchiveSql("archive");
 
         Assert.Contains("CREATE SCHEMA IF NOT EXISTS \"archive\";", sql);
-        Assert.Contains("ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT FALSE", sql);
+        Assert.DoesNotContain("ALTER TABLE", sql);
     }
 
     [Fact]
@@ -118,18 +117,7 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
         string sql = Settings.ArchivePartSql("\"public\".\"events__Moscow__y2026m09d26\"", "archive");
 
         Assert.Contains("ALTER TABLE \"public\".\"events__Moscow__y2026m09d26\" SET SCHEMA \"archive\";", sql);
-        Assert.Contains(
-            "UPDATE \"public\".\"events__part$\" SET archived = TRUE WHERE id='\"public\".\"events__Moscow__y2026m09d26\"';",
-            sql);
-    }
-
-    [Fact]
-    public void MarkArchivedSql_OnlyTouchesTheCacheRow()
-    {
-        string sql = Settings.MarkArchivedSql("\"public\".\"events__Moscow__y2026m09d26\"");
-
-        Assert.DoesNotContain("SET SCHEMA", sql);
-        Assert.Contains("UPDATE \"public\".\"events__part$\" SET archived = TRUE WHERE id=", sql);
+        Assert.DoesNotContain("UPDATE", sql);
     }
 
     [Fact]

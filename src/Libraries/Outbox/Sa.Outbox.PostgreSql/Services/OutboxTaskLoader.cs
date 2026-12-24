@@ -76,9 +76,10 @@ internal sealed partial class OutboxTaskLoader(
             }
             catch (PostgresException ex) when (attempt == 0 && IsMissingTaskPartition(ex))
             {
-                // A publisher added a future-dated message between the partition prepass and the
-                // INSERT. The transaction rolled back, so repeat once: the next pass sees the new
-                // day and ensures its leaf before inserting.
+                // Legacy future-dated rows can target an unprepared leaf. Resolve only after
+                // the failed transaction has rolled back and released its connection.
+                long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
+                await EnsureFutureTaskPartsAsync(filter, typeCode, batchSize, cancellationToken);
             }
         }
     }
@@ -97,11 +98,6 @@ internal sealed partial class OutboxTaskLoader(
         // itself opens a connection, and doing that while holding the loader's connection can
         // exhaust a small pool (or deadlock at Maximum Pool Size=1).
         long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
-
-        // Future-dated tasks are stored in the partition of their availability day, not in today's
-        // partition. Ensure those leaves before holding the load transaction: partition DDL uses its
-        // own connection and would otherwise compete for the pool with the loader's connection.
-        await EnsureFutureTaskPartsAsync(filter, typeCode, batchSize, cancellationToken);
 
         await using var conn = await pg.OpenDbConnectionAsync(cancellationToken);
 
@@ -142,7 +138,6 @@ internal sealed partial class OutboxTaskLoader(
                 .AddParamNowDate(filter.NowDate)
                 .AddParamWindowFrom(filter.FromDate)
                 .AddParamFloorDate(ResolveDateFloor(filter.ConsumerGroupId))
-                .AddParamFloorId(ResolveIdFloor(filter.ConsumerGroupId))
                 .AddParamTypeId(typeCode);
 
             await using NpgsqlDataReader reader = await daysCommand
@@ -182,7 +177,6 @@ internal sealed partial class OutboxTaskLoader(
             .AddParamNowDate(filter.NowDate)
             .AddParamWindowFrom(filter.FromDate)
             .AddParamFloorDate(ResolveDateFloor(filter.ConsumerGroupId))
-            .AddParamFloorId(ResolveIdFloor(filter.ConsumerGroupId))
             .AddParamTypeId(typeCode)
             ;
 
@@ -269,13 +263,9 @@ internal sealed partial class OutboxTaskLoader(
     }
 
     private DateTimeOffset? ResolveDateFloor(string consumerGroupId)
-        => !consumeSettings.TryGetGuidFloor(consumerGroupId, out _)
-           && consumeSettings.TryGetDateFloor(consumerGroupId, out DateTimeOffset floor)
+        => consumeSettings.TryGetDateFloor(consumerGroupId, out DateTimeOffset floor)
             ? floor
             : null;
-
-    private Guid? ResolveIdFloor(string consumerGroupId)
-        => consumeSettings.TryGetGuidFloor(consumerGroupId, out Guid floor) ? floor : null;
 
     /// <summary>
     /// Compute the exclusive sequence boundary within the publication lock's tenant and part.
@@ -295,18 +285,7 @@ internal sealed partial class OutboxTaskLoader(
 
         long floor = 0;
 
-        if (consumeSettings.TryGetGuidFloor(groupId, out Guid guidFloor))
-        {
-            using var command = new NpgsqlCommand(sql.SqlResolveMsgIdFloor, conn, tx);
-
-            command
-                .AddParamTenantId(consumerGroup.TenantId)
-                .AddParamMsgPart(part)
-                .AddParamMsgId(guidFloor);
-
-            floor = (long)(await command.ExecuteScalarAsync(cancellationToken) ?? 0L);
-        }
-        else if (consumeSettings.TryGetDateFloor(groupId, out DateTimeOffset dateFloor))
+        if (consumeSettings.TryGetDateFloor(groupId, out DateTimeOffset dateFloor))
         {
             using var command = new NpgsqlCommand(sql.SqlResolveDateFloor, conn, tx);
 

@@ -20,17 +20,12 @@ public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : 
                         "tenant_id INT NOT NULL",
                         "payload_id TEXT NOT NULL"
                     )
-                    .PartByList("tenant_id", "city")
+                    .PartitionByList("tenant_id", "city").ThenByRange("created_at", PgPartBy.Day).ArchiveAfter(TimeSpan.Zero).ToSchema("archive")
                     ;
                 });
             })
             .AddDataSource(configure => configure.Options(ob => ob.Configure(o => o.ConnectionString = this.ConnectionString)))
-            .AddPartCleanupSchedule(b => b.Configure((_, s) =>
-            {
-                s.CleanupMode = PartCleanupMode.Archive;
-                s.ArchiveSchemaName = "archive";
-                s.DropPartsAfterRetention = TimeSpan.Zero;
-            }))
+            .AddPartCleanupSchedule()
             ;
         }
     }
@@ -72,7 +67,7 @@ public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : 
 
         DateTimeOffset toDate = DateTimeOffset.UtcNow.AddDays(100);
 
-        int archived = await Sub.CleanAsync(toDate, CancellationToken.None);
+        int archived = (await Sub.CleanAsync(toDate, TestContext.Current.CancellationToken)).Archived;
         Assert.Equal(totalBefore, archived);
 
         List<PartByRangeInfo> partsAfter = await GetPartsFromDateNow();

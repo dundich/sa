@@ -20,7 +20,7 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// by <c>(tenant_id, msg_part)</c> and the task, delivery and error tables by
 /// <c>(tenant_id, consumer_group)</c> and by day. A query without those predicates would scan every
 /// leaf the outbox owns. The default window is the last seven days; rows older than
-/// <see cref="Configuration.PgOutboxCleanupSettings.DropPartsAfterRetention"/> are dropped by
+/// the Message retention policy are dropped by
 /// cleanup and can no longer be found, so a message older than the retention period reads as absent.
 /// </para>
 /// </remarks>

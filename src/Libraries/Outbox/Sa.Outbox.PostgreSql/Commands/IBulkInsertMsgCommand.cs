@@ -6,7 +6,7 @@ namespace Sa.Outbox.PostgreSql.Commands;
 internal interface IBulkInsertMsgCommand
 {
     ValueTask<ulong> ExecuteAsync<TMessage>(
-        OutboxMessageBatch<TMessage> batch,
+        PgWriteBatch<TMessage> batch,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -15,7 +15,9 @@ internal interface IBulkInsertMsgCommand
     /// decide what to do with it.
     /// </summary>
     ValueTask<ulong> ExecuteAsync<TMessage>(
-        OutboxMessageBatch<TMessage> batch,
+        PgWriteBatch<TMessage> batch,
         NpgsqlTransaction transaction,
         CancellationToken cancellationToken);
 }
+
+internal readonly record struct PgWriteBatch<TMessage>(ReadOnlyMemory<OutboxMessageBatchItem<TMessage>> Messages, OutboxPartInfo PartInfo);

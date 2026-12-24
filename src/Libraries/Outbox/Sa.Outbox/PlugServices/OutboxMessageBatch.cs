@@ -27,7 +27,7 @@ public readonly record struct OutboxMessageBatchItem<TMessage>(
 
 /// <summary>
 /// A publish batch with one shared <see cref="PartInfo"/>. Every message of a publish call has
-/// the same tenant, part and timestamp, so the part is stored once for the batch instead of being
+/// the same tenant and part, so the part is stored once for the batch instead of being
 /// repeated on every message wrapper.
 /// </summary>
 /// <typeparam name="TMessage">The type of the payload.</typeparam>
@@ -35,10 +35,10 @@ public readonly struct OutboxMessageBatch<TMessage>
 {
     /// <summary>Creates a batch over the given messages and shared part info.</summary>
     /// <param name="messages">The messages of the batch, in publish order.</param>
-    /// <param name="partInfo">Tenant, part and timestamp shared by the batch.</param>
+    /// <param name="partInfo">Destination shared by the batch. The writer assigns publication time.</param>
     public OutboxMessageBatch(
         ReadOnlyMemory<OutboxMessageBatchItem<TMessage>> messages,
-        OutboxPartInfo partInfo)
+        OutboxWriteTarget partInfo)
     {
         Messages = messages;
         PartInfo = partInfo;
@@ -48,7 +48,7 @@ public readonly struct OutboxMessageBatch<TMessage>
     public ReadOnlyMemory<OutboxMessageBatchItem<TMessage>> Messages { get; }
 
     /// <summary>The part shared by every message of this batch.</summary>
-    public OutboxPartInfo PartInfo { get; }
+    public OutboxWriteTarget PartInfo { get; }
 
     /// <summary>Number of messages in the batch.</summary>
     public int Count => Messages.Length;

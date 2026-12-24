@@ -39,20 +39,27 @@ internal sealed partial class OutboxDeliveryManager(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
+        var instruments = _metrics.For(_providerKey);
+        using var poll = instruments.Database("poll");
         var batchSize = writeBuffer.Length;
 
         cancellationToken.ThrowIfCancellationRequested();
         if (batchSize == 0) return 0;
 
         await _schema.EnsureAsync(cancellationToken).ConfigureAwait(false);
+        filter = filter with { NowDate = _clock.GetUtcNow() };
         await EnsurePartsAsync(filter, cancellationToken);
 
-        await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
+        using (instruments.Database("load"))
+            await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
 
         // новых заданий может и не быть... продолжаем обработку старых
         var state = new RentState(_clock, _originals);
         var started = _clock.GetUtcNow();
-        int rented = await startCmd.ExecuteFill(writeBuffer, lockDuration, filter, state, cancellationToken);
+        int rented;
+        using (instruments.Database("rent"))
+            rented = await startCmd.ExecuteFill(writeBuffer, lockDuration, filter, state, cancellationToken);
+        if (rented == 0) instruments.Empty();
         var interval = TimeSpan.FromMilliseconds(Math.Clamp(lockDuration.TotalMilliseconds / 3, 1, int.MaxValue));
 
         if (state.Failures is { } failures)
@@ -89,6 +96,11 @@ internal sealed partial class OutboxDeliveryManager(
             // A handler or command can cancel its own operation (e.g. HttpClient timeout).
             // Only cancellation of the rent itself should abandon the healthy rows.
             cancellationToken.ThrowIfCancellationRequested();
+            if (failure.Expired)
+            {
+                await _failRentedCmd.ExecuteAsync(failure, false, filter, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
             var message = new PgOutboxPoisonMessage
             {
                 OutboxId = failure.OutboxId,
@@ -154,6 +166,7 @@ internal sealed partial class OutboxDeliveryManager(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
+        using var confirm = _metrics.For(_providerKey).Database("confirm");
         // One pass over the batch (M7): error contexts and delivery-part keys are derived here,
         // each deduplicated as it goes. Delivery parts are keyed by day (M6): the partition is
         // daily, so the exact timestamp is noise that used to fan one batch into several EnsureParts

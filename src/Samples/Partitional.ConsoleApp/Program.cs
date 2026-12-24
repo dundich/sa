@@ -26,7 +26,6 @@ hostBuilder.Services
         .WithCleanup(c =>
         {
             c.AsBackgroundJob = true;
-            c.DropPartsAfterRetention = TimeSpan.FromDays(21);
         })
         .WithTables((_, tables) => tables.AddSchema("public", schema =>
         {
@@ -38,12 +37,13 @@ hostBuilder.Services
             )
             // Separate partitions in tables
             .WithPartSeparator("_")
-            // Partition by 'country' and 'city' (if PartByRange is not specified, defaults to daily)
-            .PartByList("country", "city")
+            // Partition by 'country' and 'city' then by UTC day
+            .PartitionByList("country", "city").ThenByRange("created_at", PgPartBy.Day)
+            .DropAfter(TimeSpan.FromDays(21))
             // Migration of partitions for each tenant by city
-            .AddMigrationChildren("RU", "Moscow", "Samara")
-            .AddMigrationChildren("USA", "Alabama", "New York")
-            .AddMigrationChildren("FR", "Paris", "Lyon", "Bordeaux");
+            .WithChildren("RU", "Moscow", "Samara")
+            .WithChildren("USA", "Alabama", "New York")
+            .WithChildren("FR", "Paris", "Lyon", "Bordeaux");
         })));
 
 

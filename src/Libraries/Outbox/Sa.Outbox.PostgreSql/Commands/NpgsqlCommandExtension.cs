@@ -180,13 +180,6 @@ internal static class NpgsqlCommandExtension
         return command;
     }
 
-    /// <summary>Legacy floor: the v7 message id a consumer group must not start below.</summary>
-    public static NpgsqlCommand AddParamMsgId(this NpgsqlCommand command, Guid value)
-    {
-        command.Parameters.Add(new NpgsqlParameter<Guid>(SqlParam.MsgId, value));
-        return command;
-    }
-
     /// <summary>Floor by date: resolve "start consuming from this moment" to a msg_seq boundary.</summary>
     public static NpgsqlCommand AddParamFloorDate(this NpgsqlCommand command, DateTimeOffset value)
     {
@@ -200,16 +193,6 @@ internal static class NpgsqlCommandExtension
         command.Parameters.Add(new NpgsqlParameter(SqlParam.FloorDate, NpgsqlDbType.Bigint)
         {
             Value = value is { } date ? date.ToUnixTimeSeconds() : DBNull.Value,
-        });
-        return command;
-    }
-
-    /// <summary>Optional per-row floor predicate in the load query.</summary>
-    public static NpgsqlCommand AddParamFloorId(this NpgsqlCommand command, Guid? value)
-    {
-        command.Parameters.Add(new NpgsqlParameter(SqlParam.FloorId, NpgsqlDbType.Uuid)
-        {
-            Value = value is { } id ? id : DBNull.Value,
         });
         return command;
     }

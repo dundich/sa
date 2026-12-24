@@ -84,11 +84,11 @@ internal sealed class MyOutboxRecord
 
 ## 3. `IOutboxBulkWriter` — сохранение батча
 
-Единственный обязательный контракт. У батча один `PartInfo` (тенант, часть, время), поэтому
+Единственный обязательный контракт. У батча один `PartInfo` (тенант, часть), поэтому
 разрешение делается один раз:
 
 ```csharp
-internal sealed class MyOutboxBulkWriter(MyOutboxStore store, IOutboxMessageSerializer serializer)
+internal sealed class MyOutboxBulkWriter(MyOutboxStore store, IOutboxMessageSerializer serializer, TimeProvider clock)
     : IOutboxBulkWriter
 {
     public ValueTask<ulong> InsertBulk<TMessage>(
@@ -107,6 +107,7 @@ internal sealed class MyOutboxBulkWriter(MyOutboxStore store, IOutboxMessageSeri
         // сохранит батч, от которого вызывающий уже отказался.
         cancellationToken.ThrowIfCancellationRequested();
 
+        var createdAt = clock.GetUtcNow();
         List<MyOutboxRecord> records = new(batch.Count);
 
         foreach (OutboxMessageBatchItem<TMessage> item in batch.Messages.Span)
@@ -118,7 +119,7 @@ internal sealed class MyOutboxBulkWriter(MyOutboxStore store, IOutboxMessageSeri
                 PayloadType = typeof(TMessage).Name,
                 PayloadId = item.PayloadId,
                 Payload = OutboxPayloadCodec.Serialize(serializer, item.Payload),
-                CreatedAt = batch.PartInfo.CreatedAt,
+                CreatedAt = createdAt,
             });
         }
 
@@ -289,7 +290,8 @@ public static IServiceCollection AddSaOutboxUsingMyStore(
         provider => provider
             .WithBulkWriter(sp => new MyOutboxBulkWriter(
                 sp.GetRequiredKeyedService<MyOutboxStore>(scopeKey),
-                sp.GetRequiredService<IOutboxMessageSerializer>()))
+                sp.GetRequiredService<IOutboxMessageSerializer>(),
+                sp.GetRequiredService<TimeProvider>()))
             .WithDeliveryManager(sp => new MyOutboxDeliveryManager(
                 sp.GetRequiredKeyedService<MyOutboxStore>(scopeKey),
                 sp.GetRequiredService<IOutboxContextFactory>(),
@@ -381,3 +383,11 @@ public static IServiceCollection AddSaOutboxUsingMyStore(
   отмены и ретраев
 - [`../Delivery/Cancellation-ru.md`](../Delivery/Cancellation-ru.md#отмена) — что конвейер делает с записанными
   вами статусами
+
+
+## Время записи
+
+Входной пакет содержит только `OutboxWriteTarget(TenantId, Part)`. При каждом вызове
+`InsertBulk` провайдер один раз читает доверенный `TimeProvider`. Используйте это
+время для партиции, идентификатора сообщения и строки в БД. Повторный вызов
+для того же пакета получает новое время. Бизнес-дата остаётся в payload.

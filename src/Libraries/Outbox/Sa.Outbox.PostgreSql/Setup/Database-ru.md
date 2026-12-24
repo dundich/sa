@@ -39,7 +39,7 @@
 
         // ── Очистка (удаление старых партиций) ────────────
         settings.CleanupSettings.AsBackgroundJob = true;       // по умолчанию
-        settings.CleanupSettings.DropPartsAfterRetention = TimeSpan.FromDays(30);
+        settings.Partitions.Message.DropAfter(TimeSpan.FromDays(30)).RequireCompletedDeliveries();
         settings.CleanupSettings.ExecutionInterval = TimeSpan.FromHours(4);
 
         // ── Минимальное смещение (без повторной обработки) ─

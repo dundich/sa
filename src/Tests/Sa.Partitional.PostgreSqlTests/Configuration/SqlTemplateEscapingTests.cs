@@ -31,16 +31,14 @@ public class SqlTemplateEscapingTests(SqlTemplateEscapingTests.Fixture fixture) 
                         "id INT NOT NULL",
                         "part TEXT NOT NULL"
                     )
-                    .PartByList("part")
-                    .TimestampAs("date")
+                    .PartitionByList("part").ThenByRange("date", PgPartBy.Day)
                     ;
 
                     schema.AddTable("we'ird",
                         "id INT NOT NULL",
                         "part TEXT NOT NULL"
                     )
-                    .PartByList("part")
-                    .TimestampAs("date")
+                    .PartitionByList("part").ThenByRange("date", PgPartBy.Day)
                     ;
 
                     // Plain table used for the partition-value tests.
@@ -49,8 +47,7 @@ public class SqlTemplateEscapingTests(SqlTemplateEscapingTests.Fixture fixture) 
                         "part TEXT NOT NULL",
                         "tenant_id INT NOT NULL"
                     )
-                    .PartByList("part", "tenant_id")
-                    .TimestampAs("date")
+                    .PartitionByList("part", "tenant_id").ThenByRange("date", PgPartBy.Day)
                     ;
                 });
 
@@ -61,8 +58,7 @@ public class SqlTemplateEscapingTests(SqlTemplateEscapingTests.Fixture fixture) 
                         "id INT NOT NULL",
                         "part TEXT NOT NULL"
                     )
-                    .PartByList("part")
-                    .TimestampAs("date")
+                    .PartitionByList("part").ThenByRange("date", PgPartBy.Day)
                     ;
                 });
             });
@@ -165,12 +161,21 @@ public class SqlTemplateEscapingTests(SqlTemplateEscapingTests.Fixture fixture) 
     {
         ISqlTableBuilder builder = Builder("public.we'ird");
 
-        // SELECT id,root,part_values,part_by,from_date ... WHERE root = '<FullName>'
-        string selectFrom = builder.SelectPartsFromDate;
-        string selectTo = builder.SelectPartsToDate;
+        foreach (string sql in new[] { builder.SelectPartsFromDate, builder.SelectPartsToDate })
+        {
+            Assert.Contains("root = 'public.we''ird'", sql);
+            Assert.DoesNotContain("public.we'ird", sql);
+        }
+    }
 
-        Assert.Contains("WHERE root = 'public.we''ird' AND archived = FALSE AND from_date >= @from_date", selectFrom);
-        Assert.Contains("WHERE root = 'public.we''ird' AND archived = FALSE AND to_date <= @to_date", selectTo);
+    [Fact]
+    public void PeriodFilters_UseInclusiveCutoffAndExcludePeriodsStartingAtCutoff()
+    {
+        ISqlTableBuilder builder = Builder("public.esc");
+
+        Assert.Contains("from_date >= @from_date", builder.SelectPartsFromDate);
+        Assert.Contains("from_date < @to_date", builder.SelectPartsToDate);
+        Assert.Contains("to_date <= @to_date", builder.SelectPartsToDate);
     }
 
     [Fact]

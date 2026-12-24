@@ -119,7 +119,6 @@ public class IdentifierEscapingTests
         new PartitionCleanupSettings
         {
             AsBackgroundJob = outbox.AsBackgroundJob,
-            DropPartsAfterRetention = outbox.DropPartsAfterRetention,
             ExecutionInterval = outbox.ExecutionInterval,
         }.Validate();
     }

@@ -6,8 +6,11 @@ namespace Sa.Partitional.PostgreSql;
 /// </summary>
 public interface ITableSettings
 {
-    /// <summary>True when the final LIST level stores rows directly. Range settings are ignored.</summary>
-    bool ListOnly => false;
+    /// <summary>Partition keys in physical order.</summary>
+    PartitionLayout Layout { get; }
+
+    /// <summary>Override for the module policy, or null to inherit.</summary>
+    PartitionRetention? Retention { get; }
 
     /// <summary>
     /// Gets the fully qualified table name including schema (e.g. <c>"public.events"</c>).
@@ -53,36 +56,10 @@ public interface ITableSettings
     IReadOnlyList<string> Fields { get; }
 
     /// <summary>
-    /// Gets the column names used for list partitioning, outermost level first. Empty when the table
-    /// has no list levels (a range-only table).
-    /// </summary>
-    IReadOnlyList<string> PartByListFieldNames { get; }
-
-    /// <summary>
-    /// Gets the column name used for range partitioning. The column is a <c>bigint</c> holding Unix
-    /// seconds by default; an adopted or explicitly declared <c>timestamptz</c>, <c>timestamp</c> or
-    /// <c>date</c> column is supported as well (see <see cref="RangeKeyType"/>).
-    /// </summary>
-    string PartByRangeFieldName { get; }
-
-    /// <summary>
-    /// Gets the type of the range partition column: Unix seconds (<c>bigint</c>) by default, or a
-    /// timestamp/date type when the declared column uses one.
-    /// </summary>
-    RangeKeyType RangeKeyType { get; }
-
-    /// <summary>
     /// Gets the callback that supplies a replacement name when a generated partition name would
     /// exceed PostgreSQL's 63-byte identifier limit, or <c>null</c> when overflow is an error.
     /// </summary>
     Func<PartitionNameContext, string>? LongPartitionName { get; }
-
-    /// <summary>
-    /// Gets the partitioning strategy — day, month, or year. Range partitioning is always present
-    /// (the list levels, when there are any, sit above the range leaf), so this is never <c>null</c>;
-    /// without an explicit <c>PartByRange</c> call it defaults to <see cref="PgPartBy.Day"/>.
-    /// </summary>
-    PgPartBy PartBy { get; }
 
     /// <summary>
     /// Gets the migration support that supplies list-partition values at runtime.
@@ -120,13 +97,6 @@ public interface ITableSettings
     /// </summary>
     int? FillFactor { get; }
 
-    /// <summary>
-    /// Gets the postfix of the cache table that tracks the existing range partitions
-    /// (default: <c>part$</c>). The cache table name is <c>{table}{SqlPartSeparator}{PartTablePostfix}</c>,
-    /// so root table <c>"events"</c> is tracked in <c>"public"."events__part$"</c>. The postfix is not
-    /// part of the partition names themselves.
-    /// </summary>
-    string PartTablePostfix { get; }
 
     /// <summary>
     /// Gets a value indicating whether optional <c>DEFAULT</c> partitions are created at every

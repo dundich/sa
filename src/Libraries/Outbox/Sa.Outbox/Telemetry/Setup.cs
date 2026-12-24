@@ -37,11 +37,16 @@ public static class OutboxTelemetryExtensions
         // The options are resolved lazily, so a configure call that lands after AddSaOutbox still
         // wins without re-registering the source.
         services.TryAddSingleton(sp => new OutboxTelemetry(
-            sp.GetService<OutboxTelemetryOptions>() ?? new OutboxTelemetryOptions()));
+            TelemetryConfiguration.Resolve(sp)));
 
         // The metrics sink shares the activity source's names (the prefix and the application name)
         // and is created on first resolve like the source, so a configure call that lands after
         // AddSaOutbox still wins.
+        services.TryAddKeyedSingleton<Tuple<string, string>>("Sa.Outbox.Telemetry.Names", (sp, _) =>
+        {
+            var names = sp.GetRequiredService<OutboxTelemetry>().Names;
+            return Tuple.Create(names.SourceName, names.MeterName);
+        });
         services.TryAddSingleton<OutboxMetrics>();
         services.AddHostedService<OutboxMetricsHost>();
 

@@ -14,7 +14,7 @@ public class ImmutableSettingsTests
     {
         SchemaBuilder schema = new("public");
         schema.AddTable("t", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = Assert.Single(schema.Build());
 
@@ -31,14 +31,13 @@ public class ImmutableSettingsTests
     {
         SchemaBuilder schema = new("public");
         schema.AddTable("t", "id bigint NOT NULL", "tenant text NOT NULL", "created_at bigint NOT NULL")
-            .PartByList("tenant")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByList("tenant").ThenByRange("created_at", PgPartBy.Day);
 
         ITableSettings settings = Assert.Single(schema.Build());
 
-        Assert.False(settings.PartByListFieldNames is string[]);
+        Assert.False(settings.Layout.ListColumns is string[]);
 
-        IList<string>? mutable = settings.PartByListFieldNames as IList<string>;
+        IList<string>? mutable = settings.Layout.ListColumns as IList<string>;
         Assert.NotNull(mutable);
         Assert.Throws<NotSupportedException>(() => mutable![0] = "other_column");
     }

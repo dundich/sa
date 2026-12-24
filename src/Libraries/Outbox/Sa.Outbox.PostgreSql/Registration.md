@@ -21,8 +21,7 @@ IHost host = Host.CreateDefaultBuilder()
             pg => pg
                 .WithConnectionString("Host=localhost;Database=outbox_db;Username=postgres")
                 .WithSchema("outbox")
-                .WithOutboxSettings((_, settings) =>
-                    settings.CleanupSettings.WithRetentionPeriod(TimeSpan.FromDays(30))),
+                .WithPartitions(p => p.Message.DropAfter(TimeSpan.FromDays(30)).RequireCompletedDeliveries()),
             builder => builder
                 .WithTenants((_, t) => t.WithTenantIds(1, 2, 3))
                 .WithMetadata((_, types) => types.AddMetadata<OrderCreated>("orders", m => m.PayloadId))

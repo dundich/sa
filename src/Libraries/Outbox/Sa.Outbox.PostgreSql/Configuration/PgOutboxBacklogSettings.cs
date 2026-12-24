@@ -15,7 +15,7 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// This object exists for the one deployment knob that trade-off needs. It never changes delivery:
 /// what the delivery loop rents is decided by each group's own <c>LookbackInterval</c> and
 /// <c>BatchingWindow</c>, and retention by
-/// <see cref="PgOutboxCleanupSettings.DropPartsAfterRetention"/>.
+/// the Message retention policy.
 /// </para>
 /// </remarks>
 public sealed class PgOutboxBacklogSettings

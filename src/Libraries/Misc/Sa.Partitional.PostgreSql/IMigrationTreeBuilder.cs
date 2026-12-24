@@ -14,7 +14,7 @@ namespace Sa.Partitional.PostgreSql;
 /// For a table declared as <c>.PartByList("country", "city")</c>:
 /// </para>
 /// <code>
-/// .AddMigrationTree(t => t
+/// .WithBranchTree(t => t
 ///     .Node("RU", ru => ru
 ///         .Branch("Moscow")
 ///         .Branch("Kazan"))        // ["RU","Moscow"], ["RU","Kazan"]

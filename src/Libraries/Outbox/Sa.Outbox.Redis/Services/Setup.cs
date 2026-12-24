@@ -36,7 +36,8 @@ internal static class Setup
                 sp.GetRequiredKeyedService<IDatabase>(providerKey),
                 sp.GetRequiredKeyedService<RedisOutboxSettings>(providerKey),
                 sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
-                sp.GetRequiredKeyedService<RedisOutboxTrimmer>(providerKey)));
+                sp.GetRequiredKeyedService<RedisOutboxTrimmer>(providerKey),
+                sp.GetService<TimeProvider>() ?? TimeProvider.System));
 
         services.TryAddKeyedSingleton<RentDeliveryCommand>(providerKey, (sp, _) =>
             new RentDeliveryCommand(

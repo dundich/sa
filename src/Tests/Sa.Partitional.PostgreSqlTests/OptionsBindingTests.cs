@@ -49,13 +49,13 @@ public sealed class OptionsBindingTests
 
         return services.AddSaPartitional((_, builder) => builder.AddSchema(schema => schema
             .AddTable("t_part", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day)), asBackgroundJob);
+            .PartitionByRange("created_at", PgPartBy.Day)), asBackgroundJob);
     }
 
     private static IPartitionBuilder AddKeyedModule(IServiceCollection services, string key)
         => services.AddSaPartitional(key, (_, builder) => builder.AddSchema(schema => schema
             .AddTable("t_part", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day)));
+            .PartitionByRange("created_at", PgPartBy.Day)));
 
     // ---------- defaults and section binding ----------
 
@@ -77,14 +77,11 @@ public sealed class OptionsBindingTests
         Assert.Equal(TimeSpan.FromSeconds(10), migration.RunTimeout);
 
         PartitionCleanupSettings cleanup = sp.GetRequiredService<PartitionCleanupSettings>();
-        Assert.Equal(TimeSpan.FromDays(30), cleanup.DropPartsAfterRetention);
         Assert.Equal(TimeSpan.FromMinutes(1), cleanup.InitialDelay);
-        Assert.Equal(PartCleanupMode.Drop, cleanup.CleanupMode);
-        Assert.Equal("archive", cleanup.ArchiveSchemaName);
     }
 
     [Fact]
-    public void CleanupModeAndArchiveSchema_BindFromSection()
+    public void LegacyCleanupKeysCannotEnableRetention()
     {
         ServiceCollection services = NewServices(new Dictionary<string, string?>
         {
@@ -97,8 +94,7 @@ public sealed class OptionsBindingTests
         using ServiceProvider sp = services.BuildServiceProvider();
 
         PartitionCleanupSettings cleanup = sp.GetRequiredService<PartitionCleanupSettings>();
-        Assert.Equal(PartCleanupMode.Archive, cleanup.CleanupMode);
-        Assert.Equal("cold_storage", cleanup.ArchiveSchemaName);
+        Assert.False(cleanup.AsBackgroundJob);
     }
 
     [Fact]
@@ -125,7 +121,6 @@ public sealed class OptionsBindingTests
         Assert.Equal(TimeSpan.FromDays(2), sp.GetRequiredService<PartitionCacheSettings>().CachedFromDate);
         Assert.Equal(5, sp.GetRequiredService<PartitionMigrationSettings>().ForwardDays);
         Assert.Equal(TimeSpan.FromSeconds(20), sp.GetRequiredService<PartitionMigrationSettings>().RunTimeout);
-        Assert.Equal(TimeSpan.FromDays(10), sp.GetRequiredService<PartitionCleanupSettings>().DropPartsAfterRetention);
         Assert.Equal(TimeSpan.FromMinutes(5), sp.GetRequiredService<PartitionCleanupSettings>().InitialDelay);
     }
 
@@ -281,40 +276,6 @@ public sealed class OptionsBindingTests
         IStartupValidator validator = sp.GetRequiredService<IStartupValidator>();
         OptionsValidationException ex = Assert.Throws<OptionsValidationException>(() => validator.Validate());
         Assert.Contains("ExecutionInterval", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ArchiveMode_WithBlankSchema_FailsOnRead()
-    {
-        ServiceCollection services = NewServices();
-        AddModule(services).AddPartCleanupSchedule(b => b.Configure((_, s) =>
-        {
-            s.CleanupMode = PartCleanupMode.Archive;
-            s.ArchiveSchemaName = "   ";
-        }));
-
-        using ServiceProvider sp = services.BuildServiceProvider();
-
-        OptionsValidationException ex = Assert.Throws<OptionsValidationException>(
-            () => sp.GetRequiredService<PartitionCleanupSettings>());
-        Assert.Contains("ArchiveSchemaName", ex.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void BlankSchema_IsAllowed_WhenModeIsDrop()
-    {
-        ServiceCollection services = NewServices();
-        AddModule(services).AddPartCleanupSchedule(b => b.Configure((_, s) =>
-        {
-            s.CleanupMode = PartCleanupMode.Drop;
-            s.ArchiveSchemaName = "";
-        }));
-
-        using ServiceProvider sp = services.BuildServiceProvider();
-
-        // Drop mode ignores the archive schema, so a blank value must not fail validation.
-        PartitionCleanupSettings cleanup = sp.GetRequiredService<PartitionCleanupSettings>();
-        Assert.Equal(PartCleanupMode.Drop, cleanup.CleanupMode);
     }
 
     [Fact]

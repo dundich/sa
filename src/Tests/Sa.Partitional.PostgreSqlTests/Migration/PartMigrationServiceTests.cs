@@ -33,7 +33,7 @@ public class PartMigrationServiceTests
         public Task<int> MigrateAsync(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve, CancellationToken cancellationToken = default)
             => MigrateAsync(dates, cancellationToken);
 
-        public Task<int> CreatePartAsync(string tableName, DateTimeOffset date, StrOrNum[] partValues, CancellationToken cancellationToken = default)
+        public Task<int> CreatePartAsync(string tableName, DateTimeOffset? date, StrOrNum[] partValues, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         public Task<List<PartByRangeInfo>> GetPartsFromDateAsync(string tableName, DateTimeOffset fromDate, CancellationToken cancellationToken = default)

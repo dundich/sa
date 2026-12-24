@@ -25,6 +25,7 @@ public class PartCleanupIsolationTests
             () => service.CleanAsync(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken));
 
         Assert.Equal("public.bad failed", ex.Message);
+        Assert.True(PartitionCleanupResult.FromException(ex) is { Failed: 1, Dropped: 1, FreedBytes: 10 });
         Assert.Equal(["public.good"], repository.Dropped);
     }
 
@@ -32,7 +33,7 @@ public class PartCleanupIsolationTests
     public async Task InvalidMode_NeverFallsBackToDrop()
     {
         FakeRepository repository = new(failing: null);
-        PartCleanupService service = new(repository, new PartitionCleanupSettings { CleanupMode = (PartCleanupMode)42 },
+        PartCleanupService service = new(repository, new PartitionCleanupSettings { ArchiveCollisionMode = (ArchiveCollisionMode)42 },
             new FakeSqlBuilder("public.good"), NullLogger<PartCleanupService>.Instance);
         await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(
             () => service.CleanAsync(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken));
@@ -50,14 +51,30 @@ public class PartCleanupIsolationTests
             new FakeSqlBuilder("public.a", "public.b"),
             NullLogger<PartCleanupService>.Instance);
 
-        int removed = await service.CleanAsync(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var report = await service.CleanAsync(DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, removed);
+        Assert.Equal(2, report.Dropped);
         Assert.Equal(["public.a", "public.b"], repository.Dropped);
     }
 
-    private sealed class FakeRepository(string? failing) : IPartRepository
+    private sealed class FakeRepository(string? failing) : IPartRepository, IMaintenanceStore
     {
+        public async IAsyncEnumerable<PartByRangeInfo> Candidates(ITableSettings table, DateTimeOffset until,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.CompletedTask;
+            ct.ThrowIfCancellationRequested();
+            yield return new() { RootTableName = table.FullName, Id = "leaf", PartBy = PgPartBy.Day, PartValues = [] };
+        }
+
+        public async Task<PartitionCleanupItem> InspectAsync(ITableSettings table, PartByRangeInfo part, CleanupRun run, CancellationToken ct)
+        {
+            await DropPartsToDateAsync(table.FullName, part.FromDate, ct);
+            return new(table.FullName, part.Id, 10, PartitionCleanupAction.Drop, "expired");
+        }
+
+        public Task<PartitionStatistics> MeasureAsync(ITableSettings table, CancellationToken ct) => throw new NotSupportedException();
+
         public List<string> Dropped { get; } = [];
 
         public Task<int> DropPartsToDateAsync(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default)
@@ -68,7 +85,7 @@ public class PartCleanupIsolationTests
             return Task.FromResult(1);
         }
 
-        public Task<int> CreatePartAsync(string tableName, DateTimeOffset date, StrOrNum[] partValues, CancellationToken cancellationToken = default)
+        public Task<int> CreatePartAsync(string tableName, DateTimeOffset? date, StrOrNum[] partValues, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         public Task<int> MigrateAsync(DateTimeOffset[] dates, CancellationToken cancellationToken = default)
@@ -99,7 +116,7 @@ public class PartCleanupIsolationTests
 
         public ISqlTableBuilder? this[string tableName] => null;
 
-        public IAsyncEnumerable<MigrateBatch> MigrateSql(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve)
+        public IAsyncEnumerable<MigrateBatch> MigrateSql(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve, MigrationWindow window = default)
             => throw new NotSupportedException();
 
         public string SelectPartsFromDateSql(string tableName) => throw new NotSupportedException();
@@ -111,7 +128,9 @@ public class PartCleanupIsolationTests
     {
         public string FullName => fullName;
 
-        public ITableSettings Settings => throw new NotSupportedException();
+        public PartitionRetention? Retention => new(TimeSpan.Zero, null);
+        public ITableSettings Settings { get; } = new Sa.Partitional.PostgreSql.Configuration.Builder.TableBuilder("public", fullName.Split('.')[1])
+            .AddFields("id int").PartitionByDay("date").DropAfter(TimeSpan.Zero).Build();
 
         public PgPartBy PartBy => PgPartBy.Day;
 
@@ -119,12 +138,11 @@ public class PartCleanupIsolationTests
 
         public string SelectPartsToDate => throw new NotSupportedException();
 
-        public string CreateSql(DateTimeOffset date, params StrOrNum[] partValues) => throw new NotSupportedException();
+        public string CreateSql(DateTimeOffset? date, params StrOrNum[] partValues) => throw new NotSupportedException();
 
-        public string CreatePartSql(DateTimeOffset date, StrOrNum[] partValues) => throw new NotSupportedException();
+        public string CreatePartSql(DateTimeOffset? date, StrOrNum[] partValues) => throw new NotSupportedException();
 
         public string CreateRootSql() => throw new NotSupportedException();
 
-        public string CreateCacheSql() => throw new NotSupportedException();
     }
 }

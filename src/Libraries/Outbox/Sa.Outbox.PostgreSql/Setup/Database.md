@@ -39,7 +39,7 @@ Where inside `AddSaOutboxUsingPostgreSql`:
 
         // ── Cleanup (old partition removal) ────────────────
         settings.CleanupSettings.AsBackgroundJob = true;       // default
-        settings.CleanupSettings.DropPartsAfterRetention = TimeSpan.FromDays(30);
+        settings.Partitions.Message.DropAfter(TimeSpan.FromDays(30)).RequireCompletedDeliveries();
         settings.CleanupSettings.ExecutionInterval = TimeSpan.FromHours(4);
 
         // ── Min offset (prevent reprocessing) ──────────────

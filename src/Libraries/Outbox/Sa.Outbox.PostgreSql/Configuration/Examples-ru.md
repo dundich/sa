@@ -87,8 +87,8 @@ services.AddSaOutboxUsingPostgreSql(cfg => cfg
         settings.MigrationSettings.ForwardDays = 3;
 
         settings.CleanupSettings
-            .RunAsJob()
-            .WithRetentionDays(30);
+            .RunAsJob();
+settings.Partitions.Message.DropAfter(TimeSpan.FromDays(30)).RequireCompletedDeliveries();
         settings.CleanupSettings.ExecutionInterval = TimeSpan.FromHours(4);
     })
 );

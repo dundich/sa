@@ -76,6 +76,14 @@ For Native AOT, register a source-generated serializer with `WithMessageSerializ
 - [Write a custom provider](ProviderContract.md)
 - [Migrate to 0.23](Upgrading.md)
 
+## PostgreSQL operations
+
+[Connect via appsettings.json](../Sa.Outbox.PostgreSql/QuickConfig.md) · [Retention and delivery guards](../Sa.Outbox.PostgreSql/Retention.md) · [Cursor lag by group](../Sa.Outbox.PostgreSql/Cursors.md) · [Metric profiles and Sa.Otel](../Sa.Outbox.PostgreSql/Signals.md)
+
 ## License
 
 MIT
+
+## Publication time
+
+Direct IOutboxBulkWriter callers use OutboxWriteTarget instead of OutboxPartInfo in the batch. The provider stamps every call from its trusted TimeProvider, including resubmitted batches. Replace the clock for tests. Keep business dates in the payload. Direct database writes bypass this contract.

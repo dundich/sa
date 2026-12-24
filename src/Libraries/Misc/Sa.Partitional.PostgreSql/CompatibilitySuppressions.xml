@@ -1,13 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Intentional 0.23 API break against 0.22. Replace range cache tables with PostgreSQL catalog discovery and explicit layouts, maintenance policies and guards. -->
 <!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
-<!--
-  Intentional 0.x break: shared source under src/Libraries/Sa/Classes/ now declares namespace
-  Sa.Classes (its folder) instead of Sa, so Sa.Section<T>, Sa.LimSection<T>, Sa.HalfSection<T>,
-  Sa.RangeExtensions and PgPartBy.GetRange's LimSection return type moved to Sa.Classes.
-  In 0.22 the module builder, settings and service contracts use Partition names, metadata
-  reads gain Async suffixes, and migration reports an explicit outcome instead of an integer.
-  Generated with dotnet pack -p:ApiCompatGenerateSuppressionFile=true.
--->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
@@ -95,6 +88,13 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.EnsurePartsAsync(System.String,System.DateTimeOffset,Sa.Partitional.PostgreSql.StrOrNum[],System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.MigrateAsync(System.DateTimeOffset[],System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
@@ -109,6 +109,13 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartRepository.CreatePartAsync(System.String,System.DateTimeOffset,Sa.Partitional.PostgreSql.StrOrNum[],System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Partitional.PostgreSql.IPartRepository.GetPartsFromDate(System.String,System.DateTimeOffset,System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
@@ -117,6 +124,118 @@
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Partitional.PostgreSql.IPartRepository.GetPartsToDate(System.String,System.DateTimeOffset,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.AddMigration(Sa.Partitional.PostgreSql.IPartTableMigrationSupport)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.AddMigration(Sa.Partitional.PostgreSql.StrOrNum[])</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.AddMigration(Sa.Partitional.PostgreSql.StrOrNum[][])</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.AddMigration(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task{Sa.Partitional.PostgreSql.StrOrNum[][]}})</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.AddMigrationChildren(Sa.Partitional.PostgreSql.StrOrNum,Sa.Partitional.PostgreSql.StrOrNum[])</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.AddMigrationTree(System.Action{Sa.Partitional.PostgreSql.IMigrationTreeBuilder})</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.PartByList(System.String[])</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.PartByRange(Sa.Partitional.PostgreSql.PgPartBy,System.String)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.TimestampAs(System.String)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.WithPartTablePostfix(System.String)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.WithRangeKey(Sa.Partitional.PostgreSql.RangeKeyType)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableSettings.get_PartBy</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableSettings.get_PartByListFieldNames</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableSettings.get_PartByRangeFieldName</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableSettings.get_PartTablePostfix</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableSettings.get_RangeKeyType</Target>
     <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
@@ -151,7 +270,49 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync(System.String,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
     <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.CleanAsync(System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.EnsureListAsync(System.String,Sa.Partitional.PostgreSql.StrOrNum[],System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.EnsureRangeAsync(System.String,System.DateTimeOffset,Sa.Partitional.PostgreSql.StrOrNum[],System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.EnsureRangeAsync(System.String,System.DateTimeOffset,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.GetStatisticsAsync(System.String,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.GetStatisticsAsync(System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
@@ -172,7 +333,28 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.PlanCleanupAsync(System.String,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.PlanCleanupAsync(System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
     <Target>M:Sa.Partitional.PostgreSql.IPartitionManager.WaitMigrationAsync(System.TimeSpan,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.IPartRepository.CreatePartAsync(System.String,System.Nullable{System.DateTimeOffset},Sa.Partitional.PostgreSql.StrOrNum[],System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
@@ -187,6 +369,62 @@
   <Suppression>
     <DiagnosticId>CP0006</DiagnosticId>
     <Target>M:Sa.Partitional.PostgreSql.IPartRepository.GetPartsToDateAsync(System.String,System.DateTimeOffset,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.PartitionByList(System.String[])</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.PartitionByRange(System.String,Sa.Partitional.PostgreSql.PgPartBy)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.WithBranches(Sa.Partitional.PostgreSql.IPartTableMigrationSupport)</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.WithBranches(Sa.Partitional.PostgreSql.StrOrNum[])</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.WithBranches(Sa.Partitional.PostgreSql.StrOrNum[][])</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Partitional.PostgreSql.ITableBuilder.WithBranches(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task{Sa.Partitional.PostgreSql.StrOrNum[][]}})</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>P:Sa.Partitional.PostgreSql.ITableSettings.Layout</Target>
+    <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>P:Sa.Partitional.PostgreSql.ITableSettings.Retention</Target>
     <Left>lib/net10.0/Sa.Partitional.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Partitional.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

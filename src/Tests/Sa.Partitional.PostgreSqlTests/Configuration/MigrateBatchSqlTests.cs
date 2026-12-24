@@ -33,7 +33,7 @@ public class MigrateBatchSqlTests
     {
         SchemaBuilder schema = new("public");
         schema.AddTable("t", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         List<string> batches = await Batches(schema, []);
 
@@ -43,10 +43,9 @@ public class MigrateBatchSqlTests
         Assert.DoesNotContain("CREATE TABLE IF NOT EXISTS \"public\".\"t\" (", batches[1], StringComparison.Ordinal);
 
         // The cache table's DDL (and its ALTER … ADD COLUMN lock) is paid once, not per leaf.
-        Assert.Equal(1, batches.Count(sql => sql.Contains("ALTER TABLE IF EXISTS \"public\".\"t__part$\"", StringComparison.Ordinal)));
 
         // The metadata row is still written for every leaf.
-        Assert.All(batches, sql => Assert.Contains("INSERT INTO \"public\".\"t__part$\"", sql, StringComparison.Ordinal));
+        Assert.All(batches, sql => Assert.Contains("COMMENT ON TABLE", sql, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -54,8 +53,7 @@ public class MigrateBatchSqlTests
     {
         SchemaBuilder schema = new("public");
         schema.AddTable("t_list", "id bigint NOT NULL", "tenant text NOT NULL", "created_at bigint NOT NULL")
-            .PartByList("tenant")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByList("tenant").ThenByRange("created_at", PgPartBy.Day);
 
         List<string> batches = await Batches(schema, [["acme"], ["globex"]]);
 
@@ -65,8 +63,7 @@ public class MigrateBatchSqlTests
         Assert.All(batches.Skip(1), sql =>
             Assert.DoesNotContain("CREATE TABLE IF NOT EXISTS \"public\".\"t_list\" (", sql, StringComparison.Ordinal));
 
-        Assert.Equal(1, batches.Count(sql => sql.Contains("ALTER TABLE IF EXISTS \"public\".\"t_list__part$\"", StringComparison.Ordinal)));
-        Assert.All(batches, sql => Assert.Contains("INSERT INTO \"public\".\"t_list__part$\"", sql, StringComparison.Ordinal));
+        Assert.All(batches, sql => Assert.Contains("COMMENT ON TABLE", sql, StringComparison.Ordinal));
 
         // Both branches (and both dates) are still created.
         Assert.Contains(batches, sql => sql.Contains("\"t_list__acme__", StringComparison.Ordinal));
@@ -82,11 +79,10 @@ public class MigrateBatchSqlTests
         SchemaBuilder schema = new("public");
 
         schema.AddTable("bad_list", "id bigint NOT NULL", "tenant text NOT NULL", "created_at bigint NOT NULL")
-            .PartByList("tenant")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByList("tenant").ThenByRange("created_at", PgPartBy.Day);
 
         schema.AddTable("good_range", "id bigint NOT NULL", "created_at bigint NOT NULL")
-            .PartByRange(PgPartBy.Day);
+            .PartitionByRange("created_at", PgPartBy.Day);
 
         SqlBuilder builder = new(new TableSettingsStorage(schema.Build()));
 

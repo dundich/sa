@@ -31,7 +31,7 @@ namespace Sa.Outbox.Telemetry;
 /// no listener is free.
 /// </para>
 /// </remarks>
-internal sealed class OutboxMetrics : IDisposable
+internal sealed partial class OutboxMetrics : IDisposable
 {
     internal const string PublishedInstrumentName = "outbox.publish.messages";
     internal const string DeliveredInstrumentName = "outbox.deliver.messages";
@@ -83,6 +83,11 @@ internal sealed class OutboxMetrics : IDisposable
     private readonly Lock _loopLock = new();
     private Task? _shutdown;
     private int _disposed;
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OutboxInstruments> _instruments = new(StringComparer.Ordinal);
+
+    internal OutboxInstruments For(string key) => _instruments.GetOrAdd(key, static (provider, owner) =>
+        new OutboxInstruments(owner._meter, owner._services.GetKeyedService<MetricPolicy>(provider) ?? MetricPolicy.Default, provider), this);
 
     public OutboxMetrics(
         IServiceProvider services,
@@ -138,6 +143,7 @@ internal sealed class OutboxMetrics : IDisposable
             ObserveDeliveryAge,
             unit: "s",
             description: "Age of the oldest rentable task, measured from the message's creation.");
+        RegisterSamplers();
     }
 
     /// <summary>Records a successful publish chunk.</summary>
@@ -146,11 +152,11 @@ internal sealed class OutboxMetrics : IDisposable
     /// <param name="count">The number of messages the provider reported as inserted.</param>
     public void RecordPublish(string providerKey, string part, long count)
     {
-        if (count <= 0) return;
+        if (count <= 0 || !For(providerKey).Policy.Publication) return;
 
         TagList tags = default;
-        tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
-        tags.Add(OutboxTelemetryTags.OutboxPart, part);
+        if (For(providerKey).Policy.Provider) tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
+        if (For(providerKey).Policy.Part) tags.Add(OutboxTelemetryTags.OutboxPart, part);
 
         AddMeasurement(_published, count, tags);
     }
@@ -161,6 +167,7 @@ internal sealed class OutboxMetrics : IDisposable
     /// <param name="counts">The per-outcome tallies of the batch.</param>
     public void RecordDelivery(string providerKey, string consumerGroup, DeliveryOutcomeCounts counts)
     {
+        if (!For(providerKey).Policy.Delivery) return;
         foreach (DeliveryOutcome outcome in DeliveryOutcomeCounts.Outcomes)
         {
             int count = counts[outcome];
@@ -168,9 +175,9 @@ internal sealed class OutboxMetrics : IDisposable
             if (count == 0) continue;
 
             TagList tags = default;
-            tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
-            tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
-            tags.Add(OutboxTelemetryTags.OutboxOutcome, DeliveryOutcomeCounts.Tag(outcome));
+            if (For(providerKey).Policy.Provider) tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
+            if (For(providerKey).Policy.Group) tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
+            if (For(providerKey).Policy.Outcome) tags.Add(OutboxTelemetryTags.OutboxOutcome, DeliveryOutcomeCounts.Tag(outcome));
 
             AddMeasurement(_delivered, count, tags);
         }
@@ -178,10 +185,10 @@ internal sealed class OutboxMetrics : IDisposable
 
     internal void RecordUnconfirmed(string providerKey, string consumerGroup, int count)
     {
-        if (count <= 0) return;
+        if (count <= 0 || !For(providerKey).Policy.Delivery) return;
         TagList tags = default;
-        tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
-        tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
+        if (For(providerKey).Policy.Provider) tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
+        if (For(providerKey).Policy.Group) tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
         AddMeasurement(_unconfirmed, count, tags);
     }
 
@@ -191,11 +198,11 @@ internal sealed class OutboxMetrics : IDisposable
     /// <param name="duration">The time from the start of the rent call to the persisted statuses.</param>
     public void RecordDeliveryDuration(string providerKey, string consumerGroup, TimeSpan duration)
     {
-        if (duration < TimeSpan.Zero) return;
+        if (!For(providerKey).Policy.Delivery || duration < TimeSpan.Zero) return;
 
         TagList tags = default;
-        tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
-        tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
+        if (For(providerKey).Policy.Provider) tags.Add(OutboxTelemetryTags.OutboxProvider, providerKey);
+        if (For(providerKey).Policy.Group) tags.Add(OutboxTelemetryTags.OutboxConsumerGroup, consumerGroup);
 
         try
         {
@@ -248,7 +255,7 @@ internal sealed class OutboxMetrics : IDisposable
 
         foreach (OutboxProviderRegistration provider in _providers)
         {
-            if (!targets.TryGetValue(provider.ProviderKey, out List<OutboxBacklogTarget>? groups)
+            if (_samplers.ContainsKey(provider.ProviderKey) || !For(provider.ProviderKey).Policy.Backlog || !targets.TryGetValue(provider.ProviderKey, out List<OutboxBacklogTarget>? groups)
                 || groups.Count == 0)
             {
                 continue;
@@ -438,7 +445,7 @@ internal sealed class OutboxMetrics : IDisposable
             values[index] = new Measurement<long>(sample[index].ReadyCount, sample[index].Tags);
         }
 
-        return values;
+        return _samplers.Count == 0 ? values : values.Concat(ObserveSeries("backlog.messages"));
     }
 
     private IEnumerable<Measurement<double>> ObserveDeliveryAge()
@@ -453,7 +460,8 @@ internal sealed class OutboxMetrics : IDisposable
             values[index] = new Measurement<double>(sample[index].OldestAgeSeconds, sample[index].Tags);
         }
 
-        return values;
+        return _samplers.Count == 0 ? values : values.Concat(ObserveSeries("delivery.age")
+            .Select(x => new Measurement<double>(x.Value, x.Tags)));
     }
 
     /// <summary>
@@ -472,11 +480,11 @@ internal sealed class OutboxMetrics : IDisposable
     }
 
     internal Task RefreshIfObservedAsync()
-        => _backlog.Enabled || _age.Enabled ? RefreshAsync(_token) : Task.CompletedTask;
+        => RefreshObservedAsync();
 
     private async Task RefreshLoopAsync()
     {
-        using PeriodicTimer timer = new(RefreshInterval, _timeProvider);
+        using PeriodicTimer timer = new(_samplers.Count == 0 ? RefreshInterval : TimeSpan.FromSeconds(1), _timeProvider);
 
         try
         {
@@ -506,6 +514,10 @@ internal sealed class OutboxMetrics : IDisposable
         catch (OperationCanceledException) when (_token.IsCancellationRequested)
         {
             // Disposed: the sample is no longer read.
+        }
+        finally
+        {
+            foreach (var sampler in _samplers.Values) await sampler.ReleaseAsync().ConfigureAwait(false);
         }
     }
 

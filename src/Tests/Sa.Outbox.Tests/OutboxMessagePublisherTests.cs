@@ -520,7 +520,7 @@ public class OutboxMessagePublisherTests
         /// </summary>
         public List<(object? Payload, int TenantId, Guid TraceId)> Seen { get; } = [];
 
-        public List<OutboxPartInfo> Parts { get; } = [];
+        public List<OutboxWriteTarget> Parts { get; } = [];
 
         public ValueTask<ulong> InsertBulk<TMessage>(
             OutboxMessageBatch<TMessage> batch,
@@ -623,7 +623,7 @@ public class OutboxMessagePublisherTests
     {
         public int Count { get; private set; }
 
-        public OutboxPartInfo Part { get; private set; }
+        public OutboxWriteTarget Part { get; private set; }
 
         public string? FirstPayloadId { get; private set; }
 

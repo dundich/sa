@@ -22,7 +22,8 @@ public sealed class DeliveryConcurrentFloorTests(PgDataSourceFixture fixture) : 
         await using var provider = TestOutboxHost.Build(fixture.ConnectionString, schema, new FixedTimeProvider(now));
         var sql = provider.GetRequiredKeyedService<SqlOutboxBuilder>(OutboxScope.DefaultKey);
         var writer = provider.GetRequiredService<IOutboxBulkWriter>();
-        await Publish(writer, "audit", now.AddMinutes(-11), null, ct);
+        var clock = (FixedTimeProvider)provider.GetRequiredService<TimeProvider>();
+        await Publish(clock, writer, "audit", now.AddMinutes(-11), null, ct);
         await using var migration = new NpgsqlConnection(fixture.ConnectionString);
         await migration.OpenAsync(ct);
         await using var create = new NpgsqlCommand(sql.SqlCreateOffsetTable, migration);
@@ -39,8 +40,8 @@ public sealed class DeliveryConcurrentFloorTests(PgDataSourceFixture fixture) : 
         await using var connection = new NpgsqlConnection(fixture.ConnectionString);
         await connection.OpenAsync(ct);
         await using var tx = await connection.BeginTransactionAsync(ct);
-        await Publish(writer, "orders", now.AddMinutes(-1), tx, ct);
-        await Publish(writer, "audit", otherQualifies ? now.AddMinutes(-2) : now.AddMinutes(-10), null, ct);
+        await Publish(clock, writer, "orders", now.AddMinutes(-1), tx, ct);
+        await Publish(clock, writer, "audit", otherQualifies ? now.AddMinutes(-2) : now.AddMinutes(-10), null, ct);
 
         await using var translate = new NpgsqlCommand(sql.SqlTranslateLegacyCursors, migration);
         var running = translate.ExecuteNonQueryAsync(ct);
@@ -75,25 +76,21 @@ public sealed class DeliveryConcurrentFloorTests(PgDataSourceFixture fixture) : 
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task FirstPoll_CannotAdvancePastUncommittedMessageInOwnPart(bool byId, bool otherQualifies)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FirstPoll_CannotAdvancePastUncommittedMessageInOwnPart(bool otherQualifies)
     {
         var ct = TestContext.Current.CancellationToken;
         const string group = "orders";
         DateTimeOffset now = new(2026, 5, 6, 12, 0, 0, TimeSpan.Zero);
         var floor = now.AddMinutes(-5);
-        var schema = $"concurrent_floor_{(byId ? "id" : "date")}_{(otherQualifies ? "min" : "max")}";
+        var schema = $"concurrent_floor_date_{(otherQualifies ? "min" : "max")}";
         await using var provider = TestOutboxHost.Build(fixture.ConnectionString, schema, new FixedTimeProvider(now));
         var settings = provider.GetRequiredService<PgOutboxSettings>().ConsumeSettings;
-        if (byId)
-            settings.WithMinOffset(group, Guid.CreateVersion7(floor));
-        else
-            settings.WithMinOffset(group, floor);
+        settings.WithMinOffset(group, floor);
 
         var writer = provider.GetRequiredService<IOutboxBulkWriter>();
+        var clock = (FixedTimeProvider)provider.GetRequiredService<TimeProvider>();
         var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
         var buffer = new IOutboxContextOperations<TestMessage>[1];
         var filter = TestOutboxHost.Filter(group, "before", now, part: "orders");
@@ -101,12 +98,12 @@ public sealed class DeliveryConcurrentFloorTests(PgDataSourceFixture fixture) : 
         await connection.OpenAsync(ct);
 
         // Commit the shared type registration and create the second partition before
-        // opening the transaction. This seed is below both floors and precedes both writes.
-        await Publish(writer, "audit", now.AddMinutes(-11), null, ct);
+        // opening the transaction. This seed is below the date floor and precedes both writes.
+        await Publish(clock, writer, "audit", now.AddMinutes(-11), null, ct);
 
         await using var tx = await connection.BeginTransactionAsync(ct);
-        await Publish(writer, "orders", now.AddMinutes(-1), tx, ct);
-        await Publish(writer, "audit", otherQualifies ? now.AddMinutes(-2) : now.AddMinutes(-10), null, ct);
+        await Publish(clock, writer, "orders", now.AddMinutes(-1), tx, ct);
+        await Publish(clock, writer, "audit", otherQualifies ? now.AddMinutes(-2) : now.AddMinutes(-10), null, ct);
         Assert.Equal(0, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, ct));
         await tx.CommitAsync(ct);
 
@@ -115,12 +112,21 @@ public sealed class DeliveryConcurrentFloorTests(PgDataSourceFixture fixture) : 
         Assert.Equal("orders", buffer[0].PayloadId);
     }
 
-    private static async Task Publish(IOutboxBulkWriter writer, string part, DateTimeOffset timestamp,
+    private static async Task Publish(FixedTimeProvider clock, IOutboxBulkWriter writer, string part, DateTimeOffset timestamp,
         NpgsqlTransaction? transaction, CancellationToken ct)
     {
         OutboxMessageBatchItem<TestMessage>[] messages =
             [new(part, new TestMessage { PayloadId = part, TenantId = 1 })];
-        var batch = new OutboxMessageBatch<TestMessage>(messages, new OutboxPartInfo(1, part, timestamp));
-        Assert.Equal(1UL, await writer.InsertBulk(batch, transaction, ct));
+        var batch = new OutboxMessageBatch<TestMessage>(messages, new OutboxWriteTarget(1, part));
+        var original = clock.Now;
+        clock.Now = timestamp;
+        try
+        {
+            Assert.Equal(1UL, await writer.InsertBulk(batch, transaction, ct));
+        }
+        finally
+        {
+            clock.Now = original;
+        }
     }
 }

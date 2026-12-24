@@ -1,7 +1,8 @@
 namespace Sa.Outbox.PlugServices;
 
 /// <summary>
-/// Storage-side bulk writer for outbox messages.
+/// Storage-side bulk writer for outbox messages. Implementations must capture UTC from the trusted
+/// TimeProvider on each nonempty call, including replay, and use that one instant for routing, IDs and storage.
 /// </summary>
 /// <remarks>
 /// <para>

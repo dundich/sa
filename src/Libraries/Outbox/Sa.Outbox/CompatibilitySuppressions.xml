@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Intentional 0.23 breaks split single and batch consumers and unify publication options, metadata and DI. Baseline remains 0.22. -->
+<!-- Intentional 0.23 API break against 0.22. Remove caller-controlled batch time and global retention, and report manual replay outcomes. Earlier consumer, publication and provider breaks remain intentional. -->
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
@@ -102,6 +103,20 @@
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Outbox.Metadata.IOutboxMessageMetadataBuilder.AddMetadataWithTraceId``1(System.String,System.Func{``0,System.String},System.Func{``0,System.Guid})</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PlugServices.OutboxMessageBatch`1.#ctor(System.ReadOnlyMemory{Sa.Outbox.PlugServices.OutboxMessageBatchItem{`0}},Sa.Outbox.OutboxPartInfo)</Target>
+    <Left>lib/net10.0/Sa.Outbox.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PlugServices.OutboxMessageBatch`1.get_PartInfo</Target>
     <Left>lib/net10.0/Sa.Outbox.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

@@ -362,7 +362,7 @@ internal sealed class FakePartRepository : IPartRepository
         return await _getPartsFromDateBehaviors.Dequeue()(cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<int> CreatePartAsync(string tableName, DateTimeOffset date, StrOrNum[] partValues, CancellationToken cancellationToken = default)
+    public Task<int> CreatePartAsync(string tableName, DateTimeOffset? date, StrOrNum[] partValues, CancellationToken cancellationToken = default)
     {
         CreatePartCalls++;
         return Task.FromResult(1);
@@ -398,7 +398,7 @@ internal sealed class FakeSqlBuilder : ISqlBuilder
 
     public IReadOnlyCollection<ISqlTableBuilder> Tables { get; } = Array.Empty<ISqlTableBuilder>();
 
-    public IAsyncEnumerable<MigrateBatch> MigrateSql(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve)
+    public IAsyncEnumerable<MigrateBatch> MigrateSql(DateTimeOffset[] dates, Func<string, Task<StrOrNum[][]>> resolve, MigrationWindow window = default)
         => throw new NotImplementedException();
 
     public string SelectPartsFromDateSql(string tableName)
@@ -420,11 +420,10 @@ internal sealed class FakeSqlTableBuilder : ISqlTableBuilder
 
     public string SelectPartsToDate => string.Empty;
 
-    public string CreateSql(DateTimeOffset date, params StrOrNum[] partValues) => string.Empty;
+    public string CreateSql(DateTimeOffset? date, params StrOrNum[] partValues) => string.Empty;
 
-    public string CreatePartSql(DateTimeOffset date, StrOrNum[] partValues) => string.Empty;
+    public string CreatePartSql(DateTimeOffset? date, StrOrNum[] partValues) => string.Empty;
 
     public string CreateRootSql() => string.Empty;
 
-    public string CreateCacheSql() => string.Empty;
 }

@@ -1,0 +1,90 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Outbox.PostgreSql;
+using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.Telemetry;
+
+namespace Sa.Outbox.PostgreSqlTests.Configuration;
+
+public sealed class RootSettingsTests
+{
+    private static ServiceProvider Build(Dictionary<string, string?> values)
+    {
+        values["ConnectionStrings:orders"] = "Host=localhost;Database=orders;Username=test";
+        values["Domain:Orders:ConnectionStringName"] = "orders";
+        values["ConnectionStrings:Audit"] = "Host=localhost;Database=audit;Username=test";
+        values["Audit:Postgres:Schema"] = "audit";
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+        services.AddSaOutboxUsingPostgreSql("orders", pg => pg.FromConfiguration("Domain:Orders")
+            .WithMetrics(m => m.Tags.Part = false), configureOutbox: b => b.WithTenants((_, tenants) => tenants.WithTenantIds(42)));
+        services.AddSaOutboxUsingPostgreSql("audit", pg => pg.FromConfiguration("Audit"),
+            configureOutbox: b => b.WithTenants((_, tenants) => tenants.WithTenantIds(3)));
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public void SeparateProvidersShareOnlySignalNames()
+    {
+        using var provider = Build(new()
+        {
+            ["Domain:Orders:Postgres:Schema"] = "orders",
+            ["Domain:Orders:Postgres:Cleanup:MaxBytesPerRun"] = "1234",
+            ["Domain:Orders:Postgres:Cleanup:MaxRunDuration"] = "00:00:20",
+            ["Domain:Orders:Partitions:Message:Period"] = "Month",
+            ["Domain:Orders:Partitions:TaskQueue:TrackLosses"] = "true",
+            ["Domain:Orders:Partitions:LostTableName"] = "lost_events",
+            ["Domain:Orders:Partitions:Lost:Period"] = "Month",
+            ["Domain:Orders:Partitions:Lost:DropAfter"] = "90.00:00:00",
+            ["Domain:Orders:Partitions:Message:PreCreate"] = "0",
+            ["Domain:Orders:Partitions:Message:DropAfter"] = "30.00:00:00",
+            ["Domain:Orders:Partitions:Message:RequireCompletedDeliveries"] = "true",
+            ["Domain:Orders:Metrics:Profile"] = "Diagnostics",
+            ["Domain:Orders:Metrics:Tags:TenantId"] = "false",
+            ["Domain:Orders:Metrics:Tags:Part"] = "true",
+            ["Domain:Orders:Metrics:Cursors:IncludeTaskCount"] = "false",
+            ["Domain:Orders:Telemetry:SourceName"] = "custom.trace",
+            ["Domain:Orders:Telemetry:MeterName"] = "custom.metrics"
+        });
+        var orders = provider.GetRequiredKeyedService<PgOutboxSettings>("orders");
+        var audit = provider.GetRequiredKeyedService<PgOutboxSettings>("audit");
+        Assert.True(orders.Partitions.TaskQueue.Losses);
+        Assert.False(orders.Partitions.Message.Losses);
+        Assert.False(audit.Partitions.UseLost);
+        Assert.Equal("lost_events", orders.Partitions.LostTableName);
+        Assert.NotNull(orders.Partitions.Lost.Policy);
+        Assert.Equal("orders", orders.TableSettings.DatabaseSchemaName);
+        Assert.Equal("audit", audit.TableSettings.DatabaseSchemaName);
+        Assert.True(orders.Partitions.ProtectMessages);
+        Assert.False(audit.Partitions.ProtectMessages);
+        Assert.Equal(0, orders.Partitions.Message.Future);
+        Assert.Null(audit.Partitions.Message.Policy);
+        Assert.Equal(1234, orders.CleanupSettings.MaxBytesPerRun);
+        Assert.Equal(TimeSpan.FromSeconds(20), orders.CleanupSettings.MaxRunDuration);
+        Assert.Null(audit.CleanupSettings.MaxRunDuration);
+        Assert.False(orders.Metrics.IncludeTenantId);
+        Assert.False(orders.Metrics.Tags.Part);
+        Assert.True(orders.Metrics.Cursors.IncludeMessageCount);
+        Assert.False(orders.Metrics.Cursors.IncludeTaskCount);
+        Assert.NotSame(provider.GetRequiredKeyedService<IOutboxCursorManager>("orders"),
+            provider.GetRequiredKeyedService<IOutboxCursorManager>("audit"));
+        var names = provider.GetRequiredKeyedService<Tuple<string, string>>("Sa.Outbox.Telemetry.Names");
+        Assert.Equal("custom.trace", names.Item1);
+        Assert.Equal("custom.metrics", names.Item2);
+    }
+
+    [Fact]
+    public void ConflictsAreRejected()
+    {
+        using var provider = Build(new()
+        {
+            ["Domain:Orders:Telemetry:SourceName"] = "a",
+            ["Audit:Telemetry:SourceName"] = "b",
+            ["Domain:Orders:Partitions:Message:DropAfter"] = "01:00:00",
+            ["Domain:Orders:Partitions:Message:RequireCompletedDelivery"] = "true"
+        });
+        Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<OutboxTelemetry>());
+        Assert.Throws<InvalidOperationException>(() => provider.GetRequiredKeyedService<PgOutboxSettings>("orders"));
+    }
+}

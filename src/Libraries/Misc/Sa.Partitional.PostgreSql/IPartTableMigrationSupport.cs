@@ -1,7 +1,7 @@
 namespace Sa.Partitional.PostgreSql;
 
 /// <summary>
-/// Contract for supplying list-partition values to <c>ITableBuilder.AddMigration</c>.
+/// Contract for supplying list-partition values to <c>ITableBuilder.WithBranches</c>.
 /// Implement this interface when partition values depend on runtime data (e.g. reading from another table).
 /// </summary>
 public interface IPartTableMigrationSupport

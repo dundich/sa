@@ -23,8 +23,10 @@ namespace Sa.Outbox.Telemetry;
 /// </remarks>
 public sealed class OutboxTelemetryNames
 {
-    internal const string SourceSuffix = "Sa.Outbox";
-    internal const string MeterSuffix = "Sa.Outbox";
+    /// <summary>Default ActivitySource suffix after the application name.</summary>
+    public const string SourceSuffix = "Sa.Outbox";
+    /// <summary>Default Meter suffix after the application name.</summary>
+    public const string MeterSuffix = "Sa.Outbox";
     internal const string PublishSuffix = "outbox.publish";
     internal const string StoreSuffix = "outbox.store";
     internal const string MessageSuffix = "outbox.message";

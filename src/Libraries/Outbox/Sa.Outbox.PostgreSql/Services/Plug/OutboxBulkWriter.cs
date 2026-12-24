@@ -8,7 +8,7 @@ internal sealed class OutboxBulkWriter(
     IBulkInsertMsgCommand bulkCmd,
     IOutboxPartRepository partRepository,
     IPgOutboxDatabaseGuard databaseGuard,
-    PgOutboxSchema schema) : IOutboxBulkWriter
+    PgOutboxSchema schema, TimeProvider clock) : IOutboxBulkWriter
 {
     public async ValueTask<ulong> InsertBulk<TMessage>(
         OutboxMessageBatch<TMessage> batch,
@@ -28,13 +28,13 @@ internal sealed class OutboxBulkWriter(
 
         await schema.EnsureAsync(cancellationToken).ConfigureAwait(false);
 
-        // One part for the whole batch: the core publisher shares it, so there is nothing to
-        // dedupe and no per-message wrapper to walk.
-        await partRepository.EnsureMsgPartsAsync([batch.PartInfo], cancellationToken);
+        var part = new OutboxPartInfo(batch.PartInfo.TenantId, batch.PartInfo.Part, clock.GetUtcNow());
+        var stamped = new PgWriteBatch<TMessage>(batch.Messages, part);
+        await partRepository.EnsureMsgPartsAsync([part], cancellationToken);
 
         return transaction is null
-            ? await bulkCmd.ExecuteAsync(batch, cancellationToken)
-            : await bulkCmd.ExecuteAsync(batch, transaction, cancellationToken);
+            ? await bulkCmd.ExecuteAsync(stamped, cancellationToken)
+            : await bulkCmd.ExecuteAsync(stamped, transaction, cancellationToken);
     }
 
     private static NpgsqlTransaction? ResolveTransaction(object? context)

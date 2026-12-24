@@ -1,8 +1,17 @@
 # Sa.Outbox.PostgreSql
 
+[FromConfiguration · WithPartitions · WithMetrics · IOutboxCursorManager](Operations.md)
+
 [Русский](Readme-ru.md)
 
 Store outgoing messages in PostgreSQL. To commit an order and its event together, pass the same transaction to both writes. The example below tests delivery independently.
+
+## Short guides
+
+- [Connect via appsettings.json](QuickConfig.md)
+- [Retention and delivery guards](Retention.md)
+- [Cursor lag by group](Cursors.md)
+- [Metric profiles and Sa.Otel](Signals.md)
 
 ## First run
 

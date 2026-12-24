@@ -48,6 +48,11 @@ internal static class PartOptions
 
         OptionsBuilder<TSettings> options = services.AddOptions<TSettings>(name);
 
+        options.Configure(value =>
+        {
+            if (value is PartitionMigrationSettings migration) migration.Module = name;
+            if (value is PartitionCleanupSettings cleanup) cleanup.Module = name;
+        });
         PartSettingsState<TSettings> state = GetOrAddState(services, name, bindConfiguration);
 
         if (configure is not null)

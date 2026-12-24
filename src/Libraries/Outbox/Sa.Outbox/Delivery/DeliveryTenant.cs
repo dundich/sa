@@ -55,7 +55,9 @@ internal sealed class DeliveryTenant(
 
         await using IAsyncDisposable locker = RenewerLocker(deliveryMan, settings, filter, renewal, cancellationToken);
 
-        var delivered = await deliveryCourier.Deliver(settings, filter, messages, cancellationToken);
+        int delivered;
+        using (metrics?.For(settings.ProviderKey).Handler(filter, messages))
+            delivered = await deliveryCourier.Deliver(settings, filter, messages, cancellationToken);
 
         // The statuses are final once the courier's post-handle policy has run (a message the
         // consumer never touched is already an implicit Ok there), so the outcome tallies can be
@@ -75,9 +77,14 @@ internal sealed class DeliveryTenant(
 
         // A partial write gives us a count, but no mapping to the per-message outcomes.
         if (confirmed == messages.Length)
+        {
             metrics?.RecordDelivery(settings.ProviderKey, settings.ConsumerGroupId, counts);
+            metrics?.For(settings.ProviderKey).Confirmed(filter, messages, GetUtcNow());
+        }
         else
+        {
             metrics?.RecordUnconfirmed(settings.ProviderKey, settings.ConsumerGroupId, messages.Length - confirmed);
+        }
 
         metrics?.RecordDeliveryDuration(
             settings.ProviderKey,
@@ -183,6 +190,7 @@ internal sealed class DeliveryTenant(
                     // rows stop being Processing and a renewal legitimately matches nothing.
                     if (renewed == 0 && !t.IsCancellationRequested && !renewal.IsCompleting)
                     {
+                        metrics?.For(settings.ProviderKey).LeaseLost(filter);
                         throw new LockRenewalException(
                             $"Lock renewal matched none of the messages of consumer group "
                             + $"'{filter.ConsumerGroupId}' (tenant {filter.TenantId}, transaction "

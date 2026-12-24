@@ -1,4 +1,3 @@
-using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSql.Configuration;
 
@@ -30,7 +29,7 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 ///         "Message":   { "TableName": "outbox__msg$" }
 ///       },
 ///       "Migration": { "ForwardDays": 3, "ExecutionInterval": "06:00:00" },
-///       "Cleanup":   { "DropPartsAfterRetention": "30.00:00:00" }
+///       "Cleanup":   { "ExecutionInterval": "04:00:00" }
 ///     }
 ///   }
 /// }
@@ -89,9 +88,6 @@ public sealed class PgOutboxOptions
     private static void ApplyCleanup(PgOutboxCleanupSettings settings, PgOutboxCleanupOptions cleanup)
     {
         if (cleanup.AsBackgroundJob is { } background) settings.AsBackgroundJob = background;
-        if (cleanup.DropPartsAfterRetention is { } retention) settings.DropPartsAfterRetention = retention;
-        if (cleanup.CleanupMode is { } mode) settings.CleanupMode = mode;
-        if (cleanup.ArchiveSchemaName is { } archiveSchema) settings.ArchiveSchemaName = archiveSchema;
         if (cleanup.ExecutionInterval is { } interval) settings.ExecutionInterval = interval;
     }
 
@@ -170,15 +166,6 @@ public sealed class PgOutboxCleanupOptions
 {
     /// <summary>Run the cleanup as a background job (otherwise it is only resolvable for manual runs).</summary>
     public bool? AsBackgroundJob { get; set; }
-
-    /// <summary>How long a partition is kept before it is dropped (or archived).</summary>
-    public TimeSpan? DropPartsAfterRetention { get; set; }
-
-    /// <summary>Whether expired parts are dropped or moved to <see cref="ArchiveSchemaName"/>.</summary>
-    public PartCleanupMode? CleanupMode { get; set; }
-
-    /// <summary>The schema archived parts are moved into when <see cref="CleanupMode"/> is <see cref="PartCleanupMode.Archive"/>.</summary>
-    public string? ArchiveSchemaName { get; set; }
 
     /// <summary>How often the cleanup job runs.</summary>
     public TimeSpan? ExecutionInterval { get; set; }

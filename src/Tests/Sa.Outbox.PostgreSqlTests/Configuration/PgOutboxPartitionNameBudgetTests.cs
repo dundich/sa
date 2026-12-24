@@ -22,7 +22,7 @@ public class PgOutboxPartitionNameBudgetTests
         services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>),
             typeof(Microsoft.Extensions.Logging.Abstractions.NullLogger<>));
         services.AddSaPartitional((_, builder) => builder.AddSchema(schema =>
-            schema.AddTable("budget_probe", "id INT NOT NULL")));
+            schema.AddTable("budget_probe", "id INT NOT NULL").PartitionByDay("created_at")));
 
         using ServiceProvider provider = services.BuildServiceProvider();
 

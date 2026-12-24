@@ -4,14 +4,11 @@ using System.Text;
 
 namespace Sa.Partitional.PostgreSql.Configuration.Builder;
 
-internal sealed class TableBuilder(string schemaName, string tableName) : ITableBuilder
+internal sealed class TableBuilder(string schemaName, string tableName) : IListPartitionBuilder, IRangePartitionBuilder, IArchivePartitionBuilder
 {
     static class Default
     {
-        public static readonly PgPartBy DefaultPartBy = PgPartBy.Day;
-        public const string PartByRangeFieldName = "created_at";
         public const string SqlPartSeparator = "__";
-        public const string PartTablePostfix = "part$";
     }
 
     /// <summary>
@@ -33,27 +30,34 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
 
     private string? _timestamp;
     private PgPartBy? _partBy;
-    private bool _listOnly;
+    private IPartitionCleanupGuard? _guard;
+    private int? _futurePeriods;
+    private Func<ReadOnlyMemory<StrOrNum>, bool>? _activity;
+    private (decimal Vacuum, decimal Analyze)? _vacuum;
 
-    public ITableBuilder WithoutRange()
+    public IRangePartitionBuilder ForActiveBranches(Func<ReadOnlyMemory<StrOrNum>, bool> isActive)
     {
-        _listOnly = true;
+        ArgumentNullException.ThrowIfNull(isActive);
+        _activity = isActive;
         return this;
     }
 
-    private string RangeColumn()
+    public IRangePartitionBuilder WithAutovacuum(decimal vacuumScaleFactor, decimal analyzeScaleFactor)
     {
-        if (!_listOnly) return _timestamp ?? Default.PartByRangeFieldName;
-        if (_parts.Count == 0 || _partBy != null || _timestamp != null || _rangeKey != null)
-            throw new InvalidOperationException("WithoutRange requires PartByList and excludes range settings.");
-        return string.Empty;
+        ArgumentOutOfRangeException.ThrowIfNegative(vacuumScaleFactor);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(vacuumScaleFactor, 100m);
+        ArgumentOutOfRangeException.ThrowIfNegative(analyzeScaleFactor);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(analyzeScaleFactor, 100m);
+        _vacuum = (vacuumScaleFactor, analyzeScaleFactor);
+        return this;
     }
+    private PartitionRetention? _retention;
+    private TimeSpan? _pendingArchive;
     private RangeKeyType? _rangeKey;
     private Func<PartitionNameContext, string>? _longPartitionName;
     private TableRootMode _rootMode = TableRootMode.Create;
     private ConversionBackupMode _conversionBackup = ConversionBackupMode.Keep;
     private string? _separator;
-    private string? _postfix;
     private int? _fillFactor;
     private bool _defaultPartition;
 
@@ -133,32 +137,99 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
         return this;
     }
 
-    public ITableBuilder PartByList(params string[] fieldNames)
+    public IListPartitionBuilder PartitionByList(params string[] columns)
     {
-        ArgumentNullException.ThrowIfNull(fieldNames);
-
-        foreach (string fieldName in fieldNames)
-        {
-            // An empty name would pass Build() (nothing declares it) and turn into
-            // `PARTITION BY LIST ("")` at migration time.
-            ArgumentException.ThrowIfNullOrWhiteSpace(fieldName);
-        }
-
-        _parts.AddRange(fieldNames);
+        ArgumentNullException.ThrowIfNull(columns);
+        if (columns.Length == 0) throw new ArgumentException("At least one LIST column is required.", nameof(columns));
+        if (_partBy != null || _parts.Count != 0) throw new InvalidOperationException("Partitioning already configured.");
+        foreach (string column in columns) ArgumentException.ThrowIfNullOrWhiteSpace(column);
+        _parts.AddRange(columns);
         return this;
     }
 
-    public ITableBuilder TimestampAs(string timestampFieldName)
+    public IListPartitionBuilder ThenByList(string column)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(timestampFieldName);
-
-        _timestamp = timestampFieldName;
+        ArgumentException.ThrowIfNullOrWhiteSpace(column);
+        if (_parts.Count == 0 || _partBy != null) throw new InvalidOperationException("Expected a LIST branch.");
+        _parts.Add(column);
         return this;
     }
 
-    public ITableBuilder WithRangeKey(RangeKeyType rangeKeyType)
+    public IRangePartitionBuilder ThenByRange(string column, PgPartBy period)
     {
+        if (_parts.Count == 0) throw new InvalidOperationException("Expected a LIST branch.");
+        return ConfigureRange(column, period);
+    }
+
+    public IRangePartitionBuilder PartitionByRange(string column, PgPartBy period)
+    {
+        if (_parts.Count != 0) throw new InvalidOperationException("Use ThenByRange after LIST.");
+        return ConfigureRange(column, period);
+    }
+
+    private TableBuilder ConfigureRange(string column, PgPartBy period)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(column);
+        ArgumentNullException.ThrowIfNull(period);
+        if (_partBy == period && _timestamp == column) return this;
+        if (_partBy != null) throw new InvalidOperationException("RANGE already configured.");
+        _timestamp = column;
+        _partBy = period;
+        return this;
+    }
+
+    public IRangePartitionBuilder WithRangeKey(RangeKeyType rangeKeyType)
+    {
+        if (_partBy == null) throw new InvalidOperationException("Expected RANGE.");
+        if (!Enum.IsDefined(rangeKeyType)) throw new ArgumentOutOfRangeException(nameof(rangeKeyType));
         _rangeKey = rangeKeyType;
+        return this;
+    }
+
+    public IRangePartitionBuilder GuardWith(IPartitionCleanupGuard guard)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        if (_guard != null) throw new InvalidOperationException("A guard is already registered.");
+        _guard = guard;
+        return this;
+    }
+
+    public IRangePartitionBuilder PreCreate(int futurePeriods)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(futurePeriods);
+        if (_partBy == null) throw new InvalidOperationException("PreCreate requires RANGE.");
+        _futurePeriods = futurePeriods;
+        return this;
+    }
+
+    private void ValidateRetention(TimeSpan age)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(age, TimeSpan.Zero);
+        if (_partBy == null || _pendingArchive != null || _retention != null)
+            throw new InvalidOperationException("Configure one policy per RANGE table.");
+    }
+
+    public IRangePartitionBuilder DropAfter(TimeSpan age)
+    {
+        ValidateRetention(age);
+        _retention = new(age, null);
+        return this;
+    }
+
+    public IArchivePartitionBuilder ArchiveAfter(TimeSpan age)
+    {
+        ValidateRetention(age);
+        _pendingArchive = age;
+        return this;
+    }
+
+    public IRangePartitionBuilder ToSchema(string schema)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(schema);
+        if (schema == schemaName || schema.Contains('\0', StringComparison.Ordinal) || Encoding.UTF8.GetByteCount(schema) > MaxIdentifierBytes)
+            throw new ArgumentException("Expected a separate PostgreSQL archive schema.", nameof(schema));
+        _retention = new(_pendingArchive ?? throw new InvalidOperationException("Call ArchiveAfter first."), schema);
+        _pendingArchive = null;
         return this;
     }
 
@@ -168,26 +239,9 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
         return this;
     }
 
-    public ITableBuilder PartByRange(PgPartBy partBy, string? timestampFieldName = null)
-    {
-        ArgumentNullException.ThrowIfNull(partBy);
-
-        if (timestampFieldName is not null)
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(timestampFieldName);
-        }
-
-        _partBy = partBy;
-
-        // TimestampAs is the more specific declaration, so it wins: the argument here is only a
-        // fallback for callers that do not call TimestampAs at all.
-        _timestamp ??= timestampFieldName;
-        return this;
-    }
-
     public ITableBuilder WithPartSeparator(string partSeparator)
     {
-        // Same validation as WithPartTablePostfix: an empty separator silently glues the values
+        // An empty separator silently glues the values
         // together ("ab" instead of "a" + sep + "b"), which collapses distinct partitions onto one
         // table name, and a quote would have to be escaped in every generated identifier.
         ArgumentException.ThrowIfNullOrWhiteSpace(partSeparator);
@@ -236,23 +290,6 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
         return this;
     }
 
-    public ITableBuilder WithPartTablePostfix(string postfix)
-    {
-        // nameof(postfix) is the constant "postfix", so the check below never fired and a null /
-        // empty postfix silently produced a cache table named exactly like the root table.
-        ArgumentException.ThrowIfNullOrWhiteSpace(postfix);
-
-        // The postfix becomes part of the cache table's identifier. A quote or a control character
-        // there is never intended, and it would make every generated name unreadable.
-        if (postfix.Contains('"') || postfix.Any(char.IsControl))
-        {
-            throw new ArgumentException(
-                "Part table postfix cannot contain a double quote or control characters.", nameof(postfix));
-        }
-
-        _postfix = postfix;
-        return this;
-    }
 
     public ITableBuilder WithDefaultPartition()
     {
@@ -269,37 +306,20 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
     public ITableSettings Build()
     {
         var databaseTableName = tableName.Trim('"');
-        var timestampField = RangeColumn();
+        if (_pendingArchive != null) throw new InvalidOperationException("ArchiveAfter requires ToSchema.");
+        if (_partBy == null && _parts.Count == 0)
+            throw new InvalidOperationException($"Table '{tableName}' requires PartitionByList or PartitionByRange.");
         string[] partByListFieldNames = [.. _parts];
 
         string idFieldName = GetIdFieldName();
-        string partTablePostfix = _postfix ?? Default.PartTablePostfix;
 
         ValidatePartitionColumns(partByListFieldNames);
 
-        ValidateColumns(idFieldName, timestampField, partByListFieldNames);
+        ValidateColumns(idFieldName, _timestamp, partByListFieldNames);
 
         ValidateMigrationBranches(partByListFieldNames);
 
-        RangeKeyType rangeKeyType = _listOnly ? RangeKeyType.UnixSeconds : ResolveRangeKeyType(timestampField);
-
-        if (!SqlFieldName.HasColumn(_fields, timestampField) && rangeKeyType != RangeKeyType.UnixSeconds)
-        {
-            throw new InvalidOperationException(
-                $"Table '{schemaName}.{tableName}' selects the '{rangeKeyType}' range key, but its range "
-                + $"column '{timestampField}' is not declared. The library only adds a bigint column "
-                + "itself; declare the timestamp/date column explicitly.");
-        }
-
-        // A table that already exists cannot be extended by the library, so the range column has to
-        // be part of it. For a table the library creates itself the column is added on the fly.
-        if (!_listOnly && _rootMode == TableRootMode.Adopt && !SqlFieldName.HasColumn(_fields, timestampField))
-        {
-            throw new InvalidOperationException(
-                $"Table '{schemaName}.{tableName}' is adopted, but its range partition column "
-                + $"'{timestampField}' is not declared among its fields. An existing table cannot be "
-                + "extended by the library, so declare the column in the AdoptTable call.");
-        }
+        var layout = new PartitionLayout(Array.AsReadOnly(partByListFieldNames), BuildRange());
 
         // A root name PostgreSQL would truncate silently makes every generated identifier (cache
         // table, partitions, cache rows) refer to a name that does not exist. Fail while the
@@ -321,22 +341,6 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
                 + $"{MaxIdentifierBytes}. It is over by {schemaBytes - MaxIdentifierBytes} byte(s).");
         }
 
-        // Fail fast on a name PostgreSQL would silently truncate: the truncated DDL would never
-        // match the identifiers written to the cache table. The name carrying partition values
-        // cannot be checked here - those values are only known when the DDL is generated, and
-        // SqlTemplate.GetQualifiedTableName checks them there.
-        string cacheTableName = $"{databaseTableName}{_separator ?? Default.SqlPartSeparator}{partTablePostfix}";
-        int cacheBytes = Encoding.UTF8.GetByteCount(cacheTableName);
-        if (cacheBytes > MaxIdentifierBytes)
-        {
-            throw new InvalidOperationException(
-                $"Cache table name '{cacheTableName}' of table '{schemaName}.{databaseTableName}' is "
-                + $"{cacheBytes} bytes; PostgreSQL's identifier limit is {MaxIdentifierBytes}. It is over by "
-                + $"{cacheBytes - MaxIdentifierBytes} byte(s). Shorten the table name, the separator "
-                + $"(WithPartSeparator) or the cache postfix (WithPartTablePostfix, currently "
-                + $"'{partTablePostfix}').");
-        }
-
         return new TableSettings(
             DatabaseSchemaName: schemaName,
             DatabaseTableName: databaseTableName,
@@ -345,13 +349,11 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
             IdFieldName: idFieldName,
             Fields: Array.AsReadOnly([.. _fields]),
 
-            PartBy: _partBy ?? Default.DefaultPartBy,
+            Layout: layout,
+            Retention: _retention,
             Migration: new PartTableMigrationSupport(_migrationPartValues, _getPartValues, _migrationSupport),
 
-            PartByRangeFieldName: timestampField,
-            RangeKeyType: rangeKeyType,
             LongPartitionName: _longPartitionName,
-            PartByListFieldNames: Array.AsReadOnly(partByListFieldNames),
 
             RootMode: _rootMode,
             ConversionBackup: _conversionBackup,
@@ -360,11 +362,34 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
             ConstraintPkSql: _pkSql,
 
             FillFactor: _fillFactor,
-            PartTablePostfix: partTablePostfix,
 
             DefaultPartition: _defaultPartition
-        )
-        { ListOnly = _listOnly };
+        );
+    }
+
+    private RangePartitionOptions? BuildRange()
+    {
+        if (_timestamp is not { } timestampField || _partBy == null) return null;
+        RangeKeyType rangeKeyType = ResolveRangeKeyType(timestampField);
+
+        if (!SqlFieldName.HasColumn(_fields, timestampField) && rangeKeyType != RangeKeyType.UnixSeconds)
+        {
+            throw new InvalidOperationException(
+                $"Table '{schemaName}.{tableName}' selects the '{rangeKeyType}' range key, but its range "
+                + $"column '{timestampField}' is not declared. The library only adds a bigint column "
+                + "itself; declare the timestamp/date column explicitly.");
+        }
+
+        // A table that already exists cannot be extended by the library, so the range column has to
+        // be part of it. For a table the library creates itself the column is added on the fly.
+        if (_rootMode == TableRootMode.Adopt && !SqlFieldName.HasColumn(_fields, timestampField))
+        {
+            throw new InvalidOperationException(
+                $"Table '{schemaName}.{tableName}' is adopted, but its range partition column "
+                + $"'{timestampField}' is not declared among its fields. An existing table cannot be "
+                + "extended by the library, so declare the column in the AdoptTable call.");
+        }
+        return new(timestampField, _partBy, rangeKeyType) { PreCreate = _futurePeriods, Guard = _guard, ActiveBranch = _activity, VacuumOptions = _vacuum };
     }
 
     /// <summary>
@@ -479,7 +504,7 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
         return idFieldName;
     }
 
-    public ITableBuilder AddMigration(StrOrNum[] branch)
+    public ITableBuilder WithBranches(StrOrNum[] branch)
     {
         ArgumentNullException.ThrowIfNull(branch);
 
@@ -489,7 +514,7 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
         return this;
     }
 
-    public ITableBuilder AddMigration(params StrOrNum[][] branches)
+    public ITableBuilder WithBranches(params StrOrNum[][] branches)
     {
         ArgumentNullException.ThrowIfNull(branches);
 
@@ -503,13 +528,13 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
         return this;
     }
 
-    public ITableBuilder AddMigration(IPartTableMigrationSupport migrationSupport)
+    public ITableBuilder WithBranches(IPartTableMigrationSupport migrationSupport)
     {
         _migrationSupport = migrationSupport;
         return this;
     }
 
-    public ITableBuilder AddMigration(Func<CancellationToken, Task<StrOrNum[][]>> getPartValues)
+    public ITableBuilder WithBranches(Func<CancellationToken, Task<StrOrNum[][]>> getPartValues)
     {
         ArgumentNullException.ThrowIfNull(getPartValues);
 
@@ -538,9 +563,9 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
                 $"Table '{schemaName}.{tableName}' declares the migration branch [{values}] with "
                 + $"{branch.Length} value(s), but it has {partByListFieldNames.Length} list partition "
                 + $"field(s){DescribeListFields(partByListFieldNames)}. Pass exactly one value per "
-                + "PartByList column: AddMigration([\"v1\", \"v2\"]) for one branch, "
-                + "AddMigration([\"v1\", \"v2\"], [\"v1\", \"v3\"]) for several, or "
-                + "AddMigration(\"v1\", \"v2\", \"v3\") for a two-level parent with children.");
+                + "PartitionByList column: WithBranches([\"v1\", \"v2\"]) for one branch, "
+                + "WithBranches([\"v1\", \"v2\"], [\"v1\", \"v3\"]) for several, or "
+                + "WithBranches(\"v1\", \"v2\", \"v3\") for a two-level parent with children.");
         }
     }
 
@@ -552,7 +577,7 @@ internal sealed class TableBuilder(string schemaName, string tableName) : ITable
     /// that does not name the table definition): a duplicated column, an inline
     /// <c>PRIMARY KEY</c> next to the generated one, or one column playing two roles at once.
     /// </remarks>
-    private void ValidateColumns(string idFieldName, string rangeFieldName, string[] partByListFieldNames)
+    private void ValidateColumns(string idFieldName, string? rangeFieldName, string[] partByListFieldNames)
     {
         Dictionary<string, string> declared = new(StringComparer.Ordinal);
 

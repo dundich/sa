@@ -9,7 +9,6 @@ namespace Sa.Partitional.PostgreSqlTests.Repositories;
 
 public class PgRepositoryTests(PgRepositoryTests.Fixture fixture) : IClassFixture<PgRepositoryTests.Fixture>
 {
-    const string PartPostfix = "part$";
 
     public class Fixture : PgDataSourceFixture<IPartRepository>
     {
@@ -26,9 +25,7 @@ public class PgRepositoryTests(PgRepositoryTests.Fixture fixture) : IClassFixtur
                         "part_1 TEXT NOT NULL",
                         "payload_id TEXT"
                      )
-                     .PartByList("tenant_id", "part", "part_1")
-                     .TimestampAs("date")
-                     .WithPartTablePostfix(PartPostfix)
+                     .PartitionByList("tenant_id", "part", "part_1").ThenByRange("date", PgPartBy.Day)
                     ;
 
                     schema.AddTable("test_11",
@@ -37,12 +34,12 @@ public class PgRepositoryTests(PgRepositoryTests.Fixture fixture) : IClassFixtur
                         "tenant_id INT NOT NULL",
                         "payload_id TEXT NOT NULL"
                     )
-                    .PartByList("part_str", "tenant_id")
+                    .PartitionByList("part_str", "tenant_id").ThenByRange("created_at", PgPartBy.Day)
                     ;
 
                     schema.AddTable("test_12",
                         "id INT NOT NULL"
-                    )
+                    ).PartitionByDay("created_at")
                     ;
 
                 });
@@ -57,7 +54,7 @@ public class PgRepositoryTests(PgRepositoryTests.Fixture fixture) : IClassFixtur
     [Fact()]
     public async Task CreatePartTest()
     {
-        var sql = $"SELECT count(*) FROM public.\"test_11__{PartPostfix}\";";
+        var sql = $"SELECT count(*) FROM pg_partition_tree('public.test_11') WHERE isleaf AND relid::text NOT LIKE '%def$';";
         await fixture.Sub.CreatePartAsync("test_11", DateTimeOffset.Now, ["some", 12], TestContext.Current.CancellationToken);
         int i = await fixture.DataSource.ExecuteReaderFirstAsync<int>(sql, TestContext.Current.CancellationToken);
         Assert.True(i > 0);
@@ -66,7 +63,7 @@ public class PgRepositoryTests(PgRepositoryTests.Fixture fixture) : IClassFixtur
     [Fact()]
     public async Task CreatePart_WithEmptyListTest()
     {
-        var sql = $"SELECT count(*) FROM public.\"test_12__{PartPostfix}\";";
+        var sql = $"SELECT count(*) FROM pg_partition_tree('public.test_12') WHERE isleaf AND relid::text NOT LIKE '%def$';";
         await fixture.Sub.CreatePartAsync("test_12", DateTimeOffset.Now, [], TestContext.Current.CancellationToken);
         int i = await fixture.DataSource.ExecuteReaderFirstAsync<int>(sql, TestContext.Current.CancellationToken);
         Assert.True(i > 0);
@@ -138,7 +135,7 @@ public class PgRepositoryTests(PgRepositoryTests.Fixture fixture) : IClassFixtur
         Assert.Equal(1, partitions);
 
         int cacheRows = await fixture.DataSource.ExecuteReaderFirstAsync<int>(
-            $"""SELECT count(*) FROM public."test_10__{PartPostfix}" WHERE id LIKE '%7__race1__race1%';""",
+            $"""SELECT count(*) FROM pg_class WHERE relkind='r' AND relname LIKE '%7__race1__race1%';""",
             TestContext.Current.CancellationToken);
         Assert.Equal(1, cacheRows);
     }

@@ -71,6 +71,9 @@ public enum DeliveryStatusCode
     /// </summary>
     MovedPermanently = 301,
 
+    /// <summary>The original message left active storage through committed retention.</summary>
+    MessageExpired = 410,
+
     /// <summary>
     /// Indicates that an error occurred during the processing of the message.
     /// This may include various types of recoverable errors.
@@ -170,11 +173,11 @@ public static class DeliveryStatusCodeExtensions
     /// Indicates whether the status code represents a warning-level issue (recoverable, processing continues).
     /// </summary>
     public static bool IsWarning(this DeliveryStatusCode statusCode) =>
-        statusCode >= DeliveryStatusCode.Warn && statusCode < DeliveryStatusCode.Error;
+        statusCode >= DeliveryStatusCode.Warn && statusCode < DeliveryStatusCode.Error && statusCode != DeliveryStatusCode.MessageExpired;
 
     /// <summary>
     /// Indicates whether the status code represents an error-level issue (permanent failure or max retries exceeded).
     /// </summary>
     public static bool IsError(this DeliveryStatusCode statusCode) =>
-        statusCode >= DeliveryStatusCode.Error;
+        statusCode == DeliveryStatusCode.MessageExpired || statusCode >= DeliveryStatusCode.Error;
 }

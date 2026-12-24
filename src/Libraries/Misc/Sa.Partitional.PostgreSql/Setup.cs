@@ -119,7 +119,8 @@ public static class Setup
             services.TryAddKeyedSingleton<IPartitionManager>(key, (sp, _) => new PartitionManager(
                 sp.GetRequiredKeyedService<IPartCache>(key),
                 sp.GetRequiredKeyedService<IPartitionMigrationService>(key),
-                sp.GetRequiredKeyedService<IPartitionCleanupService>(key)));
+                sp.GetRequiredKeyedService<IPartitionCleanupService>(key),
+                sp.GetRequiredKeyedService<ISqlBuilder>(key)));
         }
 
         return new PartConfiguration(services, key)

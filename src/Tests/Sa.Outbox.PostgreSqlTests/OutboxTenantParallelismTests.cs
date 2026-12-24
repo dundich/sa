@@ -124,7 +124,6 @@ public class OutboxTenantParallelismTests(OutboxTenantParallelismTests.Fixture f
                     cfg.WithOutboxSettings((_, settings) =>
                     {
                         settings.TableSettings.DatabaseSchemaName = "parallel_test";
-                        settings.CleanupSettings.DropPartsAfterRetention = TimeSpan.FromDays(1);
                     });
                     cfg.WithMessageSerializer(OutboxMessageSerializer.Instance);
                 });

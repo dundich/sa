@@ -14,12 +14,9 @@ services.AddSaPartitional("sales", pg => pg
     .WithCleanup(c =>
     {
         c.AsBackgroundJob = true;
-        c.DropPartsAfterRetention = TimeSpan.FromDays(30);
-        c.CleanupMode = PartCleanupMode.Archive;
-        c.ArchiveSchemaName = "archive";
     })
     .WithTables((_, tables) => tables.AddSchema(schema =>
-        schema.AddTable("orders", "id bigint NOT NULL").PartByRange(PgPartBy.Day))));
+        schema.AddTable("orders", "id bigint NOT NULL").PartitionByDay("created_at").ArchiveAfter(TimeSpan.FromDays(30)).ToSchema("archive"))));
 
 services.ConfigureSaPartitional("sales", pg => pg.WithCache(c => c.CacheTtl = TimeSpan.FromMinutes(5)));
 ```
@@ -58,9 +55,8 @@ builder.Services.AddSaPartitional((sp, builder) => { /* объявления т�
 ```json
 {
   "Partitional": {
-    "Cache":     { "CacheTtl": "00:10:00", "CachedFromDate": "1.00:00:00" },
     "Migration": { "ForwardDays": 3, "AsBackgroundJob": true, "ExecutionInterval": "02:00:00" },
-    "Cleanup":   { "DropPartsAfterRetention": "14.00:00:00", "InitialDelay": "00:05:00" }
+    "Cleanup":   { "InitialDelay": "00:05:00" }
   }
 }
 ```

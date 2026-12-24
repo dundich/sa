@@ -105,7 +105,6 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
                     cfg.WithOutboxSettings((_, settings) =>
                     {
                         settings.TableSettings.DatabaseSchemaName = "prio_cfg_test";
-                        settings.CleanupSettings.DropPartsAfterRetention = TimeSpan.FromDays(1);
                     });
                     cfg.WithMessageSerializer(OutboxMessageSerializer.Instance);
                 });

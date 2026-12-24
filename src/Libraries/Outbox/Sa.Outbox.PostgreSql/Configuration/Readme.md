@@ -1,5 +1,7 @@
 # Configuration
 
+[FromConfiguration · WithPartitions · WithMetrics · IOutboxCursorManager](../Operations.md)
+
 [Русский](Readme-ru.md)
 
 [← Sa.Outbox.PostgreSql](../Readme.md)
@@ -45,5 +47,5 @@ Storage and polling settings are built and validated separately per key. See the
 |---|---|---|
 | `PgOutboxTableSettings` | `SqlOutboxBuilder` (all SQL templates) and `Partitional/Setup.cs` | Schema / table / column names are interpolated into every SQL statement; table creation uses `PartByList` (tenant + part / consumer group), `TimestampAs`, and `WithFillFactor` from these settings |
 | `PgOutboxMigrationSettings` | `AddPartMigrationSchedule` → `Sa.Partitional.PostgreSql` migration job | The job `StartImmediate()` + `EveryTime(ExecutionInterval)`; each run ensures daily partitions exist for today .. today + `ForwardDays − 1`; `AsBackgroundJob = false` → job `Disable()` (still resolvable via `IPartitionMigrationService` for manual runs) |
-| `PgOutboxCleanupSettings` | `AddPartCleanupSchedule` → `Sa.Partitional.PostgreSql` cleanup job | The job runs `EveryTime(ExecutionInterval)`; each run drops partitions older than `now − DropPartsAfterRetention` on every outbox table; `AsBackgroundJob = false` → job `Disable()` (still resolvable via `IPartitionCleanupService`) |
+| `PgOutboxCleanupSettings` | `AddPartCleanupSchedule` | Schedule and limits. Configure [retention and guards](../Retention.md) per table. |
 | `PgOutboxConsumeSettings` | `OutboxTaskLoader` | Floors the persisted offset per consumer group — see the `PgOutboxConsumeSettings` section |

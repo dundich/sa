@@ -337,22 +337,16 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void FloorResolvers_UseConservativeMinimumAboveTheFloor()
+    public void DateFloorResolver_UsesConservativeMinimumAboveTheFloor()
     {
-        // msg_seq order need not match msg_created_at / msg_id order when clocks skew. MAX(seq)
+        // msg_seq order need not match msg_created_at order when clocks skew. MAX(seq)
         // below the floor could skip an above-floor row with a lower seq; the conservative
         // boundary is MIN(seq) among rows at/above the floor minus one, with MAX(seq) only as
         // the fallback when nothing qualifies yet.
-        var msgIdFloor = Create().SqlResolveMsgIdFloor;
         var dateFloor = Create().SqlResolveDateFloor;
-        foreach (var sql in new[] { msgIdFloor, dateFloor })
-        {
-            Assert.Contains("MIN(", sql, StringComparison.Ordinal);
-            Assert.Contains("MAX(", sql, StringComparison.Ordinal);
-            Assert.Contains("COALESCE(", sql, StringComparison.Ordinal);
-        }
-
-        Assert.Contains(">=@msg_id", msgIdFloor, StringComparison.Ordinal);
+        Assert.Contains("MIN(", dateFloor, StringComparison.Ordinal);
+        Assert.Contains("MAX(", dateFloor, StringComparison.Ordinal);
+        Assert.Contains("COALESCE(", dateFloor, StringComparison.Ordinal);
         Assert.Contains(">=@flr_date", dateFloor, StringComparison.Ordinal);
     }
 
@@ -500,7 +494,6 @@ public class SqlOutboxBuilderTests
         // reset a task the pipeline can still rent (Pending/Processing/Postpone/Retry/Warn) — that
         // would steal a live lease or cancel a scheduled retry.
         var builder = Create();
-        var settings = new PgOutboxTableSettings();
 
         foreach (var (name, sql) in AllTrackingTemplates(builder))
         {
@@ -526,21 +519,14 @@ public class SqlOutboxBuilderTests
             ExecutableSql(builder.SqlTrackSearch),
             StringComparison.Ordinal);
 
-        var requeue = ExecutableSql(builder.SqlRequeueByPayload);
+        foreach (var sql in new[] { builder.SqlBulkMsgCopy, builder.SqlLockAndSelect, builder.SqlExtendDelivery, builder.SqlTrackBacklog })
+            Assert.DoesNotContain("__sa_requeue", sql, StringComparison.Ordinal);
 
-        Assert.Contains(
-            $"{settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Pending}",
-            requeue,
-            StringComparison.Ordinal);
+        var requeue = ExecutableSql(builder.SqlRequeueByPayload.Insert);
 
-        Assert.Contains(
-            $"NOT IN ({(int)DeliveryStatusCode.Pending},"
-            + $"{(int)DeliveryStatusCode.Processing},"
-            + $"{(int)DeliveryStatusCode.Postpone},"
-            + $"{(int)DeliveryStatusCode.Retry},"
-            + $"{(int)DeliveryStatusCode.Warn})",
-            requeue,
-            StringComparison.Ordinal);
+        Assert.DoesNotContain("__sa_requeue", requeue, StringComparison.Ordinal);
+        Assert.Contains("__sa_replay_id", requeue, StringComparison.Ordinal);
+        Assert.Contains("IN (200,201,202,203,204,299,301,410,500", requeue, StringComparison.Ordinal);
 
         Assert.DoesNotContain("DELETE", requeue, StringComparison.OrdinalIgnoreCase);
     }
@@ -565,9 +551,9 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlTrackErrors), b.SqlTrackErrors),
         (nameof(b.SqlTrackPayload), b.SqlTrackPayload),
         (nameof(b.SqlTrackPayloadNoType), b.SqlTrackPayloadNoType),
-        (nameof(b.SqlRequeueByPayload), b.SqlRequeueByPayload),
-        (nameof(b.SqlRequeueByMessageId), b.SqlRequeueByMessageId),
-        (nameof(b.SqlRequeueByTaskId), b.SqlRequeueByTaskId),
+        (nameof(b.SqlRequeueByPayload), b.SqlRequeueByPayload.Insert),
+        (nameof(b.SqlRequeueByMessageId), b.SqlRequeueByMessageId.Insert),
+        (nameof(b.SqlRequeueByTaskId), b.SqlRequeueByTaskId.Insert),
     };
 
     private static int CountDistinctParams(string sql)
@@ -596,7 +582,6 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlLockOffset), b.SqlLockOffset),
         (nameof(b.SqlLockPublishParts), b.SqlLockPublishParts),
         (nameof(b.SqlLoadConsumerGroup), b.SqlLoadConsumerGroup),
-        (nameof(b.SqlResolveMsgIdFloor), b.SqlResolveMsgIdFloor),
         (nameof(b.SqlResolveDateFloor), b.SqlResolveDateFloor),
         (nameof(b.SqlAddMsgSeqColumnToMsgTable), b.SqlAddMsgSeqColumnToMsgTable),
         (nameof(b.SqlAddMsgSeqColumnToTaskTable), b.SqlAddMsgSeqColumnToTaskTable),

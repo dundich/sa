@@ -21,15 +21,14 @@ public class ConfigurationPartTests(ConfigurationPartTests.Fixture fixture)
                         "lock_expires_on bigint NOT NULL",
                         "payload_id TEXT NOT NULL"
                     )
-                    .PartByList("part", "lock_instance_id")
-                    .TimestampAs("date")
+                    .PartitionByList("part", "lock_instance_id").ThenByRange("date", PgPartBy.Day)
                     ;
 
                 schema
                     .AddTable("test_2",
                         "name TEXT NOT NULL"
                     )
-                    .PartByList("name")
+                    .PartitionByList("name").ThenByRange("created_at", PgPartBy.Day)
                     ;
 
             }))
@@ -38,7 +37,7 @@ public class ConfigurationPartTests(ConfigurationPartTests.Fixture fixture)
                 schema
                     .AddTable("test_3",
                         "text TEXT NOT NULL"
-                    )
+                    ).PartitionByDay("created_at")
                 ;
             }));
         }

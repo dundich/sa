@@ -25,7 +25,8 @@ internal static class Setup
             sp.GetRequiredKeyedService<SqlOutboxBuilder>(providerKey),
             sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
             sp.GetRequiredService<IOutboxIdGenerator>(),
-            sp.GetRequiredKeyedService<IOutboxTypeResolver>(providerKey)));
+            sp.GetRequiredKeyedService<IOutboxTypeResolver>(providerKey),
+            sp.GetService<Telemetry.OutboxMetrics>()?.For(providerKey)));
 
         services.TryAddKeyedSingleton<IStartDeliveryCommand>(providerKey, (sp, _) => new StartDeliveryCommand(
             sp.GetRequiredService<IOutboxContextFactory>(),

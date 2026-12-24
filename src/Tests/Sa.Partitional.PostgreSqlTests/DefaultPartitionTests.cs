@@ -26,9 +26,8 @@ public class DefaultPartitionTests(DefaultPartitionTests.Fixture fixture)
                         "country TEXT NOT NULL",
                         "city TEXT NOT NULL"
                     )
-                    .PartByList("country", "city")
-                    .PartByRange(PgPartBy.Day)
-                    .AddMigrationChildren("RU", "Moscow")
+                    .PartitionByList("country", "city").ThenByRange("created_at", PgPartBy.Day)
+                    .WithChildren("RU", "Moscow")
                     .WithDefaultPartition();
 
                     // No list columns: the root is range-partitioned, so the default catches dates
@@ -36,7 +35,7 @@ public class DefaultPartitionTests(DefaultPartitionTests.Fixture fixture)
                     schema.AddTable("def_range",
                         "id INT NOT NULL"
                     )
-                    .PartByRange(PgPartBy.Day)
+                    .PartitionByRange("created_at", PgPartBy.Day)
                     .WithDefaultPartition();
 
                     // An ALWAYS identity makes the reconciliation's move-back insert explicit ids;
@@ -44,7 +43,7 @@ public class DefaultPartitionTests(DefaultPartitionTests.Fixture fixture)
                     schema.AddTable("def_always",
                         "id INT GENERATED ALWAYS AS IDENTITY"
                     )
-                    .PartByRange(PgPartBy.Day)
+                    .PartitionByRange("created_at", PgPartBy.Day)
                     .WithDefaultPartition();
                 });
             })

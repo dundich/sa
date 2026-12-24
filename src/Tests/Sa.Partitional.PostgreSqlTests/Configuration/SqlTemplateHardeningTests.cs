@@ -29,14 +29,13 @@ public class SqlTemplateHardeningTests(SqlTemplateHardeningTests.Fixture fixture
                     schema.AddTable("hard",
                         "id INT NOT NULL",
                         "part TEXT NOT NULL")
-                    .PartByList("part")
-                    .TimestampAs("date")
+                    .PartitionByList("part").ThenByRange("date", PgPartBy.Day)
                     .WithPartSeparator("::");
 
                     // A field name that contains a line break: the range annotation in the generated
                     // DDL is a single-line `--` comment, so this is the text that could end it.
                     schema.AddTable("cmt", "id INT NOT NULL")
-                    .TimestampAs("da\nte");
+                    .PartitionByRange("da\nte", PgPartBy.Day);
                 });
             });
         }
@@ -94,7 +93,7 @@ public class SqlTemplateHardeningTests(SqlTemplateHardeningTests.Fixture fixture
         Assert.Contains("DROP TABLE IF EXISTS \"public\".\"hard__y2026m09d26\";", sql);
 
         // ... while the cache row is still matched by the exact stored string.
-        Assert.Contains("WHERE id='public.hard__y2026m09d26'", sql);
+        Assert.DoesNotContain("DELETE FROM", sql);
     }
 
     [Fact]

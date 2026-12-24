@@ -23,6 +23,7 @@ internal static class SqlParam
     //   WindowTo    — upper bound of that same window.
     //   RetryAfter  — the instant before which a task is *not* yet re-rentable. This one is
     //                 fed `now - BatchingWindow` on purpose; see SqlOutboxBuilder.SqlLockAndSelect.
+    public const string BacklogFrom = "@backlog_from";
     public const string WindowFrom = "@win_from";
     public const string WindowTo = "@win_to";
     public const string RetryAfter = "@rty_at";
@@ -47,7 +48,6 @@ internal static class SqlParam
     public const string ErrorCreatedAt = "@err_at";
     public const string MsgId = "@msg_id";
     public const string FloorDate = "@flr_date";
-    public const string FloorId = "@flr_id";
 
     // Tracking (IPgOutboxMessageTracker). Read-only projections do not share a parameter collection
     // with the write path, so reusing @p_id/@tnt/@win_from there is safe and keeps the names familiar.

@@ -28,7 +28,9 @@ internal static class TestOutboxHost
         IOutboxMessageSerializer? serializer = null,
         bool automaticMigration = true,
         string? messageSequence = null,
-        IFailRentedCommand? failRentedCommand = null)
+        IFailRentedCommand? failRentedCommand = null,
+        bool protectMessages = false,
+        bool expireMessages = false)
     {
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -50,6 +52,8 @@ internal static class TestOutboxHost
                     pg.MigrationSettings.AsBackgroundJob = automaticMigration;
                 });
 
+            if (expireMessages) configuration.WithPartitions(p => p.Message.ByDay().DropAfter(TimeSpan.Zero));
+            if (protectMessages) configuration.WithPartitions(p => p.Message.DropAfter(TimeSpan.Zero).RequireCompletedDeliveries());
             if (poisonHandler is not null)
                 configuration.WithPoisonHandler(poisonHandler);
         });
@@ -107,12 +111,19 @@ internal static class TestOutboxHost
             }),
         ];
 
-        ulong published = await services
-            .GetRequiredService<IOutboxBulkWriter>()
-            .InsertBulk(
-                new OutboxMessageBatch<TMessage>(items, new OutboxPartInfo(tenantId, part, createdAt)),
-                context: null,
-                cancellationToken);
+        var clock = (FixedTimeProvider)services.GetRequiredService<TimeProvider>();
+        var original = clock.Now;
+        ulong published;
+        try
+        {
+            clock.Now = createdAt;
+            published = await services.GetRequiredService<IOutboxBulkWriter>().InsertBulk(
+                new OutboxMessageBatch<TMessage>(items, new OutboxWriteTarget(tenantId, part)), null, cancellationToken);
+        }
+        finally
+        {
+            clock.Now = original;
+        }
 
         if (published != (ulong)items.Length)
         {
