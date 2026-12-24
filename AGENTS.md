@@ -12,6 +12,7 @@ A monorepo of independent **Native AOT-compatible** .NET libraries (`Sa.*`) for 
 - **Central Package Management**: all versions live in `src/Directory.Packages.props`. In a `.csproj`, add `<PackageReference Include="X" />` with **no `<Version/>`**.
 
 ## Source file conventions
+- Match project-owned C# folders to namespace segments below the project root namespace, including casing. Root namespace types belong at the project root. Preserve public namespaces when moving files. Exclude generated code and shared MSBuild-linked sources.
 
 - **Human approval required for unsafe compilation.** Never enable `AllowUnsafeBlocks` without explicit prior human approval for the specific change. This includes project files, imported MSBuild properties, command-line overrides and equivalent compiler switches such as `/unsafe`, even for generated code. Keep it disabled by default. If required, explain why, identify the affected projects and request approval before enabling it.
 - Always put `CancellationToken` last in C# method signatures (CA1068), including private and internal helpers and async iterators. Put flags, options and progress before it. Keep required tokens required and pass explicit defaults for preceding arguments where needed.
