@@ -188,6 +188,15 @@ WHERE {settings.Type.Fields.TypeId}={SqlParam.TypeId}
 """;
 
 
+    // A tenant may have pending work but no live messages after retention.
+    public readonly string SqlSweepTargets = $"""
+SELECT DISTINCT {settings.TaskQueue.Fields.TenantId}, {settings.TaskQueue.Fields.ConsumerGroup}
+FROM {settings.GetQualifiedTaskTableName()}
+WHERE {settings.TaskQueue.Fields.ConsumerGroup}=ANY(@groups)
+  AND {settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
+  AND {settings.TaskQueue.Fields.TaskLockExpiresOn}<{SqlParam.CreatedAt}
+""";
+
     // NB: `DISTINCT`, not a window function. The `ROW_NUMBER() OVER (PARTITION BY tenant_id)`
     // version had to materialize and sort one row per message before the outer filter threw
     // all but one away, so this query was the one place in the module where the *server's*

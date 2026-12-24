@@ -3,14 +3,14 @@ using Sa.Outbox.Delivery;
 namespace Sa.Outbox.Redis.Poison;
 
 /// <summary>
-/// A message the provider stopped delivering: either its pending delivery counter exceeded the
-/// provider limit, or the consumer reported a permanent outcome.
+/// A message the provider stopped delivering because the entry is malformed,
+/// the pending delivery counter exceeded the limit or the consumer reported a permanent failure.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The provider no longer writes a dead-letter stream. It hands the message to
 /// <see cref="IRedisOutboxPoisonHandler"/> and, if the handler returns normally, acknowledges the
-/// entry (<c>XACK</c>). The entry body remains in the stream until retention trims it, so it can
+/// entry (<c>XACK</c>) if it still owns it. The entry body remains in the stream until retention trims it, so it can
 /// still be inspected with <c>XRANGE</c> — but it no longer blocks the group.
 /// </para>
 /// <para>

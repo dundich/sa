@@ -33,7 +33,7 @@ Sa.Schedule job  (one per consumer group, Interval / InitialDelay / IdleMaxInter
    PEL under the call's `TransactId`.
 5. While the consumer works, `LockRenewer` calls `ExtendDelivery` every `LockRenewal`, resetting the
    idle clock so a long batch is not stolen.
-6. `ReturnDelivery` applies the outcome: `XACK` on success, nothing on retryable results (the entry
+6. `ReturnDelivery` applies the outcome: `XACK` on success, verify ownership on retryable results (the entry
    stays pending), poison handler + `XACK` on permanent failure.
 
 ### Rent: one poll
@@ -61,15 +61,23 @@ the provider offers no `GetByTraceIdAsync`; after the entry leaves the delivery 
 available to the poison handler (`RedisOutboxPoisonMessage.TraceId`) and in the stream body via
 `XRANGE`.
 
+Malformed JSON, a null deserialization result or an invalid creation timestamp sends the raw
+payload to the poison handler. Other entries in the batch still reach the consumer.
+
 ### Finish: appending the outcome
 
 - success (`Ok`, `Created`, `301`, …) → `XACK`;
-- `Postpone`/`Retry`/`Warn`/`Pending` → no command at all: the entry stays pending and is claimed
+- `Postpone`/`Retry`/`Warn`/`Pending` → the entry stays pending and is claimed
   again after `PendingClaimIdle`;
 - `Error`/`Error5xx`/`MaximumAttemptsError` → poison handler, then `XACK`.
 
 `Postpone`/`Retry` do not carry a due date here: the stream-only model has no per-entry timer, so the
 retry granularity is `PendingClaimIdle`.
+
+Finish and renewal require Redis permissions for `EVAL` and `EVALSHA`. A Lua script checks
+ownership with `XPENDING` and applies `XACK` or `XCLAIM JUSTID` atomically per page.
+Entries reclaimed by another worker are skipped. The poison handler runs before acknowledgement
+and must tolerate repeated calls when ownership changes.
 
 ### Extend: keeping a batch alive
 

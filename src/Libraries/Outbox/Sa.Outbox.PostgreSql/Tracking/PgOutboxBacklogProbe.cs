@@ -67,50 +67,66 @@ internal sealed class PgOutboxBacklogProbe(
         IReadOnlyCollection<OutboxBacklogTarget> targets,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (targets.Count == 0) return [];
+        var tenants = await DiscoverAsync(cancellationToken).ConfigureAwait(false);
+        if (tenants.Length == 0) return Zeroes(targets);
+        var now = _timeProvider.GetUtcNow();
+        return await ReadAvailableAsync(token => MeasureAllAsync(targets, tenants, now, token), cancellationToken)
+            .ConfigureAwait(false) ?? Zeroes(targets);
+    }
 
+    private async ValueTask<int[]> DiscoverAsync(CancellationToken ct)
+    {
         try
         {
-            // Tenant discovery can hit the same missing schema/table as the measurement itself
-            // (auto-detect reads __msg$), so it belongs under the same missing-relation guard.
-            int[] tenantIds = await GetTenantIdsAsync(cancellationToken).ConfigureAwait(false);
-            if (tenantIds.Length == 0) return Zeroes(targets);
-
-            if (!await storage.ExistsAsync(PgOutboxStorageTable.Task, cancellationToken).ConfigureAwait(false))
-            {
-                return Zeroes(targets);
-            }
-
-            DateTimeOffset now = _timeProvider.GetUtcNow();
-
-            // Through the tables probe: its remembered "the task table exists" goes stale when the
-            // schema is recreated under a live process, and it is what discards the stale answer and
-            // re-runs the read once against the truth.
-            return await storage
-                .ReadAsync(token => MeasureAllAsync(targets, tenantIds, now, token), cancellationToken)
-                .ConfigureAwait(false);
+            return await GetTenantIdsAsync(ct).ConfigureAwait(false);
         }
         catch (PostgresException ex) when (PgOutboxStorageTablesProbe.IsMissingRelation(ex))
         {
-            // The retry proved the table/schema is really gone (a recreated schema): read that as
-            // "nothing to rent", exactly like one that was never created, instead of failing this
-            // refresh and leaving the gauges on a stale sample for the rest of the process.
-            return Zeroes(targets);
+            return [];
+        }
+    }
+
+    private async Task<T?> ReadAvailableAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken ct)
+        where T : class
+    {
+        try
+        {
+            // Check once per refresh, including on retry after a warm probe went stale.
+            return await storage.ReadAsync(async token =>
+            {
+                if (!await storage.ExistsAsync(PgOutboxStorageTable.Task, token).ConfigureAwait(false))
+                    return null;
+                return await read(token).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (PgOutboxStorageTablesProbe.IsMissingRelation(ex))
+        {
+            return null;
         }
     }
 
     internal async Task<List<(int Tenant, OutboxBacklogEntry Entry)>> ByTenantAsync(
         IReadOnlyCollection<OutboxBacklogTarget> targets, CancellationToken ct)
     {
-        List<(int, OutboxBacklogEntry)> results = [];
-        var tenants = await GetTenantIdsAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (targets.Count == 0) return [];
+        var tenants = await DiscoverAsync(ct).ConfigureAwait(false);
+        if (tenants.Length == 0) return [];
         var now = _timeProvider.GetUtcNow();
-        foreach (var tenant in tenants)
+        var measured = await ReadAvailableAsync(async token =>
         {
-            foreach (var entry in await MeasureAllAsync(targets, [tenant], now, ct).ConfigureAwait(false))
-                results.Add((tenant, entry));
-        }
-        return results;
+            List<(int, OutboxBacklogEntry)> results = [];
+            foreach (var tenant in tenants)
+            {
+                foreach (var entry in await MeasureAllAsync(targets, [tenant], now, token).ConfigureAwait(false))
+                    results.Add((tenant, entry));
+            }
+            return results;
+        }, ct).ConfigureAwait(false);
+
+        return measured ?? [.. tenants.SelectMany(tenant => targets.Select(target => (tenant, Empty(target))))];
     }
 
     private async Task<IReadOnlyList<OutboxBacklogEntry>> MeasureAllAsync(

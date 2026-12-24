@@ -7,6 +7,7 @@ using Sa.Outbox.Redis.Poison;
 using Sa.Outbox.Serialization;
 using Sa.Outbox.Telemetry;
 using StackExchange.Redis;
+using System.Text.Json;
 
 namespace Sa.Outbox.Redis.Services;
 
@@ -50,7 +51,8 @@ internal sealed partial class RentDeliveryCommand(
     {
         int batchSize = writeBuffer.Length;
 
-        if (batchSize == 0 || cancellationToken.IsCancellationRequested)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (batchSize == 0)
             return 0;
 
         RedisKey streamKey = settings.KeySettings.StreamKey(filter.TenantId, filter.Part, filter.PayloadType);
@@ -90,13 +92,36 @@ internal sealed partial class RentDeliveryCommand(
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        return await MaterializeAsync(writeBuffer, streamKey, entries, attempts, filter, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<int> MaterializeAsync<TMessage>(Memory<IOutboxContextOperations<TMessage>> buffer,
+        RedisKey stream, List<StreamEntry> entries, List<int> attempts, OutboxMessageFilter filter, CancellationToken ct)
+    {
+        int written = 0;
+        List<(RedisValue Id, RedisOutboxPoisonMessage Message)>? invalid = null;
         for (int i = 0; i < entries.Count; i++)
         {
-            writeBuffer.Span[i] = contextFactory.Create<TMessage>(
-                CreateDeliveryMessage<TMessage>(entries[i], attempts[i], filter));
-        }
+            ct.ThrowIfCancellationRequested();
+            OutboxDeliveryMessage<TMessage> message;
+            try
+            {
+                message = CreateDeliveryMessage<TMessage>(entries[i], attempts[i], filter);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or FormatException)
+            {
+                (invalid ??= []).Add((entries[i].Id, RedisOutboxPoisonMessageFactory.FromEntry(entries[i], filter, attempts[i] + 1,
+                    DeliveryStatusCode.Error, ex.Message, ex)));
+                continue;
+            }
 
-        return entries.Count;
+            // A factory or infrastructure failure applies to the operation, not the payload.
+            buffer.Span[written++] = contextFactory.Create(message);
+        }
+        if (invalid != null)
+            await HandlePoisonAsync(stream, invalid, filter, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return written;
     }
 
     /// <summary>
@@ -131,13 +156,13 @@ internal sealed partial class RentDeliveryCommand(
         cancellationToken.ThrowIfCancellationRequested();
 
         int maxAttempts = settings.ConsumeSettings.MaxDeliveryAttempts;
-        List<StreamEntry> poison = SplitByDeliveryLimit(claimed, deliveryCounts, maxAttempts, entries, attempts);
+        var poison = SplitByDeliveryLimit(claimed, deliveryCounts, maxAttempts, entries, attempts, filter);
 
         if (poison.Count == 0)
             return;
 
         cancellationToken.ThrowIfCancellationRequested();
-        await HandlePoisonAsync(streamKey, poison, deliveryCounts, maxAttempts, filter, cancellationToken)
+        await HandlePoisonAsync(streamKey, poison, filter, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -225,22 +250,26 @@ internal sealed partial class RentDeliveryCommand(
     /// <summary>
     /// Keeps the entries still under the delivery limit and returns the ones that exceeded it.
     /// </summary>
-    private static List<StreamEntry> SplitByDeliveryLimit(
+    private static List<(RedisValue Id, RedisOutboxPoisonMessage Message)> SplitByDeliveryLimit(
         List<StreamEntry> claimed,
         Dictionary<string, int> deliveryCounts,
         int maxAttempts,
         List<StreamEntry> entries,
-        List<int> attempts)
+        List<int> attempts,
+        OutboxMessageFilter filter)
     {
-        List<StreamEntry> poison = [];
+        List<(RedisValue Id, RedisOutboxPoisonMessage Message)> poison = [];
 
         foreach (StreamEntry entry in claimed)
         {
-            int deliveryCount = deliveryCounts.TryGetValue(entry.Id.ToString(), out int value) ? value : 1;
+            // A concurrent claim can remove an entry from this consumer's PEL.
+            if (!deliveryCounts.TryGetValue(entry.Id.ToString(), out int deliveryCount)) continue;
 
             if (deliveryCount > maxAttempts)
             {
-                poison.Add(entry);
+                poison.Add((entry.Id, RedisOutboxPoisonMessageFactory.FromEntry(entry, filter, deliveryCount,
+                    DeliveryStatusCode.MaximumAttemptsError,
+                    $"Pending delivery count {deliveryCount} exceeded MaxDeliveryAttempts {maxAttempts}.")));
                 continue;
             }
 
@@ -254,31 +283,20 @@ internal sealed partial class RentDeliveryCommand(
     }
 
     /// <summary>
-    /// Hands every over-limit entry to the poison handler and acknowledges the ones it accepted.
+    /// Hands malformed and over-limit entries to the poison handler and acknowledges the ones it accepted.
     /// A refused entry is left pending so it is claimed and handled again.
     /// </summary>
     private async Task HandlePoisonAsync(
         RedisKey streamKey,
-        List<StreamEntry> poison,
-        Dictionary<string, int> deliveryCounts,
-        int maxAttempts,
+        List<(RedisValue Id, RedisOutboxPoisonMessage Message)> poison,
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
-        List<RedisValue> acknowledged = new(poison.Count);
+        List<OwnedEntries.Outcome> acknowledged = new(poison.Count);
 
-        foreach (StreamEntry entry in poison)
+        foreach (var (id, message) in poison)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int deliveryCount = deliveryCounts.TryGetValue(entry.Id.ToString(), out int value) ? value : maxAttempts + 1;
-
-            RedisOutboxPoisonMessage message = RedisOutboxPoisonMessageFactory.FromEntry(
-                entry,
-                filter,
-                deliveryCount,
-                DeliveryStatusCode.MaximumAttemptsError,
-                $"Pending delivery count {deliveryCount} exceeded MaxDeliveryAttempts {maxAttempts}.");
-
             try
             {
                 await poisonHandler.HandleAsync(message, cancellationToken).ConfigureAwait(false);
@@ -291,14 +309,13 @@ internal sealed partial class RentDeliveryCommand(
                 continue;
             }
 
-            acknowledged.Add(entry.Id);
+            acknowledged.Add(new(id, true));
         }
 
         if (acknowledged.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            long confirmed = await database
-                .StreamAcknowledgeAsync(streamKey, filter.ConsumerGroupId, [.. acknowledged])
+            int confirmed = await OwnedEntries.FinishAsync(database, streamKey, filter, acknowledged, cancellationToken)
                 .ConfigureAwait(false);
 
             // Other workers may have acknowledged some IDs while the handler was running.
@@ -306,7 +323,7 @@ internal sealed partial class RentDeliveryCommand(
             if (confirmed > 0)
             {
                 diagnostics.Metrics.RecordDelivery(diagnostics.ProviderKey, filter.ConsumerGroupId,
-                    new DeliveryOutcomeCounts { Dead = checked((int)confirmed) });
+                    new DeliveryOutcomeCounts { Dead = confirmed });
             }
             cancellationToken.ThrowIfCancellationRequested();
         }
@@ -318,14 +335,18 @@ internal sealed partial class RentDeliveryCommand(
         OutboxMessageFilter filter)
     {
         string payloadId = (string?)entry[RedisOutboxFields.PayloadId] ?? string.Empty;
-        long createdAt = (long)entry[RedisOutboxFields.CreatedAt];
+        if (!entry[RedisOutboxFields.CreatedAt].TryParse(out long createdAt)
+            || createdAt is < -62135596800000L or > 253402300799999L)
+        {
+            throw new InvalidDataException("Invalid Redis Outbox creation timestamp.");
+        }
 
         // A stream entry written by an older version has no trace field. The core publisher always
         // stamps a non-empty id, so Guid.Empty here means exactly that: the entry predates the field.
         Guid traceId = RedisStreamEntry.GetTraceId(entry);
 
         TMessage payload = OutboxPayloadCodec.Deserialize<TMessage>(serializer, (byte[]?)entry[RedisOutboxFields.Payload] ?? [])
-            ?? throw new InvalidOperationException(
+            ?? throw new InvalidDataException(
                 $"The Redis Outbox entry '{entry.Id}' of type '{typeof(TMessage).FullName}' deserialized to null.");
 
         var partInfo = new OutboxPartInfo(

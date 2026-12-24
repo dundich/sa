@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox.Delivery;
+using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Services.Plug;
@@ -25,6 +26,52 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
         internal bool Deny { get; set; }
         public ValueTask<PartitionCleanupDecision> EvaluateAsync(PartitionCleanupContext context, CancellationToken cancellationToken)
             => ValueTask.FromResult(new PartitionCleanupDecision(!Deny, "test"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SweepFindsOrphansAfterLastMessageRetiresAndRespectsExplicitTenants(bool automatic)
+    {
+        var clock = new FixedTimeProvider(new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddSaOutbox(b =>
+        {
+            if (!automatic) b.WithTenants((_, tenants) => tenants.WithTenantIds(2));
+            b.WithDeliveries(d => d.AddBatchConsumer<Consumer, TestMessage>("g1"));
+        }).AddSaOutboxUsingPostgreSql(pg => pg.WithDataSource(ds => ds.Options(o => o.Configure(s => s.ConnectionString = fixture.ConnectionString)))
+            .WithMessageSerializer(_ => OutboxMessageSerializer.Instance)
+            .WithSchema(automatic ? "orphan_auto" : "orphan_explicit")
+            .WithPartitions(p =>
+            {
+                p.Message.DropAfter(TimeSpan.Zero);
+                p.TaskQueue.DropAfter(TimeSpan.Zero).RequireCompletedTasks();
+            }));
+        await using var provider = services.BuildServiceProvider();
+        var worker = new MissingOriginalWorker(provider, OutboxScope.DefaultKey, clock);
+        await worker.SweepAsync(Ct);
+        var manager = provider.GetRequiredKeyedService<IPartitionManager>(OutboxScope.DefaultKey);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        await TestOutboxHost.PublishAsync(provider, new[] { new TestMessage { PayloadId = "orphan", TenantId = 1 } },
+            m => m.PayloadId, 1, "root", clock.Now, Ct);
+        clock.Now = clock.Now.AddMinutes(1);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        var filter = TestOutboxHost.Filter("g1", "abandoned", clock.Now, part: "root");
+        Assert.Equal(1, await provider.GetRequiredService<IOutboxDeliveryManager>()
+            .RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, Ct));
+        clock.Now = clock.Now.AddDays(40);
+        Assert.True((await manager.CleanAsync(tables.Message.TableName, Ct)).Dropped > 0);
+        Assert.Empty(await provider.GetRequiredService<IOutboxTenantDetector>().GetTenantIdsAsync(Ct));
+        await worker.SweepAsync(Ct);
+        await worker.SweepAsync(Ct);
+        await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
+        await using var cmd = new NpgsqlCommand($"SELECT delivery_status_code::int FROM {tables.GetQualifiedTaskTableName()}", db);
+        var expected = automatic ? DeliveryStatusCode.MessageExpired : DeliveryStatusCode.Processing;
+        Assert.Equal((int)expected, await cmd.ExecuteScalarAsync(Ct));
+        await manager.CleanAsync(tables.TaskQueue.TableName, Ct);
+        Assert.Equal(automatic ? null : (int?)expected, await cmd.ExecuteScalarAsync(Ct));
     }
 
     [Theory]

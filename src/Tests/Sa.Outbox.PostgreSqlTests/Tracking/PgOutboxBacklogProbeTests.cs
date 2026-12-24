@@ -186,6 +186,9 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
             new PgOutboxStorageTablesProbe(fixture.DataSource, sql, settings),
             new FixedTenants(TenantId));
 
+        var byTenant = await probe.ByTenantAsync([Target()], Ct);
+        Assert.Equal((TenantId, new OutboxBacklogEntry(Group, 0, TimeSpan.Zero)), Assert.Single(byTenant));
+
         IReadOnlyList<OutboxBacklogEntry> entries = await probe.GetBacklogAsync([Target()], Ct);
 
         OutboxBacklogEntry entry = Assert.Single(entries);
@@ -276,12 +279,14 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
         Assert.Equal(1, uncapped.ReadyCount);
     }
 
-    [Fact]
-    public async Task ReportsZerosWhenTheTaskTableIsDroppedAfterTheFirstMeasurement()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReportsZerosWhenTheTaskTableIsDroppedAfterTheFirstMeasurement(bool perTenant)
     {
         // A schema of its own: the shared `backlog` schema is what the other tests measure, and this
         // one drops its table on purpose.
-        const string schema = "backlog_drop";
+        string schema = perTenant ? "backlog_drop_tenant" : "backlog_drop";
         PgOutboxTableSettings settings = new() { DatabaseSchemaName = schema };
         var sql = new SqlOutboxBuilder(settings);
 
@@ -319,6 +324,11 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
         // That confirmation is stale now. Without the storage probe's retry every refresh from here on
         // fails with 42P01 and the gauges freeze on their last sample; a table that is really gone must
         // read as "nothing to rent", exactly like one that was never created.
+        if (perTenant)
+        {
+            var byTenant = await probe.ByTenantAsync([Target()], Ct);
+            Assert.Equal((TenantId, new OutboxBacklogEntry(Group, 0, TimeSpan.Zero)), Assert.Single(byTenant));
+        }
         OutboxBacklogEntry entry = Assert.Single(await probe.GetBacklogAsync([Target()], Ct));
 
         Assert.Equal(0, entry.ReadyCount);

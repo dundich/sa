@@ -72,6 +72,106 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
     private RedisOutboxSettings Settings => Services.GetRequiredService<RedisOutboxSettings>();
 
     [Theory]
+    [InlineData("{", false)]
+    [InlineData("null", false)]
+    [InlineData("{", true)]
+    public async Task InvalidEntryDoesNotConsumeHealthyNeighborsAttempts(string payload, bool refuse)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "mixed");
+        var stream = StreamKey(tenant, filter);
+        fixture.Handler.Reset();
+        fixture.Handler.Throw = refuse;
+        try
+        {
+            await Publisher.PublishAsync(new TestMessage("first"), tenant, ct);
+            var badId = await Database.StreamAddAsync(stream,
+                [new NameValueEntry("i", "bad"), new NameValueEntry("p", payload),
+                 new NameValueEntry("c", filter.NowDate.ToUnixTimeMilliseconds())]);
+            await Publisher.PublishAsync(new TestMessage("last"), tenant, ct);
+            var buffer = new IOutboxContextOperations<TestMessage>[3];
+            Assert.Equal(2, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+            Assert.Equal("first", buffer[0].PayloadId);
+            Assert.Equal("last", buffer[1].PayloadId);
+            buffer[0].Ok();
+            buffer[1].Ok();
+            Assert.Equal(2, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 2), filter, ct));
+            var pending = await Database.StreamPendingAsync(stream, filter.ConsumerGroupId);
+            Assert.Equal(refuse ? 1 : 0, pending.PendingMessageCount);
+            if (refuse)
+            {
+                Assert.Equal(badId, pending.LowestPendingMessageId);
+            }
+            else
+            {
+                var failure = Assert.Single(fixture.Handler.Messages);
+                Assert.Equal("bad", failure.PayloadId);
+                Assert.Equal(payload, Encoding.UTF8.GetString(failure.Payload.Span));
+                Assert.Equal(1, failure.Attempt);
+                Assert.NotNull(failure.Exception);
+            }
+        }
+        finally
+        {
+            fixture.Handler.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task CancellationDuringPoisonHandlingLeavesTheEntryPending()
+    {
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "cancel-poison");
+        var stream = StreamKey(filter.TenantId, filter);
+        var id = await Database.StreamAddAsync(stream, [new NameValueEntry("p", "{")]);
+        fixture.Handler.Reset();
+        try
+        {
+            fixture.Handler.BeforeAccept = () =>
+            {
+                source.Cancel();
+                return ValueTask.CompletedTask;
+            };
+            var buffer = new IOutboxContextOperations<TestMessage>[1];
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, source.Token));
+            Assert.Equal(source.Token, error.CancellationToken);
+            Assert.Equal(id, (await Database.StreamPendingAsync(stream, filter.ConsumerGroupId)).LowestPendingMessageId);
+        }
+        finally
+        {
+            fixture.Handler.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task PoisonAcknowledgementCannotRemoveAReclaimedEntry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "poison-owner");
+        var stream = StreamKey(tenant, filter);
+        var id = await Database.StreamAddAsync(stream, [new NameValueEntry("p", "{")]);
+        fixture.Handler.Reset();
+        try
+        {
+            fixture.Handler.BeforeAccept = async () =>
+            {
+                await Database.StreamClaimIdsOnlyAsync(stream, filter.ConsumerGroupId, "next", 0, [id]);
+            };
+            var buffer = new IOutboxContextOperations<TestMessage>[1];
+            Assert.Equal(0, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+            Assert.Single(fixture.Handler.Messages);
+            Assert.Single(await Database.StreamPendingMessagesAsync(stream, filter.ConsumerGroupId, 1, "next", null, null));
+        }
+        finally
+        {
+            fixture.Handler.Reset();
+        }
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(1, false)]
     [InlineData(2, false)]

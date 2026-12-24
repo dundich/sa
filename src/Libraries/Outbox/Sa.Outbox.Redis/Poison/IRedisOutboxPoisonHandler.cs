@@ -1,9 +1,8 @@
 namespace Sa.Outbox.Redis.Poison;
 
 /// <summary>
-/// Receives messages the Redis Outbox stops delivering: a pending entry whose delivery counter
-/// exceeded <c>ConsumeSettings.MaxDeliveryAttempts</c>, or a permanent outcome reported by the
-/// consumer.
+/// Receives messages the provider stops delivering because the entry is malformed,
+/// the pending delivery counter exceeded the limit or the consumer reported a permanent failure.
 /// </summary>
 /// <remarks>
 /// <para>

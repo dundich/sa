@@ -61,6 +61,10 @@ Manual replays bypass the group lookback. An explicit `MaxTaskAge` still limits 
 
 PgRequeueResult counts created tasks and missing originals. No matching settled task gives two zeros. A successful exact lookup by tenant, branch, type, message ID and publication time with no matching active original means MessageExpired regardless of cause. Rental records 410 and one Delivery entry without invoking handlers. SQL errors and cancellation abort processing. Active leases and delays are respected. Deleted tasks cannot be updated. Already materialized payloads may still be delivered.
 
+With default discovery the worker finds tenants through active tasks in configured groups.
+This also covers tenants whose last message partition has been removed. An explicit tenant list
+or a custom detector limits the sweep to the tenants it supplies.
+
 A Generic Host worker checks up to 256 orphan tasks per configured tenant and group every 15 minutes, including older work outside the rental window. The batch limit bounds writes. Detection may scan historical leaves. Without a host, or for retired groups, invoke maintenance explicitly.
 
 ```csharp

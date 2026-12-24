@@ -34,7 +34,7 @@ Sa.Schedule job  (одна на consumer group; Interval / InitialDelay / IdleMa
    именем `TransactId` этого вызова.
 5. Пока consumer работает, `LockRenewer` каждые `LockRenewal` вызывает `ExtendDelivery`, сбрасывая
    idle-таймер, чтобы долгий батч не увели.
-6. `ReturnDelivery` применяет исход: успех → `XACK`, retryable → ничего (запись остаётся pending),
+6. `ReturnDelivery` применяет исход: успех → `XACK`, retryable → проверка владельца (запись остаётся pending),
    permanent → poison handler + `XACK`.
 
 ### Аренда: один опрос
@@ -62,15 +62,23 @@ PostgreSQL, провайдер не предоставляет `GetByTraceIdAsyn
 доступен только обработчику «ядовитых» сообщений (`RedisOutboxPoisonMessage.TraceId`) и в теле
 stream через `XRANGE`.
 
+Если у записи повреждён JSON, десериализация вернула null или некорректно время создания,
+провайдер передаёт исходные байты в poison handler. Остальные записи батча поступают в обработку.
+
 ### Завершение: фиксация исхода
 
 - успех (`Ok`, `Created`, `301`, …) → `XACK`;
-- `Postpone`/`Retry`/`Warn`/`Pending` → команд нет: запись остаётся pending и будет забрана снова
+- `Postpone`/`Retry`/`Warn`/`Pending` → запись остаётся pending и будет забрана снова
   после `PendingClaimIdle`;
 - `Error`/`Error5xx`/`MaximumAttemptsError` → poison handler, затем `XACK`.
 
 `Postpone`/`Retry` здесь не несут срок: в stream-only модели нет таймера на запись, поэтому
 гранулярность повтора — `PendingClaimIdle`.
+
+Для завершения и продления нужны права Redis на `EVAL` и `EVALSHA`. Lua-скрипт проверяет
+владельца через `XPENDING` и выполняет `XACK` или `XCLAIM JUSTID` атомарно для каждой страницы.
+Записи, перешедшие другому воркеру, пропускаются. Poison handler вызывается до подтверждения
+и должен допускать повторный вызов при смене владельца.
 
 ### Продление: удержание батча
 

@@ -25,6 +25,49 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
     private RedisOutboxSettings Settings => Services.GetRequiredService<RedisOutboxSettings>();
 
     [Fact]
+    public async Task CanceledRentRenewAndFinishPreserveCallerToken()
+    {
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+        var ct = source.Token;
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "cancel");
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        var lease = TimeSpan.FromSeconds(10);
+        var rent = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Manager.RentDelivery<TestMessage>(buffer, lease, filter, ct));
+        var renew = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Manager.ExtendDeliveryAsync(lease, filter, ct));
+        var finish = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Manager.ReturnDelivery<TestMessage>(buffer, filter, ct));
+        Assert.Equal(ct, rent.CancellationToken);
+        Assert.Equal(ct, renew.CancellationToken);
+        Assert.Equal(ct, finish.CancellationToken);
+        Assert.False(await Database.KeyExistsAsync(StreamKey(filter.TenantId, filter)));
+    }
+
+    [Fact]
+    public async Task RenewAndFinishOnlyTouchOwnedEntriesAcrossPages()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+        const int count = 1026;
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "owners");
+        var next = filter with { TransactId = "new-owner" };
+        var stream = StreamKey(tenant, filter);
+        var publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
+        await publisher.PublishBatchAsync(Enumerable.Range(0, count).Select(i => new TestMessage($"id-{i}")).ToArray(), tenant, ct);
+        var buffer = new IOutboxContextOperations<TestMessage>[count];
+        var lease = TimeSpan.FromMinutes(1);
+        Assert.Equal(count, await Manager.RentDelivery<TestMessage>(buffer, lease, filter, ct));
+        var id = RedisStreamId.ToStreamId(buffer[0].RentToken);
+        Assert.Single(await Database.StreamClaimIdsOnlyAsync(stream, filter.ConsumerGroupId, next.TransactId, 0, [id]));
+        Assert.Equal(count - 1, await Manager.ExtendDeliveryAsync(lease, filter, ct));
+        foreach (var item in buffer) item.Ok();
+        Assert.Equal(count - 1, await Manager.ReturnDelivery<TestMessage>(buffer, filter, ct));
+        Assert.Equal(0, await Manager.ExtendDeliveryAsync(lease, filter, ct));
+        var remaining = Assert.Single(await Database.StreamPendingMessagesAsync(stream, filter.ConsumerGroupId, 2, next.TransactId, null, null));
+        Assert.Equal(id, remaining.MessageId);
+        Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), next, ct));
+    }
+
+    [Fact]
     public async Task Health_ReportsTheProviderHealthy()
     {
         IReadOnlyList<OutboxProviderHealthReport> reports =

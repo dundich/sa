@@ -14,11 +14,8 @@ namespace Sa.Outbox.Redis.Services;
 /// pending entries list and hands permanent failures to <see cref="IRedisOutboxPoisonHandler"/>.
 /// </summary>
 /// <remarks>
-/// There is no lease set to check against any more. A stale outcome (a worker that came back after
-/// its entries were already claimed elsewhere) may acknowledge an entry another worker is processing;
-/// delivery is at-least-once, so a consumer must be idempotent either way. Retryable outcomes need no
-/// write at all: the entry stays pending and <c>XAUTOCLAIM</c> picks it up once it has been idle for
-/// <see cref="RedisOutboxConsumeSettings.PendingClaimIdle"/>.
+/// A stale worker cannot acknowledge or count entries reclaimed by another consumer.
+/// Retries remain pending for the next claim.
 /// </remarks>
 internal sealed partial class FinishDeliveryCommand(
     IDatabase database,
@@ -34,16 +31,16 @@ internal sealed partial class FinishDeliveryCommand(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (messages.IsEmpty) return 0;
 
         RedisKey streamKey = settings.KeySettings.StreamKey(filter.TenantId, filter.Part, filter.PayloadType);
 
-        IBatch batch = database.CreateBatch();
-        List<Task<long>> operations = [];
-        int applied = 0;
+        List<OwnedEntries.Outcome> outcomes = new(messages.Length);
 
         for (int i = 0; i < messages.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             IOutboxContextOperations<TMessage> context = messages.Span[i];
             RedisValue streamId = RedisStreamId.ToStreamId(context.RentToken);
 
@@ -52,11 +49,7 @@ internal sealed partial class FinishDeliveryCommand(
 
             Outcome outcome = Outcome.Of(context);
 
-            if (outcome.Kind == OutcomeKind.Settled)
-            {
-                operations.Add(batch.StreamAcknowledgeAsync(streamKey, filter.ConsumerGroupId, streamId));
-            }
-            else if (outcome.Kind == OutcomeKind.Permanent)
+            if (outcome.Kind == OutcomeKind.Permanent)
             {
                 RedisOutboxPoisonMessage poison = RedisOutboxPoisonMessageFactory.FromContext(
                     context,
@@ -74,25 +67,12 @@ internal sealed partial class FinishDeliveryCommand(
                     LogPoisonHandlerFailed(_logger, poison.PayloadType, poison.PayloadId, ex);
                     continue;
                 }
+            }
 
-                operations.Add(batch.StreamAcknowledgeAsync(streamKey, filter.ConsumerGroupId, streamId));
-            }
-            else
-            {
-                // Retryable outcomes are applied by leaving the entry pending.
-                applied++;
-            }
+            outcomes.Add(new(streamId, outcome.Kind != OutcomeKind.Retryable));
         }
 
-        batch.Execute();
-        // Each XACK targets one entry. A duplicate acknowledgment confirms no new outcome.
-        await Task.WhenAll((IEnumerable<Task>)operations).ConfigureAwait(false);
-        foreach (Task<long> operation in operations)
-        {
-            if (await operation.ConfigureAwait(false) > 0) applied++;
-        }
-
-        return applied;
+        return await OwnedEntries.FinishAsync(database, streamKey, filter, outcomes, cancellationToken).ConfigureAwait(false);
     }
 
     [LoggerMessage(
