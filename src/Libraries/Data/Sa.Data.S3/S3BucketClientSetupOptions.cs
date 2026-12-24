@@ -19,7 +19,7 @@ namespace Sa.Data.S3;
 public class S3BucketClientSetupOptions : S3BucketSettings
 {
     /// <summary>
-    /// Максимальное время ожидания ответа сервера для каждого запроса. По умолчанию: 180 секунд.
+    /// Максимальное время ожидания ответа сервера для каждого запроса (от 10 мс до суток). По умолчанию: 180 секунд.
     /// </summary>
     public TimeSpan TotalRequestTimeout { get; set; } = TimeSpan.FromSeconds(180);
 
@@ -84,10 +84,10 @@ public class S3BucketClientSetupOptions : S3BucketSettings
     {
         base.Validate();
 
-        if (TotalRequestTimeout <= TimeSpan.Zero)
+        if (TotalRequestTimeout < TimeSpan.FromMilliseconds(10) || TotalRequestTimeout > TimeSpan.FromDays(1))
         {
             throw new ValidationException(
-                $"{GetType().Name}:{nameof(TotalRequestTimeout)} must be positive, " +
+                $"{GetType().Name}:{nameof(TotalRequestTimeout)} must be between 10 ms and 1 day, " +
                 $"but was {TotalRequestTimeout}.");
         }
 
@@ -98,13 +98,10 @@ public class S3BucketClientSetupOptions : S3BucketSettings
                 $"but was {ConnectionPoolLifetime}.");
         }
 
-        // Timeout.InfiniteTimeSpan (-00:00:00.001) — осмысленное значение «не пересоздавать handler»,
-        // поэтому нижняя граница именно оно, а не ноль. Строгое сравнение важно: при <= значение по
-        // умолчанию отвергалось бы самим собой.
-        if (HandlerLifetime < Timeout.InfiniteTimeSpan)
+        if (HandlerLifetime != Timeout.InfiniteTimeSpan && HandlerLifetime < TimeSpan.FromSeconds(1))
         {
             throw new ValidationException(
-                $"{GetType().Name}:{nameof(HandlerLifetime)} must be positive or " +
+                $"{GetType().Name}:{nameof(HandlerLifetime)} must be at least 1 second or " +
                 $"{nameof(Timeout)}.{nameof(Timeout.InfiniteTimeSpan)}, but was {HandlerLifetime}.");
         }
     }

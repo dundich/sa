@@ -240,14 +240,23 @@ public static class Setup
         services.AddSingleton<IConfigureOptions<HttpStandardResilienceOptions>>(
             sp => new ConfigureNamedOptions<HttpStandardResilienceOptions>(
                 pipelineName,
-                options => options.TotalRequestTimeout.Timeout = settingsFactory(sp).TotalRequestTimeout));
+                options =>
+                {
+                    var total = settingsFactory(sp).TotalRequestTimeout;
+                    options.TotalRequestTimeout.Timeout = total;
+                    if (options.AttemptTimeout.Timeout > total)
+                    {
+                        options.AttemptTimeout.Timeout = total;
+                    }
+                }));
 
         // SetHandlerLifetime принимает только TimeSpan, а значение здесь вычисляется лениво и на момент
         // регистрации ещё неизвестно. Поэтому lifetime задаётся прямо в HttpClientFactoryOptions — та же
         // опция, только с IServiceProvider под рукой. Именованный конфигуратор (по имени своего клиента)
         // нужен, чтобы не затереть HandlerLifetime у других именованных клиентов приложения.
         services.AddSingleton<IConfigureOptions<HttpClientFactoryOptions>>(
-            sp => new S3HandlerLifetimeOptions(clientName, settingsFactory(sp)));
+            sp => new ConfigureNamedOptions<HttpClientFactoryOptions>(
+                clientName, options => options.HandlerLifetime = settingsFactory(sp).HandlerLifetime));
 
         // Клиент строится вручную: HttpClient — из IHttpClientFactory по имени (пул + resilience уже
         // настроены выше), настройки — из своего keyed-экземпляра, TimeProvider — из DI с дефолтом
@@ -283,17 +292,4 @@ internal sealed class S3BucketClientRegistration(string clientName)
     /// клиентах оно отражало последнюю регистрацию. Здесь оно принадлежит своей регистрации.
     /// </remarks>
     internal string? ResiliencePipelineName { get; set; }
-}
-
-/// <summary>
-/// Применяет <see cref="S3BucketClientSetupOptions.HandlerLifetime"/> к именованному клиенту.
-/// </summary>
-/// <remarks>
-/// Нужен потому, что <c>SetHandlerLifetime</c> принимает только <see cref="TimeSpan"/>, а значение
-/// приходит из конвейера опций и на момент регистрации неизвестно. Пишем в ту же опцию напрямую —
-/// имя клиента отсекает все остальные типизированные клиенты приложения.
-/// </remarks>
-internal sealed class S3HandlerLifetimeOptions(string clientName, S3BucketClientSetupOptions settings)
-    : ConfigureNamedOptions<HttpClientFactoryOptions>(clientName, options => options.HandlerLifetime = settings.HandlerLifetime)
-{
 }
