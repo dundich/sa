@@ -36,7 +36,7 @@ public interface ITempFolderBuilder
     /// Hands the standard <see cref="OptionsBuilder{TOptions}"/> to the callback — the
     /// <c>Configure</c> / <c>PostConfigure</c> / <c>Validate</c> surface of the options pipeline,
     /// in one channel next to the section binding. May be called several times; the actions run in
-    /// call order after the section binding and the registration's own normalisation.
+    /// call order after section binding and before the registration's final normalisation.
     /// </summary>
     ITempFolderBuilder Options(Action<OptionsBuilder<TempFolderOptions>> configureSettings);
 

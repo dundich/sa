@@ -116,6 +116,23 @@ public static class Setup
             optionsBuilder.BindConfiguration(sectionPath);
         }
 
+        optionsBuilder.ValidateOnStart();
+
+        // IValidateOptions rather than ValidateDataAnnotations(): the latter is marked
+        // RequiresUnreferencedCode (IL2026) and breaks Native AOT. One stateless validator serves
+        // every named instance.
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<TempFolderOptions>, TempFolderOptionsValidator>());
+
+        // User PostConfigure callbacks must run before the final normalisation.
+        if (builder is { SettingsActions.Count: > 0 })
+        {
+            foreach (var settingsAction in builder.SettingsActions)
+            {
+                settingsAction(optionsBuilder);
+            }
+        }
+
         // Normalisation before validation: the checks below and the strategies see a fully
         // resolved root and a clean prefix.
         optionsBuilder.PostConfigure(static options =>
@@ -127,25 +144,6 @@ public static class Setup
 
             options.FolderPrefix = options.FolderPrefix?.Trim() ?? string.Empty;
         });
-
-        optionsBuilder.ValidateOnStart();
-
-        // IValidateOptions rather than ValidateDataAnnotations(): the latter is marked
-        // RequiresUnreferencedCode (IL2026) and breaks Native AOT. One stateless validator serves
-        // every named instance.
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IValidateOptions<TempFolderOptions>, TempFolderOptionsValidator>());
-
-        // Replayed in this slot — after the section binding and after this method's own
-        // PostConfigure — so the caller's Configure beats the section and its Validate runs
-        // after ours.
-        if (builder is { SettingsActions.Count: > 0 })
-        {
-            foreach (var settingsAction in builder.SettingsActions)
-            {
-                settingsAction(optionsBuilder);
-            }
-        }
 
         RegisterStrategies(services, name, builder, optionsName);
 

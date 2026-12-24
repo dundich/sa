@@ -616,4 +616,17 @@ public sealed class RegistrationTests : IDisposable
     {
         public IReadOnlyList<string> SelectForDeletion(CleanupContext context) => [];
     }
+
+    [Fact]
+    public void Register_NormalisesAfterCallerPostConfigure()
+    {
+        var services = new ServiceCollection();
+        services.AddSaTempFolder("post", b => b.Options(ob => ob.PostConfigure(o =>
+        {
+            o.RootPath = $"  {_root}  ";
+            o.FolderPrefix = "  job_  ";
+        }).Validate(o => o.RootPath == _root && o.FolderPrefix == "job_")));
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal(_root, provider.GetRequiredKeyedService<ITempFolder>("post").RootPath);
+    }
 }
