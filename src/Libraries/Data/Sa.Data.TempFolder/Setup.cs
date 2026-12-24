@@ -197,8 +197,11 @@ public static class Setup
             // One instance per registration: a stateful strategy must not be shared across
             // instances (each has its own root). Its dependencies resolve from the container.
             services.AddKeyedSingleton(serviceType: cleanupType, serviceKey: name);
-            services.AddKeyedSingleton<ICleanupStrategy>(name,
-                (provider, _) => (ICleanupStrategy)provider.GetRequiredKeyedService(cleanupType, name));
+            services.AddKeyedSingleton<ICleanupStrategy>(name, (provider, _) =>
+            {
+                var strategy = (ICleanupStrategy)provider.GetRequiredKeyedService(cleanupType, name);
+                return CleanupAdapter.WrapIfDisposable(strategy);
+            });
         }
         else
         {
@@ -224,8 +227,11 @@ public static class Setup
         {
             // One instance per registration (see the cleanup override above).
             services.AddKeyedSingleton(serviceType: namingType, serviceKey: name);
-            services.AddKeyedSingleton<IFolderNameStrategy>(name,
-                (provider, _) => (IFolderNameStrategy)provider.GetRequiredKeyedService(namingType, name));
+            services.AddKeyedSingleton<IFolderNameStrategy>(name, (provider, _) =>
+            {
+                var strategy = (IFolderNameStrategy)provider.GetRequiredKeyedService(namingType, name);
+                return NamingAdapter.WrapIfDisposable(strategy);
+            });
         }
         else
         {
@@ -247,6 +253,26 @@ public static class Setup
                 return strategy;
             });
         }
+    }
+
+    // DI tracks disposable factory results too. Only the concrete keyed registration
+    // owns the strategy, so expose a non-disposable view in the interface slot.
+    private sealed class CleanupAdapter(ICleanupStrategy strategy) : ICleanupStrategy
+    {
+        public static ICleanupStrategy WrapIfDisposable(ICleanupStrategy instance)
+            => instance is IDisposable or IAsyncDisposable ? new CleanupAdapter(instance) : instance;
+
+        public IReadOnlyList<string> SelectForDeletion(CleanupContext context)
+            => strategy.SelectForDeletion(context);
+    }
+
+    private sealed class NamingAdapter(IFolderNameStrategy strategy) : IFolderNameStrategy
+    {
+        public static IFolderNameStrategy WrapIfDisposable(IFolderNameStrategy instance)
+            => instance is IDisposable or IAsyncDisposable ? new NamingAdapter(instance) : instance;
+
+        public string CreateFolderName(TempFolderOptions options)
+            => strategy.CreateFolderName(options);
     }
 
     /// <summary>

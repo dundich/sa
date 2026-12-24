@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Sa.Data.TempFolder;
 using Sa.Data.TempFolder.Cleanup;
+using Sa.Data.TempFolder.Naming;
 
 namespace Sa.Data.TempFolderTests;
 
@@ -628,5 +629,48 @@ public sealed class RegistrationTests : IDisposable
         }).Validate(o => o.RootPath == _root && o.FolderPrefix == "job_")));
         using var provider = services.BuildServiceProvider();
         Assert.Equal(_root, provider.GetRequiredKeyedService<ITempFolder>("post").RootPath);
+    }
+
+    [Fact]
+    public async Task Register_DisposesEachStrategyOnce()
+    {
+        var services = new ServiceCollection();
+        services.AddSaTempFolder("owned", b => b.Defaults(o => o.RootPath = _root)
+            .UseCleanupStrategy<OwnedCleanup>().UseNamingStrategy<OwnedNaming>());
+        OwnedCleanup cleanup;
+        OwnedNaming naming;
+        await using (var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true,
+        }))
+        {
+            var folder = provider.GetRequiredKeyedService<ITempFolder>("owned");
+            cleanup = provider.GetRequiredKeyedService<OwnedCleanup>("owned");
+            naming = provider.GetRequiredKeyedService<OwnedNaming>("owned");
+            Assert.Equal(Path.Combine(_root, "owned"), folder.CreateSubfolder());
+            Assert.Equal(0, await folder.CleanupExpiredAsync(TestTemp.Token));
+        }
+        Assert.Equal(1, cleanup.Disposals);
+        Assert.Equal(1, naming.Disposals);
+    }
+
+    private sealed class OwnedCleanup : ICleanupStrategy, IDisposable
+    {
+        public int Disposals { get; private set; }
+        public void Dispose() => Disposals++;
+        public IReadOnlyList<string> SelectForDeletion(CleanupContext context) => [];
+    }
+
+    private sealed class OwnedNaming : IFolderNameStrategy, IAsyncDisposable
+    {
+        public int Disposals { get; private set; }
+        public ValueTask DisposeAsync()
+        {
+            Disposals++;
+            return ValueTask.CompletedTask;
+        }
+
+        public string CreateFolderName(TempFolderOptions options) => "owned";
     }
 }
