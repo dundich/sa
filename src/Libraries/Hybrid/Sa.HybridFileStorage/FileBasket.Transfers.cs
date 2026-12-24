@@ -11,21 +11,31 @@ public sealed partial class FileBasket
     public Task<IReadOnlyList<FileId>> ListAsync(string folder = "", CancellationToken cancellationToken = default)
         => FindAsync(Prefix(folder), cancellationToken);
 
-    private async Task<IReadOnlyList<FileId>> FindAsync(string prefix, CancellationToken ct)
+    private bool InScope(IFileStorage provider, FileId id)
+        => id.Basket == _basket && id.TenantId == _tenantId && provider.CanProcess(id.ToString());
+
+    private IEnumerable<(IFileStorage Provider, IFileBrowser Browser)> Browsers(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var providers = _storage.Providers(_basket);
         if (providers.Count == 0) throw new HybridFileStorageNoAvailableException();
-        List<FileId> files = [];
         foreach (var provider in providers)
         {
             if (provider is not IFileBrowser browser || !provider.Capabilities.HasFlag(StorageCapabilities.List))
                 throw new NotSupportedException($"Provider '{provider.StorageType}' cannot list files.");
+            yield return (provider, browser);
+        }
+    }
+
+    private async Task<IReadOnlyList<FileId>> FindAsync(string prefix, CancellationToken ct)
+    {
+        List<FileId> files = [];
+        foreach (var (provider, browser) in Browsers(ct))
+        {
             foreach (var id in await browser.ListAsync(_tenantId, prefix, ct).ConfigureAwait(false))
             {
                 ct.ThrowIfCancellationRequested();
-                if (id.Basket != _basket || id.TenantId != _tenantId || !provider.CanProcess(id.ToString())
-                    || !id.FileName.StartsWith(prefix, StringComparison.Ordinal))
+                if (!InScope(provider, id) || !id.FileName.StartsWith(prefix, StringComparison.Ordinal))
                 {
                     throw new InvalidDataException("Provider returned a key outside the requested scope.");
                 }
@@ -55,13 +65,19 @@ public sealed partial class FileBasket
         return folder.Length == 0 ? "" : Normalize(folder.TrimEnd('/', '\\')) + "/";
     }
 
-    private async Task<FileId> ResolveAsync(string source, string destination, CancellationToken ct)
+    private bool SharesScope(FileBasket target)
     {
-        string path = Normalize(source);
-        if (path.Equals(destination, StringComparison.OrdinalIgnoreCase))
+        if (_storage != target._storage)
+            throw new ArgumentException("Use baskets from the same storage.", nameof(target));
+        return _tenantId == target._tenantId && _basket.Equals(target._basket, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Task<FileId> ResolveSourceAsync(string path, FileReference destination, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (SharesScope(destination.Basket) && path.Equals(destination.Path, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Source and destination must be different.");
-        var files = await FindAsync(path, ct).ConfigureAwait(false);
-        return files.SingleOrDefault(id => id.FileName == path) ?? throw new FileNotFoundException("File not found.", path);
+        return ResolveAsync(path, ct);
     }
 
     private UploadFileInput Target(string path, FileMetadata metadata)
@@ -72,12 +88,16 @@ public sealed partial class FileBasket
         => CopyAsync(source, destination, null, cancellationToken);
 
     /// <summary>Copies a file with byte progress, reporting 100 after the upload commits.</summary>
-    public async Task<StorageResult> CopyAsync(string source, string destination, IProgress<int>? progress,
+    public Task<StorageResult> CopyAsync(string source, string destination, IProgress<int>? progress,
         CancellationToken cancellationToken = default)
+        => CopyToAsync(Normalize(source), File(destination), progress, cancellationToken);
+
+    internal async Task<StorageResult> CopyToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
-        string path = Normalize(destination);
-        var id = await ResolveAsync(source, path, cancellationToken).ConfigureAwait(false);
-        return await FileTransfers.CopyCoreAsync(_storage, id, _basket, m => Target(path, m), progress, cancellationToken).ConfigureAwait(false);
+        var id = await ResolveSourceAsync(path, destination, ct).ConfigureAwait(false);
+        var target = destination.Basket;
+        return await FileTransfers.CopyCoreAsync(_storage, id, target._basket,
+            m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
     }
 
     /// <summary>Moves a file to a new relative path.</summary>
@@ -85,12 +105,16 @@ public sealed partial class FileBasket
         => MoveAsync(source, destination, null, cancellationToken);
 
     /// <summary>Moves a file with byte progress, reporting 100 after source deletion.</summary>
-    public async Task<FileMoveResult> MoveAsync(string source, string destination, IProgress<int>? progress,
+    public Task<FileMoveResult> MoveAsync(string source, string destination, IProgress<int>? progress,
         CancellationToken cancellationToken = default)
+        => MoveToAsync(Normalize(source), File(destination), progress, cancellationToken);
+
+    internal async Task<FileMoveResult> MoveToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
-        string path = Normalize(destination);
-        var id = await ResolveAsync(source, path, cancellationToken).ConfigureAwait(false);
-        return await FileOperations.MoveAsync(_storage, id, _basket, m => Target(path, m), progress, cancellationToken).ConfigureAwait(false);
+        var id = await ResolveSourceAsync(path, destination, ct).ConfigureAwait(false);
+        var target = destination.Basket;
+        return await FileOperations.MoveAsync(_storage, id, target._basket,
+            m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
     }
 
     /// <summary>Copies a folder recursively, preserving relative paths.</summary>
@@ -138,11 +162,9 @@ public sealed partial class FileBasket
     {
         ArgumentNullException.ThrowIfNull(target);
         options?.Validate();
-        if (_storage != target._storage)
-            throw new ArgumentException("Use baskets from the same storage.", nameof(target));
         string from = Prefix(source);
         string to = Prefix(destination);
-        if (_tenantId == target._tenantId && _basket.Equals(target._basket, StringComparison.OrdinalIgnoreCase)
+        if (SharesScope(target)
             && (from.StartsWith(to, StringComparison.OrdinalIgnoreCase) || to.StartsWith(from, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidOperationException("Source and destination folders overlap.");

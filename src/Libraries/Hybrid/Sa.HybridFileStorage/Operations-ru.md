@@ -2,6 +2,46 @@
 
 [← Sa.HybridFileStorage](Readme-ru.md) · [English](Operations.md)
 
+## Файлы и папки
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var archive = storage.GetBasket("archive").ForTenant(42);
+var reports = docs.Folder("reports");
+var file = reports.File("annual.pdf");
+
+var upload = await file.UploadAsync(source, ct);
+FileId id = upload.Id;
+var info = await file.GetInfoAsync(ct);
+await file.DownloadAsync(destination, ct);
+
+var copy = await file.CopyToAsync(archive, ct);
+var moved = await file.MoveToAsync(docs.File("sent/annual.pdf"), ct);
+
+var sent = docs.Folder("sent");
+IReadOnlyList<FileId> ids = await sent.ListAsync(ct);
+var options = new BatchOptions { MaxDegreeOfParallelism = 4 };
+var result = await sent.CopyToAsync(archive.Folder("2026"), options, ct);
+result.ThrowIfHasErrors();
+```
+
+Ссылку можно создать до загрузки. У неё есть свойства `Basket` и `Path`.
+`docs.Folder()` обозначает корень арендатора, а `reports.Folder("2026")` — вложенную папку.
+`FileBasket` также принимает путь напрямую в `UploadAsync`, `DownloadAsync`, `GetInfoAsync`,
+`ExistsAsync` и `DeleteAsync`. Пути относительные, без пустых сегментов, `.` и `..`.
+
+Ссылка всегда указывает на тот же путь. После переноса старый путь может снова
+занять другой файл. Для работы по ключу сохраните `upload.Id` или вызовите
+`await file.ResolveAsync(ct)` до переноса. При отсутствии файла `ExistsAsync` возвращает
+`false`, а чтение, удаление и `ResolveAsync` выбрасывают `FileNotFoundException`.
+При нескольких совпадениях, например разных днях загрузки PostgreSQL, выберите
+ключ из `ListAsync` и работайте через `storage` по `FileId`.
+
+Передайте корзину в `CopyToAsync` или `MoveToAsync`, чтобы сохранить весь путь.
+Для переименования передайте ссылку на целевой файл. Обе корзины должны принадлежать
+одному экземпляру хранилища. Методы папки сохраняют структуру вложенных путей.
+Для одного файла передавайте `IProgress<int>` перед `ct`, для папки — `BatchOptions`.
+
 ## Корзина, идентификатор и чтение
 
 ```csharp
@@ -94,7 +134,7 @@ moved.ThrowIfHasErrors();
 
 Для операций по пути все провайдеры исходной корзины должны поддерживать
 `IFileBrowser` и `StorageCapabilities.List`. Встроенные провайдеры поддерживают оба.
-В S3 нужны права на перечисление ключей. Файловая система пропускает ссылки
+В S3 для обхода папок нужны права на перечисление ключей. Файловая система пропускает ссылки
 и недоступные каталоги по правилам `ITempFolder`.
 
 ## Примеры CRUD

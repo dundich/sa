@@ -244,4 +244,15 @@ public sealed class InMemoryFileStorage(
         }
         return Task.FromResult<IReadOnlyList<FileId>>(files);
     }
+
+    /// <inheritdoc />
+    public Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        cancellationToken.ThrowIfCancellationRequested();
+        string scope = Basket.Length == 0 ? "" : Basket + "/";
+        string key = FormattableString.Invariant($"{SchemePrefix}{scope}{tenantId}/{path}");
+        return Task.FromResult(_storage.ContainsKey(key) ? FileId.Parse(key, FileIdFormat.WithoutTimestamp) : null);
+    }
 }

@@ -278,4 +278,22 @@ internal sealed class FileSystemStorage(
         }
         return files;
     }
+
+    /// <inheritdoc />
+    public Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (path.Contains('\\') || path.Split('/').Any(static part => part is "" or "." or ".."))
+            throw new ArgumentException("Expected a relative file path.", nameof(path));
+        cancellationToken.ThrowIfCancellationRequested();
+        return ResolveCoreAsync(tenantId, path, cancellationToken);
+    }
+
+    private async Task<FileId?> ResolveCoreAsync(int tenantId, string path, CancellationToken ct)
+    {
+        string key = FormattableString.Invariant($"{_schemePrefix}{Basket}/{tenantId}/{path}");
+        if (await GetMetadataAsync(key, ct).ConfigureAwait(false) is null) return null;
+        return FileId.Parse(key, FileIdFormat.WithoutTimestamp);
+    }
 }

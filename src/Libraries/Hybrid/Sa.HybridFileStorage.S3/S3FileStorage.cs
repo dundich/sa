@@ -260,4 +260,22 @@ internal sealed class S3FileStorage(
         }
         return files;
     }
+
+    /// <inheritdoc />
+    public Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (path.Contains('\\') || path.Split('/').Any(static part => part is "" or "." or ".."))
+            throw new ArgumentException("Expected a relative file path.", nameof(path));
+        cancellationToken.ThrowIfCancellationRequested();
+        return ResolveCoreAsync(tenantId, path, cancellationToken);
+    }
+
+    private async Task<FileId?> ResolveCoreAsync(int tenantId, string path, CancellationToken ct)
+    {
+        string key = FormattableString.Invariant($"{Basket}/{tenantId}/{path}");
+        if (!await client.IsFileExistsAsync(key, ct).ConfigureAwait(false)) return null;
+        return FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);
+    }
 }

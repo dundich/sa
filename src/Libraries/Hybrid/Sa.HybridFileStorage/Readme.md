@@ -31,9 +31,13 @@ Strict methods throw `FileNotFoundException` on a miss.
 Check effective operations via `Capabilities`. The chain selects a `CreateNew` provider before opening
 the stream. S3 now issues HEAD before DELETE and requires permission to check the object.
 
+Use `FileBasket.File` or `FileBasket.Folder` for a path. Keep the upload result’s `Id` to address the exact key.
+
 ```csharp
-var file = await storage.GetBasket("docs").ForTenant(42).UploadAsync("report.pdf", source, ct);
-var id = FileId.Parse(file.Id.ToString());
+var docs = storage.GetBasket("docs").ForTenant(42);
+var file = docs.Folder("reports").File("report.pdf");
+var uploaded = await file.UploadAsync(source, ct);
+var id = FileId.Parse(uploaded.Id.ToString());
 await storage.DownloadToAsync(id, destination, ct);
 bool deleted = await storage.TryDeleteAsync(id, ct);
 ```

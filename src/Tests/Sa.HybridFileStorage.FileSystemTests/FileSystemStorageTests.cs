@@ -118,13 +118,17 @@ public class FileSystemStorageTests(FileSystemStorageTests.Fixture fixture)
         var docs = storage.GetBasket(Storage.Basket).ForTenant(42);
         using var stream = new MemoryStream("abc"u8.ToArray());
         var source = await docs.UploadAsync("transfer/sub/test.txt", stream, ct);
-        var moved = await docs.MoveFolderAsync("transfer", "target", ct);
+        var file = docs.Folder("transfer").File("sub/test.txt");
+        Assert.Equal(source.Id, await file.ResolveAsync(ct));
+        Assert.True(await file.ExistsAsync(ct));
+        var moved = await docs.Folder("transfer").MoveToAsync(docs.Folder("target"), ct);
         moved.ThrowIfHasErrors();
         var copy = Assert.Single(moved.Succeeded);
         Assert.Equal("target/sub/test.txt", copy.Id.FileName);
         Assert.Equal(42, copy.Id.TenantId);
         Assert.False(await storage.ExistsAsync(source.Id, ct));
         Assert.Equal("abc", await storage.ReadAllTextAsync(copy.Id, 3, ct));
-        await storage.DeleteAsync(copy.Id, ct);
+        Assert.False(await file.ExistsAsync(ct));
+        await docs.File(copy.Id.FileName).DeleteAsync(ct);
     }
 }

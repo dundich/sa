@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Sa.HybridFileStorage;
-using Sa.HybridFileStorage.Domain;
 using System.Diagnostics;
 using System.Text;
 
@@ -45,11 +44,9 @@ namespace HybridFileStorage.Console
             var expected = "Hello, HybridFileStorage!";
             using var stream = expected.ToStream();
 
-            var result = await storage.UploadAsync(
-                "share",
-                new UploadFileInput { FileName = "file.txt" },
-                stream,
-                cancellationToken);
+            var docs = storage.GetBasket("share").ForTenant(42);
+            var file = docs.File("file.txt");
+            var result = await file.UploadAsync(stream, cancellationToken);
 
             string? actual = default;
 
@@ -63,12 +60,12 @@ namespace HybridFileStorage.Console
 
             Debug.Assert(expected == actual);
 
-            var docs = storage.GetBasket("share");
+            var drafts = docs.Folder("drafts");
             var progress = new ConsoleProgress();
-            await docs.CopyAsync("file.txt", "drafts/file.txt", progress, cancellationToken);
-            await docs.CopyAsync("file.txt", "drafts/sub/second.txt", cancellationToken);
+            await file.CopyToAsync(drafts.File("file.txt"), progress, cancellationToken);
+            await file.CopyToAsync(drafts.Folder("sub").File("second.txt"), cancellationToken);
 
-            var moved = await docs.MoveFolderAsync("drafts", "archive",
+            var moved = await drafts.MoveToAsync(docs.Folder("archive"),
                 new BatchOptions { Progress = progress }, cancellationToken);
             moved.ThrowIfHasErrors();
         }

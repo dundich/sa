@@ -16,7 +16,19 @@ public sealed partial class FileBasket
         _tenantId = tenantId;
     }
 
-    /// <summary>Returns a new destination for this tenant.</summary>
+    /// <summary>The logical basket name.</summary>
+    public string Name => _basket;
+
+    /// <summary>The tenant used for all relative paths in this scope.</summary>
+    public int TenantId => _tenantId;
+
+    /// <summary>Creates a file reference without contacting a provider.</summary>
+    public FileReference File(string path) => new(this, Normalize(path));
+
+    /// <summary>Creates a folder reference. The empty path selects the tenant root.</summary>
+    public FolderReference Folder(string path = "") => new(this, Prefix(path).TrimEnd('/'));
+
+    /// <summary>Returns a new scope for this tenant.</summary>
     public FileBasket ForTenant(int tenantId)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
@@ -25,5 +37,56 @@ public sealed partial class FileBasket
 
     /// <summary>Uploads from the current position. The caller owns the stream.</summary>
     public Task<StorageResult> UploadAsync(string fileName, Stream source, CancellationToken cancellationToken = default)
-        => _storage.UploadAsync(_basket, new UploadFileInput { FileName = fileName, TenantId = _tenantId }, source, cancellationToken);
+        => _storage.UploadAsync(_basket, new UploadFileInput { FileName = Normalize(fileName), TenantId = _tenantId }, source, cancellationToken);
+
+    /// <summary>Downloads into the caller's stream, leaving it open.</summary>
+    public Task DownloadAsync(string path, Stream destination, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        return DownloadCoreAsync(Normalize(path), destination, cancellationToken);
+    }
+
+    private async Task DownloadCoreAsync(string path, Stream destination, CancellationToken ct)
+    {
+        var id = await ResolveAsync(path, ct).ConfigureAwait(false);
+        await _storage.DownloadToAsync(id, destination, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Returns false for a missing file. Ambiguous paths and provider errors propagate.</summary>
+    public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
+        => await TryResolveAsync(Normalize(path), cancellationToken).ConfigureAwait(false) is not null;
+
+    /// <summary>Gets metadata for one unambiguous file.</summary>
+    public async Task<FileMetadata> GetInfoAsync(string path, CancellationToken cancellationToken = default)
+    {
+        var id = await ResolveAsync(Normalize(path), cancellationToken).ConfigureAwait(false);
+        return await _storage.GetInfoAsync(id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Deletes one unambiguous file. A missing path throws FileNotFoundException.</summary>
+    public async Task DeleteAsync(string path, CancellationToken cancellationToken = default)
+    {
+        var id = await ResolveAsync(Normalize(path), cancellationToken).ConfigureAwait(false);
+        await _storage.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<FileId> ResolveAsync(string path, CancellationToken ct)
+        => await TryResolveAsync(path, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("File not found.", path);
+
+    private async Task<FileId?> TryResolveAsync(string path, CancellationToken ct)
+    {
+        FileId? match = null;
+        foreach (var (provider, browser) in Browsers(ct))
+        {
+            var id = await browser.TryResolveAsync(_tenantId, path, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (id is null) continue;
+            if (!InScope(provider, id) || id.FileName != path)
+                throw new InvalidDataException("Provider returned a key outside the requested path.");
+            if (match is not null)
+                throw new InvalidOperationException($"Multiple files match '{path}'. Select an explicit FileId.");
+            match = id;
+        }
+        return match;
+    }
 }

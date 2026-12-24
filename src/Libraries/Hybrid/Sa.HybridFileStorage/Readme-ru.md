@@ -33,9 +33,13 @@ dotnet add package Sa.HybridFileStorage
 Проверка `CreateNew` происходит до открытия потока. S3 выполняет HEAD перед DELETE и требует
 прав на проверку объекта.
 
+Создайте ссылку на путь через `FileBasket.File` или `FileBasket.Folder`. Для обращения к конкретному ключу сохраните `Id` из результата загрузки.
+
 ```csharp
-var file = await storage.GetBasket("docs").ForTenant(42).UploadAsync("report.pdf", source, ct);
-var id = FileId.Parse(file.Id.ToString());
+var docs = storage.GetBasket("docs").ForTenant(42);
+var file = docs.Folder("reports").File("report.pdf");
+var uploaded = await file.UploadAsync(source, ct);
+var id = FileId.Parse(uploaded.Id.ToString());
 await storage.DownloadToAsync(id, destination, ct);
 bool deleted = await storage.TryDeleteAsync(id, ct);
 ```

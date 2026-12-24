@@ -2,6 +2,45 @@
 
 [← Sa.HybridFileStorage](Readme.md) · [Русский](Operations-ru.md)
 
+## File and folder references
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var archive = storage.GetBasket("archive").ForTenant(42);
+var reports = docs.Folder("reports");
+var file = reports.File("annual.pdf");
+
+var upload = await file.UploadAsync(source, ct);
+FileId id = upload.Id;
+var info = await file.GetInfoAsync(ct);
+await file.DownloadAsync(destination, ct);
+
+var copy = await file.CopyToAsync(archive, ct);
+var moved = await file.MoveToAsync(docs.File("sent/annual.pdf"), ct);
+
+var sent = docs.Folder("sent");
+IReadOnlyList<FileId> ids = await sent.ListAsync(ct);
+var options = new BatchOptions { MaxDegreeOfParallelism = 4 };
+var result = await sent.CopyToAsync(archive.Folder("2026"), options, ct);
+result.ThrowIfHasErrors();
+```
+
+References are lazy and expose `Basket` and `Path`. Use `docs.Folder()` for the tenant root
+and `reports.Folder("2026")` for a subfolder. `FileBasket` also accepts relative paths
+in `UploadAsync`, `DownloadAsync`, `GetInfoAsync`, `ExistsAsync` and `DeleteAsync`.
+Paths cannot contain empty segments, `.` or `..`.
+
+A reference keeps its path after a move. A future upload can reuse that path.
+Keep `upload.Id` or call `await file.ResolveAsync(ct)` before moving to obtain the exact key.
+For missing paths `ExistsAsync` returns false, while reading, deleting and resolving throw
+`FileNotFoundException`. If multiple keys match, such as PostgreSQL versions from different
+days, select a key from `ListAsync` and use the storage methods that accept `FileId`.
+
+Pass a basket to `CopyToAsync` or `MoveToAsync` to preserve the entire relative path.
+Pass a target file reference to rename it. Both scopes must come from the same storage
+instance. Folder transfers preserve nested paths. Supply `IProgress<int>` for one file
+or `BatchOptions` for a folder before the cancellation token.
+
 ## Scoped uploads and reads
 
 ```csharp
@@ -90,7 +129,7 @@ a versioned path. If deletion fails, check `error.Exception.Data["Destination"]`
 on the corresponding entry in `Failed`.
 
 Path operations require every source provider to implement `IFileBrowser` and advertise
-`StorageCapabilities.List`. All built-in providers do. S3 requires permission to list keys.
+`StorageCapabilities.List`. All built-in providers do. Listing folders on S3 requires permission to list keys.
 Filesystem enumeration follows `ITempFolder` rules and skips links and inaccessible directories.
 
 ## CRUD Examples
