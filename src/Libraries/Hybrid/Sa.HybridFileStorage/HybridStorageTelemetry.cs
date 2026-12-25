@@ -26,10 +26,40 @@ public static class HybridStorageTelemetry
         => Bytes.Enabled ? new CountingStream(stream, operation, provider) : null;
 
     internal static void RecordBytes(long count, string operation, string provider)
-        => Bytes.Add(count, new("operation", operation), new("storage.type", provider));
+        => Add(Bytes, count, new TagList { { "operation", operation }, { "storage.type", provider } });
+
+    // Listener callbacks run synchronously inside the provider retry loop.
+    private static void Add(Counter<long> counter, long count, in TagList tags)
+    {
+        try { counter.Add(count, tags); }
+        catch (Exception) { /* Observers must not change provider results. */ }
+    }
+
+    private static Activity? Start(string operation, Activity? previous)
+    {
+        try { return Source.StartActivity("file." + operation, ActivityKind.Client); }
+        catch (Exception)
+        {
+            // ActivityStarted can throw after the new activity has become current.
+            if (Activity.Current is { } current && current != previous && current.Source == Source)
+                Stop(current, previous);
+            return null;
+        }
+    }
+
+    private static void Stop(Activity activity, Activity? previous)
+    {
+        try { activity.Dispose(); }
+        catch (Exception)
+        {
+            // ActivityStopped can throw before the runtime restores the parent.
+            if (Activity.Current == activity) Activity.Current = previous;
+        }
+    }
 
     internal sealed class Attempt : IDisposable
     {
+        private readonly Activity? _previous = Activity.Current;
         private readonly Activity? _activity;
         private readonly long _start = Stopwatch.GetTimestamp();
         private readonly CancellationToken _token;
@@ -42,10 +72,10 @@ public static class HybridStorageTelemetry
             _operation = operation;
             _provider = provider;
             _token = token;
-            _activity = Source.StartActivity("file." + operation, ActivityKind.Client);
+            _activity = Start(operation, _previous);
             _activity?.SetTag("storage.type", provider);
             _activity?.SetTag("storage.failover", retry);
-            if (retry) Failovers.Add(1, new("operation", operation), new("storage.type", provider));
+            if (retry) Add(Failovers, 1, new TagList { { "operation", operation }, { "storage.type", provider } });
         }
 
         public void Complete(bool missing) => _outcome = missing ? "not_found" : "success";
@@ -58,12 +88,13 @@ public static class HybridStorageTelemetry
             if (outcome == "error")
             {
                 _activity?.SetStatus(ActivityStatusCode.Error);
-                Errors.Add(1, tags);
+                Add(Errors, 1, tags);
             }
 
-            Operations.Add(1, tags);
-            Duration.Record(Stopwatch.GetElapsedTime(_start).TotalSeconds, tags);
-            _activity?.Dispose();
+            Add(Operations, 1, tags);
+            try { Duration.Record(Stopwatch.GetElapsedTime(_start).TotalSeconds, tags); }
+            catch (Exception) { /* Observers must not change provider results. */ }
+            if (_activity != null) Stop(_activity, _previous);
         }
     }
 }

@@ -87,3 +87,7 @@ span. Copies appear as reads and writes.
 | `sa.hybrid.errors` | Errors excluding caller cancellation |
 
 Metric tags are limited to `operation`, `storage.type` and, where applicable, `outcome`.
+
+Exceptions from metric and trace callbacks leave the provider result intact.
+If a listener throws as an upload finishes, Hybrid returns the committed result
+without repeating the write on the next provider.

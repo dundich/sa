@@ -77,4 +77,66 @@ public sealed class StorageTelemetryTests
 
         long Sum(string name) => values.Where(x => x.Name == name).Sum(x => x.Value);
     }
+
+    [Theory]
+    [InlineData("sa.hybrid.operations", false)]
+    [InlineData("sa.hybrid.bytes", true)]
+    [InlineData("sa.hybrid.duration", false)]
+    [InlineData("started", true)]
+    [InlineData("stopped", false)]
+    [InlineData("sa.hybrid.errors", true)]
+    [InlineData("sa.hybrid.failovers", false)]
+    public async Task BrokenObserverDoesNotChangeProviderSelection(string failing, bool factory)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new Activity("test").Start();
+        int failures = 0;
+        int stopped = 0;
+        void Observe(string name)
+        {
+            if (name == failing && Activity.Current?.TraceId == root.TraceId && ++failures == 1)
+                throw new InvalidOperationException("Broken observer");
+        }
+
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = static source => source.Name == HybridStorageTelemetry.Name,
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStarted = _ => Observe("started"),
+            ActivityStopped = activity =>
+            {
+                if (activity.TraceId == root.TraceId) stopped++;
+                Observe("stopped");
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var meters = new MeterListener();
+        meters.InstrumentPublished = (instrument, set) =>
+        {
+            if (instrument.Meter.Name == HybridStorageTelemetry.Name && instrument.Name == failing)
+                set.EnableMeasurementEvents(instrument);
+        };
+        meters.SetMeasurementEventCallback<long>((instrument, _, _, _) => Observe(instrument.Name));
+        meters.SetMeasurementEventCallback<double>((instrument, _, _, _) => Observe(instrument.Name));
+        meters.Start();
+
+        bool retry = failing is "sa.hybrid.errors" or "sa.hybrid.failovers";
+        var first = new InMemoryFileStorage(new() { Basket = "docs", MaxSizeBytes = retry ? 1 : 100 });
+        var second = new InMemoryFileStorage(new() { Basket = "docs" });
+        using var provider = new ServiceCollection()
+            .AddSingleton<IFileStorage>(first).AddSingleton<IFileStorage>(second)
+            .AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var input = new UploadFileInput { FileName = "file.txt", TenantId = 123 };
+        using var stream = new MemoryStream([1, 2, 3]);
+        var file = factory
+            ? await storage.UploadFromFactoryAsync("docs", input, _ => ValueTask.FromResult<Stream>(new MemoryStream([1, 2, 3])), ct)
+            : await storage.UploadAsync("docs", input, stream, ct);
+
+        Assert.Equal(1, failures);
+        Assert.Equal(retry ? 2 : 1, stopped);
+        Assert.Same(root, Activity.Current);
+        Assert.NotNull(await (retry ? second : first).GetMetadataAsync(file.Id.ToString(), ct));
+        Assert.Null(await (retry ? first : second).GetMetadataAsync(file.Id.ToString(), ct));
+    }
 }
