@@ -40,7 +40,7 @@ public sealed record OutboxConsumerSettings
     /// <summary>Lock duration for record processing (lock TTL). Must be greater than TimeSpan.Zero — a task without a TTL would never become re-rentable after a worker crash. The record is locked from other consumers for this period.</summary>
     public required TimeSpan LockDuration { get; init; }
 
-    /// <summary>Lock renewal interval. Must be greater than TimeSpan.Zero (zero would break the renewal timer) and less than LockDuration.</summary>
+    /// <summary>Lock renewal interval. Must be 1 to 4,294,967,294 whole milliseconds and less than LockDuration.</summary>
     public required TimeSpan LockRenewal { get; init; }
 
     /// <summary>Lookback interval — how far back in time to search for unprocessed messages. Used to catch up messages that may have been missed during idle periods.</summary>
@@ -86,10 +86,10 @@ public sealed record OutboxConsumerSettings
         // TimeSpans: non-negative (>= Zero)
         Add(OutboxConsumerSettingsValidation.NonNegative(nameof(Interval), Interval));
         Add(OutboxConsumerSettingsValidation.NonNegative(nameof(InitialDelay), InitialDelay));
-        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(IterationDelay), IterationDelay));
-        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(LockRenewal), LockRenewal));
+        Add(OutboxConsumerSettingsValidation.Timer(nameof(IterationDelay), IterationDelay));
+        Add(OutboxConsumerSettingsValidation.Timer(nameof(LockRenewal), LockRenewal, allowZero: false));
         Add(OutboxConsumerSettingsValidation.NonNegative(nameof(BatchingWindow), BatchingWindow));
-        Add(OutboxConsumerSettingsValidation.NonNegative(nameof(PerTenantTimeout), PerTenantTimeout));
+        Add(OutboxConsumerSettingsValidation.Timer(nameof(PerTenantTimeout), PerTenantTimeout));
         Add(OutboxConsumerSettingsValidation.NonNegative(nameof(IdleMaxInterval), IdleMaxInterval));
 
         // TimeSpans: strictly positive (> Zero)
@@ -115,10 +115,10 @@ public sealed record OutboxConsumerSettings
         if (string.IsNullOrWhiteSpace(ProviderKey))
             errors.Add("ProviderKey cannot be null or empty.");
 
-        if (LockRenewal <= TimeSpan.Zero || LockRenewal >= LockDuration)
+        if (LockRenewal >= LockDuration)
         {
             errors.Add(
-                $"LockRenewal ({LockRenewal}) must be greater than TimeSpan.Zero and less than LockDuration ({LockDuration}).");
+                $"LockRenewal ({LockRenewal}) must be less than LockDuration ({LockDuration}).");
         }
 
         if (IdleMaxInterval > TimeSpan.Zero && IdleMaxInterval < Interval)

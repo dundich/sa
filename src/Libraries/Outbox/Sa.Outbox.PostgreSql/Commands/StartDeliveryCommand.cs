@@ -86,7 +86,9 @@ internal sealed class StartDeliveryCommand(
                 {
                     try
                     {
-                        payload = serializer.Deserialize<TMessage>(stream)!;
+                        payload = serializer.Deserialize<TMessage>(stream)
+                            ?? throw new InvalidDataException(
+                                $"The PostgreSQL Outbox message '{outboxId}' of type '{fullTypeName}' deserialized to null.");
                     }
                     catch (Exception ex) when (ex is JsonException or InvalidDataException or FormatException)
                     {

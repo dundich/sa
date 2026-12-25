@@ -78,6 +78,10 @@ finalized, and its return value selects the strategy:
 | `PgOutboxPoisonAction.Handled` | the handler owns the error record: `__error$` is skipped; the task is still finalized as `Error`/`MaximumAttemptsError` with `error_id = NULL` |
 | throw | the batch is not finalized, the task stays `Processing`, its lock expires and it is re-rented, so the handler runs again (at-least-once) |
 
+If the handler cancels its own operation during confirmation before the tenant deadline,
+`DeliveryProcessor` reports an `InvalidOperationException` with the original cancellation
+in `InnerException`. Caller cancellation stops the cycle. A tenant timeout stops only that tenant.
+
 The default `NoOpPgOutboxPoisonHandler` returns `Default`, which keeps the previous behaviour.
 
 ### `Handled` with an empty handler

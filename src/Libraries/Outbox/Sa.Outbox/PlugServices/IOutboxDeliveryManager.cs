@@ -36,11 +36,9 @@ public interface IOutboxDeliveryManager
     /// longer held, so the returned count is part of the contract, not diagnostics.
     /// </para>
     /// <para>
-    /// Return the number of messages whose lease was actually extended. <c>0</c> means the lease is
-    /// gone — the batch was re-rented by another worker, its transaction id was overwritten, or its
-    /// entries are no longer pending — and the pipeline reports it as a lost lock. An
-    /// implementation that returns <c>0</c> for "nothing to do" would abort healthy batches; one
-    /// that returns the requested count without having extended anything would hide a split brain.
+    /// Return the number of rented messages whose leases were extended. During consumption,
+    /// a count below the batch size cancels the consumer and prevents confirmation. Once
+    /// confirmation begins, a lower count is expected as completed rows leave processing.
     /// </para>
     /// </remarks>
     Task<int> ExtendDeliveryAsync(

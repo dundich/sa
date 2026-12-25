@@ -8,6 +8,17 @@ namespace Sa.Outbox.Delivery;
 /// </summary>
 internal static class OutboxConsumerSettingsValidation
 {
+    // PeriodicTimer, Task.Delay and CancelAfter truncate to whole milliseconds.
+    // uint.MaxValue is reserved for an infinite timeout.
+    public static string? Timer(string name, TimeSpan value, bool allowZero = true)
+    {
+        if (allowZero && value == TimeSpan.Zero) return null;
+        long milliseconds = value.Ticks / TimeSpan.TicksPerMillisecond;
+        return milliseconds is >= 1 and < uint.MaxValue
+            ? null
+            : $"{name} must be {(allowZero ? "zero or " : "")}between 1 and {uint.MaxValue - 1} whole milliseconds, got {value}.";
+    }
+
     public static string? NonNegative(string name, TimeSpan value)
         => value.Ticks < 0 ? $"{name} must be >= TimeSpan.Zero, got {value}." : null;
 

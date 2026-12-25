@@ -8,11 +8,8 @@ namespace Sa.Outbox.Tests;
 /// Covers how <see cref="DeliveryProcessor"/> treats a failure coming out of
 /// <see cref="IDeliveryTenant.ProcessInTenant{TMessage}"/>.
 /// <para>
-/// The one case that has to be absorbed is <see cref="LockRenewalException"/>. The renewer raises it
-/// out of its own dispose, which happens after the batch has already been delivered and released —
-/// the work is done and the lock is simply gone. Letting it escape aborted the tenant loop, voided
-/// the counts already accumulated for the tenants processed before it, and surfaced at the scheduler
-/// as a job error, so one tenant's lost lock failed the whole cycle for every tenant.
+/// A <see cref="LockRenewalException"/> stops one tenant. Other tenants must still
+/// run and contribute their counts in both sequential and parallel mode.
 /// </para>
 /// <para>
 /// Everything else still has to propagate: an exception escaping the per-tenant pass comes from the
@@ -52,7 +49,7 @@ public class DeliveryProcessorTests
         };
 
     private static DeliveryProcessor CreateProcessor(int[] tenantIds, Func<int, Task<int>> onProcess)
-        => new(new FakeDeliveryTenant(onProcess), new FakeTenantProvider(tenantIds));
+        => new(new FakeDeliveryTenant((id, _) => onProcess(id)), new FakeTenantProvider(tenantIds));
 
     private static Task<int> LoseLock(int _) =>
         throw new LockRenewalException("lost", new InvalidOperationException("storage is gone"));
@@ -122,19 +119,33 @@ public class DeliveryProcessorTests
         Assert.Equal("storage is gone", ex.Message);
     }
 
-    /// <summary>
-    /// A per-tenant timeout has always been absorbed as 0, and a lost lock has to be
-    /// indistinguishable from it at this level — whether the lock is really gone is the renewer's
-    /// knowledge to report, not the cycle's to re-derive.
-    /// </summary>
-    [Fact]
-    public async Task TenantCancellationIsAbsorbedJustLikeALostLock()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task TenantTimeoutIsLocalAndPreservesOtherTenants(int degree)
     {
-        var processor = CreateProcessor([1], _ => throw new OperationCanceledException());
+        var tenant = new FakeDeliveryTenant(async (id, ct) =>
+        {
+            if (id == 1) await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            return 3;
+        });
+        var processor = new DeliveryProcessor(tenant, new FakeTenantProvider([1, 2]));
+        var settings = CreateSettings(degree) with { PerTenantTimeout = TimeSpan.FromMilliseconds(50) };
+        Assert.Equal(3, await processor.ProcessMessages<TestMessage>(settings, TestToken));
+        Assert.False(TestToken.IsCancellationRequested);
+    }
 
-        long processed = await processor.ProcessMessages<TestMessage>(CreateSettings(), TestToken);
-
-        Assert.Equal(0, processed);
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DependencyCancellationBeforeTenantDeadlineFailsCycle(int degree)
+    {
+        var failure = new TaskCanceledException("storage timeout");
+        var processor = CreateProcessor([1], _ => throw failure);
+        var settings = CreateSettings(degree) with { PerTenantTimeout = TimeSpan.FromMinutes(1) };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            processor.ProcessMessages<TestMessage>(settings, TestToken));
+        Assert.Same(failure, error.InnerException);
     }
 
     /// <summary>
@@ -229,13 +240,13 @@ public class DeliveryProcessorTests
         Assert.Equal(cts.Token, error.CancellationToken);
     }
 
-    private sealed class FakeDeliveryTenant(Func<int, Task<int>> onProcess) : IDeliveryTenant
+    private sealed class FakeDeliveryTenant(Func<int, CancellationToken, Task<int>> onProcess) : IDeliveryTenant
     {
         public Task<int> ProcessInTenant<TMessage>(
             int tenantId,
             OutboxConsumerSettings settings,
             CancellationToken cancellationToken)
-            => onProcess(tenantId);
+            => onProcess(tenantId, cancellationToken);
     }
 
     // NB: the namespace is Sa.Outbox.Partitional, with a doubled "ti" — folder and namespace

@@ -21,7 +21,7 @@ internal sealed partial class OutboxDeliveryManager(
     , IOutboxPartRepository partRepository
     , IOutboxTaskLoader loader
     , OutboxDeliveryEnvironment environment
-) : IOutboxDeliveryManager
+) : IOutboxDeliveryManager, IBatchLeaseRenewer
 {
     private readonly TimeProvider _clock = environment.Clock;
     private readonly PgOutboxSchema _schema = environment.Schema;
@@ -79,7 +79,7 @@ internal sealed partial class OutboxDeliveryManager(
             long[] ids = new long[rented];
             for (int i = 0; i < rented; i++) ids[i] = writeBuffer.Span[i].DeliveryInfo.TaskId;
             int owned = await extendCmd.ExecuteAsync(lockDuration, filter with { NowDate = _clock.GetUtcNow() },
-                cancellationToken, ids).ConfigureAwait(false);
+                ids, cancellationToken).ConfigureAwait(false);
             if (owned != rented) return 0;
         }
 
@@ -271,7 +271,7 @@ internal sealed partial class OutboxDeliveryManager(
             {
                 action = await _poisonHandler.HandleAsync(message, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 LogPoisonHandlerFailed(_logger, message.PayloadType, message.PayloadId, ex);
 
@@ -297,11 +297,22 @@ internal sealed partial class OutboxDeliveryManager(
         return persist;
     }
 
+    public Task<int> RenewBatchAsync<TMessage>(
+        ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
+        TimeSpan duration,
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
+    {
+        var ids = new long[messages.Length];
+        for (int i = 0; i < ids.Length; i++) ids[i] = messages.Span[i].DeliveryInfo.TaskId;
+        return extendCmd.ExecuteAsync(duration, filter, ids, cancellationToken);
+    }
+
     public Task<int> ExtendDeliveryAsync(
         TimeSpan lockExpiration,
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
-            => extendCmd.ExecuteAsync(lockExpiration, filter, cancellationToken);
+            => extendCmd.ExecuteAsync(lockExpiration, filter, null, cancellationToken);
 
     private async Task EnsurePartsAsync(OutboxMessageFilter filter, CancellationToken cancellationToken)
     {

@@ -193,19 +193,19 @@ internal sealed class DeliveryProcessor(
         }
         // Only a tenant-local timeout (its linked token fired, the caller's did not) is absorbed:
         // one unresponsive tenant must not fail the whole cycle.
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (tenantCts?.IsCancellationRequested == true)
         {
-            // ignore
             return 0;
+        }
+        catch (OperationCanceledException ex)
+        {
+            // A dependency cancelled its own operation. Report the failure to the scheduler
+            // without treating the cycle as cancelled or the queue as empty.
+            throw new InvalidOperationException($"Outbox delivery for tenant {tenantId} was cancelled by a dependency.", ex);
         }
         catch (LockRenewalException)
         {
-            // A lost lock is local to this tenant, and so is everything it can cause: the next
-            // pass simply re-acquires the messages, and the losing owner's batch is closed by
-            // ReturnDelivery like any other. Letting it out would abort the tenant loop and take
-            // the whole cycle down with it — for a condition the per-tenant pass is already
-            // designed to absorb. Counted as 0: the batch was released, but the count we lost is
-            // the one ProcessInTenant never got to return.
+            // A lost lease stops this tenant only. Unconfirmed rows can be rented again.
             return 0;
         }
         finally

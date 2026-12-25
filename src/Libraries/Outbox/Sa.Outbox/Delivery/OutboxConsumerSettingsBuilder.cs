@@ -177,11 +177,11 @@ public sealed class OutboxConsumerSettingsBuilder
     public OutboxConsumerSettingsBuilder WithUnlimitedIterations() => WithMaxProcessingIterations(-1);
 
     /// <summary>
-    /// Sets the delay between processing iterations.
+    /// Sets the delay between processing iterations. Use zero to disable it or 1 to 4,294,967,294 whole milliseconds.
     /// </summary>
     public OutboxConsumerSettingsBuilder WithIterationDelay(TimeSpan iterationDelay)
     {
-        ThrowIf(OutboxConsumerSettingsValidation.NonNegative(nameof(OutboxConsumerSettings.IterationDelay), iterationDelay), nameof(iterationDelay));
+        ThrowIf(OutboxConsumerSettingsValidation.Timer(nameof(OutboxConsumerSettings.IterationDelay), iterationDelay), nameof(iterationDelay));
         _iterationDelay = iterationDelay;
         return this;
     }
@@ -234,14 +234,14 @@ public sealed class OutboxConsumerSettingsBuilder
     public static readonly TimeSpan NoLockDuration = TimeSpan.FromMilliseconds(50);
 
     /// <summary>
-    /// Sets the lock renewal time. Must be greater than TimeSpan.Zero and less than
+    /// Sets the renewal period (1 to 4,294,967,294 whole milliseconds). It must be less than
     /// <see cref="WithLockDuration(TimeSpan)"/> value.
     /// Cross-field validation runs in <see cref="OutboxConsumerSettings.ThrowIfInvalid"/> when the
     /// built settings are registered or applied; <see cref="Build"/> itself only fills in defaults.
     /// </summary>
     public OutboxConsumerSettingsBuilder WithLockRenewal(TimeSpan lockRenewal)
     {
-        ThrowIf(OutboxConsumerSettingsValidation.Positive(nameof(OutboxConsumerSettings.LockRenewal), lockRenewal), nameof(lockRenewal));
+        ThrowIf(OutboxConsumerSettingsValidation.Timer(nameof(OutboxConsumerSettings.LockRenewal), lockRenewal, allowZero: false), nameof(lockRenewal));
         _lockRenewal = lockRenewal;
         return this;
     }
@@ -282,11 +282,11 @@ public sealed class OutboxConsumerSettingsBuilder
     public OutboxConsumerSettingsBuilder WithNoBatchingWindow() => WithBatchingWindow(TimeSpan.Zero);
 
     /// <summary>
-    /// Sets the per-tenant processing timeout.
+    /// Sets the per-tenant processing timeout. Use zero to disable it or 1 to 4,294,967,294 whole milliseconds.
     /// </summary>
     public OutboxConsumerSettingsBuilder WithPerTenantTimeout(TimeSpan perTenantTimeout)
     {
-        ThrowIf(OutboxConsumerSettingsValidation.NonNegative(nameof(OutboxConsumerSettings.PerTenantTimeout), perTenantTimeout), nameof(perTenantTimeout));
+        ThrowIf(OutboxConsumerSettingsValidation.Timer(nameof(OutboxConsumerSettings.PerTenantTimeout), perTenantTimeout), nameof(perTenantTimeout));
         _perTenantTimeout = perTenantTimeout;
         return this;
     }

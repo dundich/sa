@@ -13,7 +13,7 @@ internal sealed class ExtendDeliveryCommand(
     private readonly string _extendSelected = sql.SqlExtendDelivery
         + $" AND {sql.TableSettings.TaskQueue.Fields.TaskId} = ANY(@owned_ids);";
 
-    public async Task<int> ExecuteAsync(TimeSpan lockExpiration, OutboxMessageFilter filter, CancellationToken cancellationToken, long[]? taskIds = null)
+    public async Task<int> ExecuteAsync(TimeSpan lockExpiration, OutboxMessageFilter filter, long[]? taskIds, CancellationToken cancellationToken)
     {
         long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
         var lockExpiresOn = filter.NowDate + lockExpiration;

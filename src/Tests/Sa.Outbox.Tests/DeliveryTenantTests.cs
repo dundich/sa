@@ -63,23 +63,71 @@ public sealed class DeliveryTenantTests
             new FakeContextFactory(),
             metrics: metrics);
 
-    /// <summary>
-    /// A renewal that reached no row is the provider's way of saying the lease is gone. It must be
-    /// reported as a lost lock, and only after the batch has been released — the statuses are the
-    /// work, the lock is not.
-    /// </summary>
-    [Fact]
-    public async Task RenewalThatRenewsNothing_IsReportedAsALostLock()
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(-1, false)]
+    public async Task LostLeaseCancelsConsumerAndPreventsRelease(int renewed, bool ignoreCancellation)
     {
-        var manager = new FakeManager(_ => Task.FromResult(0));
-        var courier = new FakeCourier(async ct => await Task.Delay(200, ct));
-        var tenant = CreateTenant(manager, courier);
+        var manager = new FakeManager(_ => renewed < 0
+            ? Task.FromException<int>(new IOException("renewal failed"))
+            : Task.FromResult(renewed))
+        { RentedCount = 2 };
+        bool observed = false;
+        var courier = new FakeCourier(async ct =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                observed = true;
+                if (!ignoreCancellation) throw;
+            }
+        });
 
-        await Assert.ThrowsAsync<LockRenewalException>(
-            () => tenant.ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken));
+        await Assert.ThrowsAsync<LockRenewalException>(() =>
+            CreateTenant(manager, courier).ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken));
 
-        Assert.True(manager.Returns > 0, "the batch must be released before the lost lock surfaces");
-        Assert.True(manager.Renewals > 0, "the renewer must have run at least once");
+        Assert.True(observed);
+        Assert.Equal(0, manager.Returns);
+        Assert.False(TestToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task ReleaseWaitsForOutstandingRenewal()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manager = new FakeManager(_ =>
+        {
+            started.TrySetResult();
+            return result.Task;
+        });
+        var courier = new FakeCourier(ct => started.Task.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        var pass = CreateTenant(manager, courier).ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        result.SetResult(0);
+        await Assert.ThrowsAsync<LockRenewalException>(() => pass);
+        Assert.Equal(0, manager.Returns);
+    }
+
+    [Fact]
+    public async Task ConsumerCancellationPreservesCallerToken()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        var manager = new FakeManager(_ => Task.FromResult(1));
+        var courier = new FakeCourier(async ct =>
+        {
+            await caller.CancelAsync();
+            ct.ThrowIfCancellationRequested();
+        });
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CreateTenant(manager, courier).ProcessInTenant<TestMessage>(1, CreateSettings(), caller.Token));
+        Assert.Equal(caller.Token, error.CancellationToken);
+        Assert.Equal(0, manager.Returns);
     }
 
     /// <summary>

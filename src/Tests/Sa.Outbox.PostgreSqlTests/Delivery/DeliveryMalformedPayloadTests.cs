@@ -34,6 +34,41 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task JsonNullIsPoisonAndHealthyNeighborStillCompletes(bool custom)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var handler = custom ? new RecordingPgPoisonHandler() : null;
+        await using var provider = TestOutboxHost.Build(fixture.ConnectionString,
+            custom ? "json_null_custom" : "json_null_default", new FixedTimeProvider(now), handler);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        await TestOutboxHost.PublishAsync(provider,
+            [new TestMessage { PayloadId = "bad" }, new TestMessage { PayloadId = "good" }],
+            m => m.PayloadId, TenantId, Part, now.AddMinutes(-1), Ct);
+        await CorruptPayloadAsync(tables, "bad", "null"u8.ToArray());
+
+        var filter = TestOutboxHost.Filter(Group, "json-null", now);
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        var buffer = new IOutboxContextOperations<TestMessage>[2];
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Ct));
+        Assert.Equal("good", buffer[0].Payload.PayloadId);
+        Assert.Null(buffer[1]);
+        buffer[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), filter, Ct));
+        var task = await ReadMalformedTaskAsync(tables, "bad");
+        Assert.Equal(DeliveryStatusCode.MaximumAttemptsError, task.Status);
+        Assert.True(task.ErrorId > 0);
+        if (handler is not null)
+        {
+            var bad = Assert.Single(handler.Messages);
+            Assert.Equal("bad", bad.PayloadId);
+            Assert.Equal("null"u8.ToArray(), bad.Payload.ToArray());
+            Assert.IsType<InvalidDataException>(bad.Exception);
+        }
+    }
+
+    [Theory]
     [InlineData("default", false, false)]
     [InlineData("handled", true, false)]
     [InlineData("stolen", true, true)]
@@ -324,6 +359,9 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
         {
             Assert.Equal(1, await Rent());
             Assert.Equal("good", buffer[0].Payload.PayloadId);
+            var renewal = Assert.IsAssignableFrom<IBatchLeaseRenewer>(manager);
+            Assert.Equal(1, await renewal.RenewBatchAsync<TestMessage>(buffer.AsMemory(0, 1),
+                TimeSpan.FromSeconds(30), TestOutboxHost.Filter(Group, "tx-timeout", now), caller.Token));
         }
 
         Assert.True(timeout.Called);
