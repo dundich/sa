@@ -142,6 +142,24 @@ public class RedisOutboxOptionsTests
         Assert.Contains(nameof(RedisOutboxRetentionSettings.TrimLimit), exception.Message);
     }
 
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(TimeSpan.TicksPerMillisecond - 1L)]
+    [InlineData(TimeSpan.TicksPerMillisecond)]
+    public void PendingClaimIdleRequiresAtLeastOneMillisecond(long ticks)
+    {
+        var idle = TimeSpan.FromTicks(ticks);
+        using var provider = BuildProvider(BuildConfiguration(new Dictionary<string, string?>()),
+            cfg => cfg.WithOutboxSettings((_, settings) => settings.ConsumeSettings.PendingClaimIdle = idle));
+        if (ticks >= TimeSpan.TicksPerMillisecond)
+        {
+            Assert.Equal(idle, provider.GetRequiredService<RedisOutboxSettings>().ConsumeSettings.PendingClaimIdle);
+            return;
+        }
+        var error = Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<RedisOutboxSettings>());
+        Assert.Contains(nameof(RedisOutboxConsumeSettings.PendingClaimIdle), error.Message);
+    }
+
     private static IConfiguration BuildConfiguration(Dictionary<string, string?> values)
         => new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 

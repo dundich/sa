@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Sa.Outbox.Redis.Commands;
 using Sa.Outbox.Redis.Configuration;
 using StackExchange.Redis;
 using System.Collections.Concurrent;
@@ -62,142 +61,77 @@ internal sealed partial class RedisOutboxTrimmer(
         if (!retention.Enabled || cancellationToken.IsCancellationRequested)
             return;
 
-        DateTimeOffset now = timeProvider.GetUtcNow();
-
-        if (TryBeginTrim(streamKey.ToString(), now))
+        // XADD and tenant registration have both succeeded. Cancellation can skip
+        // this maintenance but must never signal that the caller should republish.
+        try
         {
-            try
-            {
+            DateTimeOffset now = timeProvider.GetUtcNow();
+            if (TryBeginTrim(streamKey.ToString(), now))
                 await TrimStreamAsync(streamKey, retention, now, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Retention is best-effort: a trim failure must never fail the publish that
-                // triggered it. The throttle already moved forward, so the next attempt is due
-                // after TrimInterval.
-                LogRetentionFailed(_logger, streamKey.ToString(), ex);
-            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Only the optional trim was cancelled.
+        }
+        catch (Exception ex)
+        {
+            LogRetentionFailed(_logger, streamKey.ToString(), ex);
         }
     }
 
-    /// <summary>Trims one message stream down to its safe floor.</summary>
+    // Group creation, delivery and acknowledgement cannot interleave with the floor calculation.
+    // Compare canonical decimal components as strings: Lua doubles cannot represent every Redis id.
+    private const string TrimScript = """
+        local function less(a, b)
+            if #a ~= #b then return #a < #b end
+            return a < b
+        end
+        local function earlier(a, b)
+            if not b then return true end
+            local am, asq = string.match(a, '^(%d+)%-(%d+)$')
+            local bm, bsq = string.match(b, '^(%d+)%-(%d+)$')
+            if am == bm then return less(asq, bsq) end
+            return less(am, bm)
+        end
+        local groups = redis.call('XINFO', 'GROUPS', KEYS[1])
+        if #groups == 0 then return {0, ''} end
+        local floor = ARGV[1] ~= '' and ARGV[1] or nil
+        for _, fields in ipairs(groups) do
+            local group = {}
+            for i = 1, #fields, 2 do group[fields[i]] = fields[i+1] end
+            local id = group['last-delivered-id']
+            if not id or id == '0-0' then return {0, ''} end
+            if group.pending > 0 then
+                local rows = redis.call('XPENDING', KEYS[1], group.name, '-', '+', 1)
+                if #rows == 0 then return {0, ''} end
+                if earlier(rows[1][1], id) then id = rows[1][1] end
+            end
+            if earlier(id, floor) then floor = id end
+        end
+        local args = {'MINID', ARGV[2], floor}
+        if ARGV[2] == '~' and ARGV[3] ~= '0' then
+            args[4], args[5] = 'LIMIT', ARGV[3]
+        end
+        return {redis.call('XTRIM', KEYS[1], unpack(args)), floor}
+        """;
+
     private async ValueTask TrimStreamAsync(
         RedisKey streamKey,
         RedisOutboxRetentionSettings retention,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        StreamGroupInfo[] groups;
-        try
-        {
-            groups = await database
-                .StreamGroupInfoAsync(streamKey)
-                .ConfigureAwait(false);
-        }
-        catch (RedisServerException ex) when (ex.Message.Contains("no such key", StringComparison.OrdinalIgnoreCase))
-        {
-            // The stream does not exist (any more): nothing to trim.
-            return;
-        }
-
-        // No group yet: a group created later may need the whole stream (StartFrom = Beginning).
-        if (groups.Length == 0)
-            return;
-
-        if (await TryGetSafeFloorAsync(streamKey, groups, cancellationToken).ConfigureAwait(false)
-            is not { } floor)
-        {
-            return;
-        }
-
-        RedisValue trimBefore = Format(floor.Milliseconds, floor.Sequence);
-
-        if (retention.StreamMaxAge > TimeSpan.Zero)
-        {
-            ulong ageCutoff = AgeCutoffMilliseconds(now, retention.StreamMaxAge);
-            if (IsBefore(ageCutoff, 0, floor.Milliseconds, floor.Sequence))
-            {
-                trimBefore = Format(ageCutoff, 0);
-            }
-        }
-
-        if (string.Equals(trimBefore.ToString(), "0-0", StringComparison.Ordinal))
-            return;
-
-        long removed = await database
-            .StreamTrimByMinIdAsync(
-                streamKey,
-                trimBefore,
-                retention.Approximate,
-                Limit(retention),
-                StreamTrimMode.KeepReferences)
-            .ConfigureAwait(false);
-
+        string cutoff = retention.StreamMaxAge > TimeSpan.Zero
+            ? string.Create(CultureInfo.InvariantCulture, $"{AgeCutoffMilliseconds(now, retention.StreamMaxAge)}-0")
+            : string.Empty;
+        if (cancellationToken.IsCancellationRequested) return;
+        var response = await database.ScriptEvaluateAsync(TrimScript, [streamKey],
+            [cutoff, retention.Approximate ? "~" : "=", retention.TrimLimit]).ConfigureAwait(false);
+        var result = (RedisResult[]?)response ?? throw new InvalidDataException("Missing Redis trim result.");
+        long removed = (long)result[0];
         if (removed > 0)
-        {
-            LogStreamTrimmed(_logger, streamKey, trimBefore, removed);
-        }
+            LogStreamTrimmed(_logger, streamKey, (string?)result[1], removed);
     }
-
-    /// <summary>
-    /// The oldest id any consumer group still needs, or <see langword="null"/> when the stream must
-    /// not be trimmed at all.
-    /// </summary>
-    private async ValueTask<(ulong Milliseconds, ulong Sequence)?> TryGetSafeFloorAsync(
-        RedisKey streamKey,
-        StreamGroupInfo[] groups,
-        CancellationToken cancellationToken)
-    {
-        ulong floorMilliseconds = 0;
-        ulong floorSequence = 0;
-        bool hasFloor = false;
-
-        foreach (StreamGroupInfo group in groups)
-        {
-            RedisValue floor = await ResolveGroupFloorAsync(streamKey, group).ConfigureAwait(false);
-
-            if (!RedisStreamId.TryParse(floor, out ulong milliseconds, out ulong sequence))
-                return null;
-
-            // A group that has consumed nothing yet may still start at the beginning.
-            if (milliseconds == 0 && sequence == 0)
-                return null;
-
-            if (!hasFloor || IsEarlierThan(milliseconds, sequence, floorMilliseconds, floorSequence))
-            {
-                floorMilliseconds = milliseconds;
-                floorSequence = sequence;
-                hasFloor = true;
-            }
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return hasFloor ? (floorMilliseconds, floorSequence) : null;
-    }
-
-    /// <summary>The id a group must not fall behind: its lowest pending entry, or its delivered cursor.</summary>
-    private async ValueTask<RedisValue> ResolveGroupFloorAsync(RedisKey streamKey, StreamGroupInfo group)
-    {
-        if (group.PendingMessageCount <= 0)
-            return group.LastDeliveredId;
-
-        StreamPendingInfo pending = await database
-            .StreamPendingAsync(streamKey, group.Name)
-            .ConfigureAwait(false);
-
-        // The count can drop between XINFO and XPENDING (another worker acknowledged the
-        // last pending entry); then the delivered cursor is the right floor again.
-        return pending.PendingMessageCount > 0
-            ? pending.LowestPendingMessageId
-            : group.LastDeliveredId;
-    }
-
-    /// <summary>Whether the candidate id sorts before the floor collected so far.</summary>
-    private static bool IsEarlierThan(
-        ulong milliseconds, ulong sequence, ulong floorMilliseconds, ulong floorSequence)
-        => milliseconds < floorMilliseconds
-            || (milliseconds == floorMilliseconds && sequence < floorSequence);
 
     /// <summary>
     /// Returns <see langword="true"/> once per <see cref="RedisOutboxRetentionSettings.TrimInterval"/>
@@ -243,9 +177,6 @@ internal sealed partial class RedisOutboxTrimmer(
         }
     }
 
-    private static long? Limit(RedisOutboxRetentionSettings retention)
-        => retention.TrimLimit > 0 ? retention.TrimLimit : null;
-
     private static ulong AgeCutoffMilliseconds(DateTimeOffset now, TimeSpan maxAge)
     {
         long nowMilliseconds = now.ToUnixTimeMilliseconds();
@@ -253,13 +184,6 @@ internal sealed partial class RedisOutboxTrimmer(
 
         return ageMilliseconds >= nowMilliseconds ? 0 : (ulong)(nowMilliseconds - ageMilliseconds);
     }
-
-    private static RedisValue Format(ulong milliseconds, ulong sequence)
-        => string.Create(CultureInfo.InvariantCulture, $"{milliseconds}-{sequence}");
-
-    private static bool IsBefore(ulong leftMilliseconds, ulong leftSequence, ulong rightMilliseconds, ulong rightSequence)
-        => leftMilliseconds < rightMilliseconds
-        || (leftMilliseconds == rightMilliseconds && leftSequence < rightSequence);
 
     [LoggerMessage(
         EventId = 8101,

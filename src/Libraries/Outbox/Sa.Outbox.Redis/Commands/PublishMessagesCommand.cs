@@ -36,7 +36,7 @@ internal sealed class PublishMessagesCommand(
         // Pipelined, not atomic: each message is an independent XADD. Nothing here has to hold
         // across messages, so a MULTI/EXEC (or a Lua script) would only add overhead.
         IBatch redisBatch = database.CreateBatch();
-        List<Task<RedisValue>> appends = new(batch.Messages.Length);
+        List<Task> appends = new(batch.Messages.Length);
 
         foreach (OutboxMessageBatchItem<TMessage> item in batch.Messages.Span)
         {
@@ -55,25 +55,19 @@ internal sealed class PublishMessagesCommand(
             appends.Add(redisBatch.StreamAddAsync(streamKey, fields));
         }
 
+        // A partial pipeline or a disconnect after dispatch must never leave successful
+        // appends invisible to tenant discovery. Serialization is still entirely local.
+        cancellationToken.ThrowIfCancellationRequested();
+        await database.SetAddAsync(settings.KeySettings.TenantsKey(), tenantId).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         redisBatch.Execute();
-
-        ulong appended = 0;
-        foreach (Task<RedisValue> append in appends)
-        {
-            _ = await append.ConfigureAwait(false);
-            appended++;
-        }
-
-        // The tenant list is what IOutboxTenantDetector reports; a set keeps that read cheap.
-        await database
-            .SetAddAsync(settings.KeySettings.TenantsKey(), tenantId)
-            .ConfigureAwait(false);
+        await Task.WhenAll(appends).ConfigureAwait(false);
 
         // Retention is throttled per stream inside the trimmer, so this is a no-op on most batches.
         await trimmer
             .TrimAfterPublishAsync(streamKey, cancellationToken)
             .ConfigureAwait(false);
 
-        return appended;
+        return (ulong)appends.Count;
     }
 }

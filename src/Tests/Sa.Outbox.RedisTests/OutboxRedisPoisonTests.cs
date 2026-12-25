@@ -75,14 +75,16 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
     [InlineData("{", false)]
     [InlineData("null", false)]
     [InlineData("{", true)]
-    public async Task InvalidEntryDoesNotConsumeHealthyNeighborsAttempts(string payload, bool refuse)
+    [InlineData("{", true, true)]
+    public async Task InvalidEntryDoesNotConsumeHealthyNeighborsAttempts(string payload, bool refuse, bool timeout = false)
     {
         var ct = TestContext.Current.CancellationToken;
         int tenant = NextTenant();
         var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "mixed");
         var stream = StreamKey(tenant, filter);
         fixture.Handler.Reset();
-        fixture.Handler.Throw = refuse;
+        fixture.Handler.Throw = refuse && !timeout;
+        if (timeout) fixture.Handler.BeforeAccept = () => throw new TaskCanceledException("local timeout");
         try
         {
             await Publisher.PublishAsync(new TestMessage("first"), tenant, ct);
@@ -141,6 +143,80 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
         }
         finally
         {
+            fixture.Handler.Reset();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RentExcludesHealthyEntriesStolenDuringPoisonHandling(bool stealBoth)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "mixed-owner");
+        var stream = StreamKey(filter.TenantId, filter);
+        fixture.Handler.Reset();
+        try
+        {
+            await Publisher.PublishBatchAsync([new TestMessage("first"), new TestMessage("second")], filter.TenantId, ct);
+            RedisValue[] stolen = [.. (await Database.StreamRangeAsync(stream)).Take(stealBoth ? 2 : 1).Select(e => e.Id)];
+            await Database.StreamAddAsync(stream, [new NameValueEntry("p", "{")]);
+            fixture.Handler.BeforeAccept = async () =>
+            {
+                await Database.StreamClaimIdsOnlyAsync(stream, filter.ConsumerGroupId, "competitor", 0, stolen);
+                throw new TaskCanceledException("local handler timeout");
+            };
+            var buffer = new IOutboxContextOperations<TestMessage>[3];
+            int rented = await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct);
+            Assert.Equal(2 - stolen.Length, rented);
+            if (!stealBoth)
+            {
+                Assert.Equal("second", buffer[0].PayloadId);
+                buffer[0].Ok();
+                Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, rented), filter, ct));
+            }
+            var pending = await Database.StreamPendingMessagesAsync(stream, filter.ConsumerGroupId, 3, "competitor", null, null);
+            Assert.Equal(stolen, pending.Select(row => row.MessageId));
+            Assert.Equal(stolen.Length + 1, (await Database.StreamPendingAsync(stream, filter.ConsumerGroupId)).PendingMessageCount);
+        }
+        finally
+        {
+            fixture.Handler.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task SlowPoisonHandlerKeepsHealthyLeaseAliveWithoutSpendingAttempts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "slow-poison");
+        var stream = StreamKey(filter.TenantId, filter);
+        var previous = Settings.ConsumeSettings.PendingClaimIdle;
+        fixture.Handler.Reset();
+        try
+        {
+            Settings.ConsumeSettings.PendingClaimIdle = TimeSpan.FromSeconds(1);
+            await Publisher.PublishAsync(new TestMessage("healthy"), filter.TenantId, ct);
+            await Database.StreamAddAsync(stream, [new NameValueEntry("p", "{")]);
+            StreamEntry[]? claimed = null;
+            fixture.Handler.BeforeAccept = async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(1500), ct);
+                claimed = (await Database.StreamAutoClaimAsync(stream, filter.ConsumerGroupId, "competitor", 1000, "0-0", 2)).ClaimedEntries;
+            };
+            var buffer = new IOutboxContextOperations<TestMessage>[2];
+            Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+            Assert.NotNull(claimed);
+            Assert.Empty(claimed);
+            var pending = Assert.Single(await Database.StreamPendingMessagesAsync(stream, filter.ConsumerGroupId, 2,
+                Redis.Commands.RedisOutboxGroupRegistry.ConsumerName(filter.TransactId), null, null));
+            Assert.Equal(1, pending.DeliveryCount);
+            buffer[0].Ok();
+            Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), filter, ct));
+        }
+        finally
+        {
+            Settings.ConsumeSettings.PendingClaimIdle = previous;
             fixture.Handler.Reset();
         }
     }
@@ -286,6 +362,30 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PermanentOutcomeUsesOriginalBytesOnlyWhileOwned(bool reclaimed)
+    {
+        fixture.Handler.Reset();
+        var ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+        var filter = OutboxRedisFixture.CreateFilter<Dictionary<string, string>>(tenant, "raw");
+        var key = StreamKey(tenant, filter);
+        const string original = """{ "value": "original" }""";
+        var id = await Database.StreamAddAsync(key,
+            [new NameValueEntry("i", "raw"), new NameValueEntry("p", original),
+             new NameValueEntry("c", filter.NowDate.ToUnixTimeMilliseconds())]);
+        var buffer = new IOutboxContextOperations<Dictionary<string, string>>[1];
+        Assert.Equal(1, await Manager.RentDelivery<Dictionary<string, string>>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+        buffer[0].Payload["value"] = "changed";
+        buffer[0].Fail(new InvalidOperationException("failed"), "permanent");
+        if (reclaimed) await Database.StreamClaimAsync(key, filter.ConsumerGroupId, "other", 0, [id]);
+        Assert.Equal(reclaimed ? 0 : 1, await Manager.ReturnDelivery<Dictionary<string, string>>(buffer, filter, ct));
+        if (reclaimed) Assert.Empty(fixture.Handler.Messages);
+        else Assert.Equal(original, Encoding.UTF8.GetString(Assert.Single(fixture.Handler.Messages).Payload.Span));
+    }
+
     [Fact]
     public async Task PermanentOutcome_InvokesHandlerWithTheConsumerException()
     {
@@ -319,6 +419,47 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
         StreamPendingInfo pending = await Database.StreamPendingAsync(
             StreamKey(tenant, filter), filter.ConsumerGroupId);
         Assert.Equal(0, pending.PendingMessageCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinishDistinguishesLocalTimeoutFromCallerCancellation(bool cancelCaller)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "finish-timeout");
+        var stream = StreamKey(filter.TenantId, filter);
+        fixture.Handler.Reset();
+        try
+        {
+            await Publisher.PublishBatchAsync([new TestMessage("bad"), new TestMessage("good")], filter.TenantId, caller.Token);
+            var buffer = new IOutboxContextOperations<TestMessage>[2];
+            Assert.Equal(2, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, caller.Token));
+            buffer[0].Fail(new InvalidOperationException("bad"));
+            buffer[1].Ok();
+            fixture.Handler.BeforeAccept = () =>
+            {
+                if (cancelCaller) caller.Cancel();
+                throw new TaskCanceledException("handler timeout");
+            };
+            var finish = Manager.ReturnDelivery<TestMessage>(buffer, filter, caller.Token);
+            if (cancelCaller)
+            {
+                var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => finish);
+                Assert.Equal(caller.Token, error.CancellationToken);
+            }
+            else
+            {
+                Assert.Equal(1, await finish);
+            }
+            var pending = await Database.StreamPendingAsync(stream, filter.ConsumerGroupId);
+            Assert.Equal(cancelCaller ? 2 : 1, pending.PendingMessageCount);
+            Assert.Equal(Redis.Commands.RedisStreamId.ToStreamId(buffer[0].RentToken), pending.LowestPendingMessageId);
+        }
+        finally
+        {
+            fixture.Handler.Reset();
+        }
     }
 
     [Fact]

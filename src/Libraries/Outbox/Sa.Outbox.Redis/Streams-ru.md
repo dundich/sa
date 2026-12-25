@@ -7,7 +7,7 @@
 | Ключ | Тип | Назначение |
 |---|---|---|
 | `sa:outbox:stream:{tenant}:{part}:{type}` | stream | журнал сообщений одного `(tenant, part, тип payload)` |
-| `sa:outbox:tenants` | set | id тенантов, когда-либо публиковавших |
+| `sa:outbox:tenants` | set | идентификаторы тенантов, зарегистрированных перед публикацией |
 
 Сама consumer group ключом не является: она живёт внутри stream, а её имя — это consumer group id,
 переданный в `AddBatchConsumerSingleton`/`AddBatchConsumer`. Новая группа ничего не стоит: она читает тот же
@@ -19,9 +19,9 @@
 PublishBatchAsync<TMessage>(messages, tenantId)
   1. метаданные: part (AddMetadata<TMessage>) + PayloadId + CreatedAt = TimeProvider.GetUtcNow()
   2. ключ stream = sa:outbox:stream:{tenantId}:{part}:{typeof(TMessage).Name}
-  3. XADD каждого сообщения (один пайплайн IBatch, не MULTI/EXEC)
+  3. SADD sa:outbox:tenants {tenantId}
+  4. XADD каждого сообщения (один пайплайн IBatch, не MULTI/EXEC)
        i = PayloadId, t = typeof(TMessage).FullName, c = CreatedAt мс, p = сериализованный payload
-  4. SADD sa:outbox:tenants {tenantId}
   5. обрезка retention (если включена): с троттлингом на stream, см. «Обрезка»
 ```
 
@@ -30,11 +30,16 @@ PublishBatchAsync<TMessage>(messages, tenantId)
 2. Единица порядка — stream: один stream на `(tenant, part, тип payload)`. Identity типа — **простое**
    имя (`typeof(T).Name`, как `OutboxMessageFilter.PayloadType`). Два типа из разных namespace с
    одинаковым простым именем попадут в один stream — дайте им разные имена или разные part-ы.
-3. Каждое сообщение батча — независимый `XADD`, отправленный пайплайном через `IBatch`. Транзакции
-   нет: каждая запись атомарна сама по себе.
-4. Тенант добавляется в set `tenants`, который читает `IOutboxTenantDetector`.
+3. После сериализации провайдер добавляет тенанта в set `tenants`, который читает
+   `IOutboxTenantDetector`. При ошибке регистрации провайдер не отправляет сообщения.
+4. Каждое сообщение отправляется отдельной командой `XADD` через `IBatch`. При частичном
+   сбое потребители смогут обнаружить тенанта. Если все записи завершатся ошибкой или
+   публикация отменится после регистрации, тенант может остаться без сообщений.
 5. Если retention включён, stream обрезается сразу после батча с учётом троттлинга `TrimInterval`.
    Обрезка никогда не трогает pending- и ещё не доставленные записи.
+
+Отмена до отправки `IBatch` останавливает публикацию. После отправки провайдер дожидается
+результатов всех `XADD`. Отмена очистки не меняет число записанных сообщений.
 
 Контекст публикации **не** поддерживается: `InsertBulk(..., context)` бросает
 `NotSupportedException`, а не молча теряет транзакцию вызывающего. `PublishBatchAsync` возвращает число

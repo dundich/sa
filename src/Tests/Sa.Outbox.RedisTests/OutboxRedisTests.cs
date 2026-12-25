@@ -24,6 +24,161 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
 
     private RedisOutboxSettings Settings => Services.GetRequiredService<RedisOutboxSettings>();
 
+    [Theory]
+    [InlineData("18446744073709551615-1")]
+    [InlineData("9223372036854775808-18446744073709551615")]
+    public async Task UnsignedStreamIdSurvivesRentRenewAndFinish(string id)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "unsigned-id");
+        var key = StreamKey(filter.TenantId, filter);
+        await Database.StreamAddAsync(key,
+            [new NameValueEntry("i", "large"), new NameValueEntry("p", """{"PayloadId":"large"}"""),
+             new NameValueEntry("c", filter.NowDate.ToUnixTimeMilliseconds())], id);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+        Assert.Equal(id, RedisStreamId.ToStreamId(buffer[0].RentToken).ToString());
+        Assert.Equal(1, await Redis.Services.OwnedEntries.RenewBatchAsync<TestMessage>(Database, key, filter, buffer, ct));
+        buffer[0].Ok();
+        Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer, filter, ct));
+        Assert.Equal(0, (await Database.StreamPendingAsync(key, filter.ConsumerGroupId)).PendingMessageCount);
+    }
+
+    [Fact]
+    public async Task ThousandsOfSuccessfulRentsDoNotAccumulateConsumersBetweenSweeps()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int tenant = NextTenant();
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "long-running");
+        var stream = StreamKey(tenant, filter);
+        const int count = 2048;
+        var messages = Enumerable.Range(0, count).Select(i => new TestMessage($"msg-{i}")).ToArray();
+        var publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
+        Assert.Equal((ulong)count, await publisher.PublishBatchAsync(messages, tenant, ct));
+
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        for (int i = 0; i < count; i++)
+        {
+            var owner = filter with { TransactId = $"worker-{Guid.CreateVersion7():N}" };
+            Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), owner, ct));
+            Assert.Equal(messages[i].PayloadId, buffer[0].PayloadId);
+            buffer[0].Ok();
+            Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer, owner, ct));
+
+            // Sample before each sweep so it cannot hide leaked consumers from successful finishes.
+            if ((i + 1) % RedisOutboxGroupRegistry.SweepInterval == 0 || i == count - 1)
+            {
+                Assert.Empty(await Database.StreamConsumerInfoAsync(stream, filter.ConsumerGroupId));
+                Assert.Equal(0, (await Database.StreamPendingAsync(stream, filter.ConsumerGroupId)).PendingMessageCount);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task FinishedTransactionsLeaveNoConsumersAndPartialFinishPreservesOwnership()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = NextTenant();
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "cleanup");
+        var stream = StreamKey(tenant, filter);
+        var publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
+        await publisher.PublishBatchAsync(Enumerable.Range(0, 256).Select(i => new TestMessage($"msg-{i}")).ToArray(), tenant, ct);
+        var buffer = new IOutboxContextOperations<TestMessage>[2];
+        for (int i = 0; i < 128; i++)
+        {
+            var owner = filter with { TransactId = Guid.CreateVersion7().ToString("N") };
+            Assert.Equal(2, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), owner, ct));
+            buffer[0].Ok();
+            buffer[1].Ok();
+            Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), owner, ct));
+            Assert.Equal(1, await Manager.ExtendDeliveryAsync(TimeSpan.FromMinutes(1), owner, ct));
+            Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(1, 1), owner, ct));
+        }
+
+        Assert.Empty(await Database.StreamConsumerInfoAsync(stream, filter.ConsumerGroupId));
+        Assert.Equal(0, (await Database.StreamPendingAsync(stream, filter.ConsumerGroupId)).PendingMessageCount);
+    }
+
+    [Fact]
+    public async Task EmptyPollsPruneAbandonedConsumersWithoutDroppingPendingOrForeignConsumers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = NextTenant();
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "sweep");
+        var stream = StreamKey(tenant, filter);
+        await Services.GetRequiredService<IOutboxMessagePublisher>().PublishAsync(new TestMessage("keep"), tenant, ct);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+        var id = RedisStreamId.ToStreamId(buffer[0].RentToken);
+        var successor = filter with { TransactId = $"worker-{Guid.CreateVersion7():N}" };
+        Assert.Single(await Database.StreamClaimIdsOnlyAsync(stream, filter.ConsumerGroupId, RedisOutboxGroupRegistry.ConsumerName(successor.TransactId), 0, [id]));
+        string[] foreign = ["external", $"external-{Guid.CreateVersion7():N}", Guid.CreateVersion7().ToString("N")];
+        foreach (var name in foreign)
+            await Database.ExecuteAsync("XGROUP", "CREATECONSUMER", stream, filter.ConsumerGroupId, name);
+
+        for (int i = 0; i < RedisOutboxGroupRegistry.SweepInterval * 2; i++)
+        {
+            var poll = filter with { TransactId = $"worker-{Guid.CreateVersion7():N}" };
+            Assert.Equal(0, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), poll, ct));
+        }
+
+        var consumers = await Database.StreamConsumerInfoAsync(stream, filter.ConsumerGroupId);
+        Assert.DoesNotContain(consumers, item => item.Name == RedisOutboxGroupRegistry.ConsumerName(filter.TransactId));
+        Assert.All(foreign, name => Assert.Contains(consumers, item => item.Name == name));
+        Assert.Contains(consumers, item => item.Name == RedisOutboxGroupRegistry.ConsumerName(successor.TransactId) && item.PendingMessageCount == 1);
+        Assert.InRange(consumers.Length, foreign.Length + 1, foreign.Length + 2);
+        buffer[0].Ok();
+        Assert.Equal(0, await Manager.ReturnDelivery<TestMessage>(buffer, filter, ct));
+        Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer, successor, ct));
+    }
+
+    [Theory]
+    [InlineData(RedisOutboxGroupStart.Beginning, false)]
+    [InlineData(RedisOutboxGroupStart.Beginning, true)]
+    [InlineData(RedisOutboxGroupStart.Lookback, false)]
+    [InlineData(RedisOutboxGroupStart.Lookback, true)]
+    [InlineData(RedisOutboxGroupStart.Now, true)]
+    [InlineData(RedisOutboxGroupStart.Now, false)]
+    public async Task MissingGroupIsRecreatedWithConfiguredStart(RedisOutboxGroupStart start, bool deleteStream)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = NextTenant();
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(tenant, "recovery");
+        var stream = StreamKey(tenant, filter);
+        var publisher = Services.GetRequiredService<IOutboxMessagePublisher>();
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        var original = Settings.ConsumeSettings.StartFrom;
+        try
+        {
+            Settings.ConsumeSettings.StartFrom = start;
+            Assert.Equal(0, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+            Assert.True(deleteStream
+                ? await Database.KeyDeleteAsync(stream)
+                : await Database.StreamDeleteConsumerGroupAsync(stream, filter.ConsumerGroupId));
+            await publisher.PublishAsync(new TestMessage("before"), tenant, ct);
+            var next = filter with { TransactId = "recovered" };
+            int rented = await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), next, ct);
+            if (start == RedisOutboxGroupStart.Now)
+            {
+                Assert.Equal(0, rented);
+                await publisher.PublishAsync(new TestMessage("after"), tenant, ct);
+                Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), next, ct));
+                Assert.Equal("after", buffer[0].PayloadId);
+            }
+            else
+            {
+                Assert.Equal(1, rented);
+                Assert.Equal("before", buffer[0].PayloadId);
+            }
+            buffer[0].Ok();
+            Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer, next, ct));
+        }
+        finally
+        {
+            Settings.ConsumeSettings.StartFrom = original;
+        }
+    }
+
     [Fact]
     public async Task CanceledRentRenewAndFinishPreserveCallerToken()
     {
@@ -57,12 +212,14 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
         var lease = TimeSpan.FromMinutes(1);
         Assert.Equal(count, await Manager.RentDelivery<TestMessage>(buffer, lease, filter, ct));
         var id = RedisStreamId.ToStreamId(buffer[0].RentToken);
-        Assert.Single(await Database.StreamClaimIdsOnlyAsync(stream, filter.ConsumerGroupId, next.TransactId, 0, [id]));
+        Assert.Single(await Database.StreamClaimIdsOnlyAsync(stream, filter.ConsumerGroupId, RedisOutboxGroupRegistry.ConsumerName(next.TransactId), 0, [id]));
         Assert.Equal(count - 1, await Manager.ExtendDeliveryAsync(lease, filter, ct));
+        Assert.Equal(count - 1, await Redis.Services.OwnedEntries.RenewBatchAsync<TestMessage>(
+            Database, stream, filter, buffer, ct));
         foreach (var item in buffer) item.Ok();
         Assert.Equal(count - 1, await Manager.ReturnDelivery<TestMessage>(buffer, filter, ct));
         Assert.Equal(0, await Manager.ExtendDeliveryAsync(lease, filter, ct));
-        var remaining = Assert.Single(await Database.StreamPendingMessagesAsync(stream, filter.ConsumerGroupId, 2, next.TransactId, null, null));
+        var remaining = Assert.Single(await Database.StreamPendingMessagesAsync(stream, filter.ConsumerGroupId, 2, RedisOutboxGroupRegistry.ConsumerName(next.TransactId), null, null));
         Assert.Equal(id, remaining.MessageId);
         Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), next, ct));
     }
@@ -411,7 +568,7 @@ public class OutboxRedisTests(OutboxRedisFixture fixture) : IClassFixture<Outbox
             StreamKey(tenant, filter),
             filter.ConsumerGroupId,
             count: 10,
-            consumerName: filter.TransactId,
+            consumerName: RedisOutboxGroupRegistry.ConsumerName(filter.TransactId),
             minId: null,
             maxId: null);
 

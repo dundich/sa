@@ -9,7 +9,7 @@ namespace Sa.Outbox.Redis.Services.Plug;
 internal sealed class OutboxDeliveryManager(
     RentDeliveryCommand rentCommand,
     FinishDeliveryCommand finishCommand,
-    ExtendDeliveryCommand extendCommand) : IOutboxDeliveryManager
+    ExtendDeliveryCommand extendCommand) : IOutboxDeliveryManager, IBatchLeaseRenewer
 {
     public Task<int> RentDelivery<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
@@ -23,6 +23,13 @@ internal sealed class OutboxDeliveryManager(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
             => finishCommand.ExecuteAsync(messages, filter, cancellationToken);
+
+    public Task<int> RenewBatchAsync<TMessage>(
+        ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
+        TimeSpan duration,
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
+        => extendCommand.RenewBatchAsync(messages, filter, cancellationToken);
 
     public Task<int> ExtendDeliveryAsync(
         TimeSpan lockExpiration,

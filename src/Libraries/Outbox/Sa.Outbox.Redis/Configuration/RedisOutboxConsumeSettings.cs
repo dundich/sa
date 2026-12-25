@@ -45,7 +45,7 @@ public sealed class RedisOutboxConsumeSettings
 
     /// <summary>
     /// Gets or sets how long an entry may stay pending (unacknowledged) before another worker may
-    /// claim it. Default is 10 minutes.
+    /// claim it. Minimum is one millisecond. Default is 10 minutes.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -82,8 +82,8 @@ public sealed class RedisOutboxConsumeSettings
         if (!Enum.IsDefined(StartFrom))
             throw new ArgumentOutOfRangeException(nameof(StartFrom), StartFrom, "Unknown Redis Outbox group start mode.");
 
-        if (PendingClaimIdle <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(PendingClaimIdle), PendingClaimIdle, "PendingClaimIdle must be > TimeSpan.Zero.");
+        if (PendingClaimIdle.Ticks < TimeSpan.TicksPerMillisecond)
+            throw new ArgumentOutOfRangeException(nameof(PendingClaimIdle), PendingClaimIdle, "PendingClaimIdle must be at least one millisecond.");
 
         if (MaxDeliveryAttempts <= 0)
             throw new ArgumentOutOfRangeException(nameof(MaxDeliveryAttempts), MaxDeliveryAttempts, "MaxDeliveryAttempts must be > 0.");

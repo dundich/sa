@@ -6,14 +6,9 @@ using System.Globalization;
 namespace Sa.Outbox.Redis.Services.Plug;
 
 /// <summary>
-/// Discovers the tenants that ever published to this Outbox.
+/// Discovers tenants registered for publication without scanning stream keys.
+/// Registration precedes dispatch, so a failed batch may leave a tenant with no messages.
 /// </summary>
-/// <remarks>
-/// The publish script adds every tenant id to one set, which is cheap to read and needs no scan of
-/// the stream keys. Like the PostgreSQL provider it reports only the tenants it knows about: a
-/// tenant that never published has nothing to deliver, so it is indistinguishable from a missing
-/// one.
-/// </remarks>
 internal sealed class OutboxTenantDetector(IDatabase database, RedisOutboxSettings settings) : IOutboxTenantDetector
 {
     public bool CanDetect => true;

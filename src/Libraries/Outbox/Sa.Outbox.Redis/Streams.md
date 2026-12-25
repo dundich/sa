@@ -7,7 +7,7 @@
 | Key | Type | Purpose |
 |---|---|---|
 | `sa:outbox:stream:{tenant}:{part}:{type}` | stream | the message log of one (tenant, part, payload type) |
-| `sa:outbox:tenants` | set | tenant ids that have ever published |
+| `sa:outbox:tenants` | set | tenant ids registered for publication |
 
 The consumer group itself is not a key: it lives inside the stream, and its name is the consumer
 group id passed to `AddBatchConsumerSingleton`/`AddBatchConsumer`. Adding a group costs nothing — it reads the
@@ -19,9 +19,9 @@ same log with its own cursor.
 PublishBatchAsync<TMessage>(messages, tenantId)
   1. metadata: part name (AddMetadata<TMessage>) + PayloadId + CreatedAt = TimeProvider.GetUtcNow()
   2. stream key = sa:outbox:stream:{tenantId}:{part}:{typeof(TMessage).Name}
-  3. XADD each message (one pipelined IBatch, not MULTI/EXEC)
+  3. SADD sa:outbox:tenants {tenantId}
+  4. XADD each message (one pipelined IBatch, not MULTI/EXEC)
        i = PayloadId, t = typeof(TMessage).FullName, c = CreatedAt ms, p = serialized payload
-  4. SADD sa:outbox:tenants {tenantId}
   5. retention trim (if enabled): throttled per stream, see Retention
 ```
 
@@ -31,11 +31,16 @@ PublishBatchAsync<TMessage>(messages, tenantId)
    is the **simple** name (`typeof(T).Name`, matching `OutboxMessageFilter.PayloadType`). Two types
    from different namespaces sharing one simple name share a stream — give them different names or
    different parts.
-3. Every message of the batch is an independent `XADD`, pipelined through `IBatch`. There is no
-   transaction: each append is atomic on its own.
-4. The tenant is added to the `tenants` set read by `IOutboxTenantDetector`.
+3. After serialization the provider registers the tenant in the `tenants` set read by
+   `IOutboxTenantDetector`. A registration failure prevents dispatch.
+4. Each message has its own `XADD` in the pipeline. The tenant remains discoverable on
+   partial failure. If all appends fail or cancellation follows registration, the tenant
+   may have no messages.
 5. If retention is enabled, the stream is trimmed right after the batch, subject to the per-stream
    `TrimInterval` throttle. The trim never touches pending or undelivered entries.
+
+Cancellation before dispatch stops the batch. After dispatch, the provider awaits all
+`XADD` results. Cancelling retention leaves the published count intact.
 
 A publish context is **not** supported: `InsertBulk(..., context)` throws
 `NotSupportedException` instead of silently dropping a caller's transaction. `PublishBatchAsync` returns the

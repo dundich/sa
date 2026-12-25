@@ -46,6 +46,6 @@ public sealed record RedisOutboxPoisonMessage
     public required string StatusMessage { get; init; }
     /// <summary>Exception.</summary>
     public Exception? Exception { get; init; }
-    /// <summary>Payload.</summary>
+    /// <summary>Original payload bytes from the stream entry.</summary>
     public ReadOnlyMemory<byte> Payload { get; init; }
 }

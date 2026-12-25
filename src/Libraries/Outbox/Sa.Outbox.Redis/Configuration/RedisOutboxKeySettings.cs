@@ -50,6 +50,6 @@ public sealed class RedisOutboxKeySettings
     public string StreamKey(int tenantId, string part, string payloadType)
         => $"{Prefix}{Separator}stream{Separator}{tenantId}{Separator}{Segment(part)}{Separator}{Segment(payloadType)}";
 
-    /// <summary>The set of tenant ids ever published — the auto-detect source.</summary>
+    /// <summary>The set of tenant ids registered for publication — the auto-detect source.</summary>
     public string TenantsKey() => $"{Prefix}{Separator}tenants";
 }

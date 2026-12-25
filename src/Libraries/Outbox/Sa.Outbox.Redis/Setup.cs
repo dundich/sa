@@ -14,9 +14,11 @@ public static class Setup
     /// <remarks>
     /// Messages are appended to a Redis stream per (tenant, part, payload type) and consumed through
     /// native consumer groups (<c>XREADGROUP</c>/<c>XAUTOCLAIM</c>/<c>XACK</c>). The provider keeps no
-    /// state outside the stream: unacknowledged entries stay in the group's pending entries list and
-    /// are reclaimed once they have been idle for <c>PendingClaimIdle</c>. Every command is a plain
-    /// Redis call — the provider evaluates no Lua scripts — and every command touches a single key.
+    /// tenant ids in a set. Unacknowledged entries stay in the pending entries list until reclaimed
+    /// after <c>PendingClaimIdle</c>. Single-key Lua scripts require <c>EVAL</c> and <c>EVALSHA</c>
+    /// for lease renewal, acknowledgement, consumer cleanup, poison reads and retention.
+    /// Permanent failures also require <c>XRANGE</c>. Consumer cleanup uses <c>XINFO CONSUMERS</c>
+    /// and <c>XGROUP DELCONSUMER</c>.
     /// </remarks>
     /// <param name="services">The service collection to add outbox services to.</param>
     /// <param name="configure">

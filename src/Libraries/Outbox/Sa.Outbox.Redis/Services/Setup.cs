@@ -22,7 +22,8 @@ internal static class Setup
         services.TryAddKeyedSingleton<RedisOutboxGroupRegistry>(providerKey, (sp, _) =>
             new RedisOutboxGroupRegistry(
                 sp.GetRequiredKeyedService<IDatabase>(providerKey),
-                sp.GetRequiredKeyedService<RedisOutboxSettings>(providerKey)));
+                sp.GetRequiredKeyedService<RedisOutboxSettings>(providerKey),
+                sp.GetService<ILogger<RedisOutboxGroupRegistry>>()));
 
         services.TryAddKeyedSingleton<RedisOutboxTrimmer>(providerKey, (sp, _) =>
             new RedisOutboxTrimmer(
@@ -55,7 +56,6 @@ internal static class Setup
                 sp.GetRequiredKeyedService<IDatabase>(providerKey),
                 sp.GetRequiredKeyedService<RedisOutboxSettings>(providerKey),
                 ResolvePoisonHandler(sp, providerKey),
-                sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
                 sp.GetService<ILogger<FinishDeliveryCommand>>()));
 
         services.TryAddKeyedSingleton<ExtendDeliveryCommand>(providerKey, (sp, _) =>

@@ -4,7 +4,6 @@ using Sa.Outbox.Delivery;
 using Sa.Outbox.Redis.Commands;
 using Sa.Outbox.Redis.Configuration;
 using Sa.Outbox.Redis.Poison;
-using Sa.Outbox.Serialization;
 using StackExchange.Redis;
 
 namespace Sa.Outbox.Redis.Services;
@@ -21,7 +20,6 @@ internal sealed partial class FinishDeliveryCommand(
     IDatabase database,
     RedisOutboxSettings settings,
     IRedisOutboxPoisonHandler poisonHandler,
-    IOutboxMessageSerializer serializer,
     ILogger<FinishDeliveryCommand>? logger = null)
 {
     private readonly ILogger _logger = logger ?? NullLogger<FinishDeliveryCommand>.Instance;
@@ -51,20 +49,20 @@ internal sealed partial class FinishDeliveryCommand(
 
             if (outcome.Kind == OutcomeKind.Permanent)
             {
-                RedisOutboxPoisonMessage poison = RedisOutboxPoisonMessageFactory.FromContext(
-                    context,
-                    filter,
-                    OutboxPayloadCodec.Serialize(serializer, context.Payload));
-
                 try
                 {
+                    var bytes = await OwnedEntries.ReadPayloadAsync(database, streamKey, filter, streamId).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (bytes is null) continue;
+                    var poison = RedisOutboxPoisonMessageFactory.FromContext(context, filter, bytes);
                     await poisonHandler.HandleAsync(poison, cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     // Leave the entry pending: the outcome was not persisted anywhere, so
                     // acknowledging it would lose the message.
-                    LogPoisonHandlerFailed(_logger, poison.PayloadType, poison.PayloadId, ex);
+                    LogPoisonHandlerFailed(_logger, filter.PayloadType, context.PayloadId, ex);
                     continue;
                 }
             }
@@ -78,7 +76,7 @@ internal sealed partial class FinishDeliveryCommand(
     [LoggerMessage(
         EventId = 8203,
         Level = LogLevel.Error,
-        Message = "Redis Outbox poison handler failed for {PayloadType}/{PayloadId}; the entry is left pending and will be claimed again.")]
+        Message = "Redis Outbox poison processing failed for {PayloadType}/{PayloadId}; the entry is left pending and will be claimed again.")]
     static partial void LogPoisonHandlerFailed(ILogger logger, string payloadType, string payloadId, Exception exception);
 
     private enum OutcomeKind

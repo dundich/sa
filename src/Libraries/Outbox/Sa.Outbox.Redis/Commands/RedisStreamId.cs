@@ -39,14 +39,14 @@ internal static class RedisStreamId
     /// <summary>Packs the stream id into the rent token the pipeline hands back on finish.</summary>
     public static Sa.Outbox.Delivery.OutboxRentToken ParseRentToken(RedisValue streamId)
         => TryParse(streamId, out ulong milliseconds, out ulong sequence)
-            ? new Sa.Outbox.Delivery.OutboxRentToken((long)milliseconds, (long)sequence)
+            ? new Sa.Outbox.Delivery.OutboxRentToken(unchecked((long)milliseconds), unchecked((long)sequence))
             : Sa.Outbox.Delivery.OutboxRentToken.None;
 
     /// <summary>Recovers the stream id from the rent token. <see cref="RedisValue.Null"/> when there is none.</summary>
     public static RedisValue ToStreamId(Sa.Outbox.Delivery.OutboxRentToken token)
         => token.IsNone
             ? RedisValue.Null
-            : FormattableString.Invariant($"{token.Key}-{token.SubKey}");
+            : FormattableString.Invariant($"{unchecked((ulong)token.Key)}-{unchecked((ulong)token.SubKey)}");
 
     /// <summary>Parses <c>milliseconds-sequence</c>.</summary>
     public static bool TryParse(RedisValue streamId, out ulong milliseconds, out ulong sequence)

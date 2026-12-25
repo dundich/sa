@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Sa.Classes;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.Redis.Commands;
 using Sa.Outbox.Redis.Configuration;
@@ -57,19 +58,38 @@ internal sealed partial class RentDeliveryCommand(
 
         RedisKey streamKey = settings.KeySettings.StreamKey(filter.TenantId, filter.Part, filter.PayloadType);
 
-        await groups
-            .EnsureAsync(streamKey, filter.ConsumerGroupId, filter.FromDate, cancellationToken)
-            .ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
+        for (int attempt = 0; ; attempt++)
+        {
+            await groups.EnsureAsync(streamKey, filter.ConsumerGroupId, filter.FromDate, cancellationToken)
+                .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                return await RentAsync(writeBuffer, streamKey, filter, cancellationToken).ConfigureAwait(false);
+            }
+            catch (RedisServerException ex) when (ex.Message.StartsWith("NOGROUP ", StringComparison.Ordinal))
+            {
+                // A restart, stream eviction or XGROUP DESTROY invalidated the cached group.
+                // Discard any partial page from the previous group before retrying.
+                groups.Forget(streamKey, filter.ConsumerGroupId);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (attempt != 0) throw;
+            }
+        }
+    }
 
+    private async Task<int> RentAsync<TMessage>(Memory<IOutboxContextOperations<TMessage>> writeBuffer,
+        RedisKey streamKey, OutboxMessageFilter filter, CancellationToken cancellationToken)
+    {
+        int batchSize = writeBuffer.Length;
         // One consumer name per delivery call: ExtendDelivery then addresses exactly this call's
         // pending entries, and a later call never confuses its own entries with them.
-        string consumer = filter.TransactId;
+        string consumer = RedisOutboxGroupRegistry.ConsumerName(filter.TransactId);
 
         List<StreamEntry> entries = new(batchSize);
         List<int> attempts = new(batchSize);
 
-        await ClaimStaleAsync(streamKey, consumer, batchSize, entries, attempts, filter, cancellationToken)
+        var poison = await ClaimStaleAsync(streamKey, consumer, batchSize, entries, attempts, filter, cancellationToken)
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -87,19 +107,19 @@ internal sealed partial class RentDeliveryCommand(
             }
         }
 
-        if (entries.Count == 0)
+        if (entries.Count == 0 && poison is null)
             return 0;
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        return await MaterializeAsync(writeBuffer, streamKey, entries, attempts, filter, cancellationToken).ConfigureAwait(false);
+        return await MaterializeAsync(writeBuffer, streamKey, entries, attempts, poison, filter, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<int> MaterializeAsync<TMessage>(Memory<IOutboxContextOperations<TMessage>> buffer,
-        RedisKey stream, List<StreamEntry> entries, List<int> attempts, OutboxMessageFilter filter, CancellationToken ct)
+        RedisKey stream, List<StreamEntry> entries, List<int> attempts,
+        List<(RedisValue Id, RedisOutboxPoisonMessage Message)>? invalid, OutboxMessageFilter filter, CancellationToken ct)
     {
         int written = 0;
-        List<(RedisValue Id, RedisOutboxPoisonMessage Message)>? invalid = null;
         for (int i = 0; i < entries.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -118,17 +138,27 @@ internal sealed partial class RentDeliveryCommand(
             // A factory or infrastructure failure applies to the operation, not the payload.
             buffer.Span[written++] = contextFactory.Create(message);
         }
-        if (invalid != null)
-            await HandlePoisonAsync(stream, invalid, filter, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        return written;
+        if (invalid is null) return written;
+
+        // The core renewer starts only after rent returns. Keep this transaction alive
+        // while user code runs, including claimed entries that exceeded the retry limit.
+        long period = Math.Clamp(settings.ConsumeSettings.PendingClaimIdle.Ticks / TimeSpan.TicksPerMillisecond / 3, 1, int.MaxValue);
+        await using (LockRenewer.KeepLocked(TimeSpan.FromMilliseconds(period),
+            token => OwnedEntries.RenewAsync(database, stream, filter, token), cancellationToken: ct))
+        {
+            await HandlePoisonAsync(stream, invalid, filter, ct).ConfigureAwait(false);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        return await OwnedEntries.RefreshOwnedAsync(database, stream, filter, buffer[..written], ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Claims pending entries idle for at least <see cref="RedisOutboxConsumeSettings.PendingClaimIdle"/>,
     /// dead-letters those that exceeded the delivery limit and keeps the rest.
     /// </summary>
-    private async Task ClaimStaleAsync(
+    private async Task<List<(RedisValue Id, RedisOutboxPoisonMessage Message)>?> ClaimStaleAsync(
         RedisKey streamKey,
         string consumer,
         int batchSize,
@@ -147,7 +177,7 @@ internal sealed partial class RentDeliveryCommand(
         cancellationToken.ThrowIfCancellationRequested();
 
         if (claimed.Count == 0)
-            return;
+            return null;
 
         // XAUTOCLAIM hands back the entry body but not its delivery counter, so ask XPENDING once
         // for this call's pending entries. The consumer name is unique to this call.
@@ -158,12 +188,7 @@ internal sealed partial class RentDeliveryCommand(
         int maxAttempts = settings.ConsumeSettings.MaxDeliveryAttempts;
         var poison = SplitByDeliveryLimit(claimed, deliveryCounts, maxAttempts, entries, attempts, filter);
 
-        if (poison.Count == 0)
-            return;
-
-        cancellationToken.ThrowIfCancellationRequested();
-        await HandlePoisonAsync(streamKey, poison, filter, cancellationToken)
-            .ConfigureAwait(false);
+        return poison.Count == 0 ? null : poison;
     }
 
     /// <summary>Pages through <c>XAUTOCLAIM</c> until the batch is full or the PEL is exhausted.</summary>
@@ -177,7 +202,7 @@ internal sealed partial class RentDeliveryCommand(
         List<StreamEntry> claimed = new(batchSize);
 
         RedisValue cursor = "0-0";
-        long minIdle = (long)settings.ConsumeSettings.PendingClaimIdle.TotalMilliseconds;
+        long minIdle = settings.ConsumeSettings.PendingClaimIdle.Ticks / TimeSpan.TicksPerMillisecond;
 
         while (claimed.Count < batchSize)
         {
@@ -301,8 +326,9 @@ internal sealed partial class RentDeliveryCommand(
             {
                 await poisonHandler.HandleAsync(message, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 // The handler refused it (or failed): leave the entry pending so it is claimed and
                 // handled again instead of acknowledging work that was not persisted.
                 LogPoisonHandlerFailed(_logger, message.PayloadType, message.PayloadId, ex);

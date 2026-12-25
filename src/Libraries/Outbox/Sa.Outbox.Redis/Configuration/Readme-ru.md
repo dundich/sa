@@ -65,6 +65,8 @@ cfg.Options(options => options.Configure(settings => settings.RetentionSettings.
 `StartFrom` важен только при создании группы на существующем stream: `Lookback` — от
 `OutboxMessageFilter.FromDate` (окно lookback группы), `Beginning` — с `0-0`, `Now` — с `$`.
 
+Минимальное значение `PendingClaimIdle` составляет 1 мс. Redis использует целые миллисекунды.
+
 `PendingClaimIdle` — единственные часы повторов: запись, которая не была подтверждена (ошибка,
 отложена, упавший воркер), снова станет доступной после того, как простаивала столько времени.
 Держите значение заметно больше `LockDuration` consumer-а. `MaxDeliveryAttempts` ограничивает,

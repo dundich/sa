@@ -65,6 +65,8 @@ cfg.Options(options => options.Configure(settings => settings.RetentionSettings.
 `StartFrom` only matters when a group is created on an existing stream: `Lookback` starts at
 `OutboxMessageFilter.FromDate` (the group's lookback window), `Beginning` at `0-0`, `Now` at `$`.
 
+The minimum `PendingClaimIdle` is 1 ms. Redis uses whole milliseconds.
+
 `PendingClaimIdle` is the only retry clock: an entry that was not acknowledged — a failure, a
 postponement, a crashed worker — becomes claimable again after it has been idle that long. Keep it
 comfortably above the consumer's `LockDuration`. `MaxDeliveryAttempts` bounds how many times such an

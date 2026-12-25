@@ -8,12 +8,20 @@ namespace Sa.Outbox.Redis.Services;
 /// while it is still being processed.
 /// </summary>
 /// <remarks>
-/// The consumer name of a delivery call is its <c>TransactId</c>, so <c>XPENDING</c> lists exactly
+/// The consumer name of a delivery call is its prefixed <c>TransactId</c>, so <c>XPENDING</c> lists exactly
 /// the entries this call still owns. <c>XCLAIM … JUSTID</c> then sets their last-delivery time to
 /// now without incrementing the delivery counter — a renewal is not a delivery attempt.
 /// </remarks>
 internal sealed class ExtendDeliveryCommand(IDatabase database, RedisOutboxSettings settings)
 {
+    public Task<int> RenewBatchAsync<TMessage>(
+        ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
+        OutboxMessageFilter filter,
+        CancellationToken cancellationToken)
+        => OwnedEntries.RenewBatchAsync(database,
+            settings.KeySettings.StreamKey(filter.TenantId, filter.Part, filter.PayloadType),
+            filter, messages, cancellationToken);
+
     public Task<int> ExecuteAsync(
         TimeSpan lockExpiration,
         OutboxMessageFilter filter,

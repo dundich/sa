@@ -30,7 +30,7 @@ Sa.Schedule job  (one per consumer group, Interval / InitialDelay / IdleMaxInter
 3. `DeliveryTenant` builds the `OutboxMessageFilter` (the payload type is the same simple name used
    at publish), asks `IDeliveryBatcher` for the batch size and calls `RentDelivery`.
 4. `RentDelivery` fills the buffer (details below). Everything it returns is already in the group's
-   PEL under the call's `TransactId`.
+   PEL under `sa:outbox:{TransactId}`.
 5. While the consumer works, `LockRenewer` calls `ExtendDelivery` every `LockRenewal`, resetting the
    idle clock so a long batch is not stolen.
 6. `ReturnDelivery` applies the outcome: `XACK` on success, verify ownership on retryable results (the entry
@@ -41,10 +41,17 @@ Sa.Schedule job  (one per consumer group, Interval / InitialDelay / IdleMaxInter
 1. `XGROUP CREATE … MKSTREAM` on first use (a `BUSYGROUP` reply is fine), at the position selected
    by `ConsumeSettings.StartFrom` (`Lookback` = `FromDate`, `Beginning` = `0-0`, `Now` = `$`). The
    start position only matters when the group is created; changing it later does not move it.
+   On `NOGROUP` the provider invalidates the cache entry and retries the rent once, creating
+   the group using the current `StartFrom`. Deleting a group loses its cursor. `Beginning`
+   can replay retained entries, while `Now` skips entries published before recovery.
 2. `XAUTOCLAIM <group> <consumer> <PendingClaimIdle> <cursor>` walks the PEL page by page and claims
    entries idle for at least `PendingClaimIdle` (10 minutes by default). The `NextStartId` of the
    result is passed to the next call, so one poll scans the whole PEL without revisiting entries.
-   The consumer name is the call's `TransactId`.
+   The provider reserves the consumer name prefix `sa:outbox:` and uses `sa:outbox:{TransactId}`.
+   It removes the empty consumer after the last acknowledgement. Every 64 polls it also
+   removes empty consumers with this prefix. The check and removal are atomic and require
+   `XINFO CONSUMERS` and `XGROUP DELCONSUMER`. Legacy names without the prefix remain in Redis.
+   Their pending entries can still be reclaimed.
 3. `XPENDING` reads the delivery counter of the claimed ids. An entry whose counter exceeds
    `ConsumeSettings.MaxDeliveryAttempts` is handed to `IRedisOutboxPoisonHandler` and acknowledged
    instead of being delivered again — this is the poison-message guard.
@@ -62,7 +69,8 @@ available to the poison handler (`RedisOutboxPoisonMessage.TraceId`) and in the 
 `XRANGE`.
 
 Malformed JSON, a null deserialization result or an invalid creation timestamp sends the raw
-payload to the poison handler. Other entries in the batch still reach the consumer.
+payload to the poison handler. The provider renews the lease while the handler runs. Before
+delivery it checks ownership of the healthy entries again and excludes reclaimed entries.
 
 ### Finish: appending the outcome
 
@@ -74,10 +82,23 @@ payload to the poison handler. Other entries in the batch still reach the consum
 `Postpone`/`Retry` do not carry a due date here: the stream-only model has no per-entry timer, so the
 retry granularity is `PendingClaimIdle`.
 
-Finish and renewal require Redis permissions for `EVAL` and `EVALSHA`. A Lua script checks
+Finish, renewal and automatic trimming require Redis permissions for `EVAL` and `EVALSHA`. A Lua script checks
 ownership with `XPENDING` and applies `XACK` or `XCLAIM JUSTID` atomically per page.
 Entries reclaimed by another worker are skipped. The poison handler runs before acknowledgement
 and must tolerate repeated calls when ownership changes.
+
+On a permanent consumer failure the provider checks ownership and reads the original bytes
+using `XRANGE`. This requires the Redis `XRANGE` permission. Mutating the deserialized object
+does not change the payload received by the poison handler.
+
+A local poison handler timeout leaves that entry pending and allows the other messages
+to proceed. Cancellation of the delivery pass stops the batch.
+
+When retention is enabled, one Lua script reads the groups and their pending entries
+and executes `XTRIM MINID`. Every group created before the script runs participates in the calculation.
+
+If any lease is lost during processing, Outbox cancels the consumer token and skips
+confirmation of the batch. Consumers should honor cancellation and tolerate redelivery.
 
 ### Extend: keeping a batch alive
 
