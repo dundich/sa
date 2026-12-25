@@ -446,7 +446,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         cancellationToken.ThrowIfCancellationRequested();
         var exceptions = new List<Exception>();
         string? missedType = null;
-        T notFound = default!;
+        ValueTuple<T>? notFound = null;
 
         foreach (var storage in storages)
         {
@@ -496,14 +496,14 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
             }
 
             missedType ??= storage.StorageType;
-            notFound = result;
+            notFound = ValueTuple.Create(result);
         }
 
         // A definitive "not found" beats the errors collected on the way: at least one storage
         // answered, and its answer is "the file is not there".
-        if (missedType is not null)
+        if (notFound is { } miss)
         {
-            return notFound;
+            return miss.Item1;
         }
 
         if (exceptions.Count > 0)

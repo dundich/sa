@@ -193,7 +193,7 @@ public partial class S3BucketClient
 
         await Errors.UnexpectedResultAsync(response, ct).ConfigureAwait(false);
 
-        return null!; // Errors.UnexpectedResult всегда бросает
+        throw new System.Diagnostics.UnreachableException();
     }
 
     /// <summary>

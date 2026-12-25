@@ -175,7 +175,7 @@ public static class ClientConfigurationSetup
 
         services.TryAddKeyedSingleton<IConfiguration>(
             KeyedService.AnyKey,
-            (sp, key) => sp.GetRequiredService<IClientConfigurations>().GetClient((string)key!));
+            (sp, key) => sp.GetRequiredService<IClientConfigurations>().GetClient((string)(key ?? throw new InvalidOperationException("Missing service key."))));
 
         return services;
     }

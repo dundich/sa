@@ -56,8 +56,8 @@ internal sealed partial class OutboxRetirementGuard
     private async Task<bool> SealAsync(NpgsqlCommand cmd, CancellationToken ct)
     {
         var o = settings.Offset.Fields;
-        int tenant = (int)cmd.Parameters["tenant"].Value!;
-        string part = (string)cmd.Parameters["part"].Value!;
+        int tenant = (int)(cmd.Parameters["tenant"].Value ?? throw new InvalidOperationException("Missing tenant."));
+        string part = (string)(cmd.Parameters["part"].Value ?? throw new InvalidOperationException("Missing part."));
         var keys = routes.Where(r => r.Part == part)
             .Select(r => OutboxTaskLoader.CalculateLockKey(new(r.Group, tenant))).Distinct().ToArray();
         cmd.Parameters.AddWithValue("keys", keys);

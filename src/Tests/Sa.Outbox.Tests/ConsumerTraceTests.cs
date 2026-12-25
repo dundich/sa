@@ -20,12 +20,12 @@ public sealed class ConsumerTraceTests
         using var worker = new Activity("worker").Start();
         IOutboxContextOperations<string>[] messages = [Message(), Message()];
         var calls = new List<Activity?>();
-        OutboxTelemetry telemetry = null!;
+        OutboxTelemetry? telemetry = null;
         await using var provider = Provider(async _ =>
         {
             foreach (var message in messages)
             {
-                using var span = telemetry.StartConsume(message);
+                using var span = TestValue.Required(telemetry).StartConsume(message);
                 Assert.Null(span);
                 await Task.Yield();
                 calls.Add(Activity.Current);
@@ -128,7 +128,7 @@ public sealed class ConsumerTraceTests
         using var ambient = new Activity("worker").Start();
         await using var provider = Provider(_ =>
         {
-            Assert.Equal(OutboxTraceIds.ToActivityTraceId(message.TraceId), Activity.Current!.TraceId);
+            Assert.Equal(OutboxTraceIds.ToActivityTraceId(message.TraceId), TestValue.Required(Activity.Current).TraceId);
             Assert.False(Activity.Current.Recorded);
             throw new InvalidOperationException("consumer failed");
         }, options => options.PropagateWithoutListener = true);
@@ -144,7 +144,7 @@ public sealed class ConsumerTraceTests
         var message = Message();
         Assert.Null(telemetry.StartConsume(message));
         telemetry.Options.PropagateWithoutListener = true;
-        using var span = telemetry.StartConsume(message);
+        using var span = TestValue.Required(telemetry).StartConsume(message);
         Assert.NotNull(span);
         Assert.Equal(OutboxTraceIds.ToActivityTraceId(message.TraceId), span.TraceId);
         Assert.True(span.Recorded);

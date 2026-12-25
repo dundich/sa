@@ -27,7 +27,7 @@ public sealed class ScheduleFaultTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _job = _scheduler.GetJob(_jobId)!;
+        _job = TestValue.Required(_scheduler.GetJob(_jobId));
     }
 
     [Fact]

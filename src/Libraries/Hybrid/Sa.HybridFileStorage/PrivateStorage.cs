@@ -43,12 +43,12 @@ internal sealed class PrivateStorage(IFileStorage provider, bool owns) : IDispos
         {
             if (descriptor.KeyedImplementationInstance is IFileStorage instance) return new(instance, false);
             var provider = descriptor.KeyedImplementationFactory?.Invoke(sp, descriptor.ServiceKey)
-                ?? ActivatorUtilities.CreateInstance(sp, descriptor.KeyedImplementationType!);
+                ?? ActivatorUtilities.CreateInstance(sp, descriptor.KeyedImplementationType ?? throw new InvalidOperationException("Missing keyed implementation type."));
             return new((IFileStorage)provider, true);
         }
         if (descriptor.ImplementationInstance is IFileStorage existing) return new(existing, false);
         var value = descriptor.ImplementationFactory?.Invoke(sp)
-            ?? ActivatorUtilities.CreateInstance(sp, descriptor.ImplementationType!);
+            ?? ActivatorUtilities.CreateInstance(sp, descriptor.ImplementationType ?? throw new InvalidOperationException("Missing implementation type."));
         // Unkeyed aliases borrow their provider from the keyed registration.
         return new((IFileStorage)value, descriptor.ImplementationFactory?.Target is not Alias);
     }

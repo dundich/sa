@@ -37,7 +37,7 @@ public sealed partial class AccessTests
         Assert.True(await file.ExistsAsync(TestToken));
         var rename = await file.MoveToAsync(storage.GetBasket("archive"), options with { ConflictPolicy = ConflictPolicy.Rename }, TestToken);
         Assert.True(rename.SourceDeleted);
-        Assert.NotEqual(first.Destination!.Id, rename.Destination!.Id);
+        Assert.NotEqual(TestValue.Required(first.Destination).Id, TestValue.Required(rename.Destination).Id);
         Assert.False(await file.ExistsAsync(TestToken));
         Assert.Equal(new byte[] { 1, 2, 3 }, await storage.ReadAllBytesAsync(rename.Destination.Id, 3, TestToken));
     }
@@ -107,7 +107,7 @@ public sealed partial class AccessTests
         var query = new FolderQuery { Metadata = MetadataLevel.None, MinBytes = 4, PageSize = 1 };
         var page = await source.EnumeratePagesAsync(query, TestToken).FirstAsync(TestToken);
         Assert.Null(Assert.Single(page.Items).Metadata);
-        await source.ReleaseContinuationAsync(page.ContinuationToken!, TestToken);
+        await source.ReleaseContinuationAsync(TestValue.Required(page.ContinuationToken), TestToken);
         await Assert.ThrowsAsync<InvalidOperationException>(() => source.EnumeratePagesAsync(
             query with { ContinuationToken = page.ContinuationToken }, TestToken).FirstAsync(TestToken).AsTask());
         var results = await source.MoveStreamAsync(target, new TransferOptions { MaxDegreeOfParallelism = 2 }, TestToken).ToListAsync(TestToken);
@@ -133,9 +133,9 @@ public sealed partial class AccessTests
         var query = new FolderQuery { PageSize = 1 };
         var first = await folder.EnumeratePagesAsync(query, TestToken).FirstAsync(TestToken);
         await Assert.ThrowsAsync<InvalidOperationException>(() => folder.EnumeratePagesAsync(query, TestToken).FirstAsync(TestToken).AsTask());
-        await folder.ReleaseContinuationAsync(first.ContinuationToken!, TestToken);
+        await folder.ReleaseContinuationAsync(TestValue.Required(first.ContinuationToken), TestToken);
         var again = await folder.EnumeratePagesAsync(query, TestToken).FirstAsync(TestToken);
-        await folder.ReleaseContinuationAsync(again.ContinuationToken!, TestToken);
+        await folder.ReleaseContinuationAsync(TestValue.Required(again.ContinuationToken), TestToken);
     }
 
     [Fact]

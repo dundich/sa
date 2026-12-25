@@ -90,7 +90,7 @@ public class OutboxHealthTests
             Assert.Single(await sp.GetRequiredService<IOutboxHealth>().CheckAsync(TestToken));
 
         Assert.False(report.Healthy);
-        Assert.Contains("boom", report.Reason!);
+        Assert.Contains("boom", report.Reason);
     }
 
     [Fact]

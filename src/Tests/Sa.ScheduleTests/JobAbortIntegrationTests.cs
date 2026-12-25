@@ -67,7 +67,7 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _jobScheduler = _scheduler.GetJob(jobId)!;
+        _jobScheduler = TestValue.Required(_scheduler.GetJob(jobId));
     }
 
     [Fact]

@@ -77,8 +77,8 @@ public sealed class ScheduleIsolationTests
     public void InvalidCallbacksAndTimeoutFailDuringRegistration()
     {
         var services = new ServiceCollection();
-        Assert.Throws<ArgumentNullException>(() => services.AddSaSchedule(b => b.AddJob(null!)));
-        Assert.Throws<ArgumentNullException>(() => services.AddSaSchedule(b => b.AddJob<OtherJob>((Action<IServiceProvider, IJobBuilder>)null!)));
+        Assert.Throws<ArgumentNullException>(() => services.AddSaSchedule(b => b.AddJob(TestValue.Null<Func<IJobContext, CancellationToken, Task>>())));
+        Assert.Throws<ArgumentNullException>(() => services.AddSaSchedule(b => b.AddJob<OtherJob>(TestValue.Null<Action<IServiceProvider, IJobBuilder>>())));
         Assert.Throws<ArgumentOutOfRangeException>(() => services.AddSaSchedule(b =>
             b.AddJob<OtherJob>().WithShutdownTimeout(TimeSpan.FromDays(50))));
         Assert.Empty(services);
@@ -195,7 +195,7 @@ public sealed class ScheduleIsolationTests
             return Task.CompletedTask;
         }).RunOnce().WithTiming(new PauseTiming(() =>
         {
-            job!.ConcurrencyLimit = 0;
+            TestValue.Required(job).ConcurrencyLimit = 0;
             paused.TrySetResult();
         })));
         await using var provider = services.BuildServiceProvider();

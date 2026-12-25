@@ -43,15 +43,15 @@ public sealed class WorkQueueSyncReaderTests
     // below reach it by reflection. They check the two properties the registry has
     // to have: every entry is a usable reader, and none of them is a leftover.
 
-    private static readonly FieldInfo ReadersField = typeof(SaWorkChannel<int>)
-        .GetField("_readers", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly FieldInfo ReadersField = TestValue.Required(typeof(SaWorkChannel<int>)
+        .GetField("_readers", BindingFlags.Instance | BindingFlags.NonPublic));
 
-    private static readonly FieldInfo ReadersSyncField = typeof(SaWorkChannel<int>)
-        .GetField("_readersSync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly FieldInfo ReadersSyncField = TestValue.Required(typeof(SaWorkChannel<int>)
+        .GetField("_readersSync", BindingFlags.Instance | BindingFlags.NonPublic));
 
-    private static readonly MethodInfo LockEnter = typeof(Lock).GetMethod(nameof(Lock.Enter))!;
+    private static readonly MethodInfo LockEnter = TestValue.Required(typeof(Lock).GetMethod(nameof(Lock.Enter)));
 
-    private static readonly MethodInfo LockExit = typeof(Lock).GetMethod(nameof(Lock.Exit))!;
+    private static readonly MethodInfo LockExit = TestValue.Required(typeof(Lock).GetMethod(nameof(Lock.Exit)));
 
     /// <summary>
     /// Snapshot of the registry, taken under the queue's own <c>_readersSync</c>.
@@ -68,12 +68,12 @@ public sealed class WorkQueueSyncReaderTests
     /// </remarks>
     private static List<object> Readers(SaWorkChannel<int> queue)
     {
-        var sync = ReadersSyncField.GetValue(queue)!;
+        var sync = TestValue.Required(ReadersSyncField.GetValue(queue));
 
         LockEnter.Invoke(sync, null);
         try
         {
-            return [.. (IEnumerable)ReadersField.GetValue(queue)!];
+            return [.. (IEnumerable)TestValue.Required(ReadersField.GetValue(queue))];
         }
         finally
         {
@@ -82,12 +82,12 @@ public sealed class WorkQueueSyncReaderTests
     }
 
     private static object? Prop(object instance, string name)
-        => instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)!.GetValue(instance);
+        => TestValue.Required(instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)).GetValue(instance);
 
     private static int TrackedCount(SaWorkChannel<int> queue) => Readers(queue).Count;
 
     private static int LiveCount(SaWorkChannel<int> queue)
-        => Readers(queue).Count(r => (bool)Prop(r, "IsLive")!);
+        => Readers(queue).Count(r => (bool)TestValue.Required(Prop(r, "IsLive")));
 
     /// <summary>
     /// Waits until the registry reaches <paramref name="expected"/> entries. A

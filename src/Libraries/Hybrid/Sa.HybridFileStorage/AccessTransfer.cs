@@ -45,7 +45,7 @@ internal sealed class AccessTransfer(HybridFileStorage storage, AccessSession se
         progress?.Report(0);
         var result = await ExecuteAsync(id, input, info, Percent(progress, info.Length), ct).ConfigureAwait(false);
         progress?.Report(100);
-        return new(result!, true);
+        return new(result ?? throw new IOException("Move returned no destination."), true);
     }
 
     internal async Task<StorageResult?> ExecuteAsync(FileId id, UploadFileInput input, FileMetadata info, Action<long>? progress, CancellationToken ct)

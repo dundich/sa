@@ -34,7 +34,7 @@ public sealed class PostgresFileStorageOptionsTests
     public void Validate_Accepts_GoodTableName(string tableName)
     {
         var options = ValidOptions();
-        options.TableName = tableName;
+        options.TableName = tableName ?? TestValue.Null<string>();
 
         options.Validate();
     }
@@ -46,7 +46,7 @@ public sealed class PostgresFileStorageOptionsTests
     public void Validate_Rejects_EmptyTableName(string? tableName)
     {
         var options = ValidOptions();
-        options.TableName = tableName!;
+        options.TableName = tableName ?? TestValue.Null<string>();
 
         var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.TableName), ex.ParamName);
@@ -60,7 +60,7 @@ public sealed class PostgresFileStorageOptionsTests
     public void Validate_Rejects_MalformedTableName(string tableName)
     {
         var options = ValidOptions();
-        options.TableName = tableName;
+        options.TableName = tableName ?? TestValue.Null<string>();
 
         var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.TableName), ex.ParamName);
@@ -94,7 +94,7 @@ public sealed class PostgresFileStorageOptionsTests
     public void Validate_Rejects_StorageTypeThatWouldBreakFileIds(string? storageType)
     {
         var options = ValidOptions();
-        options.StorageType = storageType!;
+        options.StorageType = storageType ?? TestValue.Null<string>();
 
         var ex = Assert.ThrowsAny<ArgumentException>(() => options.Validate());
         Assert.Equal(nameof(options.StorageType), ex.ParamName);

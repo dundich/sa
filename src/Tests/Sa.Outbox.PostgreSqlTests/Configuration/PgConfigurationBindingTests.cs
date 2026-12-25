@@ -134,7 +134,7 @@ public class PgConfigurationBindingTests
         OutboxProviderRegistration registration = Assert.Single(
             services
                 .Where(d => d.ServiceType == typeof(OutboxProviderRegistration))
-                .Select(d => (OutboxProviderRegistration)d.ImplementationInstance!));
+                .Select(d => (OutboxProviderRegistration)TestValue.Required(d.ImplementationInstance)));
 
         Assert.Equal("PostgreSql", registration.Descriptor.Name);
         Assert.True(registration.Descriptor.Supports(

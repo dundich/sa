@@ -153,7 +153,7 @@ public sealed class ScheduleKeyedRegistrationTests
         var settingsB = provider.GetRequiredKeyedService<IScheduleSettings>("b");
 
         Assert.NotNull(settingsA.HandleError);
-        Assert.True(settingsA.HandleError!(null!, new InvalidOperationException()));
+        Assert.True(TestValue.Required(settingsA.HandleError)(TestValue.Null<IJobContext>(), new InvalidOperationException()));
         Assert.Null(settingsB.HandleError);
     }
 
@@ -231,8 +231,8 @@ public sealed class ScheduleKeyedRegistrationTests
         var jobB = settingsB.GetJobSettings().Single();
 
         // Each schedule applied only its own section: A got 30s, B got 5s — not swapped.
-        Assert.Equal(From.AddSeconds(30), jobA.Properties.Timing!.GetNextOccurrence(From));
-        Assert.Equal(From.AddSeconds(5), jobB.Properties.Timing!.GetNextOccurrence(From));
+        Assert.Equal(From.AddSeconds(30), TestValue.Required(jobA.Properties.Timing).GetNextOccurrence(From));
+        Assert.Equal(From.AddSeconds(5), TestValue.Required(jobB.Properties.Timing).GetNextOccurrence(From));
     }
 
     [Fact]
@@ -259,7 +259,7 @@ public sealed class ScheduleKeyedRegistrationTests
 
         using var provider = services.BuildServiceProvider();
         var scheduler = provider.GetRequiredKeyedService<IScheduler>("fails");
-        var jobScheduler = scheduler.GetJob(jobId)!;
+        var jobScheduler = TestValue.Required(scheduler.GetJob(jobId));
 
         AbortCounter.Clear();
 

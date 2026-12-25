@@ -337,7 +337,7 @@ public sealed class CleanupTests : IDisposable
 
         // The sibling the hostile strategy aims at: without the guard, its "../<name>" candidate
         // would normalise straight onto this directory and delete it.
-        var outside = Path.Combine(Path.GetDirectoryName(_root)!, "victim_" + Path.GetRandomFileName());
+        var outside = Path.Combine(TestValue.Required(Path.GetDirectoryName(_root)), "victim_" + Path.GetRandomFileName());
         Directory.CreateDirectory(outside);
         EscapingStrategy.TargetName = Path.GetFileName(outside);
 

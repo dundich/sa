@@ -19,7 +19,7 @@ public sealed class FileSystemStorageNamingTests : IAsyncLifetime
     private readonly string _root =
         Path.Combine(Path.GetTempPath(), $"fs_naming_{Path.GetRandomFileName()}");
 
-    private ServiceProvider _provider = default!;
+    private ServiceProvider? _provider;
 
     public ValueTask InitializeAsync()
     {
@@ -35,12 +35,12 @@ public sealed class FileSystemStorageNamingTests : IAsyncLifetime
 
     public ValueTask DisposeAsync()
     {
-        _provider.Dispose();
+        _provider?.Dispose();
         try { Directory.Delete(_root, true); } catch { /* best effort */ }
         return ValueTask.CompletedTask;
     }
 
-    private IFileStorage Storage => _provider.GetRequiredService<IFileStorage>();
+    private IFileStorage Storage => TestValue.Required(_provider).GetRequiredService<IFileStorage>();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -58,8 +58,8 @@ public sealed class FileSystemStorageNamingTests : IAsyncLifetime
         Assert.Equal(CustomType, result.StorageType);
         Assert.Equal(
             Path.Combine(Path.GetFullPath(_root), CustomBasket, "5", "photo.jpg"),
-            result.LocalPath!);
-        Assert.True(File.Exists(result.LocalPath!));
+            result.LocalPath);
+        Assert.True(File.Exists(result.LocalPath));
     }
 
     [Fact]

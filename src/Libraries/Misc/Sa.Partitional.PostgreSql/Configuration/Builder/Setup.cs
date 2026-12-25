@@ -79,8 +79,8 @@ internal static class Setup
     {
         try
         {
-            return PgDataSourceResolver.TryResolve(sp, key, out IPgDataSource? dataSource)
-                ? SearchPathSchema.Resolve(dataSource!.GetSearchPath())
+            return PgDataSourceResolver.TryResolve(sp, key, out IPgDataSource? dataSource) && dataSource is not null
+                ? SearchPathSchema.Resolve(dataSource.GetSearchPath())
                 : null;
         }
         catch (OptionsValidationException ex) when (ex.Failures.All(IsMissingConnectionString))

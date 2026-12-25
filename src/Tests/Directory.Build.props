@@ -76,6 +76,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)LibraryVisibilityTests.cs" Link="LibraryVisibilityTests.cs"
              Condition="$(MSBuildProjectName.EndsWith('Tests'))" />
     <Using Include="Xunit" />
+    <Using Include="Sa.Testing" />
+    <Compile Include="$(MSBuildThisFileDirectory)TestValue.cs" Link="TestValue.cs" />
   </ItemGroup>
 
 </Project>

@@ -259,7 +259,7 @@ internal sealed partial class OutboxDeliveryManager(
                 Attempt = context.DeliveryInfo.Attempt + 1,
                 StatusCode = context.DeliveryResult.Code,
                 StatusMessage = context.DeliveryResult.Message,
-                Exception = context.Exception!,
+                Exception = context.Exception ?? throw new InvalidOperationException("Missing delivery exception."),
                 Payload = payload
             };
 

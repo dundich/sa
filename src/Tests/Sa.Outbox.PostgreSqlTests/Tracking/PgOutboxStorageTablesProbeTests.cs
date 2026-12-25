@@ -70,7 +70,7 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
         }
 
         public OutboxConsumerSettings ConsumerSettings
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(Group)!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(Group));
     }
 
     private IPgOutboxMessageTracker Tracker =>

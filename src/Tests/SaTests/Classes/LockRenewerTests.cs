@@ -536,9 +536,9 @@ public class LockRenewerTests
             blockImmediately: true,
             cancellationToken: cts.Token);
 
-        var linkedCts = (CancellationTokenSource)typeof(LockRenewerHandle)
-            .GetField("_linkedCts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(handle)!;
+        var linkedCts = Assert.IsAssignableFrom<CancellationTokenSource>(typeof(LockRenewerHandle)
+            .GetField("_linkedCts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            ?.GetValue(handle));
 
         handle.Dispose();
 
@@ -674,7 +674,7 @@ public class LockRenewerTests
     {
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             LockRenewer.WaitForConditionAsync(
-                null!,
+                TestValue.Null<Func<CancellationToken, Task<bool>>>(),
                 TimeSpan.FromSeconds(1),
                 TimeSpan.FromMilliseconds(10),
                 TestContext.Current.CancellationToken));

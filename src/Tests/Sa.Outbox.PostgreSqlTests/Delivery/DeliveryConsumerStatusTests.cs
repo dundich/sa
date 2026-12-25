@@ -208,7 +208,7 @@ public class DeliveryConsumerStatusTests(DeliveryConsumerStatusTests.Fixture fix
         }
 
         public OutboxConsumerSettings SettingsFor(string groupId)
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(groupId)!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(groupId));
 
         public IOutboxMessagePublisher Publisher => ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
     }

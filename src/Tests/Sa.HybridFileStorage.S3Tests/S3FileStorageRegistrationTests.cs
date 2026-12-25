@@ -45,7 +45,7 @@ public sealed class S3FileStorageRegistrationTests
     [Fact]
     public void Register_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(() => services.AddSaS3FileStorage());
     }

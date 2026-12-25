@@ -61,13 +61,15 @@ internal sealed record HybridRuntime(HybridFileStorageContainer Container, Inter
 internal sealed class ScopedStorageAccess(HybridRuntime runtime, AccessSession session)
     : HybridFileStorage(runtime, access: session), IStorageAccess
 {
-    public StorageAccessUsage Usage => Access!.Usage;
-    public Guid SessionId => Access!.Id;
-    public DateTimeOffset? ExpiresAt => Access!.ExpiresAt;
+    private AccessSession Session => Access ?? throw new InvalidOperationException("Missing access session.");
+
+    public StorageAccessUsage Usage => Session.Usage;
+    public Guid SessionId => Session.Id;
+    public DateTimeOffset? ExpiresAt => Session.ExpiresAt;
 
     public ValueTask DisposeAsync()
     {
-        Access!.End(AccessSessionEndReason.Disposed);
+        Session.End(AccessSessionEndReason.Disposed);
         return ValueTask.CompletedTask;
     }
 
@@ -81,7 +83,7 @@ internal sealed class ScopedStorageAccess(HybridRuntime runtime, AccessSession s
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
-        Access!.Demand(tenantId, StoragePermissions.Write, "target", basket, source.FileName);
+        Session.Demand(tenantId, StoragePermissions.Write, "target", basket, source.FileName);
         return metadata => new UploadFileInput
         {
             TenantId = tenantId,

@@ -101,7 +101,7 @@ public sealed class AtomicAccessTransferTests(AtomicAccessTransferTests.Fixture 
         await Assert.ThrowsAsync<IOException>(() => access.MoveToTenantAsync(id, 100, "share", TestToken));
         Assert.Equal(new StorageAccessUsage(0, 0, 1, null), access.Usage);
         Assert.NotNull(await fixture.Sub.GetMetadataAsync(id.ToString(), TestToken));
-        Assert.Equal(before!.ETag, (await fixture.Sub.GetMetadataAsync(target.ToString(), TestToken))?.ETag);
+        Assert.Equal(TestValue.Required(before).ETag, (await fixture.Sub.GetMetadataAsync(target.ToString(), TestToken))?.ETag);
         var next = await access.MoveToTenantAsync(id, 100, "archive", TestToken);
         Assert.True(next.SourceDeleted);
         Assert.Equal("pg://archive/100/conflict/a.pdf", next.Destination.Id.ToString());
@@ -300,13 +300,13 @@ public sealed class AtomicAccessTransferTests(AtomicAccessTransferTests.Fixture 
         Assert.Equal("pg://share/100/native/a.pdf", copy.Id.ToString());
         var metadata = await fixture.Sub.GetMetadataAsync(copy.Id.ToString(), TestToken);
         Assert.Equal("{}", metadata?.MetadataJson);
-        Assert.Equal(source!.ETag, (await fixture.Sub.GetMetadataAsync(id.ToString(), TestToken))?.ETag);
+        Assert.Equal(TestValue.Required(source).ETag, (await fixture.Sub.GetMetadataAsync(id.ToString(), TestToken))?.ETag);
         Assert.Equal(new StorageAccessUsage(3, 3, 1, null), access.Usage);
         Assert.Contains(_policy.Events, e => e is { Operation: "copy", TenantId: 42, Outcome: StorageAuditOutcome.Succeeded });
         Assert.Contains(_policy.Events, e => e is { Operation: "upload", TenantId: 100, Outcome: StorageAuditOutcome.Succeeded });
         Assert.DoesNotContain(_policy.Events, e => e.Operation is "download" or "delete");
         await Assert.ThrowsAsync<IOException>(() => access.CopyToTenantAsync(id, 100, "share", TestToken));
-        Assert.Equal(metadata!.ETag, (await fixture.Sub.GetMetadataAsync(copy.Id.ToString(), TestToken))?.ETag);
+        Assert.Equal(TestValue.Required(metadata).ETag, (await fixture.Sub.GetMetadataAsync(copy.Id.ToString(), TestToken))?.ETag);
         var file = access.ForTenant(42).GetBasket("share").File(id.FileName);
         var target = access.ForTenant(100).GetBasket("share").File("native/b.pdf");
         await file.CopyToAsync(target, TestToken);

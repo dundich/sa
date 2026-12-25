@@ -94,7 +94,7 @@ public sealed partial class FileBasket
         if (progress == null && _storage.Direct)
         {
             var result = await TransferAsync(path, destination, new TransferOptions(), false, ct).ConfigureAwait(false);
-            return result.Destination!;
+            return result.Destination ?? throw new IOException("Copy returned no destination.");
         }
         var id = await ResolveSourceAsync(path, destination, false, ct).ConfigureAwait(false);
         var target = destination.Basket;
@@ -116,7 +116,7 @@ public sealed partial class FileBasket
         if (progress == null && _storage.Direct)
         {
             var result = await TransferAsync(path, destination, new TransferOptions(), true, ct).ConfigureAwait(false);
-            return new(result.Destination!, result.SourceDeleted);
+            return new(result.Destination ?? throw new IOException("Move returned no destination."), result.SourceDeleted);
         }
         var id = await ResolveSourceAsync(path, destination, true, ct).ConfigureAwait(false);
         var target = destination.Basket;

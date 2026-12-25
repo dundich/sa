@@ -140,7 +140,7 @@ public sealed partial class S3BucketClient : IS3ObjectTransfers
         S3CopyConditions? conditions, CancellationToken ct)
     {
         string encoded = UrlUtils.UrlEncodeName(destination);
-        long size = metadata.Length!.Value;
+        long size = metadata.Length ?? throw new IOException("Missing object length.");
         long block = Math.Max(64L << 20, (size - 1) / 10000 + 1);
         if (block > 5L << 30) throw new IOException("Object exceeds multipart copy limits.");
         await using var upload = await MultipartStart(destination, metadata.ContentType ?? "application/octet-stream", ct).ConfigureAwait(false);

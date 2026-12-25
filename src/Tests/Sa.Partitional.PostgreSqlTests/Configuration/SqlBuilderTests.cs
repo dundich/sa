@@ -242,7 +242,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         // Same reasoning as the postfix: an empty separator glues the values together, so ["a","b"]
         // and ["ab"] would name one and the same partition table, and a quote would have to be
         // escaped in every generated identifier.
-        Assert.ThrowsAny<ArgumentException>(() => builder.CreateTable("t").WithPartSeparator(null!));
+        Assert.ThrowsAny<ArgumentException>(() => builder.CreateTable("t").WithPartSeparator(TestValue.Null<string>()));
         Assert.ThrowsAny<ArgumentException>(() => builder.CreateTable("t").WithPartSeparator(""));
         Assert.ThrowsAny<ArgumentException>(() => builder.CreateTable("t").WithPartSeparator("   "));
         Assert.ThrowsAny<ArgumentException>(() => builder.CreateTable("t").WithPartSeparator("\""));
@@ -302,7 +302,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         ITableBuilder table = builder.AddTable("t", "id INT NOT NULL", "created_at BIGINT NOT NULL");
         table.PartitionByRange("created_at", PgPartBy.Month);
 
-        Assert.Equal("created_at", builder.Build().Single().Layout.Range!.Column);
+        Assert.Equal("created_at", TestValue.Required(builder.Build().Single().Layout.Range).Column);
     }
 
     [Fact]
@@ -433,7 +433,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         // The list depth is fixed by the configuration, so a different number of values cannot
         // describe the same table. It used to be tolerated and produced a tree whose deepest level
         // had no range leaf, which only failed later, on INSERT.
-        ISqlTableBuilder builder = fixture.SqlBuilder["public.test_0"]!;
+        ISqlTableBuilder builder = TestValue.Required(fixture.SqlBuilder["public.test_0"]);
 
         ArgumentException tooFew = Assert.Throws<ArgumentException>(
             () => builder.CreateSql(Date, 29, "part1"));
@@ -517,7 +517,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         builder.AddTable("t", "id INT NOT NULL", $"created_at {type} NOT NULL")
             .PartitionByRange("created_at", PgPartBy.Day);
 
-        Assert.Equal(expected, builder.Build().Single().Layout.Range!.KeyType);
+        Assert.Equal(expected, TestValue.Required(builder.Build().Single().Layout.Range).KeyType);
     }
 
     [Fact]
@@ -528,7 +528,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
             .PartitionByRange("created_at", PgPartBy.Day)
             .WithRangeKey(RangeKeyType.TimestampTz);
 
-        Assert.Equal(RangeKeyType.TimestampTz, builder.Build().Single().Layout.Range!.KeyType);
+        Assert.Equal(RangeKeyType.TimestampTz, TestValue.Required(builder.Build().Single().Layout.Range).KeyType);
     }
 
     [Fact]
@@ -538,7 +538,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         builder.AddTable("t", "id INT NOT NULL", "created_at BIGINT NOT NULL")
             .PartitionByRange("created_at", PgPartBy.Day);
 
-        Assert.Equal("created_at", builder.Build().Single().Layout.Range!.Column);
+        Assert.Equal("created_at", TestValue.Required(builder.Build().Single().Layout.Range).Column);
     }
 
     [Theory]
@@ -633,7 +633,7 @@ public class SqlBuilderTests(SqlBuilderTests.Fixture fixture) : IClassFixture<Sq
         ITableBuilder table = builder.AddTable("t", "id INT NOT NULL", "tenant TEXT NOT NULL");
 
         Assert.ThrowsAny<ArgumentException>(() => table.PartitionByList("  ").ThenByRange("created_at", PgPartBy.Day));
-        Assert.ThrowsAny<ArgumentException>(() => table.PartitionByList(null!).ThenByRange("created_at", PgPartBy.Day));
+        Assert.ThrowsAny<ArgumentException>(() => table.PartitionByList(TestValue.Null<string[]>()).ThenByRange("created_at", PgPartBy.Day));
     }
 
     [Fact]

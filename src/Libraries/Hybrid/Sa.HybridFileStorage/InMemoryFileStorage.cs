@@ -343,14 +343,14 @@ public sealed class InMemoryFileStorage(
 
         internal string? Next(ImmutableSortedSet<string> keys)
         {
-            if (_snapshot == null)
+            if (_snapshot == null || _after is null)
             {
                 _index = LowerBound(keys, prefix);
                 _snapshot = new(keys);
             }
             else if (!_snapshot.TryGetTarget(out var prior) || prior != keys)
             {
-                int position = keys.IndexOf(_after!);
+                int position = keys.IndexOf(_after);
                 _index = position < 0 ? ~position : position + 1;
                 _snapshot.SetTarget(keys);
             }

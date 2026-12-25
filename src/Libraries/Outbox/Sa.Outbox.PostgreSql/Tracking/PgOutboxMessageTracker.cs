@@ -868,7 +868,7 @@ internal sealed class PgOutboxMessageTracker(
         NpgsqlConnection? owned = existingConnection is null
             ? await dataSource.OpenDbConnectionAsync(cancellationToken).ConfigureAwait(false)
             : null;
-        NpgsqlConnection connection = existingConnection ?? owned!;
+        NpgsqlConnection connection = existingConnection ?? owned ?? throw new InvalidOperationException("Missing database connection.");
 
         try
         {

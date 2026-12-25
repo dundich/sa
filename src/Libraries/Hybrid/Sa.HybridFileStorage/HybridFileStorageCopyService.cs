@@ -112,7 +112,7 @@ internal static class HybridFileStorageCopyService
             int percent = (int)Math.Min(99, bytes * 100d / metadata.Length.Value);
             if (percent <= last) return;
             last = percent;
-            progress!.Report(percent);
+            progress?.Report(percent);
         }
 
         StorageResult? result = null;

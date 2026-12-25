@@ -46,7 +46,7 @@ public sealed class PathSanitizerBlackBoxTests : IAsyncLifetime
 
         // Act & Assert — metadata is required; without it there is nothing to validate or name.
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            storage.UploadAsync(null!, FixtureHelper.GetByteStream(), _cts.Token));
+            storage.UploadAsync(TestValue.Null<UploadFileInput>(), FixtureHelper.GetByteStream(), _cts.Token));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class PathSanitizerBlackBoxTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             storage.UploadAsync(
-                new UploadFileInput { FileName = null!, TenantId = 1 },
+                new UploadFileInput { FileName = TestValue.Null<string>(), TenantId = 1 },
                 FixtureHelper.GetByteStream(),
                 _cts.Token));
     }
@@ -103,7 +103,7 @@ public sealed class PathSanitizerBlackBoxTests : IAsyncLifetime
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             storage.UploadAsync(
                 new UploadFileInput { FileName = "x.txt", TenantId = 1 },
-                null!,
+                TestValue.Null<Stream>(),
                 _cts.Token));
     }
 

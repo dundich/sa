@@ -108,7 +108,7 @@ public class NumericExtensionsTests
         Assert.Null(((long?)null).ToDateTimeFromUnixTimestamp());
         Assert.Null(((ulong?)null).ToDateTimeFromUnixTimestamp());
         Assert.Null(((double?)null).ToDateTimeFromUnixTimestamp());
-        Assert.Null(((string)null!).ToDateTimeFromUnixTimestamp());
+        Assert.Null((TestValue.Null<string>()).ToDateTimeFromUnixTimestamp());
         Assert.Null("не число".ToDateTimeFromUnixTimestamp());
 
         Assert.Equal(

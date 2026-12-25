@@ -50,7 +50,7 @@ internal static class ScheduleSettingsRegistration
         else
         {
             services.TryAddKeyedSingleton<IScheduleSettings>(
-                scheduleKey, static (sp, key) => ScheduleSettings.Create(sp, (string)key!));
+                scheduleKey, static (sp, key) => ScheduleSettings.Create(sp, (string)(key ?? throw new InvalidOperationException("Missing service key."))));
 
             services.TryAddKeyedSingleton<IInterceptorSettings>(
                 scheduleKey, static (sp, key) =>

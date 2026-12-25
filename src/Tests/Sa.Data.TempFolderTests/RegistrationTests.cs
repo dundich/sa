@@ -22,7 +22,7 @@ public sealed class RegistrationTests : IDisposable
     [Fact]
     public void Register_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(() => services.AddSaTempFolder("x"));
     }
@@ -35,7 +35,7 @@ public sealed class RegistrationTests : IDisposable
     {
         var services = new ServiceCollection();
 
-        Assert.Throws<ArgumentException>(() => services.AddSaTempFolder(name!));
+        Assert.Throws<ArgumentException>(() => services.AddSaTempFolder(name ?? TestValue.Null<string>()));
     }
 
     [Fact]
@@ -371,7 +371,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal("from_code_", folder.OptionsSnapshot.FolderPrefix);
         Assert.NotNull(folder.OptionsSnapshot.OnVolumeExceeded);
 
-        folder.OptionsSnapshot.OnVolumeExceeded!(new TempFolderVolumeArgs("code", _root, 1, 1, true));
+        folder.OptionsSnapshot.OnVolumeExceeded(new TempFolderVolumeArgs("code", _root, 1, 1, true));
         Assert.True(invoked);
     }
 

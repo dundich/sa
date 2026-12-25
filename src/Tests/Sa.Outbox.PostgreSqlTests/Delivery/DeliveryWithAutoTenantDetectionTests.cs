@@ -71,7 +71,7 @@ public class DeliveryWithAutoTenantDetectionTests(DeliveryWithAutoTenantDetectio
         }
 
         public OutboxConsumerSettings OutboxSettings
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test_auto_detect")!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test_auto_detect"));
 
         public IOutboxMessagePublisher Publisher => ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
     }

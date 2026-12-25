@@ -49,12 +49,12 @@ internal sealed class OutboxMessageMetadata<TMessage> : OutboxMessageMetadata
 
         _getPayloadId = getPayloadId
             ?? (isPublishable
-                ? static message => ((IOutboxPublishable)message!).GetPayloadId()
+                ? static message => ((IOutboxPublishable)(message ?? throw new ArgumentNullException(nameof(message)))).GetPayloadId()
                 : static _ => string.Empty);
 
         _getTraceId = getTraceId
             ?? (isPublishable
-                ? static message => ((IOutboxPublishable)message!).GetTraceId()
+                ? static message => ((IOutboxPublishable)(message ?? throw new ArgumentNullException(nameof(message)))).GetTraceId()
                 : static _ => Guid.Empty);
     }
 

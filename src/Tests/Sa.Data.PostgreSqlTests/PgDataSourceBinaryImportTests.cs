@@ -34,7 +34,7 @@ public class PgDataSourceBinaryImportTests(PgDataSourceFixture fixture) : IClass
 
         Assert.Equal(50UL, imported);
 
-        var count = (int)(long)(await fixture.DataSource.ExecuteScalarAsync("SELECT COUNT(*) FROM binary_import", TestContext.Current.CancellationToken))!;
+        var count = (int)(long)TestValue.Required((await fixture.DataSource.ExecuteScalarAsync("SELECT COUNT(*) FROM binary_import", TestContext.Current.CancellationToken)));
         Assert.Equal(50, count);
 
         // verify data integrity
@@ -104,7 +104,7 @@ public class PgDataSourceBinaryImportTests(PgDataSourceFixture fixture) : IClass
 
         Assert.Equal(2UL, imported);
 
-        var count = (int)(long)(await fixture.DataSource.ExecuteScalarAsync("SELECT COUNT(*) FROM binary_import_types", TestContext.Current.CancellationToken))!;
+        var count = (int)(long)TestValue.Required((await fixture.DataSource.ExecuteScalarAsync("SELECT COUNT(*) FROM binary_import_types", TestContext.Current.CancellationToken)));
         Assert.Equal(2, count);
 
         await fixture.DataSource.ExecuteNonQueryAsync("DROP TABLE IF EXISTS binary_import_types;", TestContext.Current.CancellationToken);

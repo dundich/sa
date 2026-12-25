@@ -37,7 +37,7 @@ public class DeliveryBatchingWindowTests(DeliveryBatchingWindowTests.Fixture fix
         }
 
         public OutboxConsumerSettings OutboxSettings
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test3")!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test3"));
 
         public IOutboxMessagePublisher Publisher => ServiceProvider.GetRequiredService<IOutboxMessagePublisher>();
     }

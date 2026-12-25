@@ -626,7 +626,7 @@ public class DeliveryCourierTests
             CancellationToken.None);
 
         Assert.IsType<CustomTestException>(ctx.Exception);
-        Assert.Equal("specific error", ctx.Exception!.Message);
+        Assert.Equal("specific error", ctx.Exception.Message);
     }
 
     public sealed class CustomTestException(string message) : Exception(message);

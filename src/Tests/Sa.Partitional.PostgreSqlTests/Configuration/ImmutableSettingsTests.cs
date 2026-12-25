@@ -22,7 +22,7 @@ public class ImmutableSettingsTests
 
         IList<string>? mutable = settings.Fields as IList<string>;
         Assert.NotNull(mutable);
-        Assert.True(mutable!.IsReadOnly);
+        Assert.True(mutable.IsReadOnly);
         Assert.Throws<NotSupportedException>(() => mutable[0] = "rewritten bigint NOT NULL");
     }
 
@@ -39,6 +39,6 @@ public class ImmutableSettingsTests
 
         IList<string>? mutable = settings.Layout.ListColumns as IList<string>;
         Assert.NotNull(mutable);
-        Assert.Throws<NotSupportedException>(() => mutable![0] = "other_column");
+        Assert.Throws<NotSupportedException>(() => mutable[0] = "other_column");
     }
 }

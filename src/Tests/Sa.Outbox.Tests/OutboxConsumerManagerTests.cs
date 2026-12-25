@@ -130,7 +130,7 @@ public class OutboxConsumerManagerTests
     {
         var manager = CreateManager();
 
-        Assert.Throws<ArgumentException>(() => manager.Pause(null!));
+        Assert.Throws<ArgumentException>(() => manager.Pause(TestValue.Null<string>()));
         Assert.Throws<ArgumentException>(() => manager.Pause(""));
         Assert.Throws<ArgumentException>(() => manager.Pause("   "));
     }
@@ -140,7 +140,7 @@ public class OutboxConsumerManagerTests
     {
         var manager = CreateManager();
 
-        Assert.Throws<ArgumentException>(() => manager.Unpause(null!));
+        Assert.Throws<ArgumentException>(() => manager.Unpause(TestValue.Null<string>()));
         Assert.Throws<ArgumentException>(() => manager.Unpause(""));
         Assert.Throws<ArgumentException>(() => manager.Unpause("   "));
     }
@@ -323,7 +323,7 @@ public class OutboxConsumerManagerTests
     {
         var manager = CreateManager();
 
-        Assert.Throws<ArgumentException>(() => manager.Subscribe(null!, _ => { }));
+        Assert.Throws<ArgumentException>(() => manager.Subscribe(TestValue.Null<string>(), _ => { }));
         Assert.Throws<ArgumentException>(() => manager.Subscribe("", _ => { }));
         Assert.Throws<ArgumentException>(() => manager.Subscribe("   ", _ => { }));
     }
@@ -334,7 +334,7 @@ public class OutboxConsumerManagerTests
         var manager = CreateManager();
         var group = "subscribe-null-callback";
 
-        Assert.Throws<ArgumentNullException>(() => manager.Subscribe(group, null!));
+        Assert.Throws<ArgumentNullException>(() => manager.Subscribe(group, TestValue.Null<Action<OutboxConsumerSettings>>()));
     }
 
     #endregion
@@ -382,7 +382,7 @@ public class OutboxConsumerManagerTests
         var updated = manager.GetSettings(group);
 
         // Version is managed by caller via transform — Apply itself does not auto-increment
-        Assert.Equal(initialVersion + 1, updated!.Version);
+        Assert.Equal(initialVersion + 1, TestValue.Required(updated).Version);
     }
 
     [Fact]
@@ -475,7 +475,7 @@ public class OutboxConsumerManagerTests
     public void IsRegistered_NullGroup_ReturnsFalse()
     {
         var manager = CreateManager();
-        Assert.False(manager.IsRegistered(null!));
+        Assert.False(manager.IsRegistered(TestValue.Null<string>()));
     }
 
     #endregion

@@ -115,7 +115,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
                 throw new IOException("Missing, oversized or changed source.");
             beforeCommit?.Invoke();
             ct.ThrowIfCancellationRequested();
-            await cmd.Transaction!.CommitAsync(ct).ConfigureAwait(false);
+            await (cmd.Transaction ?? throw new InvalidOperationException("Missing transfer transaction.")).CommitAsync(ct).ConfigureAwait(false);
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && !overwrite)
         {

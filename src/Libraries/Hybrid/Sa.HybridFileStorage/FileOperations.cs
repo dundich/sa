@@ -45,16 +45,13 @@ public static class FileOperations
     private static async Task<T> ReadCoreAsync<T>(IFileReader storage, FileId fileId,
         Func<Stream, CancellationToken, ValueTask<T>> reader, CancellationToken cancellationToken)
     {
-        T result = default!;
-        bool consumed = false;
+        ValueTuple<T>? result = null;
         bool found = await storage.TryDownloadAsync(fileId, async (stream, ct) =>
         {
-            result = await reader(stream, ct).ConfigureAwait(false);
-            consumed = true;
+            result = ValueTuple.Create(await reader(stream, ct).ConfigureAwait(false));
         }, cancellationToken).ConfigureAwait(false);
         if (!found) throw Missing(fileId);
-        if (!consumed) throw new InvalidOperationException("Provider did not deliver the file.");
-        return result;
+        return result is { } read ? read.Item1 : throw new InvalidOperationException("Provider did not deliver the file.");
     }
 
     /// <summary>Reads at most maxBytes into memory. Larger files cause an IOException.</summary>

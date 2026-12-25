@@ -4,11 +4,14 @@ namespace Sa.Outbox.Delivery;
 
 public sealed partial class ConsumerHandlerBuilder<TInput>
 {
+    private static IDeliveryContext RequireContext(IDeliveryContext? context)
+        => context ?? throw new InvalidOperationException("Missing delivery context.");
+
     /// <summary>Handle a single message with its borrowed delivery context without creating a DI scope.</summary>
     public IDeliveryBuilder RunWithContext(Func<TInput, IDeliveryContext, CancellationToken, ValueTask> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete(true, (_, input, context, ct) => handler(input, context!, ct));
+        return Complete(true, (_, input, context, ct) => handler(input, RequireContext(context), ct));
     }
 
     /// <summary>Handle one message with a borrowed context and services from a fresh DI scope.</summary>
@@ -16,7 +19,7 @@ public sealed partial class ConsumerHandlerBuilder<TInput>
         where T1 : notnull
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete(true, (sp, input, context, ct) => handler(input, context!,
+        return Complete(true, (sp, input, context, ct) => handler(input, RequireContext(context),
             sp.GetRequiredService<T1>(),
             ct), typeof(T1));
     }
@@ -27,7 +30,7 @@ public sealed partial class ConsumerHandlerBuilder<TInput>
         where T2 : notnull
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete(true, (sp, input, context, ct) => handler(input, context!,
+        return Complete(true, (sp, input, context, ct) => handler(input, RequireContext(context),
             sp.GetRequiredService<T1>(),
             sp.GetRequiredService<T2>(),
             ct), typeof(T1), typeof(T2));
@@ -40,7 +43,7 @@ public sealed partial class ConsumerHandlerBuilder<TInput>
         where T3 : notnull
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete(true, (sp, input, context, ct) => handler(input, context!,
+        return Complete(true, (sp, input, context, ct) => handler(input, RequireContext(context),
             sp.GetRequiredService<T1>(),
             sp.GetRequiredService<T2>(),
             sp.GetRequiredService<T3>(),
@@ -55,7 +58,7 @@ public sealed partial class ConsumerHandlerBuilder<TInput>
         where T4 : notnull
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Complete(true, (sp, input, context, ct) => handler(input, context!,
+        return Complete(true, (sp, input, context, ct) => handler(input, RequireContext(context),
             sp.GetRequiredService<T1>(),
             sp.GetRequiredService<T2>(),
             sp.GetRequiredService<T3>(),

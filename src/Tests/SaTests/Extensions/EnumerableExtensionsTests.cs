@@ -12,7 +12,7 @@ public class EnumerableExtensionsTests
     public void JoinByString_NullSource_ReturnsEmptyStringNotNull()
     {
         // Arrange
-        IEnumerable<string> source = null!;
+        IEnumerable<string> source = TestValue.Null<IEnumerable<string>>();
 
         // Act
         var result = source.JoinByString();
@@ -25,7 +25,7 @@ public class EnumerableExtensionsTests
     [Fact]
     public void JoinByString_MapOverload_NullSource_ReturnsEmptyStringNotNull()
     {
-        IEnumerable<string> source = null!;
+        IEnumerable<string> source = TestValue.Null<IEnumerable<string>>();
 
         var result = source.JoinByString(s => s.ToUpperInvariant());
 
@@ -36,7 +36,7 @@ public class EnumerableExtensionsTests
     [Fact]
     public void JoinByString_MapWithIndexOverload_NullSource_ReturnsEmptyStringNotNull()
     {
-        IEnumerable<string> source = null!;
+        IEnumerable<string> source = TestValue.Null<IEnumerable<string>>();
 
         var result = source.JoinByString((s, _) => s.ToUpperInvariant());
 

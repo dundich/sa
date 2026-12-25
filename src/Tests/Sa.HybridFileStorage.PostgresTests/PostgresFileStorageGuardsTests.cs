@@ -80,7 +80,7 @@ public sealed class PostgresFileStorageGuardsTests(PostgresFileStorageGuardsTest
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             fixture.ReadOnly.UploadAsync(
                 new UploadFileInput { FileName = "a.txt", TenantId = 1 },
-                null!, fixture.CancellationToken));
+                TestValue.Null<Stream>(), fixture.CancellationToken));
     }
 
     [Fact]
@@ -105,18 +105,18 @@ public sealed class PostgresFileStorageGuardsTests(PostgresFileStorageGuardsTest
     public async Task NullFileIdOrCallback_IsRejected()
     {
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            fixture.Limited.DeleteAsync(null!, fixture.CancellationToken));
+            fixture.Limited.DeleteAsync(TestValue.Null<string>(), fixture.CancellationToken));
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             fixture.Limited.DownloadAsync(
-                null!, (_, _) => Task.CompletedTask, fixture.CancellationToken));
+                TestValue.Null<string>(), (_, _) => Task.CompletedTask, fixture.CancellationToken));
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             fixture.Limited.DownloadAsync(
-                "pg://share/1/1773210911/a.txt", null!, fixture.CancellationToken));
+                "pg://share/1/1773210911/a.txt", TestValue.Null<Func<Stream, CancellationToken, Task>>(), fixture.CancellationToken));
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            fixture.Limited.GetMetadataAsync(null!, fixture.CancellationToken));
+            fixture.Limited.GetMetadataAsync(TestValue.Null<string>(), fixture.CancellationToken));
     }
 
     // ---------- MaxUploadSizeBytes ----------

@@ -793,7 +793,7 @@ internal static class MimeTypeMap
     /// <exception cref="ArgumentNullException" />
     public static string GetMimeType(string str)
     {
-        return MimeTypeMap.TryGetMimeType(str, out var result) ? result! : DefaultMimeType;
+        return MimeTypeMap.TryGetMimeType(str, out var result) && result is not null ? result : DefaultMimeType;
     }
 
     /// <summary>

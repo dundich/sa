@@ -198,7 +198,7 @@ public sealed class WorkQueueProducerCancellationTests
         });
 
         Assert.True(result.Failed);
-        Assert.Contains(result.Failures!, failure => failure.Contains("ProducerCancellation"));
+        Assert.Contains(result.Failures, failure => failure.Contains("ProducerCancellation"));
     }
 
     private sealed class CancellingSequence(CancellationTokenSource cts, int cancelBefore) : IEnumerable<int>

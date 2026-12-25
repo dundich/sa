@@ -305,7 +305,7 @@ public sealed class DatabaseConfigurationLoadTests(DatabaseConfigurationLoadTest
     [Fact]
     public void AddSaPostgreSqlConfiguration_Throws_OnNullBuilder()
     {
-        IConfigurationBuilder builder = null!;
+        IConfigurationBuilder builder = TestValue.Null<IConfigurationBuilder>();
         Assert.Throws<ArgumentNullException>(() => builder.AddSaPostgreSqlConfiguration(Options(SelectSql)));
     }
 
@@ -314,7 +314,7 @@ public sealed class DatabaseConfigurationLoadTests(DatabaseConfigurationLoadTest
     {
         var builder = new ConfigurationBuilder();
         Assert.Throws<ArgumentNullException>(
-            () => builder.AddSaPostgreSqlConfiguration((PostgreSqlConfigurationOptions)null!));
+            () => builder.AddSaPostgreSqlConfiguration(TestValue.Null<PostgreSqlConfigurationOptions>()));
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public sealed class DatabaseConfigurationLoadTests(DatabaseConfigurationLoadTest
     {
         var builder = new ConfigurationBuilder();
         Assert.Throws<ArgumentNullException>(
-            () => builder.AddSaPostgreSqlConfiguration((PgConfigurationConnection)null!, Options(SelectSql)));
+            () => builder.AddSaPostgreSqlConfiguration(TestValue.Null<PgConfigurationConnection>(), Options(SelectSql)));
     }
 
     [Fact]
@@ -354,7 +354,7 @@ public sealed class DatabaseConfigurationLoadTests(DatabaseConfigurationLoadTest
     {
         var builder = new ConfigurationBuilder();
         Assert.Throws<ArgumentNullException>(
-            () => builder.AddSaPostgreSqlConfiguration((IPgDataSource)null!, Options(SelectSql)));
+            () => builder.AddSaPostgreSqlConfiguration(TestValue.Null<IPgDataSource>(), Options(SelectSql)));
     }
 
     [Fact]

@@ -72,7 +72,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         var moved = await source.MoveToAsync(basket.File("native/moved.bin"), strict, ct);
         Assert.True(moved.SourceDeleted);
         Assert.False(await storage.ExistsAsync(uploaded.Id, ct));
-        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await storage.ReadAllBytesAsync(moved.Destination!.Id, 4, ct));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await storage.ReadAllBytesAsync(TestValue.Required(moved.Destination).Id, 4, ct));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
 
         object? v = await fixture.DataSource.ExecuteScalarAsync("SELECT COUNT(*) FROM public.files WHERE path = @id",
             cmd => cmd.Parameters.Add(new("id", result.Id.FileName)), fixture.CancellationToken);
-        var count = (long)v!;
+        var count = Assert.IsType<long>(v);
 
         Assert.Equal(1, count);
 
@@ -126,7 +126,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         object? v = await fixture.DataSource
             .ExecuteScalarAsync("SELECT COUNT(*) FROM public.files WHERE path = @id",
                 cmd => cmd.Parameters.Add(new("id", upload.Id.FileName)), fixture.CancellationToken);
-        var count = (long)v!;
+        var count = Assert.IsType<long>(v);
 
         Assert.Equal(0, count);
     }
@@ -164,7 +164,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
     [InlineData("", false)]
     [InlineData(null, false)]
     public void CanProcess_ClaimsOnlyItsOwnSchemeAndBasket(string? fileId, bool expected)
-        => Assert.Equal(expected, Sub.CanProcess(fileId!));
+        => Assert.Equal(expected, Sub.CanProcess(fileId ?? TestValue.Null<string>()));
 
     [Fact]
     public async Task UploadAsync_FileNameWithNul_IsRejected()
@@ -370,7 +370,7 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         using var content = new MemoryStream(Encoding.UTF8.GetBytes("x"));
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            Sub.UploadAsync(null!, content, fixture.CancellationToken));
+            Sub.UploadAsync(TestValue.Null<UploadFileInput>(), content, fixture.CancellationToken));
     }
 
     [Fact]
@@ -502,8 +502,8 @@ public sealed class PostgresFileStorageTests(PostgresFileStorageTests.Fixture fi
         Assert.NotEqual(info.ETag, updated.ETag);
         using var root = new ServiceCollection().AddSingleton(Sub).AddSaHybridFileStorage().BuildServiceProvider();
         var storage = root.GetRequiredService<IHybridFileStorage>();
-        await Assert.ThrowsAsync<IOException>(() => storage.DeleteAsync(first.Id, new DeleteOptions { IfMatch = info.ETag! }, ct));
-        await storage.DeleteAsync(first.Id, new DeleteOptions { IfMatch = updated.ETag! }, ct);
+        await Assert.ThrowsAsync<IOException>(() => storage.DeleteAsync(first.Id, new DeleteOptions { IfMatch = TestValue.Required(info.ETag) }, ct));
+        await storage.DeleteAsync(first.Id, new DeleteOptions { IfMatch = TestValue.Required(updated.ETag) }, ct);
     }
 
     private static async Task<MemoryStream> CreateStream(CancellationToken cancellationToken)

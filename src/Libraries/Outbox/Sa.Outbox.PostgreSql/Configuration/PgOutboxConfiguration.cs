@@ -298,8 +298,8 @@ internal sealed class PgOutboxConfiguration(
         {
             PgOutboxSettings settings = new();
 
-            var connectionSchema = PgDataSourceResolver.TryResolve(sp, providerKey, out IPgDataSource? dataSource)
-                ? dataSource!.GetSearchPath()
+            var connectionSchema = PgDataSourceResolver.TryResolve(sp, providerKey, out IPgDataSource? dataSource) && dataSource is not null
+                ? dataSource.GetSearchPath()
                 : null;
 
             if (!string.IsNullOrWhiteSpace(connectionSchema))

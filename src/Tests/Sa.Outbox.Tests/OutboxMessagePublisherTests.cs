@@ -404,7 +404,7 @@ public class OutboxMessagePublisherTests
 
         Assert.Equal(5UL, sent);
         Assert.Equal(input, calls);
-        Assert.Equal(["a", "b", "d", "c", "e"], writer.Seen.Select(x => (string)x.Payload!));
+        Assert.Equal(["a", "b", "d", "c", "e"], writer.Seen.Select(x => (string)TestValue.Required(x.Payload)));
         Assert.Equal([2, 2, 2, 1, 1], writer.Seen.Select(x => x.TenantId));
     }
 
@@ -464,7 +464,7 @@ public class OutboxMessagePublisherTests
         // The resolvers are typed non-nullable, but a hand-written one can still return null and
         // the payload id column is NOT NULL: normalise instead of failing the write.
         var metadata = new MetadataConfiguration();
-        metadata.AddMetadata<string>("part", _ => null!);
+        metadata.AddMetadata<string>("part", _ => TestValue.Null<string>());
 
         var writer = new PayloadIdCapturingWriter();
         var publisher = new OutboxMessagePublisher(

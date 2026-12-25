@@ -371,7 +371,7 @@ public sealed class JobControllerLifecycleTests
         controller.Shutdown();
 
         Assert.Same(original, seen);
-        Assert.IsType<JobException>(seenContext!.LastError);
+        Assert.IsType<JobException>(TestValue.Required(seenContext).LastError);
     }
 
     [Fact]
@@ -417,8 +417,9 @@ public sealed class JobControllerLifecycleTests
 
         controller.Shutdown();
 
-        Assert.Equal(1UL, seenContext!.FailedIterations);
-        Assert.Equal(1UL, seenContext.LastError!.ContextSnapshot.FailedIterations);
+        Assert.NotNull(seenContext);
+        Assert.Equal(1UL, seenContext.FailedIterations);
+        Assert.Equal(1UL, TestValue.Required(seenContext.LastError).ContextSnapshot.FailedIterations);
     }
 
     [Fact]

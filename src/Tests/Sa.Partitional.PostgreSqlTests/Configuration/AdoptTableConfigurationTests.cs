@@ -24,7 +24,7 @@ public class AdoptTableConfigurationTests
 
         Assert.Equal(TableRootMode.Adopt, settings.RootMode);
         Assert.Equal("id", settings.IdFieldName);
-        Assert.Equal("created_at", settings.Layout.Range!.Column);
+        Assert.Equal("created_at", TestValue.Required(settings.Layout.Range).Column);
     }
 
     [Fact]

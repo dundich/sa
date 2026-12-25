@@ -896,7 +896,7 @@ internal sealed partial class TempFolder : ITempFolderTransfers
     {
         if (!_options.ReadOnly && PathGuard.TopSegment(RootPath, absoluteFilePath) is not null)
         {
-            _debouncer.Request(Path.GetDirectoryName(absoluteFilePath)!);
+            _debouncer.Request(Path.GetDirectoryName(absoluteFilePath) ?? throw new IOException("Missing parent directory."));
         }
     }
 

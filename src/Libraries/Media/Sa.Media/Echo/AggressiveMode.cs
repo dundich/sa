@@ -24,9 +24,9 @@ internal static class AggressiveMode
             AudioMath.NormalizePeak(span);
 
             string outputPath = Path.GetFullPath(options.OutputPath
-                ?? Path.Combine(Path.GetDirectoryName(inputPath)!, $"{Path.GetFileNameWithoutExtension(inputPath)}_aggressive.wav"));
+                ?? Path.Combine(Path.GetDirectoryName(inputPath) ?? ".", $"{Path.GetFileNameWithoutExtension(inputPath)}_aggressive.wav"));
 
-            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? ".");
 
             using Stream output = new FileStream(outputPath, new FileStreamOptions { Access = FileAccess.Write, Mode = FileMode.Create, Share = FileShare.None, BufferSize = 1 << 20, Options = FileOptions.SequentialScan | FileOptions.Asynchronous });
             await WavIO.WriteWavFileAsync(output, sampleRate, audio.AsMemory(0, count), cancellationToken);

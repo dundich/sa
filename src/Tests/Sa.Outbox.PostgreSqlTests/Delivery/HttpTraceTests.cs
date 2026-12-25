@@ -42,7 +42,7 @@ public sealed class HttpTraceTests(HttpTraceTests.Fixture fixture) : IClassFixtu
         app.MapPost("/publish", async (HttpContext http) =>
         {
             await publisher.PublishAsync(Message(1), 1, http.RequestAborted);
-            await http.Response.WriteAsync(Activity.Current!.SpanId.ToHexString(), http.RequestAborted);
+            await http.Response.WriteAsync(TestValue.Required(Activity.Current).SpanId.ToHexString(), http.RequestAborted);
         });
         await app.StartAsync(ct);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };

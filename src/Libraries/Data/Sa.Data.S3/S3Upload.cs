@@ -237,7 +237,7 @@ public sealed class S3Upload : IDisposable, IAsyncDisposable
 
         Array.Clear(_parts, 0, _partCount);
         _arrayPool.ReturnToPool(_parts, clear: true);
-        _parts = null!;
+        _parts = [];
 
         if (_byteBuffer is not null)
         {

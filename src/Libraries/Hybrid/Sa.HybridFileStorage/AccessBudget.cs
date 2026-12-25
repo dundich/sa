@@ -62,9 +62,9 @@ internal sealed class AccessBudget(AccessPlan plan)
     {
         var max = plan.Match(input.TenantId, provider.Basket, input.FileName)?.MaxFileBytes;
         await using var staged = max.HasValue ? ProviderStreams.OpenTemporary() : null;
-        if (staged != null)
+        if (staged != null && max.HasValue)
         {
-            await StageAsync(source, staged, max!.Value, ct).ConfigureAwait(false);
+            await StageAsync(source, staged, max.Value, ct).ConfigureAwait(false);
             staged.Position = 0;
         }
         ct.ThrowIfCancellationRequested();

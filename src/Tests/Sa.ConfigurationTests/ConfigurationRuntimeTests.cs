@@ -42,7 +42,7 @@ public class ConfigurationRuntimeTests
         Assert.Equal("first", configuration["sa:scope:api:auth:base_url"]);
 
         // Act — the database changes; only the dynamic layer is refreshed.
-        int loadsBefore = dynamicSource.Primary!.Reloads;
+        int loadsBefore = TestValue.Required(dynamicSource.Primary).Reloads;
         dynamicData["auth_base_url"] = "second";
         await runtime.ReloadDynamicAsync(TestContext.Current.CancellationToken);
 
@@ -69,7 +69,7 @@ public class ConfigurationRuntimeTests
         IConfigurationRoot configuration = builder.Build();
         SaConfigurationRuntime runtime = SaConfigurationRuntime.GetOrAdd(builder);
 
-        int loadsBefore = dynamicSource.Primary!.Reloads;
+        int loadsBefore = TestValue.Required(dynamicSource.Primary).Reloads;
         dynamicData["value"] = "dynamic-2";
         await runtime.ReloadDynamicAsync(TestContext.Current.CancellationToken);
 

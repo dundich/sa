@@ -95,7 +95,7 @@ public class FilePathResolverSetupTests
         var services = new ServiceCollection();
 
         Assert.Throws<ArgumentNullException>(
-            () => ((IServiceCollection)null!).AddFilePathResolver("x", "/root"));
+            () => (TestValue.Null<IServiceCollection>()).AddFilePathResolver("x", "/root"));
         Assert.ThrowsAny<ArgumentException>(() => services.AddFilePathResolver("  ", "/root"));
         Assert.ThrowsAny<ArgumentException>(() => services.AddFilePathResolver("x", "   "));
     }

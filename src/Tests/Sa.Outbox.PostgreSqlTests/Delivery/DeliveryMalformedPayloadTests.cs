@@ -462,7 +462,7 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
             TaskId: context.DeliveryInfo.TaskId,
             PayloadId: context.PayloadId,
             TraceId: context.TraceId,
-            PayloadType: typeof(TestMessage).FullName!,
+            PayloadType: TestValue.Required(typeof(TestMessage).FullName),
             ConsumerGroup: Group,
             TenantId: TenantId,
             Part: Part,
@@ -778,7 +778,7 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
             "SELECT to_regclass(@name) IS NOT NULL",
             connection);
         command.Parameters.Add(new NpgsqlParameter("name", $"\"{schema}\".\"{tableName}\""));
-        return (bool)(await command.ExecuteScalarAsync(Ct))!;
+        return Assert.IsType<bool>(await command.ExecuteScalarAsync(Ct));
     }
 
     private async Task<T> ScalarAsync<T>(string sql, params NpgsqlParameter[] parameters)
@@ -788,7 +788,7 @@ public class DeliveryMalformedPayloadTests(DeliveryMalformedPayloadTests.Fixture
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddRange(parameters);
         object? value = await command.ExecuteScalarAsync(Ct);
-        return (T)Convert.ChangeType(value!, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+        return (T)Convert.ChangeType(TestValue.Required(value), typeof(T), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private async Task<TaskRow> ReadMalformedTaskAsync(PgOutboxTableSettings tables, string payloadId)

@@ -53,7 +53,7 @@ public sealed partial class SaWorkChannel<TInput>
                 // unwinding; the items behind them are still processable. Rethrown so
                 // the caller learns the wait expired rather than inferring success.
                 SaWorkQueueLogMessages.LogForceCancelTimedOut(
-                    _logger, timeout!.Value.TotalSeconds, CountUnfinished(tasks), PendingCount);
+                    _logger, timeout.GetValueOrDefault().TotalSeconds, CountUnfinished(tasks), PendingCount);
                 throw;
             }
             catch (OperationCanceledException)

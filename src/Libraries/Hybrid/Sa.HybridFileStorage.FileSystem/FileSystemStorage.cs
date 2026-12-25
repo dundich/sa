@@ -122,7 +122,7 @@ internal sealed class FileSystemStorage(
         CheckName(name);
         string relative = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{name}");
         var id = FileId.Parse(target._schemePrefix + relative, FileIdFormat.WithoutTimestamp);
-        var check = new FileTransferGuard(expected.Length!.Value, expected.LastModifiedAt ?? throw new IOException("Missing timestamp."),
+        var check = new FileTransferGuard(expected.Length ?? throw new IOException("Missing file length."), expected.LastModifiedAt ?? throw new IOException("Missing timestamp."),
             guard.Move, input.Mode == FileWriteMode.CreateNew, guard.Check);
         try
         {

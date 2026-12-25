@@ -341,7 +341,7 @@ public partial class OutboxTelemetryTests
     {
         var options = new OutboxTelemetryOptions();
 
-        Assert.Throws<ArgumentNullException>(() => options.WithPrefix(null!));
+        Assert.Throws<ArgumentNullException>(() => options.WithPrefix(TestValue.Null<string>()));
         Assert.Throws<ArgumentException>(() => options.WithPrefix(" "));
         Assert.Null(options.ApplicationName);
     }

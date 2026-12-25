@@ -158,7 +158,7 @@ internal sealed partial class JobScheduler
         }
 
         // A callback outlived the deadline. Dispose the linked source only after it exits.
-        _ = cancellation.ContinueWith(static (_, state) => ((CancellationTokenSource)state!).Dispose(),
+        _ = cancellation.ContinueWith(static (_, state) => ((CancellationTokenSource)(state ?? throw new InvalidOperationException("Missing callback state."))).Dispose(),
             _stoppingTokenSource, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 

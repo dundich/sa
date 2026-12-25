@@ -19,7 +19,7 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
     private readonly string _root =
         Path.Combine(Path.GetTempPath(), $"fs_paths_{Path.GetRandomFileName()}");
 
-    private ServiceProvider _provider = default!;
+    private ServiceProvider? _provider;
 
     public ValueTask InitializeAsync()
     {
@@ -29,12 +29,12 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
 
     public ValueTask DisposeAsync()
     {
-        _provider.Dispose();
+        _provider?.Dispose();
         try { Directory.Delete(_root, true); } catch { /* best effort */ }
         return ValueTask.CompletedTask;
     }
 
-    private IFileStorage Storage => _provider.GetRequiredService<IFileStorage>();
+    private IFileStorage Storage => TestValue.Required(_provider).GetRequiredService<IFileStorage>();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -62,7 +62,7 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
         var moved = await source.MoveToAsync(basket.File("native/moved.bin"), new TransferOptions(), ct);
         Assert.True(moved.SourceDeleted);
         Assert.False(await storage.ExistsAsync(uploaded.Id, ct));
-        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await storage.ReadAllBytesAsync(moved.Destination!.Id, 4, ct));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await storage.ReadAllBytesAsync(TestValue.Required(moved.Destination).Id, 4, ct));
     }
 
     [Theory]
@@ -77,7 +77,7 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
     [Fact]
     public void CanProcess_RejectsNullAndBlank()
     {
-        Assert.False(Storage.CanProcess(null!));
+        Assert.False(Storage.CanProcess(TestValue.Null<string>()));
         Assert.False(Storage.CanProcess(string.Empty));
     }
 
@@ -123,10 +123,10 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
         Assert.Equal($"fs://{Basket}/7/sub/dir/file.txt", result.Id.ToString());
 
         // The on-disk layout mirrors the ID, under the temp folder's resolved root.
-        var root = _provider.GetRequiredKeyedService<ITempFolder>(Name).RootPath;
+        var root = TestValue.Required(_provider).GetRequiredKeyedService<ITempFolder>(Name).RootPath;
         Assert.Equal(
             Path.Combine(root, Basket, "7", "sub", "dir", "file.txt"),
-            result.LocalPath!);
+            result.LocalPath);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
         await using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         var file = Assert.Single(await folder.EnumerateFilesAsync(Token).ToListAsync(Token));
         Assert.Equal(3, file.Length);
-        Assert.Equal(3, (await Storage.GetMetadataAsync(file.FileId!.ToString(), Token))?.Length);
+        Assert.Equal(3, (await Storage.GetMetadataAsync(TestValue.Required(file.FileId).ToString(), Token))?.Length);
         var options = new FolderQuery { PageSize = 1 };
         List<string> names = [];
         do

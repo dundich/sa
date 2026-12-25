@@ -58,7 +58,7 @@ public sealed class FileSystemStorageRegistrationTests : IDisposable
     [Fact]
     public void Register_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(
             () => services.AddSaFileSystemFileStorage(Name, _ => { }));
@@ -421,8 +421,8 @@ public sealed class FileSystemStorageRegistrationTests : IDisposable
             content,
             TestContext.Current.CancellationToken);
 
-        Assert.True(File.Exists(result.LocalPath!));
-        Assert.StartsWith(Path.GetFullPath(_testDir), result.LocalPath!, StringComparison.Ordinal);
+        Assert.True(File.Exists(result.LocalPath));
+        Assert.StartsWith(Path.GetFullPath(_testDir), result.LocalPath, StringComparison.Ordinal);
     }
 
     // ---------- storage TTL carried by the temp folder ----------

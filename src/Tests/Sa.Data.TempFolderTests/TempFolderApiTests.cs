@@ -165,7 +165,7 @@ public sealed class TempFolderApiTests : IDisposable
         var folder = Resolve(provider);
 
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => folder.WriteAsync(null!, "f.bin", TestTemp.Token).AsTask());
+            () => folder.WriteAsync(TestValue.Null<Stream>(), "f.bin", TestTemp.Token).AsTask());
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class TempFolderApiTests : IDisposable
         var folder = Resolve(provider);
 
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => folder.ReadAsync("f.bin", null!, TestTemp.Token));
+            () => folder.ReadAsync("f.bin", TestValue.Null<Func<Stream, CancellationToken, Task>>(), TestTemp.Token));
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed class TempFolderApiTests : IDisposable
         var folder = Resolve(provider);
 
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => folder.CopyFileAsync(null!, null, TestTemp.Token).AsTask());
+            () => folder.CopyFileAsync(TestValue.Null<string>(), null, TestTemp.Token).AsTask());
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public sealed class TempFolderApiTests : IDisposable
         // The copy is staged in a sibling dot-file and renamed into place only when it is complete,
         // so the target does not exist yet — the reservation shows on the staged file.
         var staged = Assert.Single(Directory.GetFiles(
-            Path.GetDirectoryName(target)!,
+            TestValue.Required(Path.GetDirectoryName(target)),
             "*.tmp",
             new EnumerationOptions { AttributesToSkip = 0 }));
         Assert.False(File.Exists(target), "the target must not appear before the copy completes");
@@ -267,7 +267,7 @@ public sealed class TempFolderApiTests : IDisposable
 
         // The rename consumed the staging file — nothing is left behind next to the target.
         Assert.Empty(Directory.GetFiles(
-            Path.GetDirectoryName(target)!,
+            TestValue.Required(Path.GetDirectoryName(target)),
             "*.tmp",
             new EnumerationOptions { AttributesToSkip = 0 }));
     }
@@ -288,7 +288,7 @@ public sealed class TempFolderApiTests : IDisposable
 
         Assert.Equal("original"u8.ToArray(), await File.ReadAllBytesAsync(absolute, TestTemp.Token));
         Assert.Empty(Directory.GetFiles(
-            Path.GetDirectoryName(absolute)!,
+            TestValue.Required(Path.GetDirectoryName(absolute)),
             "*.tmp",
             new EnumerationOptions { AttributesToSkip = 0 }));
     }
@@ -320,7 +320,7 @@ public sealed class TempFolderApiTests : IDisposable
         // Same promise as a failed copy: the original survives and the staged partial is gone.
         Assert.Equal("original"u8.ToArray(), await File.ReadAllBytesAsync(absolute, TestTemp.Token));
         Assert.Empty(Directory.GetFiles(
-            Path.GetDirectoryName(absolute)!,
+            TestValue.Required(Path.GetDirectoryName(absolute)),
             "*.tmp",
             new EnumerationOptions { AttributesToSkip = 0 }));
     }
@@ -367,7 +367,7 @@ public sealed class TempFolderApiTests : IDisposable
         await Assert.ThrowsAsync<IOException>(() => save);
         Assert.Equal("theirs", await File.ReadAllTextAsync(target, token));
         Assert.Empty(Directory.GetFiles(
-            Path.GetDirectoryName(target)!,
+            TestValue.Required(Path.GetDirectoryName(target)),
             "*.tmp",
             new EnumerationOptions { AttributesToSkip = 0 }));
     }
@@ -382,7 +382,7 @@ public sealed class TempFolderApiTests : IDisposable
         startInfo.ArgumentList.Add("%b");
         startInfo.ArgumentList.Add(path);
 
-        using var process = System.Diagnostics.Process.Start(startInfo)!;
+        using var process = TestValue.Required(System.Diagnostics.Process.Start(startInfo));
         var blocks = long.Parse(
             process.StandardOutput.ReadToEnd().Trim(), System.Globalization.CultureInfo.InvariantCulture);
         process.WaitForExit();
@@ -427,7 +427,7 @@ public sealed class TempFolderApiTests : IDisposable
 
         // CopyFile keeps the source file's name — the clash must be staged under that name.
         var existing = Path.Combine(_root, "inbox", Path.GetFileName(sourcePath));
-        Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+        Directory.CreateDirectory(TestValue.Required(Path.GetDirectoryName(existing)));
         await File.WriteAllBytesAsync(existing, [9], TestTemp.Token);
 
         try
@@ -530,7 +530,7 @@ public sealed class TempFolderApiTests : IDisposable
 
             var (relative, absolute) = await folder.CopyFileAsync(sourcePath, null, TestTemp.Token);
 
-            var parent = Path.GetDirectoryName(absolute)!;
+            var parent = TestValue.Required(Path.GetDirectoryName(absolute));
             Assert.NotEqual(_root, parent); // a fresh subfolder was built for the copy
             Assert.StartsWith("cp_", Path.GetFileName(parent), StringComparison.Ordinal);
             Assert.Equal(Path.GetFileName(sourcePath), Path.GetFileName(absolute));

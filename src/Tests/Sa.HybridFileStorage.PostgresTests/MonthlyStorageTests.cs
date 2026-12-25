@@ -42,7 +42,7 @@ public sealed class MonthlyStorageTests(MonthlyStorageTests.Fixture fixture) : I
         var info = await pg.GetMetadataAsync(old.Id.ToString(), ct);
         clock.Now = clock.Now.AddMinutes(2);
         using var second = new MemoryStream([2, 3]);
-        var update = input with { IfMatch = info!.ETag, ExpiresAt = clock.Now.AddDays(40) };
+        var update = input with { IfMatch = TestValue.Required(info).ETag, ExpiresAt = clock.Now.AddDays(40) };
         var fresh = await pg.UploadAsync(update, second, ct);
         Assert.Equal(old.Id, fresh.Id);
         Assert.Equal("pg://share/42/a.txt", fresh.Id.ToString());
@@ -178,13 +178,13 @@ public sealed class MonthlyStorageTests(MonthlyStorageTests.Fixture fixture) : I
                         Assert.Equal(ids[i], result.Id.ToString());
                     }
                 }
-                TestContext.Current.TestOutputHelper!.WriteLine($"{mode} pass {pass} {timer.ElapsedMilliseconds} ms");
+                TestValue.Required(TestContext.Current.TestOutputHelper).WriteLine($"{mode} pass {pass} {timer.ElapsedMilliseconds} ms");
                 clock.Now = clock.Now.AddMonths(1);
             }
             timer.Restart();
             foreach (string id in ids)
                 await pg.DownloadAsync(id, (stream, token) => stream.CopyToAsync(Stream.Null, token), ct);
-            TestContext.Current.TestOutputHelper!.WriteLine($"{mode} download {timer.ElapsedMilliseconds} ms");
+            TestValue.Required(TestContext.Current.TestOutputHelper).WriteLine($"{mode} download {timer.ElapsedMilliseconds} ms");
             string contents = options.Split ? table + "__data" : table;
             Assert.Equal(paths, await fixture.DataSource.ExecuteScalarTypedAsync<long>($"SELECT count(*) FROM {contents}", cancellationToken: ct));
         }

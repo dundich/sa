@@ -153,6 +153,6 @@ public class ConsumerGroupIdValidationTests
     /// <summary>A strategy that violates the contract, which must still be attributed to it.</summary>
     private sealed class NullNamingStrategy : IConsumerGroupNamingStrategy
     {
-        public string GetConsumerGroupName<TConsumer>() => null!;
+        public string GetConsumerGroupName<TConsumer>() => TestValue.Null<string>();
     }
 }

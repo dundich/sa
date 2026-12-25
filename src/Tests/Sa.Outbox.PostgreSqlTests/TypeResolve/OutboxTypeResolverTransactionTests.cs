@@ -168,7 +168,7 @@ public class OutboxTypeResolverTransactionTests(OutboxTypeResolverTransactionTes
             """,
             connection);
         command.Parameters.Add(new NpgsqlParameter("name", typeName));
-        return (long)(await command.ExecuteScalarAsync(Ct))!;
+        return (long)TestValue.Required((await command.ExecuteScalarAsync(Ct)));
     }
 
     private static string Quote(string identifier) => $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";

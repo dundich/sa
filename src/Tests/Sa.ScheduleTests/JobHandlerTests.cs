@@ -66,7 +66,7 @@ public sealed class JobHandlerTests
         new ServiceCollection().AddSaSchedule(b =>
         {
             var job = b.AddJob();
-            Assert.Throws<ArgumentNullException>(() => job.RunWithContext(null!));
+            Assert.Throws<ArgumentNullException>(() => job.RunWithContext(TestValue.Null<Func<IJobContext, CancellationToken, Task>>()));
             job.Run(_ => Task.CompletedTask);
             Assert.Throws<InvalidOperationException>(() => job.RunWithContext((_, _) => Task.CompletedTask));
         });

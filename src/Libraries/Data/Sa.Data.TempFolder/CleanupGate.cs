@@ -53,7 +53,7 @@ internal sealed class CleanupGate : IDisposable
                 }
 
                 interrupt = _interrupt;
-                exited = _passExited!.Task;
+                exited = (_passExited ?? throw new InvalidOperationException("Missing cleanup completion.")).Task;
             }
 
             // The pass yields: it sees this cancellation at its next checkpoint and unwinds,
@@ -219,7 +219,7 @@ internal sealed class CleanupGate : IDisposable
         }
 
         /// <summary>The pass token: caller cancellation and activity interrupts both land here.</summary>
-        public CancellationToken Token => _source!.Token;
+        public CancellationToken Token => (_source ?? throw new ObjectDisposedException(nameof(CleanupLease))).Token;
 
         public void Dispose()
         {

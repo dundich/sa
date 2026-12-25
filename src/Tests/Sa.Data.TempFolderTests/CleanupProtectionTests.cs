@@ -77,7 +77,7 @@ public sealed class CleanupProtectionTests : IDisposable
 
         // The write cancelled the pass on the spot and waits only for it to unwind.
         Assert.False(activity.IsCompleted);
-        Assert.True(pass!.Token.IsCancellationRequested);
+        Assert.True(pass.Token.IsCancellationRequested);
 
         pass.Dispose();
 
@@ -106,7 +106,7 @@ public sealed class CleanupProtectionTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => gate.EnterActivityAsync(cts.Token).AsTask());
 
-        pass!.Dispose();
+        pass.Dispose();
 
         using var next = gate.TryEnterCleanup(TestTemp.Token);
         Assert.NotNull(next);
@@ -234,14 +234,14 @@ public sealed class CleanupProtectionTests : IDisposable
             var cleanup = Task.Run(async () => await folder.CleanupExpiredAsync(token), token);
 
             // The pass is now inside the selection — the gate is held.
-            await BlockingStrategy.Entered!.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            await BlockingStrategy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
 
             // The write interrupts the pass and waits only for it to unwind.
             var save = folder.WriteAsync(
                 new MemoryStream("x"u8.ToArray()), "victim/f.txt", token).AsTask();
             Assert.False(save.IsCompleted);
 
-            BlockingStrategy.Release!.SetResult();
+            BlockingStrategy.Release.SetResult();
 
             var removed = await cleanup;
             await save;
@@ -277,7 +277,7 @@ public sealed class CleanupProtectionTests : IDisposable
             var cleanup = Task.Run(async () => await folder.CleanupExpiredAsync(token), token);
 
             // The pass is now inside the selection — the gate is held.
-            await BlockingStrategy.Entered!.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            await BlockingStrategy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
 
             // The read interrupts the pass and waits only for it to unwind.
             var download = folder.ReadAsync(
@@ -286,7 +286,7 @@ public sealed class CleanupProtectionTests : IDisposable
                 token);
             Assert.False(download.IsCompleted);
 
-            BlockingStrategy.Release!.SetResult();
+            BlockingStrategy.Release.SetResult();
 
             var removed = await cleanup;
             Assert.True(await download);
@@ -322,13 +322,13 @@ public sealed class CleanupProtectionTests : IDisposable
             var cleanup = Task.Run(async () => await folder.CleanupExpiredAsync(token), token);
 
             // The pass is now inside the selection — the gate is held.
-            await BlockingStrategy.Entered!.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            await BlockingStrategy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
 
             // The delete interrupts the pass and waits only for it to unwind.
             var delete = folder.DeleteFileAsync(Path.Combine("victim", "f.txt"), token);
             Assert.False(delete.IsCompleted);
 
-            BlockingStrategy.Release!.SetResult();
+            BlockingStrategy.Release.SetResult();
 
             var removed = await cleanup;
             Assert.True(await delete);
@@ -444,11 +444,11 @@ public sealed class CleanupProtectionTests : IDisposable
             var cleanup = Task.Run(async () => await folder.CleanupExpiredAsync(cts.Token), TestTemp.Token);
 
             // The pass is inside the selection — the gate is held.
-            await BlockingStrategy.Entered!.Task.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token);
+            await BlockingStrategy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token);
 
             // Cancelled by the caller, not interrupted by activity: the exception must surface.
             await cts.CancelAsync();
-            BlockingStrategy.Release!.SetResult();
+            BlockingStrategy.Release.SetResult();
 
             var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cleanup);
             Assert.Equal(cts.Token, error.CancellationToken);
@@ -476,8 +476,8 @@ public sealed class CleanupProtectionTests : IDisposable
 
         public IReadOnlyList<string> SelectForDeletion(CleanupContext context)
         {
-            Entered!.TrySetResult();
-            Release!.Task.GetAwaiter().GetResult();
+            TestValue.Required(Entered).TrySetResult();
+            TestValue.Required(Release).Task.GetAwaiter().GetResult();
             return [Path.Combine(context.RootPath, "victim")];
         }
     }

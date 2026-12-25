@@ -113,8 +113,8 @@ public sealed class ClientConfigurations : IClientConfigurations, IDisposable
         {
             known = _rows.TryGetValue(client, out Dictionary<string, string?>? values);
 
-            if (known)
-                _entries.GetOrAdd(client, _ => CreateRowEntry(client, values!, _overlayFactory.ActiveTransforms()));
+            if (values is not null)
+                _entries.GetOrAdd(client, _ => CreateRowEntry(client, values, _overlayFactory.ActiveTransforms()));
         }
 
         if (!known && _options.ThrowForUnknownClient)

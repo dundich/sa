@@ -29,7 +29,7 @@ public sealed class PgOutboxPartitions
         foreach (var table in new[] { Message, TaskQueue, Delivery, Error, Lost }) table.Validate();
         if (Delivery.Losses || Error.Losses || Lost.Losses || Lost.CheckTasks || Lost.CheckDeliveries)
             throw new InvalidOperationException("Only Message and TaskQueue can track losses or require completion.");
-        if (ProtectMessages && TaskQueue.Policy is { } tasks && tasks.After < Message.Policy!.After)
+        if (ProtectMessages && Message.Policy is { } messages && TaskQueue.Policy is { } tasks && tasks.After < messages.After)
             throw new InvalidOperationException("RequireCompletedDeliveries requires TaskQueue retention at least as long as Message retention.");
         if (LostTableName != null) _ = LostTableName.EscapeIdentifier();
         if (TaskQueue.CheckDeliveries || Message.CheckTasks || Delivery.CheckTasks || Delivery.CheckDeliveries || Error.CheckTasks || Error.CheckDeliveries)
@@ -111,8 +111,8 @@ public sealed class PgOutboxPartition
     public PgOutboxPartition ToSchema(string schema)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
-        if (!_requiresSchema) throw new InvalidOperationException("Call ArchiveAfter first.");
-        Policy = Policy! with { ArchiveSchema = schema };
+        if (!_requiresSchema || Policy is null) throw new InvalidOperationException("Call ArchiveAfter first.");
+        Policy = Policy with { ArchiveSchema = schema };
         _requiresSchema = false;
         return this;
     }

@@ -110,7 +110,7 @@ internal sealed class TenantStorageManager(HybridRuntime runtime, ITenantStorage
     {
         var providers = runtime.Container.GetBasket(basket);
         if (providers.Count == 0) throw new HybridFileStorageNoAvailableException();
-        var blocked = runtime.Gate!.Blocked;
+        var blocked = (runtime.Gate ?? throw new InvalidOperationException("Missing tenant gate.")).Blocked;
         if (op == TenantStorageOperation.Statistics) return await CountAsync(providers, tenant, ct).ConfigureAwait(false);
         if (op == TenantStorageOperation.Resume) { blocked.TryRemove((tenant, basket), out _); }
         else if (op == TenantStorageOperation.Suspend)

@@ -22,7 +22,7 @@ public sealed class CleanupScaleTests(PgDataSourceFixture fixture) : IClassFixtu
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static void Print(string value) => TestContext.Current.TestOutputHelper!.WriteLine(value);
+    private static void Print(string value) => TestValue.Required(TestContext.Current.TestOutputHelper).WriteLine(value);
 
     private readonly PgOutboxTableSettings _settings = new PgOutboxTableSettings().WithSchema("public").UseBaseTableName("bench");
     private static readonly PartByRangeInfo Leaf = new()

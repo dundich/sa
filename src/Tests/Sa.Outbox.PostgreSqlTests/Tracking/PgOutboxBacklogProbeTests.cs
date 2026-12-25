@@ -72,7 +72,7 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
         }
 
         public OutboxConsumerSettings ConsumerSettings
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(Group)!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(Group));
     }
 
     private IOutboxBacklogProbe Probe =>

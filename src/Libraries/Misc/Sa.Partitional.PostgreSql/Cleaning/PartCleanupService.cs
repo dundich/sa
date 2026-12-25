@@ -79,7 +79,7 @@ internal sealed partial class PartCleanupService(
 
     private async Task<Exception?> CleanTableAsync(ISqlTableBuilder table, DateTimeOffset? cutoff, CleanupRun run, CancellationToken ct)
     {
-        var until = Cutoff(table.Retention!, cutoff);
+        var until = Cutoff(table.Retention ?? throw new InvalidOperationException("Missing retention policy."), cutoff);
         if (repository is not IMaintenanceStore store)
         {
             // A legacy adapter cannot guarantee byte limits or transaction-bound checks.

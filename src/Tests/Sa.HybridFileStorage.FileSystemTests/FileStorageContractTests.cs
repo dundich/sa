@@ -44,7 +44,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
         var result = await storage.UploadAsync(input, source, _cts.Token);
         using var duplicate = new MemoryStream([2, 3]);
         await Assert.ThrowsAsync<IOException>(() => storage.UploadAsync(input, duplicate, _cts.Token));
-        Assert.Equal(1, (await storage.GetMetadataAsync(result.Id.ToString(), _cts.Token))!.Length);
+        Assert.Equal(1, TestValue.Required((await storage.GetMetadataAsync(result.Id.ToString(), _cts.Token))).Length);
     }
 
     [Fact]
@@ -212,9 +212,9 @@ public sealed class FileStorageContractTests : IAsyncLifetime
         var storage = provider.GetRequiredService<IFileStorage>();
 
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => storage.DownloadAsync(null!, static (_, _) => Task.CompletedTask, _cts.Token));
+            () => storage.DownloadAsync(TestValue.Null<string>(), static (_, _) => Task.CompletedTask, _cts.Token));
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => storage.DownloadAsync("fs://share/1/x.txt", null!, _cts.Token));
+            () => storage.DownloadAsync("fs://share/1/x.txt", TestValue.Null<Func<Stream, CancellationToken, Task>>(), _cts.Token));
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
         using var provider = BuildStorage();
         var storage = provider.GetRequiredService<IFileStorage>();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => storage.DeleteAsync(null!, _cts.Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => storage.DeleteAsync(TestValue.Null<string>(), _cts.Token));
     }
 
     [Fact]
@@ -263,11 +263,11 @@ public sealed class FileStorageContractTests : IAsyncLifetime
             FixtureHelper.GetByteStream(),
             _cts.Token);
 
-        var parent = Path.GetDirectoryName(upload.LocalPath!)!;
+        var parent = TestValue.Required(Path.GetDirectoryName(upload.LocalPath));
 
         if (OperatingSystem.IsWindows())
         {
-            File.SetAttributes(upload.LocalPath!, FileAttributes.ReadOnly);
+            File.SetAttributes(TestValue.Required(upload.LocalPath), FileAttributes.ReadOnly);
         }
         else
         {
@@ -278,7 +278,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
         {
             var error = await Record.ExceptionAsync(() => storage.DeleteAsync(upload.Id.ToString(), _cts.Token));
 
-            if (!File.Exists(upload.LocalPath!))
+            if (!File.Exists(upload.LocalPath))
             {
                 // A superuser or a filesystem with permission checking off cannot produce the
                 // failure this branch exists for.
@@ -286,13 +286,13 @@ public sealed class FileStorageContractTests : IAsyncLifetime
             }
 
             Assert.True(error is IOException or UnauthorizedAccessException);
-            Assert.True(File.Exists(upload.LocalPath!));
+            Assert.True(File.Exists(upload.LocalPath));
         }
         finally
         {
             if (OperatingSystem.IsWindows())
             {
-                File.SetAttributes(upload.LocalPath!, FileAttributes.Normal);
+                File.SetAttributes(TestValue.Required(upload.LocalPath), FileAttributes.Normal);
             }
             else
             {
@@ -311,7 +311,7 @@ public sealed class FileStorageContractTests : IAsyncLifetime
         using var provider = BuildStorage();
         var storage = provider.GetRequiredService<IFileStorage>();
 
-        Assert.Null(await storage.GetMetadataAsync(null!, _cts.Token));
+        Assert.Null(await storage.GetMetadataAsync(TestValue.Null<string>(), _cts.Token));
     }
 
     [Fact]

@@ -126,7 +126,7 @@ public class SqlSelectTenantPlanTests(SqlSelectTenantPlanTests.Fixture fixture)
         // *actual* row count is what matters here — the estimated one in the cost node is
         // deliberately wrong by design (the planner cannot know the tenant count), so both
         // are read and only the actual is asserted.
-        var actual = Regex.Match(aggregate!, @"\(actual[^)]*rows=(\d+)");
+        var actual = Regex.Match(aggregate, @"\(actual[^)]*rows=(\d+)");
         Assert.True(actual.Success, aggregate);
         Assert.Equal(
             TenantCount,

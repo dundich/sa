@@ -47,7 +47,7 @@ internal sealed partial class OutboxRetirementGuard
         cmd.Parameters.AddWithValue("root", settings.GetQualifiedMsgTableName());
         cmd.Parameters.AddWithValue("leaf", leaf);
         cmd.Parameters.AddWithValue("tenant", checked((int)(long)partition.PartValues[0]));
-        cmd.Parameters.AddWithValue("part", partition.PartValues[1].ToString()!);
+        cmd.Parameters.AddWithValue("part", partition.PartValues[1].ToString());
         cmd.Parameters.AddWithValue("from", period.Start.ToUnixTimeSeconds());
         cmd.Parameters.AddWithValue("until", period.End.ToUnixTimeSeconds());
         cmd.Parameters.AddWithValue("parts", routes.Select(x => x.Part).ToArray());

@@ -345,7 +345,7 @@ public sealed class WavHeaderReaderTests
             writer.Write((ushort)22);
             writer.Write(bitsPerSample);
             writer.Write(0x3);   // FL|FR
-            writer.Write(subFormatGuid!.Value.ToByteArray());
+            writer.Write(TestValue.Required(subFormatGuid).ToByteArray());
         }
 
         int payloadWritten = hasExtension ? 40 : 16;

@@ -378,7 +378,7 @@ internal sealed class PartCache(
 
         return new EnsuredKey(
             CacheKey(tableName, builder),
-            date is { } time ? builder.PartBy!.GetRange(time).Start.ToUnixTimeSeconds() : null,
+            date is { } time ? (builder.PartBy ?? throw new InvalidOperationException("Missing range period.")).GetRange(time).Start.ToUnixTimeSeconds() : null,
             SqlTemplate.StrOrNumsToFmtString(partValues));
     }
 

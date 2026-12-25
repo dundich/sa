@@ -122,7 +122,7 @@ public sealed class PostgresFileStorageRegistrationTests
     [Fact]
     public void Register_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(() => services.AddSaPostgreSqlFileStorage(Key));
         Assert.Throws<ArgumentNullException>(() => services.AddSaPostgreSqlFileStorageChained(Key));
@@ -136,7 +136,7 @@ public sealed class PostgresFileStorageRegistrationTests
         var services = new ServiceCollection();
 
         Assert.Throws<ArgumentNullException>(() =>
-            services.AddSaPostgreSqlFileStorage(Key, (PostgresFileStorageOptions)null!));
+            services.AddSaPostgreSqlFileStorage(Key, TestValue.Null<PostgresFileStorageOptions>()));
     }
 
     [Theory]
@@ -148,7 +148,7 @@ public sealed class PostgresFileStorageRegistrationTests
         var services = new ServiceCollection();
 
         // null surfaces as the ArgumentNullException subtype, "" and whitespace as ArgumentException.
-        Assert.ThrowsAny<ArgumentException>(() => services.AddSaPostgreSqlFileStorage(key!));
+        Assert.ThrowsAny<ArgumentException>(() => services.AddSaPostgreSqlFileStorage(key ?? TestValue.Null<string>()));
     }
 
     // ---------- duplicate registration ----------

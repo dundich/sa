@@ -14,7 +14,7 @@ public sealed class PathSanitizerTests
     [Fact]
     public void Sanitize_Null_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => PathSanitizer.SanitizeRelativePath(null!));
+        Assert.Throws<ArgumentNullException>(() => PathSanitizer.SanitizeRelativePath(TestValue.Null<string>()));
     }
 
     [Fact]

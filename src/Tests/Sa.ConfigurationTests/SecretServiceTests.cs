@@ -116,7 +116,7 @@ public class SecretServiceTests
 
         // Assert 4
         var result4 = secrets.GetSecret("AnotherKey");
-        Assert.Empty(result4!);
+        Assert.Empty(TestValue.Required(result4));
     }
 
 

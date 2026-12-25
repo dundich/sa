@@ -432,7 +432,7 @@ public sealed class OutboxMetricsTests
         Assert.Equal("g_test", backlog.Tags["outbox.consumer_group"]);
         Assert.Equal(OutboxScope.DefaultKey, backlog.Tags["outbox.provider"]);
 
-        OutboxBacklogTarget target = Assert.Single(probe.LastTargets!);
+        OutboxBacklogTarget target = Assert.Single(TestValue.Required(probe.LastTargets));
         Assert.Equal("g_test", target.ConsumerGroup);
         Assert.Equal(TimeSpan.FromDays(7), target.LookbackInterval);
         Assert.Equal(TimeSpan.Zero, target.BatchingWindow);

@@ -416,7 +416,7 @@ internal sealed partial class JobScheduler : IJobScheduler
             _ = source.Token.UnsafeRegister(
                 static state =>
                 {
-                    var (scheduler, source) = ((JobScheduler Scheduler, CancellationTokenSource Source))state!;
+                    var (scheduler, source) = ((JobScheduler Scheduler, CancellationTokenSource Source))(state ?? throw new InvalidOperationException("Missing callback state."));
                     scheduler.OnStopTokenCancelled(source);
                 },
                 (Scheduler: this, Source: source));

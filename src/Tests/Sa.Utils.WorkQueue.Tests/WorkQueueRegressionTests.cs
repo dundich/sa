@@ -134,10 +134,10 @@ public sealed class WorkQueueRegressionTests
     public async Task Shutdown_ReentrantTokenCallbackDoesNotWaitForItself(bool asyncStop)
     {
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        SaWorkChannel<int> q = null!;
+        SaWorkChannel<int>? q = null;
         q = new(Options(async (_, token) =>
         {
-            using var registration = token.Register(() => q.Dispose());
+            using var registration = token.Register(() => TestValue.Required(q).Dispose());
             started.SetResult();
             await Task.Delay(Timeout.Infinite, token);
         }));
@@ -200,7 +200,7 @@ public sealed class WorkQueueRegressionTests
     public async Task ForceDrain_DoesNotChaseCallbackRetries()
     {
         int dropped = 0;
-        SaWorkChannel<int> queue = null!;
+        SaWorkChannel<int>? queue = null;
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var q = queue = new SaWorkChannel<int>(Options((_, ct) =>
         {
@@ -209,7 +209,7 @@ public sealed class WorkQueueRegressionTests
         }).WithStatusCallback((item, result) =>
         {
             var status = result.Status;
-            if (status == SaWorkStatus.Faulted && ++dropped < 100) queue.TryEnqueue(item);
+            if (status == SaWorkStatus.Faulted && ++dropped < 100) TestValue.Required(queue).TryEnqueue(item);
         }));
         Assert.True(q.TryEnqueue(1));
         await started.Task.WaitAsync(Budget, TestToken);

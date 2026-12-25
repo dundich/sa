@@ -86,7 +86,7 @@ internal static class HybridFileStorageBatchCopier
             // Serialize publication as well as counting so parallel workers cannot report 100 before 90.
             lock (gate)
             {
-                if (error is null) succeeded.Add(result!);
+                if (error is null) succeeded.Add(result ?? throw new IOException("Copy returned no result."));
                 else failed.Add(new BatchError(item.id, error, item.index));
                 progress?.Report(new BatchOperationProgress(fileList.Count, succeeded.Count + failed.Count,
                     succeeded.Count, failed.Count, item.id, error));

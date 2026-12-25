@@ -45,7 +45,7 @@ public sealed partial class AccessTests
         Assert.NotNull(first[0].CreatedAt);
         Assert.NotNull(first[0].LastModifiedAt);
         Assert.NotNull(first[0].ContentType);
-        Assert.True(await storage.ExistsAsync(first[0].FileId!, TestToken));
+        Assert.True(await storage.ExistsAsync(TestValue.Required(first[0].FileId), TestToken));
         Assert.Empty(await folder.SearchStreamAsync(query with { ModifiedBefore = first[0].CreatedAt?.AddDays(-1) }, TestToken).ToListAsync(TestToken));
         Assert.Empty(await folder.SearchStreamAsync(query with { ContentType = "text/plain" }, TestToken).ToListAsync(TestToken));
         Assert.Equal(4, (await folder.SearchStreamAsync("*.pdf", TestToken).ToListAsync(TestToken)).Count);

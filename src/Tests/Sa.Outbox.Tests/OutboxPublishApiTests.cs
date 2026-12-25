@@ -26,14 +26,14 @@ public partial class OutboxTelemetryTests
         {
             var writer = new CapturingWriter();
             var publisher = CreatePublisher(writer, telemetry: null);
-            string expected = Activity.Current!.TraceId.ToHexString();
+            string expected = TestValue.Required(Activity.Current).TraceId.ToHexString();
             await publisher.PublishAsync("single", 1, cancellationToken: http.RequestAborted);
             await publisher.PublishBatchAsync(["a", "b"], 1, cancellationToken: http.RequestAborted);
             Assert.All(writer.Seen, item => Assert.Equal(expected, item.TraceId.ToString("N")));
             await http.Response.WriteAsync(expected, http.RequestAborted);
         });
         await app.StartAsync(TestToken);
-        var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
+        var addresses = TestValue.Required(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>());
         using var client = new HttpClient { BaseAddress = new Uri(addresses.Addresses.Single()) };
         // Independent simultaneous requests must retain their own execution context.
         await Task.WhenAll(Enumerable.Range(0, 8).Select(async index =>

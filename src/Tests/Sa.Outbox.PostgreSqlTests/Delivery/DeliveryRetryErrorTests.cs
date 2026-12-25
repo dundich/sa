@@ -54,7 +54,7 @@ public class DeliveryRetryErrorTests(DeliveryRetryErrorTests.Fixture fixture)
         public const int MaxDeliveryAttempts = 2;
 
         public OutboxConsumerSettings OutboxSettings
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test4")!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test4"));
     }
 
 

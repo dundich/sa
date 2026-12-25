@@ -38,7 +38,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
         using var provider = services.BuildServiceProvider();
         var storage = provider.GetRequiredService<IHybridFileStorage>();
 
-        var nonExistentFile = Path.Combine(_testDir!, "does_not_exist.txt");
+        var nonExistentFile = Path.Combine(TestValue.Required(_testDir), "does_not_exist.txt");
 
         // Act & Assert
         await Assert.ThrowsAnyAsync<Exception>(() =>
@@ -49,7 +49,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
     public async Task CopyToBasketAsync_SameScope_ThrowsInvalidOperationException()
     {
         // Arrange
-        var fsPath = Path.Combine(_testDir!, "same_scope");
+        var fsPath = Path.Combine(TestValue.Required(_testDir), "same_scope");
         Directory.CreateDirectory(fsPath);
 
         var services = new ServiceCollection()
@@ -98,7 +98,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
     public async Task CopyFromFileAsync_Success_CopyFromDiskToStorage()
     {
         // Arrange — create a test file on disk
-        var testFilePath = Path.Combine(_testDir!, "source.txt");
+        var testFilePath = Path.Combine(TestValue.Required(_testDir), "source.txt");
         await File.WriteAllTextAsync(testFilePath, "Hello from disk!", _cts.Token);
 
         var services = new ServiceCollection()
@@ -134,7 +134,7 @@ public sealed class ExtensionMethodTests : IAsyncLifetime
     public async Task CopyToBasketAsync_CrossProvider_Success()
     {
         // Arrange — use DI with ConfigureStorage for explicit basket control
-        var fsPath = Path.Combine(_testDir!, "cross_fs");
+        var fsPath = Path.Combine(TestValue.Required(_testDir), "cross_fs");
         Directory.CreateDirectory(fsPath);
 
         var services = new ServiceCollection();

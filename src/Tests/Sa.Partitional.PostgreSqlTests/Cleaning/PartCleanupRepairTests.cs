@@ -188,9 +188,9 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         await Rep.MigrateAsync([Day], Ct);
         await Manager.EnsureRangeAsync("repair_prune", Day, ["gated"], Ct);
 
-        var gate = (SemaphoreSlim)typeof(PartRepository)
-            .GetField("_migrationSemaphore", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .GetValue(Rep)!;
+        var gate = Assert.IsAssignableFrom<SemaphoreSlim>(typeof(PartRepository)
+            .GetField("_migrationSemaphore", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            ?.GetValue(Rep));
 
         await gate.WaitAsync(Ct);
         bool held = true;

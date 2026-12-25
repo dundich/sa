@@ -22,7 +22,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
 
         // Register FileSystem with "share" basket
         services.AddSaFileSystemFileStorage("fs-batch", b => b
-            .TempFolder(tb => tb.Options(ob => ob.Configure(x => x.RootPath = _tempDir!))));
+            .TempFolder(tb => tb.Options(ob => ob.Configure(x => x.RootPath = _tempDir))));
 
         // Register InMemory with "memory" basket
         services.AddSingleton<IFileStorage>(new InMemoryFileStorage(
@@ -51,7 +51,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         // Arrange — one valid fileId, one invalid
         var input = new UploadFileInput { FileName = "valid.txt", TenantId = 1 };
         using var stream = FixtureHelper.GetByteStream();
-        var result = await _storage!.UploadAsync("share", input, stream, _cts.Token);
+        var result = await TestValue.Required(_storage).UploadAsync("share", input, stream, _cts.Token);
         var validFileId = result.Id;
         var invalidFileId = FileId.Parse("missing://share/1/file");
 
@@ -81,7 +81,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         // Arrange
         var input = new UploadFileInput { FileName = "progress.txt", TenantId = 1 };
         using var stream = FixtureHelper.GetByteStream();
-        var result = await _storage!.UploadAsync("share", input, stream, _cts.Token);
+        var result = await TestValue.Required(_storage).UploadAsync("share", input, stream, _cts.Token);
 
         var fileIds = new[] { result.Id, result.Id, result.Id };
         var progressReports = new List<BatchOperationProgress>();
@@ -165,7 +165,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
     public async Task CopyToScopeBatchAsync_EmptyFileList_ReturnsEmptyResult()
     {
         // Act
-        var result = await _storage!.CopyToScopeBatchAsync(
+        var result = await TestValue.Required(_storage).CopyToScopeBatchAsync(
             Array.Empty<FileId>().ToArray(),
             "memory",
             cancellationToken: _cts.Token);
@@ -184,7 +184,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         var fileIds = new[] { FileId.Parse("missing://share/1/x"), FileId.Parse("missing://share/1/y"), FileId.Parse("missing://share/1/z") };
 
         // Act
-        var result = await _storage!.CopyToScopeBatchAsync(
+        var result = await TestValue.Required(_storage).CopyToScopeBatchAsync(
             fileIds,
             "memory",
             options: new BatchOptions { ContinueOnError = true },
@@ -203,7 +203,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         // Arrange
         var input = new UploadFileInput { FileName = "timeout.txt", TenantId = 1 };
         using var stream = FixtureHelper.GetByteStream();
-        var result = await _storage!.UploadAsync("share", input, stream, _cts.Token);
+        var result = await TestValue.Required(_storage).UploadAsync("share", input, stream, _cts.Token);
 
         var fileIds = new[] { result.Id };
 
@@ -233,7 +233,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         {
             var input = new UploadFileInput { FileName = $"parallel_{i}.txt", TenantId = 1 };
             using var stream = FixtureHelper.GetByteStream();
-            var r = await _storage!.UploadAsync("share", input, stream, _cts.Token);
+            var r = await TestValue.Required(_storage).UploadAsync("share", input, stream, _cts.Token);
             fileIds.Add(r.Id);
         }
 
@@ -243,7 +243,7 @@ public sealed class BatchOperationsTests : IAsyncLifetime
         });
 
         // Act
-        var result = await _storage!.CopyToScopeBatchAsync(
+        var result = await TestValue.Required(_storage).CopyToScopeBatchAsync(
             fileIds,
             "memory",
             options: new BatchOptions

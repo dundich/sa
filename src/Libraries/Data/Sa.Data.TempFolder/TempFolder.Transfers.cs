@@ -12,7 +12,7 @@ internal sealed partial class TempFolder
         PathGuard.AssertNoSymlinkComponents(RootPath, from);
         PathGuard.AssertNoSymlinkComponents(RootPath, to);
         if (from.Equals(to, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Paths coincide.");
-        var parent = Path.GetDirectoryName(to)!;
+        var parent = Path.GetDirectoryName(to) ?? throw new IOException("Missing destination directory.");
         Directory.CreateDirectory(parent);
         ct.ThrowIfCancellationRequested();
         if (move)
@@ -73,7 +73,7 @@ internal sealed partial class TempFolder
         if (from.Equals(to, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Paths coincide.");
         PathGuard.AssertNoSymlinkComponents(target.RootPath, to);
         VerifySource(from, guard);
-        var parent = Path.GetDirectoryName(to)!;
+        var parent = Path.GetDirectoryName(to) ?? throw new IOException("Missing destination directory.");
         Directory.CreateDirectory(parent);
         bool overwrite = !guard.CreateOnly && target._options.OverwriteFiles;
         if (guard.Move)

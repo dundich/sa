@@ -125,9 +125,9 @@ public sealed class ProtectedCleanupTests(ProtectedCleanupTests.Fixture fixture)
         await using var count = new NpgsqlCommand("SELECT count(*) FROM protected_outbox.__sa_outbox_snapshots", connection);
         Assert.Equal(0L, await count.ExecuteScalarAsync(Ct));
         count.CommandText = "SELECT to_regclass('protected_outbox.__sa_outbox_receipts') IS NULL AND to_regclass('protected_outbox.__sa_outbox_marks') IS NULL";
-        Assert.True((bool)(await count.ExecuteScalarAsync(Ct))!);
+        Assert.True((bool)TestValue.Required((await count.ExecuteScalarAsync(Ct))));
         count.CommandText = "SELECT to_regclass('protected_outbox.__sa_requeue') IS NULL";
-        Assert.True((bool)(await count.ExecuteScalarAsync(Ct))!);
+        Assert.True((bool)TestValue.Required((await count.ExecuteScalarAsync(Ct))));
         count.CommandText = $"SELECT count(*) FROM pg_indexes WHERE schemaname='protected_outbox' AND indexname='ix_{tables.TaskQueue.TableName}_unfinished'";
         Assert.Equal(0L, await count.ExecuteScalarAsync(Ct));
 
@@ -174,7 +174,7 @@ public sealed class ProtectedCleanupTests(ProtectedCleanupTests.Fixture fixture)
         await using var late = new NpgsqlCommand($"UPDATE {leaf} SET msg_payload='late'", connection);
         await late.ExecuteNonQueryAsync(Ct);
         missing.CommandText = $"SELECT dirty FROM protected_outbox.__sa_outbox_snapshots WHERE leaf='{leaf}'::regclass";
-        Assert.True((bool)(await missing.ExecuteScalarAsync(Ct))!);
+        Assert.True((bool)TestValue.Required((await missing.ExecuteScalarAsync(Ct))));
         Assert.Equal("proof_invalidated", await Check(false));
         await using (var arm = await fixture.DataSource.BeginTransactionAsync(Ct))
         {

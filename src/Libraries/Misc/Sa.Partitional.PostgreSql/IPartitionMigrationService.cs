@@ -54,7 +54,7 @@ public interface IPartitionMigrationService
             // waiter subscribed to the migration's one-shot signal (and its task) for the lifetime
             // of the service, no matter whether the migration or the timeout won the race.
             using CancellationTokenRegistration registration = OnMigrated.Register(
-                static state => ((TaskCompletionSource)state!).TrySetResult(),
+                static state => ((TaskCompletionSource)(state ?? throw new InvalidOperationException("Missing callback state."))).TrySetResult(),
                 completion);
 
             try

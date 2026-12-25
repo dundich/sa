@@ -783,7 +783,7 @@ public sealed class WorkQueueConcurrencyTests : IAsyncLifetime
             if (Interlocked.Exchange(ref _armed, 0) == 0) return;
 
             _ran = true;
-            var queue = _queue!;
+            var queue = TestValue.Required(_queue);
             var worker = Task.Run(() => _ = queue.PoolState);
             _otherThreadGotIn = worker.Wait(Deadline);
         }

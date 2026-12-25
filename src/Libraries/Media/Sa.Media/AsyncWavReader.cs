@@ -425,8 +425,9 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
             }
 
             frame.Slice(_channel * _sampleSize, _sampleSize).CopyTo(sample);
-            double value = _normalize!(sample.AsSpan(0, _sampleSize));
-            _convert!(value, output.AsMemory(written, _bytesPerSample));
+            if (_normalize is null || _convert is null) throw new InvalidOperationException("Missing audio conversion delegates.");
+            double value = _normalize(sample.AsSpan(0, _sampleSize));
+            _convert(value, output.AsMemory(written, _bytesPerSample));
         }
     }
 

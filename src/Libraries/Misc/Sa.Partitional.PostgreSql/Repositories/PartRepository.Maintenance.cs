@@ -73,7 +73,7 @@ internal sealed partial class PartRepository : IMaintenanceStore
         try
         {
             await using var tx = await dataSource.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await preparation.ReleaseAsync(part.LeafOid!.Value, tx, ct).ConfigureAwait(false);
+            await preparation.ReleaseAsync(part.LeafOid ?? throw new InvalidOperationException("Missing partition OID."), tx, ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -111,7 +111,7 @@ internal sealed partial class PartRepository : IMaintenanceStore
         var decision = await EvaluateAsync(table, new(tx, leaf, part, run.Planning), ct).ConfigureAwait(false);
         if (!decision.Allowed) return Item(PartitionCleanupAction.Blocked, decision.Reason);
         long guarded = Stopwatch.GetTimestamp();
-        string? schema = table.Retention!.ArchiveSchema;
+        string? schema = table.Retention?.ArchiveSchema;
         var item = Item(schema == null ? PartitionCleanupAction.Drop : PartitionCleanupAction.Archive, decision.Reason);
         if (run.Planning) return item;
         if (schema != null && !await ResolveCollisionAsync(cmd, table, part.Id, run.Collision, ct).ConfigureAwait(false))

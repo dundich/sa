@@ -40,7 +40,7 @@ public class OutboxPublishTransactionTests(OutboxPublishTransactionTests.Fixture
     public async Task Guard_AcceptsOwnMultiHostTransactionButRejectsAnotherHostList()
     {
         var builder = new NpgsqlConnectionStringBuilder(fixture.ConnectionString);
-        string primary = builder.Host!;
+        string primary = TestValue.Required(builder.Host);
         builder.Host = $"{primary},127.0.0.1:1";
         await using var multi = IPgDataSource.Create(builder.ConnectionString);
         var guard = new PgOutboxDatabaseGuard(multi);

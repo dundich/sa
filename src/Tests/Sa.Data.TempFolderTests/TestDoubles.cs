@@ -174,7 +174,7 @@ internal sealed class TempRoot : IDisposable
     public void Touch(string relativePath)
     {
         var full = Path.Combine(Root, relativePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        Directory.CreateDirectory(TestValue.Required(Path.GetDirectoryName(full)));
         File.WriteAllText(full, "x");
     }
 

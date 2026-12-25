@@ -115,9 +115,9 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
         await cmd.ExecuteNonQueryAsync(Ct);
 
         var query = new OutboxCursorQuery { IncludeMessageCount = true };
-        Assert.Equal(0L, (await cursors.GetAsync(1, "g1", query, Ct))!.PendingMessageCount);
+        Assert.Equal(0L, TestValue.Required((await cursors.GetAsync(1, "g1", query, Ct))).PendingMessageCount);
         consumers.Apply("g1", s => s with { LookbackInterval = TimeSpan.FromDays(7) });
-        Assert.Equal(withinFloor ? 1L : 0L, (await cursors.GetAsync(1, "g1", query, Ct))!.PendingMessageCount);
+        Assert.Equal(withinFloor ? 1L : 0L, TestValue.Required((await cursors.GetAsync(1, "g1", query, Ct))).PendingMessageCount);
         await new MissingOriginalWorker(provider, OutboxScope.DefaultKey, clock).SweepAsync(Ct);
         Assert.Equal(1, calls);
         Assert.Equal(1, (await manager.CleanAsync(tables.Message.TableName, Ct)).Dropped);
@@ -154,7 +154,7 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
             var manager = provider.GetRequiredKeyedService<IPartitionManager>(OutboxScope.DefaultKey);
             await manager.MigrateAsync([TimeProvider.System.GetUtcNow()], Ct);
             await using var cmd = new NpgsqlCommand($"SELECT to_regclass('{schema}.__sa_outbox_routes') IS NOT NULL", db);
-            bool registered = (bool)(await cmd.ExecuteScalarAsync(Ct))!;
+            bool registered = (bool)TestValue.Required((await cmd.ExecuteScalarAsync(Ct)));
             Assert.Equal(mode is not ("basic" or "lost") || switched, registered);
             if (mode == "switch") switched = true;
             if (!registered) continue;

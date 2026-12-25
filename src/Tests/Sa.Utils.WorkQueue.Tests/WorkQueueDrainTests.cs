@@ -180,9 +180,9 @@ public sealed class WorkQueueDrainTests
         // The public API offers no way to register a callback on the shutdown
         // CTS itself, so the fault is injected through the private field:
         // ShutdownAsync's CancelAsync must see the throwing callback.
-        var cts = (CancellationTokenSource)typeof(SaWorkChannel<int>)
-            .GetField("_shutdownCts", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .GetValue(queue)!;
+        var cts = Assert.IsAssignableFrom<CancellationTokenSource>(typeof(SaWorkChannel<int>)
+            .GetField("_shutdownCts", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?.GetValue(queue));
         cts.Token.Register(() => throw new InvalidOperationException("boom"));
 
         await queue.ShutdownAsync(); // must not throw

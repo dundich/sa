@@ -428,7 +428,7 @@ public class WorkQueueTests
         {
             Assert.NotNull(nested);
             Assert.False(
-                nested!.IsCompleted,
+                nested.IsCompleted,
                 "the nested ShutdownAsync returned before the other queue's shutdown finished");
         }
         finally
@@ -437,6 +437,6 @@ public class WorkQueueTests
         }
 
         await otherShutdown;
-        await nested!;
+        await nested;
     }
 }

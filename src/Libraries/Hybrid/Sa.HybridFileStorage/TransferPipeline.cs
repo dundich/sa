@@ -22,7 +22,7 @@ internal sealed class TransferPipeline(HybridFileStorage storage, TransferOption
     {
         ct.ThrowIfCancellationRequested();
         using var timeout = options.OperationTimeout.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
-        timeout?.CancelAfter(options.OperationTimeout!.Value);
+        if (options.OperationTimeout is { } duration) timeout?.CancelAfter(duration);
         try
         {
             var operation = new TransferOperation(storage, id, target(id), options, meter, metadata);

@@ -95,7 +95,7 @@ public class PgOutboxDeliveryOptionsTests
             ["grp:Interval"] = "00:00:01",
         });
 
-        Assert.Null(PgOutboxDeliveryOptions.FromConfiguration(configuration, null!));
+        Assert.Null(PgOutboxDeliveryOptions.FromConfiguration(configuration, TestValue.Null<string>()));
         Assert.Null(PgOutboxDeliveryOptions.FromConfiguration(configuration, string.Empty));
         Assert.Null(PgOutboxDeliveryOptions.FromConfiguration(configuration, "   "));
     }
@@ -131,7 +131,7 @@ public class PgOutboxDeliveryOptionsTests
     public void FromConfiguration_NullConfiguration_Throws()
     {
         Assert.Throws<ArgumentNullException>(
-            () => PgOutboxDeliveryOptions.FromConfiguration(null!, "grp"));
+            () => PgOutboxDeliveryOptions.FromConfiguration(TestValue.Null<IConfiguration>(), "grp"));
     }
 
     [Fact]

@@ -57,7 +57,7 @@ public sealed class NamingTests : IDisposable
         using var provider = Build(options: o =>
         {
             o.FolderPrefix = "d_";
-            o.FolderNameFormat = format;
+            o.FolderNameFormat = format ?? TestValue.Null<string>();
         });
         var folder = Resolve(provider);
 
@@ -128,7 +128,7 @@ public sealed class NamingTests : IDisposable
         {
             o.RootPath = _root;
             o.Naming = TempFolderNamingKind.Date;
-            o.FolderNameFormat = format!;
+            o.FolderNameFormat = format ?? TestValue.Null<string>();
         })));
 
         using var provider = services.BuildServiceProvider();

@@ -486,7 +486,7 @@ public class RetryTests
     public void IsFatal_ReturnsExpected(Type exceptionType, bool expected)
     {
         // Arrange / Act
-        var ex = (Exception)Activator.CreateInstance(exceptionType)!;
+        var ex = (Exception)TestValue.Required(Activator.CreateInstance(exceptionType));
         var actual = Retry.IsFatal(ex);
 
         // Assert
@@ -785,7 +785,7 @@ public class RetryTests
     public void IsFatal_AndIsCritical_NeverDisagree(Type exceptionType, bool expected)
     {
         // Arrange
-        var ex = (Exception)Activator.CreateInstance(exceptionType)!;
+        var ex = (Exception)TestValue.Required(Activator.CreateInstance(exceptionType));
 
         // Assert
         Assert.Equal(expected, Retry.IsFatal(ex));

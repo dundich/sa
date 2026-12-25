@@ -14,7 +14,7 @@ public sealed class CrossFeedSeparatorValidationTests
     public async Task Execute_nullOptions_throwsArgumentNullException()
     {
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => CrossFeedSeparator.ExecuteAsync(null!, TestContext.Current.CancellationToken));
+            () => CrossFeedSeparator.ExecuteAsync(TestValue.Null<AudioSeparationOptions>(), TestContext.Current.CancellationToken));
     }
 
     [Fact]

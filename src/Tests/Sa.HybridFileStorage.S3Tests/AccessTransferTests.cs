@@ -37,7 +37,7 @@ public sealed class AccessTransferTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var uri = request.RequestUri!;
+            var uri = TestValue.Required(request.RequestUri);
             if (request.Method == HttpMethod.Head)
             {
                 var response = new HttpResponseMessage(HttpStatusCode.OK);

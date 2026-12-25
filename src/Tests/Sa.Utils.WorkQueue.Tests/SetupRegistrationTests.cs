@@ -14,7 +14,7 @@ namespace Sa.Utils.WorkQueue.Tests;
 /// </remarks>
 public sealed class SetupRegistrationTests
 {
-    static string OptionsName<TInput>() => typeof(TInput).FullName!;
+    static string OptionsName<TInput>() => TestValue.Required(typeof(TInput).FullName);
 
     static SaWorkQueueSettings Settings<TInput>(IServiceProvider provider)
         => provider.GetRequiredService<IOptionsMonitor<SaWorkQueueSettings>>().Get(OptionsName<TInput>());
@@ -24,7 +24,7 @@ public sealed class SetupRegistrationTests
     [Fact]
     public void Register_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(() => services.AddSaWorkQueue<int>());
     }

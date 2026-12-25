@@ -111,6 +111,10 @@ public sealed record PgPartBy : Enumeration<PgPartBy>
 
         ReadOnlySpan<char> span = str.AsSpan();
 
+        // Zero is outside the valid range for every date component.
+        static int Component(ReadOnlySpan<char> digits) =>
+            int.TryParse(digits, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0;
+
         // The regexes validate the *shape* (a day/month/year suffix of the right digit count), not
         // that the numbers are a real calendar value: "y2026m13d45" matches and then makes the
         // DateTimeOffset constructor throw. The nullable return type promises "not parseable" for
@@ -120,9 +124,9 @@ public sealed record PgPartBy : Enumeration<PgPartBy>
         {
             return range switch
             {
-                PartByRange.Day => FmtRegex.GetDayRegEx().IsMatch(span) ? new DateTimeOffset(span[^10..^6].StrToInt()!.Value, span[^5..^3].StrToInt()!.Value, span[^2..].StrToInt()!.Value, 0, 0, 0, TimeSpan.Zero) : null,
-                PartByRange.Month => FmtRegex.GetMonthRegEx().IsMatch(span) ? new DateTimeOffset(span[^7..^3].StrToInt()!.Value, span[^2..].StrToInt()!.Value, 1, 0, 0, 0, TimeSpan.Zero) : null,
-                PartByRange.Year => FmtRegex.GetYearRegEx().IsMatch(span) ? new DateTimeOffset(span[^4..].StrToInt()!.Value, 1, 1, 0, 0, 0, TimeSpan.Zero) : null,
+                PartByRange.Day => FmtRegex.GetDayRegEx().IsMatch(span) ? new DateTimeOffset(Component(span[^10..^6]), Component(span[^5..^3]), Component(span[^2..]), 0, 0, 0, TimeSpan.Zero) : null,
+                PartByRange.Month => FmtRegex.GetMonthRegEx().IsMatch(span) ? new DateTimeOffset(Component(span[^7..^3]), Component(span[^2..]), 1, 0, 0, 0, TimeSpan.Zero) : null,
+                PartByRange.Year => FmtRegex.GetYearRegEx().IsMatch(span) ? new DateTimeOffset(Component(span[^4..]), 1, 1, 0, 0, 0, TimeSpan.Zero) : null,
                 _ => null,
             };
         }

@@ -20,13 +20,8 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
         public static int ConsumeCount;
         public static int TotalMessagesConsumed;
         public static List<int> BatchSizes = [];
-        public static ManualResetEventSlim? BlockConsume;
-        public static ManualResetEventSlim AllowConsume = default!;
-
-        static CountingMessageConsumer()
-        {
-            Reset();
-        }
+        public static ManualResetEventSlim? BlockConsume = new(false);
+        public static ManualResetEventSlim AllowConsume = new(true);
 
         public static void Reset()
         {
@@ -63,13 +58,8 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
     class BlockingMessageConsumer : IBatchConsumer<TestMessage>
     {
         public static int ConsumeCount;
-        public static ManualResetEventSlim StartedBlocking = default!;
-        public static ManualResetEventSlim ReleaseBlocking = default!;
-
-        static BlockingMessageConsumer()
-        {
-            Reset();
-        }
+        public static ManualResetEventSlim StartedBlocking = new(false);
+        public static ManualResetEventSlim ReleaseBlocking = new(false);
 
         public static void Reset()
         {
@@ -107,7 +97,7 @@ public sealed class DeliveryConsumerGroupManagerTests(DeliveryConsumerGroupManag
             get
             {
                 _ = ConsumerManager;
-                return _initialSettings!;
+                return TestValue.Required(_initialSettings);
             }
         }
 

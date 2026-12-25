@@ -38,7 +38,7 @@ public sealed class ConsumerHandlerTests
     private static ValueTask<int> Deliver(IServiceProvider sp, string group, CancellationToken ct,
         params IOutboxContextOperations<string>[] messages)
     {
-        var settings = sp.GetRequiredService<IOutboxConsumerManager>().GetSettings(group)!;
+        var settings = TestValue.Required(sp.GetRequiredService<IOutboxConsumerManager>().GetSettings(group));
         return sp.GetRequiredService<IDeliveryCourier>().Deliver<string>(settings, Filter(group), messages, ct);
     }
 
@@ -54,13 +54,13 @@ public sealed class ConsumerHandlerTests
             .Run(async (string message, Dependency dependency, CancellationToken ct) =>
             {
                 await Task.Yield();
-                calls.Add((message, dependency, Activity.Current!.TraceId));
+                calls.Add((message, dependency, TestValue.Required(Activity.Current).TraceId));
                 if (message == "fail") throw new InvalidOperationException();
             })), "shop");
         services.AddScoped<Dependency>();
         services.AddOutboxTelemetry(o => o.PropagateWithoutListener = true);
         await using var sp = services.BuildServiceProvider(validateScopes: true);
-        var settings = sp.GetRequiredService<IOutboxConsumerManager>().GetSettings("orders")!;
+        var settings = TestValue.Required(sp.GetRequiredService<IOutboxConsumerManager>().GetSettings("orders"));
         Assert.Equal(4, settings.MaxBatchSize);
         Assert.Equal(3, settings.MaxDeliveryAttempts);
         Assert.Equal(TimeSpan.FromSeconds(2), settings.Interval);
@@ -165,7 +165,7 @@ public sealed class ConsumerHandlerTests
         services.AddSaOutbox(b => b.WithDeliveries(d =>
         {
             var handler = d.AddConsumer<string>("demo");
-            Assert.Throws<ArgumentNullException>(() => handler.Run(null!));
+            Assert.Throws<ArgumentNullException>(() => handler.Run(TestValue.Null<Func<string, CancellationToken, ValueTask>>()));
             handler.Run(static (_, _) => default);
             Assert.Throws<InvalidOperationException>(() => handler.Run(static (_, _) => default));
             Assert.Throws<InvalidOperationException>(() => handler.StartImmediately());
@@ -326,7 +326,7 @@ public sealed class ConsumerHandlerTests
             Assert.Throws<InvalidOperationException>(() => batch.RunWithContext(static (_, _, _) => default));
             batch.Run(static (_, _) => default);
             var single = d.AddConsumer<string>("single");
-            Assert.Throws<ArgumentNullException>(() => single.RunWithContext(null!));
+            Assert.Throws<ArgumentNullException>(() => single.RunWithContext(TestValue.Null<Func<string, IDeliveryContext, CancellationToken, ValueTask>>()));
             single.RunWithContext(static (_, _, _) => default);
             Assert.Throws<InvalidOperationException>(() => single.Run(static (_, _) => default));
         }));

@@ -52,6 +52,6 @@ internal sealed partial class PostgresFileStorage
             SELECT @dest,@name,@ext,size,content_type,metadata,@version,@now,@now,@expires,@version,{Period}
             FROM original {(overwrite ? ReplaceCatalog : "")}
             """;
-        return original + ", " + SavePayload(_destinationData!, write, true);
+        return original + ", " + SavePayload(_destinationData ?? throw new InvalidOperationException("Missing transfer destination."), write, true);
     }
 }

@@ -41,7 +41,7 @@ public sealed class SetupBucketClientTests
     [Fact]
     public void Register_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(() => services.AddSaS3BucketClient(ClientName));
     }
@@ -321,7 +321,7 @@ public sealed class SetupBucketClientTests
         var registration = provider.GetRequiredService<S3BucketClientRegistration>();
         Assert.NotNull(registration.ResiliencePipelineName);
 
-        var actual = monitor.Get(registration.ResiliencePipelineName!).TotalRequestTimeout.Timeout;
+        var actual = monitor.Get(registration.ResiliencePipelineName).TotalRequestTimeout.Timeout;
 
         Assert.Equal(timeout, actual);
     }

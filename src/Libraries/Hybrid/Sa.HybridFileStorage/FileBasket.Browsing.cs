@@ -17,7 +17,7 @@ public sealed partial class FileBasket
     private IAsyncEnumerable<FileId> KeysAsync(string prefix, CancellationToken ct)
     {
         var query = new FolderQuery { View = FolderView.RecursiveFiles };
-        return Protect(prefix, BrowseAsync(prefix, query, true, ct).Select(static e => e.FileId!), ct);
+        return Protect(prefix, BrowseAsync(prefix, query, true, ct).Select(static e => e.FileId ?? throw new IOException("Missing file identifier.")), ct);
     }
 
     internal IAsyncEnumerable<FolderPage> PagesAsync(string folder, FolderQuery query, CancellationToken ct)

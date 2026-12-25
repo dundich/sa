@@ -321,7 +321,7 @@ public class FilePathResolverTests
         var resolver = new FilePathResolver(new FakeFileSystem(), FakeRoot);
 
         // Act & Assert
-        Assert.ThrowsAny<ArgumentException>(() => resolver.ResolvePath(null!));
+        Assert.ThrowsAny<ArgumentException>(() => resolver.ResolvePath(TestValue.Null<string>()));
         Assert.ThrowsAny<ArgumentException>(() => resolver.ResolvePath(string.Empty));
         Assert.ThrowsAny<ArgumentException>(() => resolver.ResolvePath("   "));
     }
@@ -343,7 +343,7 @@ public class FilePathResolverTests
         using var scope = new TempRoot();
 
         // Act & Assert
-        Assert.Throws<ArgumentNullException>(() => new FilePathResolver(null!, scope.Root));
+        Assert.Throws<ArgumentNullException>(() => new FilePathResolver(TestValue.Null<IFileSystemService>(), scope.Root));
         Assert.Throws<ArgumentException>(() => new FilePathResolver(new FakeFileSystem(), "   "));
     }
 
@@ -353,7 +353,7 @@ public class FilePathResolverTests
         // A root that is itself the filesystem root ("/" or "C:\") must survive normalisation —
         // trimming its separator would leave "" (or a drive-relative "C:") and the constructor
         // would report a perfectly valid root as missing.
-        var root = Path.GetPathRoot(Path.GetFullPath(Path.GetTempPath()))!;
+        var root = TestValue.Required(Path.GetPathRoot(Path.GetFullPath(Path.GetTempPath())));
         var file = Path.Combine(root, "sa_fpr_root.mp3");
         var resolver = new FilePathResolver(new FakeFileSystem(file), root);
 
@@ -417,7 +417,7 @@ public class FilePathResolverTests
     {
         var resolver = new FilePathResolver(new FakeFileSystem(), FakeRoot);
 
-        Assert.ThrowsAny<ArgumentException>(() => resolver.WithMap(null!));
+        Assert.ThrowsAny<ArgumentException>(() => resolver.WithMap(TestValue.Null<string>()));
         Assert.ThrowsAny<ArgumentException>(() => resolver.WithMap("   "));
     }
 

@@ -117,7 +117,7 @@ internal sealed class Signature(string region, string service, string secretKey,
         string payload)
     {
         var canonical = new ValueStringBuilder(stackalloc char[512]);
-        var uri = request.RequestUri!;
+        var uri = request.RequestUri ?? throw new InvalidOperationException("Cannot sign a request without a URI.");
 
         const char newLine = '\n';
 

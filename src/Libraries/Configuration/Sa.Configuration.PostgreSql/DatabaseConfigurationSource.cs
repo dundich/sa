@@ -141,7 +141,7 @@ public sealed class DatabaseConfigurationSource : ISaDynamicConfigurationSource,
             if (Volatile.Read(ref _disposed) == 1)
                 return null;
 
-            _dataSource = IPgDataSource.Create(_connection.ConnectionStringValue!);
+            _dataSource = IPgDataSource.Create(_connection.ConnectionStringValue ?? throw new InvalidOperationException("Missing connection string."));
             return _dataSource;
         }
     }

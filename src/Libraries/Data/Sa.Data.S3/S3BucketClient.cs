@@ -191,7 +191,7 @@ public sealed partial class S3BucketClient : IS3BucketClient, IS3ObjectMetadataP
         }
 
         await Errors.UnexpectedResultAsync(response, ct).ConfigureAwait(false);
-        return null!; // Errors.UnexpectedResult всегда бросает
+        throw new System.Diagnostics.UnreachableException();
     }
 
     /// <summary>

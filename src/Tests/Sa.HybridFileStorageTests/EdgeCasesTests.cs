@@ -247,7 +247,7 @@ public sealed class EdgeCasesTests
         // "mem" is not this storage's, and neither is a bare name.
         Assert.False(storage.CanProcess("memory://basket/1/file.txt"));
         Assert.False(storage.CanProcess("member.txt"));
-        Assert.False(storage.CanProcess(null!));
+        Assert.False(storage.CanProcess(null));
     }
 
     [Fact]

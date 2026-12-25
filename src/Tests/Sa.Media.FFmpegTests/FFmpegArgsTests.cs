@@ -101,7 +101,7 @@ public sealed class FFmpegArgsTests
     [InlineData("-y")]
     [InlineData("a/b")]
     public void ValidateFormatName_RejectsAnythingFFmpegWouldReadAsMoreThanAFormat(string? name) =>
-        Assert.Throws<ArgumentException>(() => FFmpegArgs.ValidateFormatName(name!, "formatName"));
+        Assert.Throws<ArgumentException>(() => FFmpegArgs.ValidateFormatName(name, "formatName"));
 
     [Theory]
     [InlineData("wav")]
@@ -117,7 +117,7 @@ public sealed class FFmpegArgsTests
     [InlineData(null)]
     [InlineData("")]
     public void ValidateFileNameToken_RejectsEmpty(string? name) =>
-        Assert.Throws<ArgumentException>(() => FFmpegArgs.ValidateFileNameToken(name!, "fileName"));
+        Assert.Throws<ArgumentException>(() => FFmpegArgs.ValidateFileNameToken(name, "fileName"));
 
     [Fact]
     public void ValidateFileNameToken_AcceptsIdentifierLikeSuffixes() =>

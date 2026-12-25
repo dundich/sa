@@ -25,7 +25,7 @@ public class ScheduleRegistrationTests
         var settings = services.BuildServiceProvider().GetRequiredService<IScheduleSettings>();
 
         Assert.NotNull(settings.HandleError);
-        Assert.True(settings.HandleError!(null!, new InvalidOperationException()));
+        Assert.True(TestValue.Required(settings.HandleError)(TestValue.Null<IJobContext>(), new InvalidOperationException()));
     }
 
     [Fact]
@@ -38,9 +38,9 @@ public class ScheduleRegistrationTests
 
         var settings = services.BuildServiceProvider().GetRequiredService<IScheduleSettings>();
 
-        Assert.True(settings.HandleError!(null!, new TimeoutException()));
+        Assert.True(TestValue.Required(settings.HandleError)(TestValue.Null<IJobContext>(), new TimeoutException()));
         // Neither handler claims a non-timeout — the per-job policy must still decide.
-        Assert.True(settings.HandleError!(null!, new InvalidOperationException()));
+        Assert.True(TestValue.Required(settings.HandleError)(TestValue.Null<IJobContext>(), new InvalidOperationException()));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class ScheduleRegistrationTests
         var settings = services.BuildServiceProvider().GetRequiredService<IScheduleSettings>();
 
         Assert.NotNull(settings.HandleError);
-        Assert.False(settings.HandleError!(null!, new InvalidOperationException()));
+        Assert.False(TestValue.Required(settings.HandleError)(TestValue.Null<IJobContext>(), new InvalidOperationException()));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public class ScheduleRegistrationTests
     [Fact]
     public void AddSaSchedule_NullServices_Throws()
         => Assert.Throws<ArgumentNullException>(
-            () => ((IServiceCollection)null!).AddSaSchedule());
+            () => (TestValue.Null<IServiceCollection>()).AddSaSchedule());
 
     [Fact]
     public void AddErrorHandler_NullHandler_Throws()
@@ -137,7 +137,7 @@ public class ScheduleRegistrationTests
         var services = new ServiceCollection();
 
         Assert.Throws<ArgumentNullException>(
-            () => services.AddSaSchedule(b => b.AddErrorHandler(null!)));
+            () => services.AddSaSchedule(b => b.AddErrorHandler(TestValue.Null<Func<IJobContext, Exception, bool>>())));
     }
 
     sealed class TestJob : IJob

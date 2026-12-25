@@ -45,7 +45,7 @@ public sealed class JobRunOnceLifecycleTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _jobScheduler = _scheduler.GetJob(jobId)!;
+        _jobScheduler = TestValue.Required(_scheduler.GetJob(jobId));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class JobRunOnceErrorTests : IAsyncDisposable
 
         _provider = services.BuildServiceProvider();
         _scheduler = _provider.GetRequiredService<IScheduler>();
-        _jobScheduler = _scheduler.GetJob(jobId)!;
+        _jobScheduler = TestValue.Required(_scheduler.GetJob(jobId));
     }
 
     [Fact]

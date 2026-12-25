@@ -41,7 +41,7 @@ public sealed class OutboxIdleBackoffTests(OutboxIdleBackoffTests.Fixture fixtur
 
         /// <summary>The settings as built by <c>AddDeliveryJob</c> (the validated group id included).</summary>
         internal OutboxConsumerSettings ConsumerSettings
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(GroupName)!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(GroupName));
 
         public Fixture() : base()
         {
@@ -86,8 +86,8 @@ public sealed class OutboxIdleBackoffTests(OutboxIdleBackoffTests.Fixture fixtur
 
         // Live proof: nothing was published, so the scheduled job keeps reporting empty polls and
         // the wait must grow beyond the base interval (and stay within the configured bound).
-        await WaitForAsync(() => state!.CurrentInterval > baseInterval, ct);
-        Assert.InRange(state!.CurrentInterval, baseInterval, maxInterval);
+        await WaitForAsync(() => state.CurrentInterval > baseInterval, ct);
+        Assert.InRange(state.CurrentInterval, baseInterval, maxInterval);
         Assert.True(state.ConsecutiveEmptyPolls >= 2,
             $"expected at least two consecutive empty polls, got {state.ConsecutiveEmptyPolls}");
 

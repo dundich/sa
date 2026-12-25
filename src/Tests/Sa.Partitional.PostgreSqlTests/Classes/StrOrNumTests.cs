@@ -14,7 +14,7 @@ public class StrOrNumTests
 
         Assert.NotEmpty(json);
 
-        StrOrNum actual = json.FromJson<StrOrNum>()!;
+        StrOrNum actual = TestValue.Required(json.FromJson<StrOrNum>());
 
         Assert.Equal(expected, actual);
 
@@ -25,7 +25,7 @@ public class StrOrNumTests
 
         Assert.NotEmpty(json);
 
-        actual = json.FromJson<StrOrNum>()!;
+        actual = TestValue.Required(json.FromJson<StrOrNum>());
 
         Assert.Equal(expected, actual);
     }
@@ -149,7 +149,7 @@ public class StrOrNumTests
     {
         StrOrNum original = new StrOrNum.ChoiceStr { Item = "a,b" };
 
-        StrOrNum actual = original.ToJson().FromJson<StrOrNum>()!;
+        StrOrNum actual = TestValue.Required(original.ToJson().FromJson<StrOrNum>());
 
         Assert.Equal(original, actual);
     }

@@ -96,7 +96,7 @@ internal sealed class TouchDebouncer : IDisposable
                 var timer = _timeProvider.CreateTimer(
                     static state =>
                     {
-                        var (owner, path, entry, generation) = ((TouchDebouncer, string, Entry, long))state!;
+                        var (owner, path, entry, generation) = ((TouchDebouncer, string, Entry, long))(state ?? throw new InvalidOperationException("Missing callback state."));
                         owner.Fire(path, entry, generation);
                     },
                     (this, absoluteFolderPath, entry, generation),

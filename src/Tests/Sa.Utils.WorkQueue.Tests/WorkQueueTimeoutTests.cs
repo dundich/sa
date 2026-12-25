@@ -35,7 +35,7 @@ public sealed class WorkQueueTimeoutTests
     {
         var options = SaWorkQueueOptions.Create<int>((_, _) => Task.CompletedTask);
 
-        var ex = Assert.Throws<ArgumentNullException>(() => options.WithTimeProvider(null!));
+        var ex = Assert.Throws<ArgumentNullException>(() => options.WithTimeProvider(TestValue.Null<TimeProvider>()));
 
         Assert.Equal("timeProvider", ex.ParamName);
     }

@@ -50,7 +50,7 @@ internal sealed partial class PartRepository
 
     private static async Task<bool> ResolveCollisionAsync(NpgsqlCommand cmd, ITableSettings table, string id, ArchiveCollisionMode mode, CancellationToken ct)
     {
-        string schema = table.Retention!.ArchiveSchema!;
+        string schema = table.Retention?.ArchiveSchema ?? throw new InvalidOperationException("Missing archive schema.");
         EnsureArchiveSchemaIsSeparate(table, schema);
         string bare = BarePartName(id);
         string target = SqlTemplate.QualifiedName(schema, bare);

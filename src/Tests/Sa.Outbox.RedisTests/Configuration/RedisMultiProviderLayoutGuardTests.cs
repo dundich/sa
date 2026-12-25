@@ -112,12 +112,12 @@ public class RedisMultiProviderLayoutGuardTests
 
         services
             .AddSaOutboxUsingRedis(
-                redis => redis.WithConnectionMultiplexer(_ => null!)
+                redis => redis.WithConnectionMultiplexer(_ => TestValue.Null<StackExchange.Redis.IConnectionMultiplexer>())
                               .WithOutboxSettings((_, settings) => settings.KeySettings.Prefix = "shared"),
                 configureOutbox: null,
                 "a")
             .AddSaOutboxUsingRedis(
-                redis => redis.WithConnectionMultiplexer(_ => null!)
+                redis => redis.WithConnectionMultiplexer(_ => TestValue.Null<StackExchange.Redis.IConnectionMultiplexer>())
                               .WithOutboxSettings((_, settings) => settings.KeySettings.Prefix = "shared"),
                 configureOutbox: null,
                 "b");

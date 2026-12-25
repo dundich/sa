@@ -206,8 +206,8 @@ public sealed class WorkQueueEnqueueStrategyTests
             await queue.EnqueueAsync(3, cancellationToken: CancellationToken.None));
 
         Assert.NotNull(ex);
-        Assert.IsType<SaWorkQueueFullException>(ex!);
-        var qex = (SaWorkQueueFullException)ex!;
+        Assert.IsType<SaWorkQueueFullException>(ex);
+        var qex = (SaWorkQueueFullException)ex;
         Assert.Equal(2, qex.QueueCapacity);
         Assert.Equal(2, qex.QueuedCount);
         Assert.Equal("order-3", qex.ItemDisplayName);

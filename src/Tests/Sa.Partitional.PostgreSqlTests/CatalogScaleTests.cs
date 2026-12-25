@@ -32,7 +32,7 @@ public sealed class CatalogScaleTests(CatalogScaleTests.Fixture fixture) : IClas
         }
     }
 
-    private static void Print(FormattableString line) => TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant(line));
+    private static void Print(FormattableString line) => TestValue.Required(TestContext.Current.TestOutputHelper).WriteLine(FormattableString.Invariant(line));
 
     private static async Task<double> Time(Func<Task> action, int repeats = 1)
     {
@@ -48,7 +48,7 @@ public sealed class CatalogScaleTests(CatalogScaleTests.Fixture fixture) : IClas
         var sp = fixture.ServiceProvider;
         var cache = sp.GetRequiredService<IPartCache>();
         var repo = sp.GetRequiredService<IPartRepository>();
-        var table = sp.GetRequiredService<ISqlBuilder>()["public.scale"]!.Settings;
+        var table = TestValue.Required(sp.GetRequiredService<ISqlBuilder>()["public.scale"]).Settings;
         await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
         async Task<long> Run(string sql)
         {

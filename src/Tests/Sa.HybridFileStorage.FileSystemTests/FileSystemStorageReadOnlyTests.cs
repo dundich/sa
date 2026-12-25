@@ -16,7 +16,7 @@ public sealed class FileSystemStorageReadOnlyTests : IAsyncLifetime
     private readonly string _root =
         Path.Combine(Path.GetTempPath(), $"fs_readonly_{Path.GetRandomFileName()}");
 
-    private ServiceProvider _provider = default!;
+    private ServiceProvider? _provider;
 
     public ValueTask InitializeAsync()
     {
@@ -28,12 +28,12 @@ public sealed class FileSystemStorageReadOnlyTests : IAsyncLifetime
 
     public ValueTask DisposeAsync()
     {
-        _provider.Dispose();
+        _provider?.Dispose();
         try { Directory.Delete(_root, true); } catch { /* best effort */ }
         return ValueTask.CompletedTask;
     }
 
-    private IFileStorage Storage => _provider.GetRequiredService<IFileStorage>();
+    private IFileStorage Storage => TestValue.Required(_provider).GetRequiredService<IFileStorage>();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -56,7 +56,7 @@ public sealed class FileSystemStorageReadOnlyTests : IAsyncLifetime
     {
         var fileId = $"fs://{Basket}/1/existing.txt";
         var path = Path.Combine(_root, Basket, "1", "existing.txt");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(TestValue.Required(Path.GetDirectoryName(path)));
         await File.WriteAllTextAsync(path, "keep me", Token);
 
         await Assert.ThrowsAsync<HybridFileStorageWritableException>(() =>
@@ -69,7 +69,7 @@ public sealed class FileSystemStorageReadOnlyTests : IAsyncLifetime
     public async Task Download_OnAReadOnlyStorage_ServesTheFile()
     {
         var path = Path.Combine(_root, Basket, "1", "readable.txt");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(TestValue.Required(Path.GetDirectoryName(path)));
         await File.WriteAllTextAsync(path, "read me", Token);
 
         using var target = new MemoryStream();
@@ -86,7 +86,7 @@ public sealed class FileSystemStorageReadOnlyTests : IAsyncLifetime
     public async Task GetMetadata_OnAReadOnlyStorage_IsServed()
     {
         var path = Path.Combine(_root, Basket, "1", "report.pdf");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(TestValue.Required(Path.GetDirectoryName(path)));
         await File.WriteAllTextAsync(path, "abc", Token);
         var metadata = await Storage.GetMetadataAsync($"fs://{Basket}/1/report.pdf", Token);
 

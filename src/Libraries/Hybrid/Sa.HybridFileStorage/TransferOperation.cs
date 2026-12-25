@@ -71,7 +71,7 @@ internal sealed class TransferOperation(HybridFileStorage storage, FileId id, Tr
         }
         var result = await route.ExecuteAsync(id, input, info, Report, ct).ConfigureAwait(false);
         if (result == null) return await WriteOtherAsync(source, input, info, ct).ConfigureAwait(false);
-        long transferred = info.Length!.Value;
+        long transferred = info.Length ?? throw new IOException("Missing transfer length.");
         if (reported != transferred) Report(transferred);
         return new(id, result, transferred, target.Move);
     }

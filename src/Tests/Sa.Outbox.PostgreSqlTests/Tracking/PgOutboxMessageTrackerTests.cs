@@ -147,7 +147,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         }
 
         public OutboxConsumerSettings SettingsFor(string groupId)
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(groupId)!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings(groupId));
     }
 
     private IPgOutboxMessageTracker Tracker =>

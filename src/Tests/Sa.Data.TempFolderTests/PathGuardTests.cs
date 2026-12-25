@@ -119,8 +119,8 @@ public sealed class PathGuardTests
     [Fact]
     public void Resolve_NullIsRejected()
     {
-        Assert.Throws<ArgumentNullException>(() => PathGuard.Resolve(Root, null!));
-        Assert.Throws<ArgumentNullException>(() => PathGuard.Resolve(null!, "sub"));
+        Assert.Throws<ArgumentNullException>(() => PathGuard.Resolve(Root, TestValue.Null<string>()));
+        Assert.Throws<ArgumentNullException>(() => PathGuard.Resolve(TestValue.Null<string>(), "sub"));
     }
 
     [Fact]

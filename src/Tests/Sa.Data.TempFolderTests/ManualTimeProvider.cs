@@ -76,7 +76,7 @@ internal sealed class ManualTimeProvider(DateTimeOffset baseTime) : TimeProvider
 
         while (TryTakeNextDue(out var due))
         {
-            due!.Fire();
+            TestValue.Required(due).Fire();
         }
     }
 

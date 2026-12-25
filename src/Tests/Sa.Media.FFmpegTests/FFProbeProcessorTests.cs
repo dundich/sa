@@ -17,7 +17,7 @@ public sealed class FFProbeProcessorTests
     {
         // Act
         var (channels, sampleRate) = await Processor.GetAudioInfoAsync(testFilePath, cancellationToken: CancellationToken);
-        Assert.InRange(channels!.Value, 1, 2);
+        Assert.InRange(TestValue.Required(channels), 1, 2);
         Assert.True(sampleRate >= 8000);
     }
 

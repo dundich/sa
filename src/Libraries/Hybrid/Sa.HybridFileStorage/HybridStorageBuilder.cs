@@ -252,7 +252,7 @@ internal sealed class HybridStorageBuilder(IServiceCollection services) : IHybri
         {
             if (!string.IsNullOrWhiteSpace(child.Value))
             {
-                values.Add(child.Value!);
+                values.Add(child.Value);
             }
         }
 

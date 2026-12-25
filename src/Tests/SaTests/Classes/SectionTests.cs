@@ -236,7 +236,7 @@ public class SectionTests
         var result = new Section<int> { Start = 10, End = 30 }.FindIntersections(new Section<int> { Start = 20, End = 40 });
 
         Assert.Equal(new Section<int> { Start = 20, End = 30 }, result);
-        Assert.False(result!.IsPoint());
+        Assert.False(TestValue.Required(result).IsPoint());
     }
 
     [Fact]
@@ -248,8 +248,8 @@ public class SectionTests
         var result = new Section<int> { Start = 10, End = 20 }.FindIntersections(new Section<int> { Start = 20, End = 30 });
 
         Assert.Equal(new Section<int> { Start = 20, End = 20 }, result);
-        Assert.True(result!.IsPoint());
-        Assert.False(result!.IsEmpty());
+        Assert.True(TestValue.Required(result).IsPoint());
+        Assert.False(result.IsEmpty());
     }
 
     [Theory]

@@ -109,7 +109,7 @@ internal sealed class PageReader : IAsyncDisposable
 
     internal async Task<FolderPage?> ReadAsync(CancellationToken ct)
     {
-        using var registration = ct.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), _stop);
+        using var registration = ct.UnsafeRegister(static state => ((CancellationTokenSource)(state ?? throw new InvalidOperationException("Missing callback state."))).Cancel(), _stop);
         List<StorageEntry> page = [];
         if (_next != null) page.Add(_next);
         _next = null;

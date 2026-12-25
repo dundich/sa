@@ -49,7 +49,7 @@ public class OutboxConsumerManagerListenerTests
         }), TestToken);
 
         await apply.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
-        Assert.Equal(7, manager.GetSettings(group)!.MaxBatchSize);
+        Assert.Equal(7, TestValue.Required(manager.GetSettings(group)).MaxBatchSize);
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class OutboxConsumerManagerListenerTests
         int secondCalls = 0;
 
         IDisposable? selfRemoving = null;
-        selfRemoving = manager.Subscribe(group, _ => selfRemoving!.Dispose());
+        selfRemoving = manager.Subscribe(group, _ => TestValue.Required(selfRemoving).Dispose());
         using var _ = manager.Subscribe(group, _ => Interlocked.Increment(ref secondCalls));
 
         manager.TryRegister(group, CreateSettings(group));

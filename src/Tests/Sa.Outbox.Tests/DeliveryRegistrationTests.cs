@@ -65,7 +65,7 @@ public sealed class DeliveryRegistrationTests
         await using var sp = services.BuildServiceProvider(validateScopes: true);
         var manager = sp.GetRequiredService<IOutboxConsumerManager>();
         var key = new OutboxGroupKey("a", "demo");
-        var settings = manager.GetSettings(key)!;
+        var settings = TestValue.Required(manager.GetSettings(key));
         Assert.Equal("a", settings.ProviderKey);
         Assert.Equal("demo", settings.ConsumerGroupId);
         Assert.Equal(singleton, settings.AsSingleton);
@@ -102,7 +102,7 @@ public sealed class DeliveryRegistrationTests
         services.AddSaOutbox(b => b.WithDeliveries(d => d.AddBatchConsumer<Consumer, string>("demo")));
         using var provider = services.BuildServiceProvider();
         var manager = provider.GetRequiredService<IOutboxConsumerManager>();
-        var original = manager.GetSettings("demo")!;
+        var original = TestValue.Required(manager.GetSettings("demo"));
         manager.Unregister("demo");
         Assert.Throws<InvalidOperationException>(() => manager.TryRegister("demo", original with { AsSingleton = true }));
         Assert.True(manager.TryRegister("demo", original));
@@ -144,7 +144,7 @@ public sealed class DeliveryRegistrationTests
 
         await using (var sp = services.BuildServiceProvider(validateScopes: true))
         {
-            var settings = sp.GetRequiredService<IOutboxConsumerManager>().GetSettings("demo")!;
+            var settings = TestValue.Required(sp.GetRequiredService<IOutboxConsumerManager>().GetSettings("demo"));
             await using (var scope = sp.CreateAsyncScope())
             {
                 var alias = scope.ServiceProvider.GetRequiredKeyedService<IBatchConsumer<string>>("demo");

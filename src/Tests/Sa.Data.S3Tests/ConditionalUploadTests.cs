@@ -17,7 +17,7 @@ public sealed class ConditionalUploadTests
                 Aborted = true;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
             }
-            if (request.RequestUri!.Query == "?uploads")
+            if (TestValue.Required(request.RequestUri).Query == "?uploads")
                 return Xml("<InitiateMultipartUploadResult><UploadId>id</UploadId></InitiateMultipartUploadResult>");
             if (request.RequestUri.Query.Contains("partNumber", StringComparison.Ordinal))
             {

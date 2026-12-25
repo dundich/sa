@@ -14,7 +14,7 @@ namespace Sa.Outbox.PostgreSqlTests;
 public sealed class LiveCleanupTests(LiveCleanupTests.Fixture fixture) : IClassFixture<LiveCleanupTests.Fixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static void Print(FormattableString line) => TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant(line));
+    private static void Print(FormattableString line) => TestValue.Required(TestContext.Current.TestOutputHelper).WriteLine(FormattableString.Invariant(line));
     private const long Hot = 3786912000;
     private const long Old = 1704067200;
     private const int Size = 1000000;

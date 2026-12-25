@@ -25,7 +25,7 @@ public sealed class SetupDataSourceRegistrationTests
     [Fact]
     public void Register_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(() => services.AddSaPostgreSqlDataSource());
     }

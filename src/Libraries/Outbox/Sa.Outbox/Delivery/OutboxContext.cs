@@ -8,7 +8,7 @@ namespace Sa.Outbox.Delivery;
 [DebuggerDisplay("#{PayloadId}")]
 internal sealed class OutboxContext<TMessage> : IOutboxContextOperations<TMessage>, IDeliveryContext
 {
-    private OutboxDeliveryMessage<TMessage> _delivery = default!;
+    private OutboxDeliveryMessage<TMessage> _delivery;
     private TimeProvider _timeProvider = TimeProvider.System;
 
     /// <summary>Creates an empty context for the pool; <see cref="Reset"/> binds it to a message.</summary>
@@ -38,7 +38,7 @@ internal sealed class OutboxContext<TMessage> : IOutboxContextOperations<TMessag
     /// </summary>
     internal void Clear()
     {
-        _delivery = default!;
+        _delivery = default;
         _timeProvider = TimeProvider.System;
         DeliveryResult = default;
         PostponeDelay = TimeSpan.Zero;

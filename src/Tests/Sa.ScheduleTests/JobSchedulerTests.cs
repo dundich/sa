@@ -672,11 +672,11 @@ public class JobSchedulerTests
 
     private static Sa.Utils.WorkQueue.ISaWorkChannel<IJobController> ReaderPoolOf(JobScheduler scheduler)
     {
-        var field = typeof(JobScheduler).GetField(
+        var field = TestValue.Required(typeof(JobScheduler).GetField(
             "_queue",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance));
 
-        return (Sa.Utils.WorkQueue.ISaWorkChannel<IJobController>)field.GetValue(scheduler)!;
+        return (Sa.Utils.WorkQueue.ISaWorkChannel<IJobController>)TestValue.Required(field.GetValue(scheduler));
     }
 
 

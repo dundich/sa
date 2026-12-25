@@ -27,7 +27,7 @@ public sealed class OutboxBorrowedDataSourceTests(OutboxBorrowedDataSourceTests.
 {
     sealed class BorrowedMessage
     {
-        public string PayloadId { get; set; } = default!;
+        public string PayloadId { get; set; } = string.Empty;
         public int TenantId { get; set; }
     }
 

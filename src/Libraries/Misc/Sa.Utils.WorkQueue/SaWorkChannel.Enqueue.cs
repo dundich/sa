@@ -240,7 +240,7 @@ public sealed partial class SaWorkChannel<TInput>
     private SaWorkQueueFullException FullException(WorkItem item, int? accepted, int? attempted)
         => attempted is null
             ? new SaWorkQueueFullException(_queueCapacity, _queue.Reader.Count, DisplayName(item.Input))
-            : new SaWorkQueueFullException(_queueCapacity, _queue.Reader.Count, accepted!.Value, attempted.Value);
+            : new SaWorkQueueFullException(_queueCapacity, _queue.Reader.Count, accepted ?? throw new InvalidOperationException("Missing accepted count."), attempted.Value);
 
     /// <summary>
     /// The token stored with an accepted item. In

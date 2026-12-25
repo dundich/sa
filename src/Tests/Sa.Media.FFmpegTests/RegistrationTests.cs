@@ -30,7 +30,7 @@ public sealed class RegistrationTests : IDisposable
     [Fact]
     public void Register_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(() => services.AddSaFFmpeg());
     }
@@ -101,7 +101,7 @@ public sealed class RegistrationTests : IDisposable
 
         Assert.Equal(Path.GetFullPath(_testDir), options.WritableDirectory);
         Assert.Equal(Path.GetFullPath("./data/input.wav"), options.ExecutablePath);
-        Assert.True(Path.IsPathFullyQualified(options.ExecutablePath!));
+        Assert.True(Path.IsPathFullyQualified(TestValue.Required(options.ExecutablePath)));
     }
 
     [Theory]

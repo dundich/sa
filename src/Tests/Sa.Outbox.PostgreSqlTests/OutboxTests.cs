@@ -12,7 +12,7 @@ public class OutBoxTests(OutBoxTests.Fixture fixture) : IClassFixture<OutBoxTest
 {
     class SomeMessage
     {
-        public string PayloadId { get; set; } = default!;
+        public string PayloadId { get; set; } = string.Empty;
         public int TenantId { get; set; }
     }
 

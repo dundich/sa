@@ -131,11 +131,11 @@ internal sealed class OutboxConsumerManager : IOutboxConsumerManager, IOutboxCon
                     $"{MaxApplyAttempts} consecutive updates landed while the transform was running.");
             }
 
-            OutboxConsumerSettings existing;
+            OutboxConsumerSettings? existing;
 
             lock (_lock)
             {
-                if (!_settings.TryGetValue(key, out existing!))
+                if (!_settings.TryGetValue(key, out existing))
                 {
                     throw new InvalidOperationException(
                         $"Consumer group '{key}' is not registered. Call Register() first.");

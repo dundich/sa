@@ -51,7 +51,7 @@ public class ChainedSecretStoreTests
         // Arrange
         var store1 = new InMemorySecretStore(new Dictionary<string, string?>
         {
-            ["shared_key"] = null!
+            ["shared_key"] = null
         });
         var store2 = new InMemorySecretStore(new Dictionary<string, string?>
         {

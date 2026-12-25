@@ -22,7 +22,7 @@ public sealed class CopyObjectTests
             }
             if (request.Method == HttpMethod.Post)
             {
-                if (request.RequestUri!.Query == "?uploads")
+                if (TestValue.Required(request.RequestUri).Query == "?uploads")
                     return Xml("<InitiateMultipartUploadResult><UploadId>id</UploadId></InitiateMultipartUploadResult>");
                 return Xml(reject ? "<Error/>" : "<CompleteMultipartUploadResult/>");
             }

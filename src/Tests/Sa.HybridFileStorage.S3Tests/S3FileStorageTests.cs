@@ -32,7 +32,7 @@ public class S3FileStorageTests(S3FileStorageFixture fixture) : IClassFixture<S3
         var moved = await source.MoveToAsync(basket.File("native/moved.bin"), new TransferOptions(), ct);
         Assert.True(moved.SourceDeleted);
         Assert.False(await storage.ExistsAsync(uploaded.Id, ct));
-        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await storage.ReadAllBytesAsync(moved.Destination!.Id, 4, ct));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await storage.ReadAllBytesAsync(TestValue.Required(moved.Destination).Id, 4, ct));
     }
 
     [Fact]

@@ -52,11 +52,11 @@ public sealed class SingleConsumerTests
     {
         var manager = sp.GetRequiredService<IOutboxConsumerManager>();
         var key = new OutboxGroupKey("orders", "demo");
-        var defaults = manager.GetSettings(key)!;
+        var defaults = TestValue.Required(manager.GetSettings(key));
         Assert.Equal(1, defaults.MaxBatchSize);
         Assert.Equal(TimeSpan.Zero, defaults.BatchingWindow);
         manager.Apply(key, s => s with { MaxBatchSize = 10, MaxDeliveryAttempts = 2 });
-        return manager.GetSettings(key)!;
+        return TestValue.Required(manager.GetSettings(key));
     }
 
     private static OutboxMessageFilter Filter => new()
@@ -114,8 +114,8 @@ public sealed class SingleConsumerTests
             ActivityStopped = failOnStart ? null : Fail,
         };
         ActivitySource.AddActivityListener(listener);
-        var settings = sp.GetRequiredService<IOutboxConsumerManager>()
-            .GetSettings(new OutboxGroupKey("orders", "demo"))!;
+        var settings = TestValue.Required(sp.GetRequiredService<IOutboxConsumerManager>()
+            .GetSettings(new OutboxGroupKey("orders", "demo")));
         FakeOutboxContext<string>[] messages = batch ? [Message("one")] : [Message("one"), Message("two")];
         await sp.GetRequiredService<IDeliveryCourier>().Deliver<string>(settings, Filter, messages, TestToken);
 
@@ -123,7 +123,7 @@ public sealed class SingleConsumerTests
         Assert.Equal(messages.Length, calls.Count);
         Assert.All(messages, m => Assert.Equal(DeliveryStatusCode.Ok, m.DeliveryResult.Code));
         if (failOnStart) Assert.All(calls, activity => Assert.Same(ambient, activity));
-        else Assert.Equal(messages.Select(m => OutboxTraceIds.ToActivityTraceId(m.TraceId)), calls.Select(a => a!.TraceId));
+        else Assert.Equal(messages.Select(m => OutboxTraceIds.ToActivityTraceId(m.TraceId)), calls.Select(a => TestValue.Required(a).TraceId));
         Assert.Same(ambient, Activity.Current);
     }
 
@@ -141,7 +141,7 @@ public sealed class SingleConsumerTests
         manager.Apply(key, _ => replacement);
         var message = Message("new");
         await sp.GetRequiredService<IDeliveryCourier>().Deliver<string>(
-            manager.GetSettings(key)!, Filter, new[] { message }, TestToken);
+            TestValue.Required(manager.GetSettings(key)), Filter, new[] { message }, TestToken);
         Assert.Equal("new", Assert.Single(probe.Calls).Payload);
         Assert.Equal(DeliveryStatusCode.Ok, message.DeliveryResult.Code);
     }

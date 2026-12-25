@@ -252,7 +252,7 @@ public class DeliveryProcessorTests
     // NB: the namespace is Sa.Outbox.Partitional, with a doubled "ti" — folder and namespace
     // alike. Neither spelling contains the substring "Partial", so grepping for "Partial"
     // finds nothing here, which is a reliable way to waste an afternoon.
-    private sealed class FakeTenantProvider(int[] tenantIds) : ITenantProvider
+    internal sealed class FakeTenantProvider(int[] tenantIds) : ITenantProvider
     {
         public ValueTask<int[]> GetTenantIdsAsync(CancellationToken cancellationToken) => ValueTask.FromResult(tenantIds);
 

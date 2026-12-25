@@ -20,7 +20,12 @@ public sealed class FakeOutboxContext<TMessage>(
     public Guid TraceId { get; set; } = Guid.NewGuid();
     public long ParentSpanId { get; init; }
     public byte TraceFlags { get; init; }
-    public TMessage Payload { get; set; } = default!;
+    private ValueTuple<TMessage>? _payload;
+    public TMessage Payload
+    {
+        get => TestValue.Required(_payload).Item1;
+        set => _payload = ValueTuple.Create(value);
+    }
     public OutboxPartInfo PartInfo { get; set; } = new(1, "part-1", DateTimeOffset.UtcNow);
     public OutboxRentToken RentToken { get; set; } = OutboxRentToken.None;
 

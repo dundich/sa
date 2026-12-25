@@ -346,7 +346,7 @@ public sealed class KeyedRegistrationTests
     {
         ServiceCollection services = CreateServices();
         Assert.Throws<ArgumentNullException>(() =>
-            services.AddSaPartitional((string)null!, (_, _) => { }));
+            services.AddSaPartitional(TestValue.Null<string>(), (_, _) => { }));
     }
 
     [Theory]
@@ -374,6 +374,6 @@ public sealed class KeyedRegistrationTests
     {
         ServiceCollection services = CreateServices();
         Assert.Throws<ArgumentNullException>(() =>
-            services.AddSaPartitional("one", (Action<IServiceProvider, IPartitionSettingsBuilder>)null!));
+            services.AddSaPartitional("one", TestValue.Null<Action<IServiceProvider, IPartitionSettingsBuilder>>()));
     }
 }

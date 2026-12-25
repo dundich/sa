@@ -186,7 +186,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
     public void SettingsAreComposedOnceBeforeSchedulerStartup()
     {
         var manager = fixture.ServiceProvider.GetRequiredService<IOutboxConsumerManager>();
-        var full = manager.GetSettings(GroupId)!;
+        var full = TestValue.Required(manager.GetSettings(GroupId));
         Assert.Same(full, manager.GetSettings(GroupId));
         Assert.Equal(64, full.MaxBatchSize);
         Assert.Equal(TimeSpan.FromSeconds(7), full.InitialDelay);

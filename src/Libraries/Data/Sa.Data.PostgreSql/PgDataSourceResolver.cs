@@ -62,7 +62,7 @@ public static class PgDataSourceResolver
 
         var hasKey = !string.IsNullOrEmpty(key);
 
-        if (TryResolve(serviceProvider, key, out IPgDataSource? source)) return source!;
+        if (TryResolve(serviceProvider, key, out IPgDataSource? source) && source is not null) return source;
 
         throw new InvalidOperationException(
             "No IPgDataSource is registered" +

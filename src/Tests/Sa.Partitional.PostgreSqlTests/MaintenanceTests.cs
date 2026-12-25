@@ -75,7 +75,7 @@ public sealed class MaintenanceTests(MaintenanceTests.Fixture fixture) : IClassF
         async Task<long> Count()
         {
             cmd.CommandText = "SELECT count(*) FROM public.__sa_partitions WHERE root IN ('public.registry_a','public.registry_b') AND from_date IS NOT NULL AND from_date<@today";
-            return (long)(await cmd.ExecuteScalarAsync(Ct))!;
+            return (long)TestValue.Required((await cmd.ExecuteScalarAsync(Ct)));
         }
         cmd.Parameters.AddWithValue("today", PgPartBy.Day.GetRange(Now).Start.ToUnixTimeSeconds());
         try
@@ -107,7 +107,7 @@ public sealed class MaintenanceTests(MaintenanceTests.Fixture fixture) : IClassF
         var leaf = (await manager.PlanCleanupAsync("swapped", Ct).SingleAsync(Ct)).Partition;
         await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
         await using var cmd = new NpgsqlCommand($"SELECT obj_description('{leaf}'::regclass,'pg_class')", db);
-        string stamp = (string)(await cmd.ExecuteScalarAsync(Ct))!;
+        string stamp = (string)TestValue.Required((await cmd.ExecuteScalarAsync(Ct)));
         var range = PgPartBy.Day.GetRange(day);
         cmd.CommandText = $"""
             DROP TABLE {leaf};
@@ -247,7 +247,7 @@ public sealed class MaintenanceTests(MaintenanceTests.Fixture fixture) : IClassF
             await manager.EnsureRangeAsync("history", Now.AddDays(-10), Ct);
             var plan = await manager.PlanCleanupAsync(Ct).ToListAsync(Ct);
             Assert.Equal(2, plan.Count);
-            long bytes = plan[0].Bytes!.Value;
+            long bytes = TestValue.Required(plan[0].Bytes);
             Assert.True(bytes > 0);
             Assert.Null(settings.MaxRunDuration);
             Assert.Null(settings.MaxPartitionsPerRun);

@@ -147,7 +147,7 @@ internal sealed partial class PartRepository(
             bool created = await PgRetryStrategy.ExecuteWithRetry(async token =>
             {
                 await using var connection = await dataSource.OpenDbConnectionAsync(token).ConfigureAwait(false);
-                string name = SqlTemplate.QuoteLiteral(batch.Leaf!);
+                string name = SqlTemplate.QuoteLiteral(batch.Leaf);
                 await using var cmd = new NpgsqlCommand($"""
                     SELECT to_regclass({name}) IS NULL AS absent;
                     {batch.Sql}
@@ -209,7 +209,7 @@ internal sealed partial class PartRepository(
                 if (PartitionTelemetry.TrackCreation && batch.Leaf != null)
                     await MeasureCreationAsync(batch, cancellationToken).ConfigureAwait(false);
                 else
-                    await ExecuteTableAsync(batch.TableName, batch.Sql!, cancellationToken).ConfigureAwait(false);
+                    await ExecuteTableAsync(batch.TableName, batch.Sql ?? throw new InvalidOperationException("Migration batch has no SQL."), cancellationToken).ConfigureAwait(false);
                 statements++;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

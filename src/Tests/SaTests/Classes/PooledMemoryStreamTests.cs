@@ -146,7 +146,7 @@ public class PooledMemoryStreamTests
     {
         using var stream = new PooledMemoryStream();
 
-        Assert.Throws<ArgumentNullException>(() => stream.Write(null!, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => stream.Write(TestValue.Null<byte[]>(), 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => stream.Write(new byte[4], -1, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => stream.Write(new byte[4], 0, -1));
         Assert.Throws<ArgumentException>(() => stream.Write(new byte[4], 2, 3));

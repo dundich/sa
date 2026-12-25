@@ -23,7 +23,7 @@ public sealed class DeliveryLongProcessorTests(DeliveryLongProcessorTests.Fixtur
     public class Fixture : OutboxPostgreSqlFixture<IDeliveryProcessor>
     {
         public OutboxConsumerSettings OutboxSettings
-            => ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test1")!;
+            => TestValue.Required(ServiceProvider.GetRequiredService<IOutboxConsumerManager>().GetSettings("test1"));
 
         public Fixture() : base()
         {

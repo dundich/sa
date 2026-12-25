@@ -34,14 +34,14 @@ internal sealed partial class AccessSession(AccessFactory factory, AccessPlan gr
         if (grants.Limits.Ttl is { } ttl)
         {
             ExpiresAt = registry.Clock.GetUtcNow() + ttl;
-            _timer = registry.Clock.CreateTimer(static state => ((AccessSession)state!).Expire(),
+            _timer = registry.Clock.CreateTimer(static state => ((AccessSession)(state ?? throw new InvalidOperationException("Missing callback state."))).Expire(),
                 this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
         try
         {
             registry.Register(this);
             EnsureActive();
-            if (grants.Limits.Ttl is { } due && !_timer!.Change(due, Timeout.InfiniteTimeSpan))
+            if (grants.Limits.Ttl is { } due && _timer?.Change(due, Timeout.InfiniteTimeSpan) != true)
                 throw new InvalidOperationException("Cannot schedule access session expiry.");
             Record("open", StorageAuditOutcome.Succeeded);
             EnsureActive();

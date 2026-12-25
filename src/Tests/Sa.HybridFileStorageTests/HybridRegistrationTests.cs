@@ -51,7 +51,7 @@ public sealed class HybridRegistrationTests
     [Fact]
     public void AddSaHybridFileStorage_Rejects_NullServices()
     {
-        IServiceCollection services = null!;
+        IServiceCollection services = TestValue.Null<IServiceCollection>();
 
         Assert.Throws<ArgumentNullException>(() => services.AddSaHybridFileStorage());
     }
@@ -62,7 +62,7 @@ public sealed class HybridRegistrationTests
         // The guard keys on IHybridFileStorage, not on this assembly's builder, so a hand-rolled
         // registration is detected too.
         var services = new ServiceCollection();
-        services.AddSingleton<IHybridFileStorage>(_ => null!);
+        services.AddSingleton<IHybridFileStorage>(_ => TestValue.Null<IHybridFileStorage>());
 
         Assert.Throws<InvalidOperationException>(() => services.AddSaHybridFileStorage());
     }
@@ -152,7 +152,7 @@ public sealed class HybridRegistrationTests
     [Fact]
     public void AddSaInMemoryFileStorage_Rejects_NullConfiguration()
     {
-        IHybridFileStorageConfiguration configuration = null!;
+        IHybridFileStorageConfiguration configuration = TestValue.Null<IHybridFileStorageConfiguration>();
 
         Assert.Throws<ArgumentNullException>(() => configuration.AddSaInMemoryFileStorage());
     }
@@ -179,7 +179,7 @@ public sealed class HybridRegistrationTests
         // A null basket is not "no basket": it would fail inside Path.Combine on the first upload.
         // An empty string is the supported way to declare a basket-less storage.
         var services = new ServiceCollection();
-        services.AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = null! });
+        services.AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = TestValue.Null<string>() });
 
         using var provider = services.BuildServiceProvider();
 

@@ -70,7 +70,7 @@ public sealed class CrossFeedSeparatorTests
         using TempDirectory directory = new();
         string input = WavTestData.CreateCrossTalkStereo(directory.Path);
         string expected = Path.Combine(
-            Path.GetDirectoryName(input)!,
+            TestValue.Required(Path.GetDirectoryName(input)),
             Path.GetFileNameWithoutExtension(input) + "_linear.wav");
 
         try

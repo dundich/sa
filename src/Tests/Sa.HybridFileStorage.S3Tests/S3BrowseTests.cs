@@ -19,7 +19,7 @@ public sealed class S3BrowseTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var uri = request.RequestUri!;
+            var uri = TestValue.Required(request.RequestUri);
             if (request.Method == HttpMethod.Head)
             {
                 if (uri.AbsolutePath.Contains("docs/", StringComparison.Ordinal)) ObjectHeads++;

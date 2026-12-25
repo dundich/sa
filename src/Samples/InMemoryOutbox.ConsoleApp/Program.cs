@@ -94,7 +94,7 @@ namespace InMemoryOutbox
         public void Serialize<T>(Stream stream, T value)
         {
             if (typeof(T) == typeof(SomeMessage))
-                JsonSerializer.Serialize(stream, value!, SomeMessageJsonSerializerContext.Default.SomeMessage);
+                JsonSerializer.Serialize(stream, value, SomeMessageJsonSerializerContext.Default.SomeMessage);
         }
     }
 

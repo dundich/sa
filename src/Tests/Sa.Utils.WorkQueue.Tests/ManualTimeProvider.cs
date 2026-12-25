@@ -94,7 +94,7 @@ internal sealed class ManualTimeProvider : TimeProvider
 
         while (TryTakeNextDue(out var due))
         {
-            due!.Fire();
+            TestValue.Required(due).Fire();
         }
     }
 

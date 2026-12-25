@@ -22,7 +22,7 @@ public class MigrateBatchSqlTests
         await foreach (MigrateBatch batch in builder.MigrateSql([Day, Day.AddDays(1)], _ => Task.FromResult(values)))
         {
             Assert.Null(batch.Error);
-            batches.Add(batch.Sql!);
+            batches.Add(TestValue.Required(batch.Sql));
         }
 
         return batches;

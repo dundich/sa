@@ -130,8 +130,8 @@ public sealed class WorkQueueEnqueueManyTests
             await queue.EnqueueManyAsync([1, 2, 3, 4], cancellationToken: CancellationToken.None));
 
         Assert.NotNull(ex);
-        Assert.IsType<SaWorkQueueFullException>(ex!);
-        var qex = (SaWorkQueueFullException)ex!;
+        Assert.IsType<SaWorkQueueFullException>(ex);
+        var qex = (SaWorkQueueFullException)ex;
         Assert.Equal(2, qex.QueueCapacity);
         Assert.Equal(2, qex.QueuedCount);
         Assert.Equal(2, qex.AcceptedCount); // items 1 and 2 were accepted

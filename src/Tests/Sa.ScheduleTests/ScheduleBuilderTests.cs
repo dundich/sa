@@ -61,7 +61,7 @@ public class ScheduleBuilderTests
         Assert.Equal(1, await scheduler.StartAsync(TestContext.Current.CancellationToken));
 
         await WaitForConditionAsync(() =>
-            secondCalled && !scheduler.GetJob(jobId)!.IsStarted);
+            secondCalled && !TestValue.Required(scheduler.GetJob(jobId)).IsStarted);
 
         Assert.False(firstCalled, "the first registration was not removed — its function ran");
         Assert.True(secondCalled);
@@ -93,7 +93,7 @@ public class ScheduleBuilderTests
         var provider = services.BuildServiceProvider();
         var interceptorSettings = provider.GetService<IInterceptorSettings>();
         Assert.NotNull(interceptorSettings);
-        Assert.Single(interceptorSettings!.Interceptors);
+        Assert.Single(interceptorSettings.Interceptors);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class ScheduleBuilderTests
 
         var provider = services.BuildServiceProvider();
         var scheduleSettings = provider.GetService<IScheduleSettings>();
-        Assert.True(scheduleSettings!.IsHostedService);
+        Assert.True(TestValue.Required(scheduleSettings).IsHostedService);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public class ScheduleBuilderTests
         var jobSettings = provider.GetRequiredService<JobSettings>();
 
         Assert.NotNull(jobSettings.Properties.Timing);
-        Assert.Equal("MorningJob", jobSettings.Properties.Timing!.TimingName);
+        Assert.Equal("MorningJob", jobSettings.Properties.Timing.TimingName);
     }
 
     [Fact]
@@ -268,8 +268,8 @@ public class ScheduleBuilderTests
         var jobSettings = provider.GetRequiredService<JobSettings>();
 
         Assert.NotNull(jobSettings.ErrorHandling.SuppressError);
-        Assert.True(jobSettings.ErrorHandling.SuppressError!(new OperationCanceledException()));
-        Assert.False(jobSettings.ErrorHandling.SuppressError!(new InvalidOperationException()));
+        Assert.True(jobSettings.ErrorHandling.SuppressError(new OperationCanceledException()));
+        Assert.False(jobSettings.ErrorHandling.SuppressError(new InvalidOperationException()));
     }
 
     [Fact]
