@@ -12,8 +12,7 @@ internal interface IPartTableAdopter
 {
     /// <summary>
     /// Ensures that <paramref name="tableName"/> is a partitioned table managed by this library.
-    /// Tables in <see cref="TableRootMode.Create"/> are ignored; adopted tables are converted exactly
-    /// once per process.
+    /// Also upgrades pre-registry RANGE trees before their first use.
     /// </summary>
     Task EnsureAdoptedAsync(string tableName, CancellationToken cancellationToken);
 }
@@ -59,7 +58,7 @@ internal sealed partial class PartTableAdopter(
     {
         ISqlTableBuilder? builder = sqlBuilder[tableName];
 
-        if (builder is null || builder.Settings.RootMode != TableRootMode.Adopt) return;
+        if (builder is null || builder.Settings.Layout.Range == null) return;
 
         string key = builder.FullName;
         if (_adopted.ContainsKey(key)) return;
@@ -71,7 +70,11 @@ internal sealed partial class PartTableAdopter(
         {
             if (_adopted.ContainsKey(key)) return;
 
-            await AdoptAsync(builder, cancellationToken).ConfigureAwait(false);
+            await UpgradeLegacyAsync(builder, cancellationToken).ConfigureAwait(false);
+            if (builder.Settings.RootMode == TableRootMode.Adopt)
+            {
+                await AdoptAsync(builder, cancellationToken).ConfigureAwait(false);
+            }
             _adopted[key] = true;
         }
         finally

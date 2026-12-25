@@ -32,7 +32,7 @@ internal static class PartitionCatalog
             """;
     }
 
-    private static string Data(ITableSettings t, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date)
+    internal static string Data(ITableSettings t, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date)
     {
         string path = Convert.ToHexString(Encoding.UTF8.GetBytes(StrOrNumsToFmtString(values.ToArray())));
         if (date == null) return ":::" + path;
@@ -89,6 +89,27 @@ internal static class PartitionCatalog
         for (int i = 0; i <= values.Length; i++) conditions.Add(CheckNode(t, values.AsSpan(0, i), null));
         if (date.HasValue) conditions.Add(CheckNode(t, values, date));
         return string.Join(" AND ", conditions);
+    }
+
+    // Compare every level with the same keys and fingerprints used by ordinary creation.
+    internal static string LegacyNodes(ITableSettings t)
+    {
+        var levels = Enumerable.Range(0, t.Layout.ListColumns.Count + 2)
+            .Select(i => string.Create(CultureInfo.InvariantCulture, $"WHEN {i} THEN {Key(t, i, "c")}"));
+        return $"""
+            SELECT c.relname, p.relname, pg_get_expr(c.relpartbound,c.oid),
+                {Prefix("c", "coalesce(p.oid,0)")},
+                c.relnamespace=r.relnamespace AND c.relowner=r.relowner
+                AND obj_description(c.oid,'pg_class') IS NULL
+                AND (CASE tree.level {string.Join(" ", levels)} ELSE false END)
+                AND (CASE WHEN tree.level=0 THEN NOT c.relispartition ELSE c.relispartition AND EXISTS
+                    (SELECT FROM pg_inherits WHERE inhrelid=c.oid AND inhparent=p.oid AND NOT inhdetachpending) END)
+            FROM pg_partition_tree(to_regclass(@root)) tree
+            JOIN pg_class c ON c.oid=tree.relid
+            JOIN pg_class r ON r.oid=to_regclass(@root)
+            LEFT JOIN pg_class p ON p.oid=tree.parentrelid
+            WHERE pg_get_expr(c.relpartbound,c.oid) IS DISTINCT FROM 'DEFAULT'
+            """;
     }
 
     internal static string Discover(ITableSettings t)

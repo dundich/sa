@@ -953,7 +953,7 @@ ALTER TABLE {RequoteStoredQualifiedName(qualifiedPartName)} SET SCHEMA {QuoteIde
             : $"PARTITION BY RANGE ({QuoteIdentifier(settings.Layout.RequireRange().Column)})"
             ;
 
-    static string Pk(this ITableSettings settings)
+    internal static string Pk(this ITableSettings settings)
         => settings.ConstraintPkSql?.Invoke() ?? $"pk_{settings.DatabaseTableName}";
 
 
