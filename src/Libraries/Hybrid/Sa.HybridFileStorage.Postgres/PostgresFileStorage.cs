@@ -2,6 +2,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Sa.Data.PostgreSql;
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -207,7 +208,7 @@ internal sealed partial class PostgresFileStorage(
                 new NpgsqlParameter<bool>("overwrite", plan.Mode != FileWriteMode.CreateNew)
             ], cancellationToken).ConfigureAwait(false);
             if (written == 0 && expected != null) throw new IOException("Missing file or changed version.");
-            if (written == 0) throw TransferOperation.AlreadyExists();
+            if (written == 0) throw StorageConflict.AlreadyExists();
         }
         finally
         {
@@ -393,7 +394,7 @@ internal sealed partial class PostgresFileStorage(
 
                 if (spill == null && total > 1024 * 1024)
                 {
-                    spill = AccessBudget.OpenTemporary();
+                    spill = ProviderStreams.OpenTemporary();
                     target.Position = 0;
                     await target.CopyToAsync(spill, cancellationToken).ConfigureAwait(false);
                     await target.DisposeAsync().ConfigureAwait(false);

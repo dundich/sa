@@ -1,6 +1,7 @@
 using Npgsql;
 using Sa.Data.PostgreSql;
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 
 namespace Sa.HybridFileStorage.Postgres;
 
@@ -117,7 +118,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && !overwrite)
         {
-            throw TransferOperation.AlreadyExists();
+            throw StorageConflict.AlreadyExists();
         }
     }
 

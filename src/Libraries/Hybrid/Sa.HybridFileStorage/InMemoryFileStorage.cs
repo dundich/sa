@@ -1,4 +1,5 @@
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 
@@ -169,7 +170,7 @@ public sealed class InMemoryFileStorage(
             if (_storage.TryGetValue(fileId, out var previous))
             {
                 if (metadata.Mode == FileWriteMode.CreateNew)
-                    throw TransferOperation.AlreadyExists();
+                    throw StorageConflict.AlreadyExists();
 
                 created = previous.Created;
                 delta -= previous.Data.LongLength;

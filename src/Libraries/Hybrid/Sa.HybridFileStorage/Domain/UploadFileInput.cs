@@ -34,6 +34,9 @@ public sealed record UploadFileInput
     /// <summary>Optional media type used for S3 uploads.</summary>
     public string? ContentType { get; init; }
 
+    /// <summary>Use the explicit media type or infer it from the file extension, falling back to application/octet-stream.</summary>
+    public string ResolveContentType() => ContentType ?? Sa.Classes.MimeTypeMap.GetMimeType(Path.GetExtension(FileName));
+
     /// <summary>Resolves a unique name once before dispatching to providers.</summary>
     public UploadFileInput Prepare()
     {

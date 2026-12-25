@@ -2,11 +2,6 @@ using Sa.HybridFileStorage.Domain;
 
 namespace Sa.HybridFileStorage;
 
-internal interface IVersionedStorage
-{
-    Task<bool> DeleteVersionAsync(FileId id, string tag, CancellationToken ct);
-}
-
 /// <summary>File-specific write options. Unsupported policies fail before consuming the upload.</summary>
 public sealed record UploadOptions
 {

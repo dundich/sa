@@ -1,3 +1,4 @@
+using Sa.HybridFileStorage.Providers;
 using System.Runtime.CompilerServices;
 
 namespace Sa.HybridFileStorage;
@@ -115,9 +116,4 @@ public sealed partial class FileBasket
         }
         return await BrowseAsync(prefix, query, !query.NeedsMetadata, ct).CountAsync(ct).ConfigureAwait(false);
     }
-}
-
-internal interface IStorageCounter
-{
-    ValueTask<int?> CountAsync(StorageScan scan, CancellationToken ct);
 }

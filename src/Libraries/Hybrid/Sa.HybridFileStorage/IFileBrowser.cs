@@ -3,7 +3,8 @@ namespace Sa.HybridFileStorage;
 /// <summary>A streamed provider key with optional inline metadata.</summary>
 public readonly record struct StorageCandidate(FileId Id, FileMetadata? Metadata = null)
 {
-    internal bool CanEnrich { get; init; }
+    /// <summary>True if inline metadata may be enriched by a metadata lookup for detailed queries.</summary>
+    public bool CanEnrich { get; init; }
 }
 
 /// <summary>Provider support for streaming keys by literal prefix in one tenant.</summary>

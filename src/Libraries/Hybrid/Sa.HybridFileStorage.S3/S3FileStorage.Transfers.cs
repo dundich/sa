@@ -1,5 +1,6 @@
 using Sa.Data.S3;
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 using System.Net.Http.Headers;
 
 namespace Sa.HybridFileStorage.S3;
@@ -45,7 +46,7 @@ internal sealed partial class S3FileStorage
             // CopyObject can return 412 for either condition. Never rename/skip a stale source.
             if ((await from.HeadObjectAsync(original, ct).ConfigureAwait(false))?.ETag != tag)
                 throw new IOException("The S3 source changed.");
-            throw TransferOperation.AlreadyExists();
+            throw StorageConflict.AlreadyExists();
         }
         return new StorageResult { Id = id, UploadedAt = target._timeProvider.GetUtcNow() };
     }

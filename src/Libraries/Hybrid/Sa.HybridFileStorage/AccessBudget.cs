@@ -1,4 +1,5 @@
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 
 namespace Sa.HybridFileStorage;
 
@@ -60,7 +61,7 @@ internal sealed class AccessBudget(AccessPlan plan)
     internal async Task<StorageResult> StoreAsync(IFileStorage provider, UploadFileInput input, Stream source, CancellationToken ct)
     {
         var max = plan.Match(input.TenantId, provider.Basket, input.FileName)?.MaxFileBytes;
-        await using var staged = max.HasValue ? OpenTemporary() : null;
+        await using var staged = max.HasValue ? ProviderStreams.OpenTemporary() : null;
         if (staged != null)
         {
             await StageAsync(source, staged, max!.Value, ct).ConfigureAwait(false);
@@ -91,23 +92,10 @@ internal sealed class AccessBudget(AccessPlan plan)
         }
 
         // Verify EOF before publishing any bytes or starting a destination write.
-        await using var staged = OpenTemporary();
+        await using var staged = ProviderStreams.OpenTemporary();
         await StageAsync(source, staged, Math.Min(max ?? long.MaxValue, Volatile.Read(ref _remaining)), ct).ConfigureAwait(false);
         staged.Position = 0;
         await DeliverAsync(staged, staged.Length, consume, ct).ConfigureAwait(false);
-    }
-
-    internal static FileStream OpenTemporary()
-    {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous | FileOptions.DeleteOnClose | FileOptions.SequentialScan
-        };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
     }
 
     private static async Task StageAsync(Stream source, Stream target, long left, CancellationToken ct)

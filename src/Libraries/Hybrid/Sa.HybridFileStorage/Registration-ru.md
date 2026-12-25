@@ -117,6 +117,73 @@ services.AddSaHybridFileStorage(h => h
 - Прямой `AddSingleton<IFileStorage, MyStorage>()` допустим до фасада. После включения изоляции такая регистрация останется публичной и не попадёт в защищённую цепочку. Используйте `AddSaFileStorage` для любого порядка.
 - `ConfigureStorage((sp, c) => c.AddStorage(instance))` добавляет готовый объект после всех DI-провайдеров. Его освобождает владелец. Если задан `OrderTypes` или `OrderBasketTypes`, включите в список `StorageType` нового провайдера.
 
+## Контракты провайдера
+
+Для базового CRUD достаточно `Sa.HybridFileStorage.Domain.IFileStorage`. Дополнительные
+интерфейсы находятся в `Sa.HybridFileStorage.Providers`. Они не требуют отдельной
+регистрации в DI. Hybrid проверяет возможности самого экземпляра. Указывайте фактические
+операции в `Capabilities` с учётом режима чтения и конфигурации бэкенда.
+
+| Интерфейс | Назначение | InMemory | FileSystem | S3 | Postgres |
+|---|---|:---:|:---:|:---:|:---:|
+| `IRangeSource` | Чтение диапазона байтов | ✓ | ✓ | ✓ | ✓ |
+| `INativeTransfer` | Копирование или перенос внутри бэкенда | ✓ | ✓ | ✓ | ✓ |
+| `IAccessTransfer` | Перенос и копирование в сессии Access | — | ✓ | ✓ | ✓ |
+| `IConditionalSourceDelete` | Отдельное удаление проверенной версии после копирования | — | — | ✓ | — |
+| `IStorageCounter` | Точный подсчёт без перечисления | ✓ | — | — | ✓ |
+| `IResolveCandidate` | Поиск по пути с метаданными | — | — | ✓ | ✓ |
+| `IVersionedStorage` | Условное удаление и расширенные параметры записи | — | — | — | ✓ |
+| `ITenantPartitions` | Управление партициями и статистика тенанта | — | — | — | ✓ |
+
+### Чтение и поиск
+
+Для прямого чтения реализуйте `IRangeSource` и добавьте флаг `StorageCapabilities.RangeRead`.
+В примере `OpenReadAsync` открывает поток с поддержкой позиционирования. Передайте
+колбэку полный размер файла, если он известен. При смещении за концом файла верните пустой поток.
+
+```csharp
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.Providers;
+
+// Inside a provider implementing IRangeSource
+public async Task ReadRangeAsync(FileId id, long offset, long length,
+    Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
+{
+    await using var source = await OpenReadAsync(id, ct);
+    source.Position = Math.Min(offset, source.Length);
+    using var window = ProviderStreams.LimitRead(source, length, ct);
+    await consume(window, source.Length, ct);
+}
+```
+
+`LimitRead` оставляет исходный поток открытым. Для временного буфера используйте
+`await using var staged = ProviderStreams.OpenTemporary();` — файл удалится при закрытии.
+При загрузке `input.ResolveContentType()` выбирает явный MIME-тип, затем тип по расширению
+и в последнюю очередь `application/octet-stream`.
+
+При перечислении через `IFileBrowser` применяйте `scan.MatchesPath` до загрузки метаданных.
+Группировать дочерние папки заранее можно только при `scan.GroupFolders`. При
+`scan.OmitDetails` достаточно ключа. `scan.Query.NeedsMetadata` учитывает фильтры.
+Отметьте неполные метаданные через `new StorageCandidate(id, info) { CanEnrich = true }`.
+Hybrid применяет пагинацию после проверки видимости. Если точный подсчёт невозможен,
+верните `null` из `CountAsync`, чтобы Hybrid перечислил записи.
+
+### Копирование и перенос
+
+- Возвращайте `null` из `INativeTransfer.TryTransferAsync` только до любых изменений.
+  После начала записи выбрасывайте исключение при ошибке. Устанавливайте `AtomicMove`
+  только при атомарном переносе с проверкой источника. `CopyOnly` поручает удаление Hybrid.
+- Для подтверждённого конфликта назначения используйте `throw StorageConflict.AlreadyExists();`.
+  Только такой конфликт допускает `Skip` и `Rename`. Изменение источника и сбои транспорта
+  должны оставаться ошибками.
+- В `IAccessTransfer` проверьте ожидаемую версию источника и условия записи назначения.
+  Вызовите `guard.Check()` непосредственно перед фиксацией. Если проверка выбросила исключение,
+  прервите операцию. Не сохраняйте колбэки после возврата. `guard.Progress` получает суммарное число байтов.
+  Только копирование может вернуть `null` до записи для перехода к потоковой передаче.
+- При `guard.Move` выполните атомарный перенос либо реализуйте `IConditionalSourceDelete`.
+  Во втором случае сначала выполните только копирование. Hybrid отдельно проверит право удаления
+  и вызовет `DeleteOriginalAsync`. Удаляйте только неизменившуюся версию.
+
 ## Ключевые возможности
 
 - ✅ **Единый API** — Один интерфейс `IHybridFileStorage` для всех провайдеров

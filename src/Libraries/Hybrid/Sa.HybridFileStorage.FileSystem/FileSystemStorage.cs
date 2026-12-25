@@ -1,7 +1,7 @@
 using Sa.Data.TempFolder;
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 using System.Runtime.CompilerServices;
-
 
 namespace Sa.HybridFileStorage.FileSystem;
 
@@ -82,7 +82,7 @@ internal sealed class FileSystemStorage(
         {
             long size = stream.Length;
             stream.Position = Math.Min(offset, size);
-            using var slice = new AccessReadStream(stream, Math.Min(size - stream.Position, length), static _ => { }, token);
+            using var slice = ProviderStreams.LimitRead(stream, Math.Min(size - stream.Position, length), token);
             await consume(slice, size, token).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
         if (!found) throw new FileNotFoundException();
@@ -131,7 +131,7 @@ internal sealed class FileSystemStorage(
         }
         catch (DestinationExistsException)
         {
-            throw TransferOperation.AlreadyExists();
+            throw StorageConflict.AlreadyExists();
         }
         return new StorageResult { Id = id, UploadedAt = target._timeProvider.GetUtcNow() };
     }
@@ -186,7 +186,7 @@ internal sealed class FileSystemStorage(
         }
         catch (DestinationExistsException)
         {
-            throw TransferOperation.AlreadyExists();
+            throw StorageConflict.AlreadyExists();
         }
 
         return new StorageResult

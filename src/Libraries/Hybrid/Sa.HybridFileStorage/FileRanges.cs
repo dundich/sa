@@ -1,11 +1,7 @@
+using Sa.HybridFileStorage.Providers;
 using System.Buffers;
 
 namespace Sa.HybridFileStorage;
-
-internal interface IRangeSource
-{
-    Task ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct);
-}
 
 /// <summary>Reads a zero-based byte window, stopping at EOF. The destination remains open.</summary>
 public static class FileRanges

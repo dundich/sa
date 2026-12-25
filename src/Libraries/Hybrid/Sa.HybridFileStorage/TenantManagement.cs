@@ -1,4 +1,5 @@
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 using System.Collections.Concurrent;
 
 namespace Sa.HybridFileStorage;
@@ -45,12 +46,6 @@ public interface ITenantStorageManager
     Task DetachAsync(int tenantId, string basket, CancellationToken ct = default);
     /// <summary>Irreversibly remove a registry-verified detached PostgreSQL partition.</summary>
     Task DropAsync(int tenantId, string basket, CancellationToken ct = default);
-}
-
-internal interface ITenantPartitions
-{
-    Task ChangeAsync(int tenant, TenantStorageOperation operation, CancellationToken ct);
-    Task<TenantStorageStatistics> StatisticsAsync(int tenant, CancellationToken ct);
 }
 
 internal sealed class TenantGate

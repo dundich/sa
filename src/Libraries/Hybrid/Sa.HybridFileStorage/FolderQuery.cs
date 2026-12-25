@@ -83,7 +83,8 @@ public sealed record FolderQuery
         if (ModifiedFrom >= ModifiedBefore) throw new ArgumentOutOfRangeException(nameof(ModifiedBefore));
     }
 
-    internal bool NeedsMetadata => CreatedFrom != null || CreatedBefore != null || MinBytes != null || MaxBytes != null || ModifiedFrom != null
+    /// <summary>Whether filtering depends on file metadata, even for a keys-only response.</summary>
+    public bool NeedsMetadata => CreatedFrom != null || CreatedBefore != null || MinBytes != null || MaxBytes != null || ModifiedFrom != null
         || ModifiedBefore != null || ContentType != null;
 
     internal bool Matches(StorageEntry entry)

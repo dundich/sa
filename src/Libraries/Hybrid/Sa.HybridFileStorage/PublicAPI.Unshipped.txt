@@ -688,3 +688,45 @@ static Sa.HybridFileStorage.StorageRegistrationExtensions.AddStorage<TStorage, T
 static Sa.HybridFileStorage.StorageRegistrationExtensions.AddStorage<TStorage>(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
 static Sa.HybridFileStorage.StorageRegistrationExtensions.ConfigureServices(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!>! configure) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
 static Sa.HybridFileStorage.StorageRegistrationExtensions.IsSaFileStorageRegistered(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key) -> bool
+Sa.HybridFileStorage.FolderQuery.NeedsMetadata.get -> bool
+Sa.HybridFileStorage.Providers.IAccessTransfer
+Sa.HybridFileStorage.Providers.IAccessTransfer.SupportsRoute(Sa.HybridFileStorage.Domain.IFileStorage! destination) -> bool
+Sa.HybridFileStorage.Providers.IAccessTransfer.TryTransferAsync(Sa.HybridFileStorage.FileId! source, Sa.HybridFileStorage.Domain.IFileStorage! destination, Sa.HybridFileStorage.Domain.UploadFileInput! input, Sa.HybridFileStorage.FileMetadata! expected, Sa.HybridFileStorage.Providers.TransferGuard guard, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult?>!
+Sa.HybridFileStorage.Providers.IConditionalSourceDelete
+Sa.HybridFileStorage.Providers.IConditionalSourceDelete.DeleteOriginalAsync(Sa.HybridFileStorage.FileId! source, Sa.HybridFileStorage.FileMetadata! expected, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.Providers.INativeTransfer
+Sa.HybridFileStorage.Providers.INativeTransfer.AtomicMove.get -> bool
+Sa.HybridFileStorage.Providers.INativeTransfer.CopyOnly.get -> bool
+Sa.HybridFileStorage.Providers.INativeTransfer.TryTransferAsync(Sa.HybridFileStorage.FileId! source, Sa.HybridFileStorage.Domain.IFileStorage! destination, Sa.HybridFileStorage.Domain.UploadFileInput! input, Sa.HybridFileStorage.FileMetadata! metadata, bool move, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.Domain.StorageResult?>!
+Sa.HybridFileStorage.Providers.IRangeSource
+Sa.HybridFileStorage.Providers.IRangeSource.ReadRangeAsync(Sa.HybridFileStorage.FileId! id, long offset, long length, System.Func<System.IO.Stream!, long?, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! consume, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.Providers.IResolveCandidate
+Sa.HybridFileStorage.Providers.IResolveCandidate.ResolveAsync(int tenant, string! path, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.StorageCandidate?>!
+Sa.HybridFileStorage.Providers.IStorageCounter
+Sa.HybridFileStorage.Providers.IStorageCounter.CountAsync(Sa.HybridFileStorage.StorageScan! scan, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<int?>
+Sa.HybridFileStorage.Providers.ITenantPartitions
+Sa.HybridFileStorage.Providers.ITenantPartitions.ChangeAsync(int tenant, Sa.HybridFileStorage.TenantStorageOperation operation, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.HybridFileStorage.Providers.ITenantPartitions.StatisticsAsync(int tenant, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.TenantStorageStatistics!>!
+Sa.HybridFileStorage.Providers.IVersionedStorage
+Sa.HybridFileStorage.Providers.IVersionedStorage.DeleteVersionAsync(Sa.HybridFileStorage.FileId! id, string! tag, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!
+Sa.HybridFileStorage.Providers.ProviderStreams
+Sa.HybridFileStorage.Providers.StorageConflict
+Sa.HybridFileStorage.Providers.TransferGuard
+Sa.HybridFileStorage.Providers.TransferGuard.Check.get -> System.Action!
+Sa.HybridFileStorage.Providers.TransferGuard.Equals(Sa.HybridFileStorage.Providers.TransferGuard other) -> bool
+Sa.HybridFileStorage.Providers.TransferGuard.Move.get -> bool
+Sa.HybridFileStorage.Providers.TransferGuard.Progress.get -> System.Action<long>?
+Sa.HybridFileStorage.Providers.TransferGuard.TransferGuard() -> void
+Sa.HybridFileStorage.StorageCandidate.CanEnrich.get -> bool
+Sa.HybridFileStorage.StorageCandidate.CanEnrich.init -> void
+Sa.HybridFileStorage.StorageScan.GroupFolders.get -> bool
+Sa.HybridFileStorage.StorageScan.OmitDetails.get -> bool
+override Sa.HybridFileStorage.Providers.TransferGuard.GetHashCode() -> int
+static Sa.HybridFileStorage.Providers.ProviderStreams.LimitRead(System.IO.Stream! source, long length, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.IO.Stream!
+static Sa.HybridFileStorage.Providers.ProviderStreams.OpenTemporary() -> System.IO.FileStream!
+static Sa.HybridFileStorage.Providers.StorageConflict.AlreadyExists() -> System.IO.IOException!
+static Sa.HybridFileStorage.Providers.TransferGuard.operator !=(Sa.HybridFileStorage.Providers.TransferGuard left, Sa.HybridFileStorage.Providers.TransferGuard right) -> bool
+static Sa.HybridFileStorage.Providers.TransferGuard.operator ==(Sa.HybridFileStorage.Providers.TransferGuard left, Sa.HybridFileStorage.Providers.TransferGuard right) -> bool
+~override Sa.HybridFileStorage.Providers.TransferGuard.Equals(object obj) -> bool
+~override Sa.HybridFileStorage.Providers.TransferGuard.ToString() -> string
+Sa.HybridFileStorage.Domain.UploadFileInput.ResolveContentType() -> string!

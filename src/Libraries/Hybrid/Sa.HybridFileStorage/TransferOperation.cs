@@ -1,15 +1,7 @@
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 
 namespace Sa.HybridFileStorage;
-
-internal interface INativeTransfer
-{
-    bool AtomicMove => false;
-    bool CopyOnly => false;
-    // Null means unsupported before any side effects. Never retry a failed native write.
-    Task<StorageResult?> TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
-        FileMetadata metadata, bool move, CancellationToken ct);
-}
 
 internal partial class HybridFileStorage
 {
@@ -26,15 +18,6 @@ internal partial class HybridFileStorage
 internal sealed class TransferOperation(HybridFileStorage storage, FileId id, TransferTarget target,
     TransferOptions options, TransferMeter meter, FileMetadata? resolved)
 {
-    private static readonly object Collision = new();
-
-    internal static IOException AlreadyExists()
-    {
-        var error = new IOException("The file already exists.");
-        error.Data[Collision] = true;
-        return error;
-    }
-
     internal Task<TransferResult> RunAsync(CancellationToken ct)
     {
         var permission = target.Move ? StoragePermissions.Read | StoragePermissions.Delete : StoragePermissions.Read;
@@ -62,11 +45,11 @@ internal sealed class TransferOperation(HybridFileStorage storage, FileId id, Tr
         {
             return await WriteAsync(provider, input, info, ct).ConfigureAwait(false);
         }
-        catch (IOException ex) when (ex.Data.Contains(Collision) && options.ConflictPolicy == ConflictPolicy.Skip)
+        catch (IOException ex) when (StorageConflict.IsCollision(ex) && options.ConflictPolicy == ConflictPolicy.Skip)
         {
             return new(id, null, 0, Skipped: true);
         }
-        catch (IOException ex) when (ex.Data.Contains(Collision) && options.ConflictPolicy == ConflictPolicy.Rename)
+        catch (IOException ex) when (StorageConflict.IsCollision(ex) && options.ConflictPolicy == ConflictPolicy.Rename)
         {
             var renamed = (input with { Mode = FileWriteMode.CreateUnique }).Prepare() with { Mode = FileWriteMode.CreateNew };
             return await WriteAsync(provider, storage.Bind(renamed, target.Basket), info, ct).ConfigureAwait(false);

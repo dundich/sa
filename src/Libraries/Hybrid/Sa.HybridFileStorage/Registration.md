@@ -117,6 +117,71 @@ services.AddSaHybridFileStorage(h => h
 - Direct `AddSingleton<IFileStorage, MyStorage>()` works before the facade. After protection is enabled, a direct registration stays public and misses the protected chain. Use `AddSaFileStorage` to support either order.
 - `ConfigureStorage((sp, c) => c.AddStorage(instance))` appends an existing object after all DI providers. Its owner handles disposal. When using `OrderTypes` or `OrderBasketTypes`, include the new provider’s `StorageType` in the list.
 
+## Provider contracts
+
+Basic CRUD requires only `Sa.HybridFileStorage.Domain.IFileStorage`. Hybrid discovers optional
+interfaces from `Sa.HybridFileStorage.Providers` on the same instance. No separate DI registration
+is needed. Set `Capabilities` to reflect the actual backend configuration and read-only policy.
+
+| Interface | Purpose | InMemory | FileSystem | S3 | Postgres |
+|---|---|:---:|:---:|:---:|:---:|
+| `IRangeSource` | Byte ranges | ✓ | ✓ | ✓ | ✓ |
+| `INativeTransfer` | Backend copy or move | ✓ | ✓ | ✓ | ✓ |
+| `IAccessTransfer` | Transfers in an access session | — | ✓ | ✓ | ✓ |
+| `IConditionalSourceDelete` | Separate conditional source deletion after copy | — | — | ✓ | — |
+| `IStorageCounter` | Exact count without enumeration | ✓ | — | — | ✓ |
+| `IResolveCandidate` | Exact path lookup with metadata | — | — | ✓ | ✓ |
+| `IVersionedStorage` | Conditional delete and advanced upload options | — | — | — | ✓ |
+| `ITenantPartitions` | Tenant partitions and statistics | — | — | — | ✓ |
+
+### Reading and browsing
+
+Implement `IRangeSource` and set `StorageCapabilities.RangeRead` for direct reads.
+Here `OpenReadAsync` opens a seekable stream. Pass the full object size to the callback
+when known. An offset beyond EOF yields an empty stream.
+
+```csharp
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.Providers;
+
+// Inside a provider implementing IRangeSource
+public async Task ReadRangeAsync(FileId id, long offset, long length,
+    Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
+{
+    await using var source = await OpenReadAsync(id, ct);
+    source.Position = Math.Min(offset, source.Length);
+    using var window = ProviderStreams.LimitRead(source, length, ct);
+    await consume(window, source.Length, ct);
+}
+```
+
+`LimitRead` leaves its source open. For staging use
+`await using var staged = ProviderStreams.OpenTemporary();` to delete the file on close.
+On upload, `input.ResolveContentType()` prefers the explicit media type, then the extension
+and finally `application/octet-stream`.
+
+When implementing `IFileBrowser`, apply `scan.MatchesPath` before loading metadata.
+Collapse child folders only when `scan.GroupFolders` is true. Keys suffice for
+`scan.OmitDetails`. Check `scan.Query.NeedsMetadata` for filters. Mark partial metadata
+with `new StorageCandidate(id, info) { CanEnrich = true }`. Hybrid applies pagination
+after visibility checks. Return `null` from `CountAsync` to fall back to enumeration
+when the provider cannot compute an exact count.
+
+### Copy and move
+
+- Return `null` from `INativeTransfer.TryTransferAsync` only before any side effects.
+  Throw on failure once writing starts. Set `AtomicMove` only for an atomic move that
+  verifies the source. `CopyOnly` delegates source deletion to Hybrid.
+- Use `throw StorageConflict.AlreadyExists();` only for a confirmed destination collision.
+  Only this signal enables `Skip` and `Rename`. A changed source or transport failure must propagate.
+- In `IAccessTransfer`, verify the expected source version and destination write conditions.
+  Call `guard.Check()` immediately before committing and abort if it throws. Do not retain
+  callbacks after returning. `guard.Progress` accepts cumulative bytes. Only copies can
+  return `null` before mutation for a streaming fallback.
+- For `guard.Move`, perform an atomic move or implement `IConditionalSourceDelete`.
+  In the latter case only copy the data. Hybrid authorizes deletion separately and
+  calls `DeleteOriginalAsync`. Delete only the unchanged source version.
+
 ## Key Features
 
 - ✅ **Unified API** — Single `IHybridFileStorage` interface for all storage providers

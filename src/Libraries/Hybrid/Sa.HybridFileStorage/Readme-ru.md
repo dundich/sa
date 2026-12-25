@@ -79,6 +79,9 @@ builder.Services.AddSaHybridFileStorage(h => h.AddSaInMemoryFileStorage());
 Для своей реализации `IFileStorage` используйте `services.AddSaFileStorage<MyStorage>()`
 или `h.AddStorage<MyStorage>()`. [Регистрация, настройки и ключи](Registration-ru.md#свой-провайдер).
 
+Дополнительные интерфейсы из `Sa.HybridFileStorage.Providers` доступны любому провайдеру.
+FileSystem, S3 и Postgres используют публичный API Hybrid. [Контракты провайдера](Registration-ru.md#контракты-провайдера).
+
 ## Оглавление
 
 - [Сессии Access, права на папки и статистика](Registration-ru.md#сессии-access)

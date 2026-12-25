@@ -31,9 +31,11 @@ public sealed class StorageScan
     public int FetchSize => Math.Min(Query.PageSize, _left ?? int.MaxValue);
 
     internal bool KeysOnly { get; init; }
-    internal bool OmitDetails => Unfiltered && !Query.NeedsMetadata && (KeysOnly || Query.Metadata == MetadataLevel.None);
+    /// <summary>True when the scan can be satisfied with keys alone.</summary>
+    public bool OmitDetails => Unfiltered && !Query.NeedsMetadata && (KeysOnly || Query.Metadata == MetadataLevel.None);
     internal bool Unfiltered { get; init; } = true;
-    internal bool GroupFolders => Unfiltered && Query.View is FolderView.Folders or FolderView.Entries;
+    /// <summary>True when the provider may collapse descendants into child folders before returning candidates.</summary>
+    public bool GroupFolders => Unfiltered && Query.View is FolderView.Folders or FolderView.Entries;
     internal bool Complete => _left == 0;
 
     /// <summary>Tests the literal prefix, depth, leaf name or child folder mask before loading metadata.</summary>

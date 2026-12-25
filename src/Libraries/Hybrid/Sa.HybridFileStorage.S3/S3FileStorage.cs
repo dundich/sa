@@ -1,6 +1,6 @@
-using Sa.Classes;
 using Sa.Data.S3;
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 using System.Runtime.CompilerServices;
 
 namespace Sa.HybridFileStorage.S3;
@@ -128,8 +128,7 @@ internal sealed partial class S3FileStorage(
         // Оптимизированная сборка пути без лишних аллокаций
         var filePath = string.Concat(_pathPrefix, "/", metadata.TenantId.ToString(System.Globalization.CultureInfo.InvariantCulture), "/", metadata.FileName);
 
-        var extension = Path.GetExtension(filePath);
-        var contentType = metadata.ContentType ?? MimeTypeMap.GetMimeType(extension);
+        var contentType = metadata.ResolveContentType();
 
         var id = FileId.Parse(string.Concat(_schemePrefix, filePath), FileIdFormat.WithoutTimestamp);
         await EnsureBucketAsync(cancellationToken).ConfigureAwait(false);
@@ -141,7 +140,7 @@ internal sealed partial class S3FileStorage(
             }
             catch (S3DestinationExistsException)
             {
-                throw TransferOperation.AlreadyExists();
+                throw StorageConflict.AlreadyExists();
             }
         }
         else if (!await client.UploadFileAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false))

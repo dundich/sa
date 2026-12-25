@@ -1,4 +1,5 @@
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 
 namespace Sa.HybridFileStorage;
 
@@ -122,9 +123,4 @@ public sealed partial class FileBasket
         }
         return match;
     }
-}
-
-internal interface IResolveCandidate
-{
-    Task<StorageCandidate?> ResolveAsync(int tenant, string path, CancellationToken ct);
 }

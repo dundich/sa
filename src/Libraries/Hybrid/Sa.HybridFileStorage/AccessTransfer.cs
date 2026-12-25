@@ -1,22 +1,7 @@
 using Sa.HybridFileStorage.Domain;
+using Sa.HybridFileStorage.Providers;
 
 namespace Sa.HybridFileStorage;
-
-internal readonly record struct TransferGuard(bool Move, Action Check, Action<long>? Progress);
-
-internal interface IConditionalSourceDelete
-{
-    Task DeleteOriginalAsync(FileId source, FileMetadata expected, CancellationToken ct);
-}
-
-internal interface IAccessTransfer
-{
-    bool SupportsRoute(IFileStorage destination);
-
-    // Only copies may decline before mutation, allowing a checked streaming fallback.
-    Task<StorageResult?> TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
-        FileMetadata expected, TransferGuard guard, CancellationToken ct);
-}
 
 internal partial class HybridFileStorage
 {

@@ -77,6 +77,9 @@ Each method above works on both `IServiceCollection` and the builder inside `Add
 For a custom `IFileStorage`, use `services.AddSaFileStorage<MyStorage>()` or
 `h.AddStorage<MyStorage>()`. See [registration, options and keys](Registration.md#custom-providers).
 
+Any provider can implement the optional interfaces in `Sa.HybridFileStorage.Providers`.
+FileSystem, S3 and Postgres use Hybrid’s public API. [Provider contracts](Registration.md#provider-contracts).
+
 ## Guides
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Hybrid/Sa.HybridFileStorage)
