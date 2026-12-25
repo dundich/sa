@@ -93,20 +93,7 @@ internal sealed partial class PostgresFileStorage(
         metadata.Validate();
         metadata = metadata.Prepare();
 
-        // One normalised name for everything below: the column, the extension and the file ID. The
-        // ID has always been built from a normalised name while the row kept the raw one, so a name
-        // with a leading separator produced metadata that could not be rebuilt into its own ID — and
-        // a name of separators alone produced an ID this storage could not parse back.
-        string fileName = FileIdParser.NormalizeFileName(metadata.FileName);
-
-        if (fileName.Length == 0)
-        {
-            throw new ArgumentException(
-                "FileName must contain at least one character other than a path separator.",
-                nameof(metadata));
-        }
-
-        string fileExtension = ValidatePath(fileName, nameof(metadata));
+        var (fileName, fileExtension) = ValidatePath(metadata.FileName, nameof(metadata));
 
         // A seekable stream knows its size up front, so an oversized upload is rejected before any
         // partition DDL runs. A non-seekable one is measured while it is buffered (see below). The
@@ -125,8 +112,16 @@ internal sealed partial class PostgresFileStorage(
         return UploadCoreAsync(metadata, fileStream, fileName, fileExtension, uploadSize, cancellationToken);
     }
 
-    private static string ValidatePath(string fileName, string parameter)
+    private static (string Name, string Extension) ValidatePath(string path, string parameter)
     {
+        // Use the same key for the path column, the extension and the returned FileId.
+        string fileName = FileIdParser.NormalizeFileName(path);
+        if (fileName.Length == 0)
+        {
+            throw new ArgumentException(
+                "FileName must contain at least one character other than a path separator.", parameter);
+        }
+
         // The column widths are part of this provider's contract, so an over-long name is rejected
         // here with a named argument error instead of surfacing as a bare PostgreSQL 22001 on the
         // insert. Length counts UTF-16 units, i.e. never fewer than the characters varchar() counts.
@@ -157,7 +152,7 @@ internal sealed partial class PostgresFileStorage(
                 parameter);
         }
 
-        return fileExtension;
+        return (fileName, fileExtension);
     }
 
     private FileId MakeId(int tenant, string path)

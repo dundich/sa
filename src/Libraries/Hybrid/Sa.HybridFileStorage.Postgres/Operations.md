@@ -13,6 +13,10 @@ pg://{basket}/{tenantId}/{fileName}
 - `pg://docs/7/invoice.csv`
 - `pg://share/100/data.bin`
 
+Uploads and server-side copies via `CopyToBasketAsync` use the same path for the
+`path` column, extension and `FileId`. For example, both `/reports/x.txt` and
+`\reports\x.txt` are stored as `reports/x.txt`. You can read the file immediately
+using the returned ID. The provider rejects paths that normalize to an empty name or the source itself.
 
 ## CRUD Examples
 

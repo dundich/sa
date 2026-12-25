@@ -59,11 +59,12 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
     private async Task<StorageResult?> TransferAsync(FileId source, PostgresFileStorage target, UploadFileInput input,
         FileMetadata metadata, bool move, Action? beforeCommit, CancellationToken ct)
     {
-        string extension = ValidatePath(input.FileName, nameof(input));
+        var (fileName, extension) = ValidatePath(input.FileName, nameof(input));
         if (move && !await _table.OwnsTableAsync(ct).ConfigureAwait(false)) throw new FileNotFoundException();
         if (target.MaxBytes > 0 && metadata.Length > target.MaxBytes) ThrowUploadTooLarge(metadata.Length.Value, target.MaxBytes);
         var now = target._timeProvider.GetUtcNow();
-        var id = target.MakeId(input.TenantId, input.FileName);
+        var id = target.MakeId(input.TenantId, fileName);
+        if (source == id) throw new InvalidOperationException("Source and destination must be different.");
         bool shared = PgDataSourceResolver.SharesPool(dataSource, target.Database);
         // Provision before renting the shared connection, even with Maximum Pool Size=1.
         var expires = input.NeverExpire ? null : input.ExpiresAt?.ToUniversalTime() ?? target.DefaultExpiry(now);
@@ -85,7 +86,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         await using var cmd = new NpgsqlCommand(null, connection, tx);
         cmd.Parameters.AddRange(Keys(source));
         cmd.Parameters.AddWithValue("dest", input.TenantId);
-        cmd.Parameters.AddWithValue("name", input.FileName);
+        cmd.Parameters.AddWithValue("name", fileName);
         cmd.Parameters.AddWithValue("ext", extension);
         cmd.Parameters.AddWithValue("now", now);
         cmd.Parameters.AddWithValue("version", Guid.NewGuid());
