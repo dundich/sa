@@ -4,6 +4,8 @@
 
 ## Migrating to 0.23
 
+Upgrades to 0.23 require a database originally created with 0.22. The migration assumes that TaskQueue already contains the original message sequences and leaves existing task rows unchanged.
+
 **No manual SQL is needed by default.** With `MigrationSettings.AsBackgroundJob = true`,
 publishing and delivery wait for the first successful migration of their provider. The first
 operation can run the migration before the scheduler starts. This requires DDL permissions.

@@ -31,7 +31,7 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MigrationRestoresLegacyTaskSequenceForReplay(bool alreadyHasColumn)
+    public async Task ReplaysUseFreshNegativeValuesFromTheTaskSequence(bool customNames)
     {
         var clock = new FixedTimeProvider(new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
         var collection = new ServiceCollection();
@@ -42,8 +42,15 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
             .WithDeliveries(d => d.AddBatchConsumer<Consumer, TestMessage>("g1")))
             .AddSaOutboxUsingPostgreSql(pg => pg.WithDataSource(ds => ds.Options(o => o.Configure(s => s.ConnectionString = fixture.ConnectionString)))
                 .WithMessageSerializer(_ => OutboxMessageSerializer.Instance)
-                .WithSchema(alreadyHasColumn ? "legacy_zero" : "legacy_missing")
-                .WithOutboxSettings((_, settings) => settings.TableSettings.Message.Fields.MsgSeq = "publication_seq"));
+                .WithSchema(customNames ? "replay_custom" : "replay_default")
+                .WithOutboxSettings((_, settings) =>
+                {
+                    if (customNames)
+                    {
+                        settings.TableSettings.TaskQueue.TableName = "custom_tasks";
+                        settings.TableSettings.TaskQueue.Fields.TaskId = "queue_id";
+                    }
+                }));
         await using var services = collection.BuildServiceProvider();
         var tables = services.GetRequiredService<PgOutboxTableSettings>();
         var manager = services.GetRequiredService<IOutboxDeliveryManager>();
@@ -55,23 +62,17 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         buffer[0].Ok("done");
         Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer, filter, Ct));
 
-        string tasks = tables.GetQualifiedTaskTableName();
-        await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
-        await using var cmd = new NpgsqlCommand($"ALTER TABLE {tasks} DROP COLUMN msg_seq", db);
-        await cmd.ExecuteNonQueryAsync(Ct);
-        if (alreadyHasColumn)
-        {
-            cmd.CommandText = $"ALTER TABLE {tasks} ADD COLUMN msg_seq bigint NOT NULL DEFAULT 0";
-            await cmd.ExecuteNonQueryAsync(Ct);
-        }
-
-        var migration = services.GetRequiredKeyedService<IPartitionManager>(OutboxScope.DefaultKey);
-        for (int pass = 0; pass < 2; pass++)
-            Assert.Equal(PartitionMigrationStatus.Completed, (await migration.MigrateAsync([clock.Now], Ct)).Status);
-        cmd.CommandText = $"SELECT q.msg_seq=m.publication_seq FROM {tasks} q JOIN {tables.GetQualifiedMsgTableName()} m USING(msg_id)";
-        Assert.Equal(true, await cmd.ExecuteScalarAsync(Ct));
         var maintenance = services.GetRequiredService<IPgOutboxMessageMaintenance>();
-        Assert.Equal(new PgRequeueResult(1, 0), await maintenance.RequeueAsync("test-id", 1, cancellationToken: Ct));
+        for (int i = 0; i < 2; i++)
+            Assert.Equal(new PgRequeueResult(1, 0), await maintenance.RequeueAsync("test-id", 1, cancellationToken: Ct));
+
+        string tasks = tables.GetQualifiedTaskTableName();
+        string id = tables.TaskQueue.Fields.TaskId;
+        await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
+        await using var cmd = new NpgsqlCommand($"SELECT array_agg({id} ORDER BY {id}) FROM {tasks}", db);
+        Assert.Equal(new long[] { -3, -2, 1 }, Assert.IsType<long[]>(await cmd.ExecuteScalarAsync(Ct)));
+        cmd.CommandText = $"SELECT nextval(pg_get_serial_sequence('{tasks}', '{id}'))";
+        Assert.Equal(4L, await cmd.ExecuteScalarAsync(Ct));
     }
 
     [Fact]
@@ -195,7 +196,7 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
                 Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer, filter, Ct));
                 counts[2] = commands;
             }
-            TestContext.Current.TestOutputHelper!.WriteLine($"SQL protected={protect} publish/rent/confirm {string.Join("/", counts)}");
+            TestValue.Required(TestContext.Current.TestOutputHelper).WriteLine($"SQL protected={protect} publish/rent/confirm {string.Join("/", counts)}");
             return counts;
         }
         var baseline = await Measure(false);

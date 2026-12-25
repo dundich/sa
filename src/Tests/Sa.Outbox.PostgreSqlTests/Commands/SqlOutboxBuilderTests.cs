@@ -337,6 +337,16 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
+    public void TaskQueueUpgrade_FromClean022_DoesNotRewriteTasksOrCreateMarkerTables()
+    {
+        var sql = ExecutableSql(Create().SqlAddMsgSeqColumnToTaskTable);
+
+        Assert.DoesNotContain("CREATE TABLE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("UPDATE ", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("CREATE SEQUENCE", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void DateFloorResolver_UsesConservativeMinimumAboveTheFloor()
     {
         // msg_seq order need not match msg_created_at order when clocks skew. MAX(seq)
@@ -525,7 +535,8 @@ public class SqlOutboxBuilderTests
         var requeue = ExecutableSql(builder.SqlRequeueByPayload.Insert);
 
         Assert.DoesNotContain("__sa_requeue", requeue, StringComparison.Ordinal);
-        Assert.Contains("__sa_replay_id", requeue, StringComparison.Ordinal);
+        Assert.Contains("-nextval(", requeue, StringComparison.Ordinal);
+        Assert.Contains("pg_get_serial_sequence(", requeue, StringComparison.Ordinal);
         Assert.Contains("IN (200,201,202,203,204,299,301,410,500", requeue, StringComparison.Ordinal);
 
         Assert.DoesNotContain("DELETE", requeue, StringComparison.OrdinalIgnoreCase);

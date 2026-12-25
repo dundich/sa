@@ -170,7 +170,7 @@ The scan takes a shared lock on the retiring leaf and coordinates with loaders b
 
 ### Upgrade
 
-The first TaskQueue migration with a sequenced Message table scans the queue and restores zero `msg_seq` values from matching live originals. Allow time for this update and its WAL on large installations. The migration records the task root and column number in `__sa_task_seq_upgrades` in the same transaction, so later runs skip the scan. Tasks without a matching original retain zero and cannot prove delivery.
+Upgrades to 0.23 require a database originally created with 0.22. The migration assumes that TaskQueue already contains the original message sequences and leaves existing task rows unchanged.
 
 Stop older writers and maintenance jobs before upgrading. Run migration for all roots before cleanup. Remove the former cursor history option and query active bounds with `IncludeSequenceBounds`. Legacy history and invalidation tables remain untouched for manual review. Upgraded snapshots start dirty. Only candidate Message leaves acquire the invalidation trigger. A late write sets the flag even if the snapshot was missing, and saving proof never clears it. Retirement needs no history for MessageExpired. See [recovery](Recovery.md).
 

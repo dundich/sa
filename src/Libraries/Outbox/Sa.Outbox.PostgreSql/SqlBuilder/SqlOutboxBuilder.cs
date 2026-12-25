@@ -398,9 +398,7 @@ SELECT COALESCE(
     //
     // ALTER ... BIGSERIAL fills msg_seq on pre-existing rows in physical order. That is enough for
     // the cursor; renumber those rows by msg_id (an optional one-off operator step) only if exact
-    // historical ordering matters. Replay and retirement also need that same
-    // sequence on each legacy task. Backfill once per task column, including upgrades that
-    // already added the column with a zero default. Missing originals remain unproven.
+    // historical ordering matters. A clean 0.22 installation already copied msg_seq into tasks.
     public readonly string SqlAddMsgSeqColumnToMsgTable =
 $"""
 ALTER TABLE {settings.GetQualifiedMsgTableName()}
@@ -408,42 +406,10 @@ ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgSeq} BIGSERIAL NOT NULL
 ;
 """;
 
-    private static string BackfillTaskSequences(PgOutboxTableSettings settings)
-    {
-        var m = settings.Message.Fields;
-        var t = settings.TaskQueue.Fields;
-        string done = settings.DatabaseSchemaName.EscapeIdentifier() + ".__sa_task_seq_upgrades";
-        return $"""
-CREATE TABLE IF NOT EXISTS {done} (root oid, col smallint, PRIMARY KEY(root,col));
-DO $task_upgrade$
-BEGIN
-  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('{QuoteLiteral(settings.GetQualifiedMsgTableName())}')
-      AND attname=(parse_ident('{QuoteLiteral(m.MsgSeq)}'))[1] AND NOT attisdropped) THEN
-    INSERT INTO {done}(root,col)
-      SELECT attrelid,attnum FROM pg_attribute
-      WHERE attrelid='{QuoteLiteral(settings.GetQualifiedTaskTableName())}'::regclass
-        AND attname=(parse_ident('{QuoteLiteral(t.MsgSeq)}'))[1] AND NOT attisdropped
-      ON CONFLICT DO NOTHING;
-    IF FOUND THEN
-      UPDATE {settings.GetQualifiedTaskTableName()} q SET {t.MsgSeq}=m.{m.MsgSeq}
-      FROM {settings.GetQualifiedMsgTableName()} m
-      WHERE q.{t.MsgSeq}=0 AND q.{t.TenantId}=m.{m.TenantId} AND q.{t.MsgPart}=m.{m.MsgPart}
-        AND q.{t.MsgId}=m.{m.MsgId} AND q.{t.MsgCreatedAt}=m.{m.MsgCreatedAt}
-        AND q.{t.MsgPayloadType}=m.{m.MsgPayloadType};
-    END IF;
-  END IF;
-END
-$task_upgrade$;
-""";
-    }
-
     public readonly string SqlAddMsgSeqColumnToTaskTable =
 $"""
 ALTER TABLE {settings.GetQualifiedTaskTableName()}
 ADD COLUMN IF NOT EXISTS {settings.TaskQueue.Fields.MsgSeq} BIGINT NOT NULL DEFAULT 0;
-{BackfillTaskSequences(settings)}
-CREATE SEQUENCE IF NOT EXISTS {settings.DatabaseSchemaName.EscapeIdentifier()}.__sa_replay_id
-    AS bigint INCREMENT BY -1 MINVALUE -4611686018427387903 MAXVALUE -1 START WITH -1 NO CYCLE;
 """;
 
     public readonly string SqlAddGroupOffsetSeqColumnToOffsetTable =
@@ -1015,7 +981,9 @@ INSERT INTO {settings.GetQualifiedTaskTableName()} (
   {task.TenantId},{task.ConsumerGroup},{task.MsgPart},{task.MsgId},{task.MsgSeq},{task.MsgPayloadType},
   {task.MsgPayloadId},{task.MsgCreatedAt},{task.TaskCreatedAt},{task.TaskId})
 SELECT q.{task.TenantId},q.{task.ConsumerGroup},q.{task.MsgPart},q.{task.MsgId},q.{task.MsgSeq},q.{task.MsgPayloadType},
-  q.{task.MsgPayloadId},q.{task.MsgCreatedAt},{SqlParam.NowDate},nextval('{QuoteLiteral(settings.DatabaseSchemaName.EscapeIdentifier())}.__sa_replay_id')
+  q.{task.MsgPayloadId},q.{task.MsgCreatedAt},{SqlParam.NowDate},-nextval((
+    SELECT pg_get_serial_sequence('{QuoteLiteral(settings.GetQualifiedTaskTableName())}', (parse_ident('{QuoteLiteral(task.TaskId)}'))[1])::regclass
+  ))
 FROM eligible q WHERE q.available AND NOT EXISTS (SELECT FROM missing)
 RETURNING 1)
 SELECT (SELECT count(*)::int FROM scheduled),

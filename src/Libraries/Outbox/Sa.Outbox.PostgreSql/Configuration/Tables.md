@@ -163,4 +163,4 @@ settings.TableSettings.Message.Fields =
 
 A fully initialized baseline in its own schema has seven tables excluding child partitions. Six belong to Outbox (Message, TaskQueue, Delivery, Error, Type and Offset). All managed RANGE trees in the schema share one maintenance table `__sa_partitions`. Only strict protection or TrackLosses enables `__sa_outbox_routes`. Configuring Lost retention alone leaves registration off.
 
-Stop older replicas before migration. Replay uses a descending schema sequence `__sa_replay_id` starting at −1 and ending at −4611686018427387903. The former identity started at −9223372036854775807 and increased. Verify that legacy IDs never reached the new range. Never reset sequences. The legacy journal may be retained for audit. New code never accesses it.
+Stop older replicas before migration. Each replay negates a fresh value from the TaskQueue `task_id` sequence. Regular tasks use positive values from the same sequence, so gaps are expected. Never reset this sequence.
