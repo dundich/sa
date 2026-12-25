@@ -49,8 +49,20 @@ services.AddSaFFmpeg(b => b.Configure(o =>
 ```
 
 Внедряйте `IFFmpegExecutor`, `IFFprobeExecutor`, `IPcmS16LeChannelManipulator` или `FFmpegClient`.
-Клиент использует те же singleton-экземпляры. Зарегистрируйте библиотеку один раз.
-Вызов без параметров использует настройки по умолчанию.
+Клиент использует те же singleton-экземпляры. Для нескольких профилей добавьте
+[клиентов с ключами](Registration-ru.md#клиенты-с-ключами) через `AddKeyedSaFFmpeg`.
+У каждого профиля свои настройки и очереди.
+
+## Проверка доступности
+
+```csharp
+var status = await client.CheckAvailabilityAsync();
+Console.WriteLine($"FFmpeg {status.FFmpeg.Version} · FFprobe {status.FFprobe.Version}");
+```
+
+`status.IsAvailable` означает, что обе программы запустились и подтвердили свои версии.
+Если нужна только конвертация, проверьте `status.FFmpeg.IsAvailable`. Причина сбоя доступна
+в `Error` соответствующей программы. [Сроки и ошибки проверки](Registration-ru.md#проверка-доступности).
 
 ## Ограничение процессов
 

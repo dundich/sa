@@ -2,11 +2,15 @@ using Sa.Media.FFmpeg;
 
 Console.WriteLine("Hello, [Sa.Media.FFmpeg]!");
 var client = FFmpegClient.Create();
+var status = await client.CheckAvailabilityAsync();
+if (!status.IsAvailable)
+{
+    Console.Error.WriteLine(status.FFmpeg.Error ?? status.FFprobe.Error);
+    Environment.ExitCode = 1;
+    return;
+}
+Console.WriteLine($"FFmpeg {status.FFmpeg.Version} · FFprobe {status.FFprobe.Version}");
 var ffmpeg = client.Encoder;
-
-var ver = await ffmpeg.GetVersionAsync();
-Console.WriteLine(ver.Split('\n')[0].TrimEnd('\r'));
-
 var codecs = await ffmpeg.GetCodecsAsync();
 Console.WriteLine(codecs);
 

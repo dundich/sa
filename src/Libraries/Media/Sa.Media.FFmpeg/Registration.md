@@ -25,7 +25,7 @@ public sealed class AudioService(IFFmpegExecutor encoder)
 }
 ```
 
-Call `AddSaFFmpeg` once per service collection. With no arguments the defaults work without
+Call `AddSaFFmpeg` once for the default client. With no arguments the defaults work without
 `IConfiguration`. For a host with configuration, use the following registration instead.
 
 ```csharp
@@ -45,6 +45,38 @@ before `AddSaFFmpeg` to override the defaults, including `IFFmpegLocator`. The i
 `FFmpegClient` resolves the same encoder, probe and channel services as direct injection.
 Joining requires only the encoder. Splitting also resolves the probe.
 
+## Keyed clients
+
+```csharp
+services.AddSaFFmpeg();
+services.AddKeyedSaFFmpeg("voice", b => b.Configure(o =>
+{
+    o.MaxConcurrentConversions = 2;
+    o.WritableDirectory = "voice";
+}));
+services.AddKeyedSaFFmpeg("archive", b => b.FromConfiguration("Media:Archive"));
+```
+
+```csharp
+public sealed class SpeechService([FromKeyedServices("voice")] FFmpegClient client)
+{
+    public Task<FileConversionResult> EncodeAsync(string input, string output, CancellationToken ct)
+        => client.Encoder.ConvertFileAsync(input, output, cancellationToken: ct);
+}
+```
+
+Resolve explicitly with `provider.GetRequiredKeyedService<FFmpegClient>("voice")`.
+The same key selects `IFFmpegExecutor`, `IFFprobeExecutor` and `IPcmS16LeChannelManipulator`.
+The default registration is optional. Each nonblank, case-sensitive key is also the options
+name for `IOptionsMonitor<FFmpegOptions>.Get(key)`. Duplicate keys raise `InvalidOperationException`.
+Register `IConfiguration` when using `FromConfiguration`.
+
+Resolving a client validates and snapshots settings. Later configuration changes do not
+affect existing services. Binary discovery remains lazy. Each key has independent limits,
+queues and output directory settings. Register a replacement service under the same key
+before `AddKeyedSaFFmpeg`. A keyed `IFFmpegLocator` takes precedence over the shared locator.
+Publication locks for the same destination still coordinate all clients in the process.
+
 ## Without DI
 
 ```csharp
@@ -63,6 +95,28 @@ Without `ProbeExecutablePath`, FFprobe is located next to FFmpeg on first use. A
 lookup can be retried. The configured output directory is created when resolving the encoder
 and applies to bare names only. `TimeoutSeconds` accepts 0 through 4,294,967. Zero or null
 selects five minutes. Empty paths are treated as unset.
+
+## Availability check
+
+```csharp
+FFmpegAvailability status = await client.CheckAvailabilityAsync(TimeSpan.FromSeconds(3), ct);
+if (!status.FFmpeg.IsAvailable)
+    Console.Error.WriteLine(status.FFmpeg.Error?.Message);
+if (!status.FFprobe.IsAvailable)
+    Console.Error.WriteLine(status.FFprobe.Error?.Message);
+```
+
+Each explicit call runs both tools with `-version` concurrently through the client's queues.
+Results are not cached. Each command has a five-second budget by default, including queue wait.
+Supply a positive `timeout` up to 4,294,967,294 ms to override it. Queue limits still apply.
+Caller cancellation throws `OperationCanceledException` with the original token.
+
+`FFmpeg` and `FFprobe` each return a `ToolAvailability` with `ExecutablePath`, `Version`,
+`IsAvailable` and `Error`. Discovery or startup failures, saturation, timeouts and nonzero
+exits are reported separately for each tool. Swapped binaries or malformed version banners
+produce an `OutputValidationException` in `Error`. Diagnostics may include local paths.
+Invalid settings still fail client creation. A successful check does not guarantee codec
+support or output file permissions.
 
 ## Bundled Binaries
 
@@ -90,8 +144,8 @@ A non-zero exit raises `ProcessExecutionResultException`. Set `ExecutablePath` t
 
 ## Process limits and queues
 
-Reuse one client per workload. The singleton services within one DI provider share the same
-two queues. Each call to `FFmpegClient.Create` creates independent limits. The defaults are
+Reuse one client per workload. The singleton services of each registration share two queues.
+Different keys have independent queues. Each call to `FFmpegClient.Create` creates independent limits. The defaults are
 
 ```csharp
 services.AddSaFFmpeg(b => b.Configure(o =>

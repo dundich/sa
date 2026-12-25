@@ -30,6 +30,18 @@ public sealed class FFmpegClient
         return new FFmpegClient(factory.CreateEncoder, factory.CreateProbe, null, settings.WritableDirectory);
     }
 
+    /// <summary>Check both binaries in parallel without caching. Each deadline includes queue wait and defaults to five seconds.</summary>
+    /// <remarks>Each tool runs with -version. Expected discovery and command failures are returned separately.
+    /// Caller cancellation propagates with its original token. Codec support is not tested.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The timeout is nonpositive or exceeds the runtime timer range.</exception>
+    public Task<FFmpegAvailability> CheckAvailabilityAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    {
+        var limit = timeout ?? TimeSpan.FromSeconds(5);
+        if (limit <= TimeSpan.Zero || limit > TimeSpan.FromMilliseconds(uint.MaxValue - 1))
+            throw new ArgumentOutOfRangeException(nameof(timeout));
+        return AvailabilityCheck.RunAsync(this, limit, cancellationToken);
+    }
+
     /// <summary>File and stream conversions.</summary>
     public IFFmpegExecutor Encoder => LazyInitializer.EnsureInitialized(ref _encoder, _encoderFactory);
 

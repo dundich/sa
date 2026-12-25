@@ -25,7 +25,7 @@ public sealed class AudioService(IFFmpegExecutor encoder)
 }
 ```
 
-Вызовите `AddSaFFmpeg` один раз для коллекции сервисов. Без параметров регистрация работает
+Для клиента без ключа вызовите `AddSaFFmpeg` один раз. Без параметров регистрация работает
 и без `IConfiguration`. Для хоста с конфигурацией можно использовать следующий вариант.
 
 ```csharp
@@ -46,6 +46,39 @@ services.AddSaFFmpeg(b => b
 те же экземпляры, что и при прямом внедрении интерфейсов. Для объединения каналов достаточно
 кодировщика. Разделение дополнительно запрашивает FFprobe.
 
+## Клиенты с ключами
+
+```csharp
+services.AddSaFFmpeg();
+services.AddKeyedSaFFmpeg("voice", b => b.Configure(o =>
+{
+    o.MaxConcurrentConversions = 2;
+    o.WritableDirectory = "voice";
+}));
+services.AddKeyedSaFFmpeg("archive", b => b.FromConfiguration("Media:Archive"));
+```
+
+```csharp
+public sealed class SpeechService([FromKeyedServices("voice")] FFmpegClient client)
+{
+    public Task<FileConversionResult> EncodeAsync(string input, string output, CancellationToken ct)
+        => client.Encoder.ConvertFileAsync(input, output, cancellationToken: ct);
+}
+```
+
+Для явного выбора используйте `provider.GetRequiredKeyedService<FFmpegClient>("voice")`.
+По тому же ключу доступны `IFFmpegExecutor`, `IFFprobeExecutor` и `IPcmS16LeChannelManipulator`.
+Регистрация без ключа необязательна. Ключ — непустая строка с учётом регистра, она же имя
+в `IOptionsMonitor<FFmpegOptions>.Get(key)`. Повторная регистрация ключа вызывает
+`InvalidOperationException`. Для `FromConfiguration` зарегистрируйте `IConfiguration`.
+
+При получении клиента из DI настройки уже проверены и зафиксированы. Последующие изменения
+конфигурации не меняют созданные сервисы. Поиск программ отложен до обращения к исполнителям.
+Каждый ключ имеет свои лимиты, очереди и каталог вывода согласно настройкам. Для замены сервиса
+зарегистрируйте его с тем же ключом до `AddKeyedSaFFmpeg`. Если `IFFmpegLocator` с таким
+ключом отсутствует, используется общий локатор. Для публикации в один путь действуют общие
+для процесса блокировки, даже если клиенты разные.
+
 ## Без DI
 
 ```csharp
@@ -64,6 +97,29 @@ var client = FFmpegClient.Create(new FFmpegOptions
 при первом обращении. Неудачный поиск можно повторить. Каталог для записи создаётся при
 получении кодировщика и применяется только к именам без каталога. Диапазон `TimeoutSeconds`
 от 0 до 4 294 967. Ноль и null задают пять минут. Пустые пути игнорируются.
+
+## Проверка доступности
+
+```csharp
+FFmpegAvailability status = await client.CheckAvailabilityAsync(TimeSpan.FromSeconds(3), ct);
+if (!status.FFmpeg.IsAvailable)
+    Console.Error.WriteLine(status.FFmpeg.Error?.Message);
+if (!status.FFprobe.IsAvailable)
+    Console.Error.WriteLine(status.FFprobe.Error?.Message);
+```
+
+Проверка запускается явно. Каждый вызов параллельно выполняет `-version` через очереди
+клиента. Результат проверки не кэшируется. По умолчанию каждой команде даётся пять секунд
+вместе с ожиданием места. Можно передать положительный `timeout` до 4 294 967 294 мс.
+Лимиты очереди продолжают действовать. Отмена вызывающим кодом прерывает проверку
+с `OperationCanceledException` и исходным токеном.
+
+В `FFmpeg` и `FFprobe` возвращаются отдельные `ToolAvailability` с полями `ExecutablePath`,
+`Version`, `IsAvailable` и `Error`. Ошибки поиска, запуска, переполнение очереди, таймаут
+и ненулевой код выхода сохраняются у соответствующей программы. При перепутанных путях
+или неверном ответе `Error` содержит `OutputValidationException`. Диагностика может содержать
+локальные пути. Ошибочные настройки по-прежнему отклоняются при создании клиента.
+Успешная проверка не гарантирует наличие нужного кодека или права на запись файла.
 
 ## Встроенные бинарники
 
@@ -91,8 +147,8 @@ readelf -d sa/native/ffmpeg | grep NEEDED   # вывода быть не дол�
 
 ## Ограничение процессов и очереди
 
-Используйте один клиент для общей нагрузки. Сервисы одного DI-контейнера разделяют
-две очереди. Каждый вызов `FFmpegClient.Create` создаёт независимые очереди.
+Используйте один клиент для общей нагрузки. Сервисы одной регистрации разделяют две
+очереди. У разных ключей очереди независимы. Каждый вызов `FFmpegClient.Create` создаёт независимые очереди.
 Настройки по умолчанию
 
 ```csharp

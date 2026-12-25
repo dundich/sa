@@ -48,7 +48,20 @@ services.AddSaFFmpeg(b => b.Configure(o =>
 ```
 
 Inject `IFFmpegExecutor`, `IFFprobeExecutor`, `IPcmS16LeChannelManipulator` or `FFmpegClient`.
-The client shares those singletons. Register once. The configuration callback is optional.
+The client shares those singletons. For multiple profiles, register
+[keyed clients](Registration.md#keyed-clients) with `AddKeyedSaFFmpeg`.
+Each profile has its own settings and queues.
+
+## Availability check
+
+```csharp
+var status = await client.CheckAvailabilityAsync();
+Console.WriteLine($"FFmpeg {status.FFmpeg.Version} · FFprobe {status.FFprobe.Version}");
+```
+
+`status.IsAvailable` means both tools started and identified themselves. For conversion alone
+check `status.FFmpeg.IsAvailable`. Each tool reports failures in its own `Error` property.
+See [deadlines and failures](Registration.md#availability-check).
 
 ## Process limits
 

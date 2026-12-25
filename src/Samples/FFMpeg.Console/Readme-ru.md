@@ -11,7 +11,7 @@
 dotnet run --project src/Samples/FFMpeg.Console
 ```
 
-Пример конвертирует `data/input.mp3` → `data/output.wav` (PCM S16 LE, моно, 16 кГц) и выводит информацию о версии + список кодеков.
+Пример конвертирует `data/input.mp3` → `data/output.wav` (PCM S16 LE, моно, 16 кГц) и выводит версии FFmpeg и FFprobe, список кодеков и параметры результата.
 
 Доустанавливать ничего не нужно — ни на Windows x64, ни на Linux x64 (включая musl/Alpine):
 встроенный FFmpeg полностью статический (`ldd sa/native/ffmpeg` → *not a dynamic executable*,
@@ -35,11 +35,15 @@ using Sa.Media.FFmpeg;
 
 Console.WriteLine("Hello, [Sa.Media.FFmpeg]!");
 var client = FFmpegClient.Create();
+var status = await client.CheckAvailabilityAsync();
+if (!status.IsAvailable)
+{
+    Console.Error.WriteLine(status.FFmpeg.Error ?? status.FFprobe.Error);
+    Environment.ExitCode = 1;
+    return;
+}
+Console.WriteLine($"FFmpeg {status.FFmpeg.Version} · FFprobe {status.FFprobe.Version}");
 var ffmpeg = client.Encoder;
-
-var ver = await ffmpeg.GetVersionAsync();
-Console.WriteLine(ver.Split('\n')[0].TrimEnd('\r'));
-
 var codecs = await ffmpeg.GetCodecsAsync();
 Console.WriteLine(codecs);
 

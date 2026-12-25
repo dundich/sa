@@ -328,3 +328,37 @@ virtual Sa.Media.FFmpeg.ProcessExecutionResult.<Clone>$() -> Sa.Media.FFmpeg.Pro
 virtual Sa.Media.FFmpeg.ProcessExecutionResult.EqualityContract.get -> System.Type!
 virtual Sa.Media.FFmpeg.ProcessExecutionResult.Equals(Sa.Media.FFmpeg.ProcessExecutionResult? other) -> bool
 virtual Sa.Media.FFmpeg.ProcessExecutionResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
+Sa.Media.FFmpeg.FFmpegAvailability
+Sa.Media.FFmpeg.FFmpegAvailability.<Clone>$() -> Sa.Media.FFmpeg.FFmpegAvailability!
+Sa.Media.FFmpeg.FFmpegAvailability.Deconstruct(out Sa.Media.FFmpeg.ToolAvailability! FFmpeg, out Sa.Media.FFmpeg.ToolAvailability! FFprobe) -> void
+Sa.Media.FFmpeg.FFmpegAvailability.Equals(Sa.Media.FFmpeg.FFmpegAvailability? other) -> bool
+Sa.Media.FFmpeg.FFmpegAvailability.FFmpeg.get -> Sa.Media.FFmpeg.ToolAvailability!
+Sa.Media.FFmpeg.FFmpegAvailability.FFmpeg.init -> void
+Sa.Media.FFmpeg.FFmpegAvailability.FFmpegAvailability(Sa.Media.FFmpeg.ToolAvailability! FFmpeg, Sa.Media.FFmpeg.ToolAvailability! FFprobe) -> void
+Sa.Media.FFmpeg.FFmpegAvailability.FFprobe.get -> Sa.Media.FFmpeg.ToolAvailability!
+Sa.Media.FFmpeg.FFmpegAvailability.FFprobe.init -> void
+Sa.Media.FFmpeg.FFmpegAvailability.IsAvailable.get -> bool
+Sa.Media.FFmpeg.FFmpegClient.CheckAvailabilityAsync(System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.FFmpegAvailability!>!
+Sa.Media.FFmpeg.ToolAvailability
+Sa.Media.FFmpeg.ToolAvailability.<Clone>$() -> Sa.Media.FFmpeg.ToolAvailability!
+Sa.Media.FFmpeg.ToolAvailability.Deconstruct(out string? ExecutablePath, out string? Version, out System.Exception? Error) -> void
+Sa.Media.FFmpeg.ToolAvailability.Equals(Sa.Media.FFmpeg.ToolAvailability? other) -> bool
+Sa.Media.FFmpeg.ToolAvailability.Error.get -> System.Exception?
+Sa.Media.FFmpeg.ToolAvailability.Error.init -> void
+Sa.Media.FFmpeg.ToolAvailability.ExecutablePath.get -> string?
+Sa.Media.FFmpeg.ToolAvailability.ExecutablePath.init -> void
+Sa.Media.FFmpeg.ToolAvailability.IsAvailable.get -> bool
+Sa.Media.FFmpeg.ToolAvailability.ToolAvailability(string? ExecutablePath, string? Version, System.Exception? Error) -> void
+Sa.Media.FFmpeg.ToolAvailability.Version.get -> string?
+Sa.Media.FFmpeg.ToolAvailability.Version.init -> void
+override Sa.Media.FFmpeg.FFmpegAvailability.Equals(object? obj) -> bool
+override Sa.Media.FFmpeg.FFmpegAvailability.GetHashCode() -> int
+override Sa.Media.FFmpeg.FFmpegAvailability.ToString() -> string!
+override Sa.Media.FFmpeg.ToolAvailability.Equals(object? obj) -> bool
+override Sa.Media.FFmpeg.ToolAvailability.GetHashCode() -> int
+override Sa.Media.FFmpeg.ToolAvailability.ToString() -> string!
+static Sa.Media.FFmpeg.FFmpegAvailability.operator !=(Sa.Media.FFmpeg.FFmpegAvailability? left, Sa.Media.FFmpeg.FFmpegAvailability? right) -> bool
+static Sa.Media.FFmpeg.FFmpegAvailability.operator ==(Sa.Media.FFmpeg.FFmpegAvailability? left, Sa.Media.FFmpeg.FFmpegAvailability? right) -> bool
+static Sa.Media.FFmpeg.Setup.AddKeyedSaFFmpeg(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.FFmpeg.IFFmpegBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.FFmpeg.ToolAvailability.operator !=(Sa.Media.FFmpeg.ToolAvailability? left, Sa.Media.FFmpeg.ToolAvailability? right) -> bool
+static Sa.Media.FFmpeg.ToolAvailability.operator ==(Sa.Media.FFmpeg.ToolAvailability? left, Sa.Media.FFmpeg.ToolAvailability? right) -> bool
