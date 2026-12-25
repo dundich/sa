@@ -12,26 +12,35 @@ namespace Sa.ScheduleTests;
 /// </summary>
 public sealed class JobAbortIntegrationTests : IAsyncDisposable
 {
-    static class Counter
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    private sealed class Attempt
     {
-        private static int _count;
+        private int _calls;
 
-        public static int Total => Volatile.Read(ref _count);
+        public int Calls => Volatile.Read(ref _calls);
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Fail { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public static void Inc() => Interlocked.Increment(ref _count);
-
-        public static void Clear() => Interlocked.Exchange(ref _count, 0);
+        public void Enter()
+        {
+            Interlocked.Increment(ref _calls);
+            Entered.TrySetResult();
+        }
     }
 
-    sealed class FailingJob : IJob
+    private sealed class FailingJob(Attempt attempt) : IJob
     {
-        public Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken)
+        public async Task ExecuteAsync(IJobContext context, CancellationToken cancellationToken)
         {
-            Counter.Inc();
+            attempt.Enter();
+            await attempt.Fail.Task.WaitAsync(cancellationToken);
             throw new InvalidOperationException("always fails");
         }
     }
 
+    private Attempt _attempt = new();
     private readonly ServiceProvider _provider;
     private readonly IScheduler _scheduler;
     private readonly IJobScheduler _jobScheduler;
@@ -42,6 +51,7 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
 
         var jobId = Guid.NewGuid();
 
+        services.AddTransient(_ => _attempt);
         services.AddSaSchedule(b =>
         {
             b.AddJob<FailingJob>((sp, job) =>
@@ -63,74 +73,29 @@ public sealed class JobAbortIntegrationTests : IAsyncDisposable
     [Fact]
     public async Task AbortStopsJob_QueueStaysAlive_JobIsRestartable()
     {
-        Counter.Clear();
+        await VerifyAbortAsync();
 
-        Assert.Equal(1, await _scheduler.StartAsync(TestContext.Current.CancellationToken));
+        // A second execution proves the abort left the underlying queue usable.
+        _attempt = new Attempt();
+        await VerifyAbortAsync();
+    }
+
+    private async Task VerifyAbortAsync()
+    {
+        Assert.Equal(1, await _scheduler.StartAsync(TestToken));
+        await _attempt.Entered.Task.WaitAsync(Timeout, TestToken);
+
+        // StartAsync reports a successful start even if an immediate job has
+        // already aborted. Hold the failure until the stop observer is armed.
         Assert.True(_jobScheduler.IsStarted);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = _jobScheduler.GetStoppedToken().RegisterChangeCallback(_ => stopped.TrySetResult(), null);
+        _attempt.Fail.SetResult();
 
-        // The job runs once, then the error handler aborts it.
-        // The job always fails, so no more than 1 execution can happen.
-        await WaitForConditionAsync(() => Counter.Total >= 1);
-        var stable = await WaitForStableCounterAsync(TimeSpan.FromSeconds(15));
-
-        Assert.Equal(1, stable);
+        await stopped.Task.WaitAsync(Timeout, TestToken);
         Assert.False(_jobScheduler.IsStarted);
-
-        // Stop after an abort is a no-op, and the job must remain restartable:
-        // the queue survived the abort, so Start() works again.
-        await _scheduler.StopAsync(TestContext.Current.CancellationToken);
-
-        Counter.Clear();
-        Assert.Equal(1, await _scheduler.StartAsync(TestContext.Current.CancellationToken));
-        Assert.True(_jobScheduler.IsStarted);
-
-        // The restarted job runs again (and eventually aborts again, which is fine).
-        await WaitForConditionAsync(() => Counter.Total >= 1);
-
-        await _scheduler.StopAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static async Task WaitForConditionAsync(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-
-        while (DateTime.UtcNow < deadline)
-        {
-            if (condition()) return;
-            await Task.Delay(25, TestContext.Current.CancellationToken);
-        }
-
-        Assert.True(condition(), "the condition was not met within the timeout");
-    }
-
-    private static async Task<int> WaitForStableCounterAsync(TimeSpan timeout)
-    {
-        var last = -1;
-        var stableSince = DateTime.UtcNow;
-        var deadline = DateTime.UtcNow + timeout;
-        var current = -1;
-
-        while (DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-
-            current = Counter.Total;
-
-            if (current == last)
-            {
-                // counter has been flat for 300ms — the job has stopped
-                if (DateTime.UtcNow - stableSince >= TimeSpan.FromMilliseconds(300))
-                    return current;
-            }
-            else
-            {
-                last = current;
-                stableSince = DateTime.UtcNow;
-            }
-        }
-
-        Assert.Fail($"job did not stop within {timeout.TotalSeconds:0}s — counter is still changing (last={current}); the abort did not take effect");
-        return -1;
+        await _scheduler.StopAsync(TestToken);
+        Assert.Equal(1, _attempt.Calls);
     }
 
     public async ValueTask DisposeAsync()
