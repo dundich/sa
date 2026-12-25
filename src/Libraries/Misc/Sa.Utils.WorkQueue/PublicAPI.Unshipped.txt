@@ -45,3 +45,25 @@ static Sa.Utils.WorkQueue.SaWorkResult.operator !=(Sa.Utils.WorkQueue.SaWorkResu
 static Sa.Utils.WorkQueue.SaWorkResult.operator ==(Sa.Utils.WorkQueue.SaWorkResult left, Sa.Utils.WorkQueue.SaWorkResult right) -> bool
 ~override Sa.Utils.WorkQueue.SaWorkResult.Equals(object obj) -> bool
 ~override Sa.Utils.WorkQueue.SaWorkResult.ToString() -> string
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.AvailableCapacity.get -> int
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.ConcurrencyLimit.get -> int
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.ConcurrencyLimit.set -> void
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.ExecuteAsync(TInput input, System.TimeSpan? startTimeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResult>!
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.IsEnabled.get -> bool
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.PoolState.get -> Sa.Utils.WorkQueue.SaWorkPoolState
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.QueueTasks.get -> int
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.ShutdownAsync() -> System.Threading.Tasks.Task!
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.WaitForIdleAsync(bool failIfNoProgress = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.AvailableCapacity.get -> int
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.ConcurrencyLimit.get -> int
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.ConcurrencyLimit.set -> void
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.ExecuteAsync(TInput input, System.TimeSpan? startTimeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResult>!
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.IsEnabled.get -> bool
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.PoolState.get -> Sa.Utils.WorkQueue.SaWorkPoolState
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.QueueTasks.get -> int
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.SaWorkChannel(System.Func<TInput, System.Threading.CancellationToken, System.Threading.Tasks.Task<TResult>!>! processor, Sa.Utils.WorkQueue.SaWorkQueueSettings? settings = null, System.TimeProvider? timeProvider = null) -> void
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.ShutdownAsync() -> System.Threading.Tasks.Task!
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.WaitForIdleAsync(bool failIfNoProgress = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!

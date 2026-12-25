@@ -10,6 +10,30 @@
 dotnet add package Sa.Utils.WorkQueue
 ```
 
+## Получение результата одного задания
+
+```csharp
+using Sa.Utils.WorkQueue;
+
+await using var queue = new SaWorkChannel<int, int>(
+    (value, ct) => Task.FromResult(checked(value * value)),
+    new SaWorkQueueSettings
+    {
+        MaxConcurrency = 4,
+        ConcurrencyLimit = 2,
+        QueueCapacity = 16,
+        MaxPendingWriters = 8
+    });
+
+using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+int square = await queue.ExecuteAsync(7, TimeSpan.FromSeconds(2), caller.Token);
+Console.WriteLine(square); // 49
+```
+
+Две секунды отводятся на запись и ожидание обработчика. После старта отмену могут
+запросить вызывающий код и пул. Ошибка обработчика передаётся только соответствующему
+вызову. Подробнее в [контракте очереди с результатом](Reference-ru.md#очередь-с-результатом).
+
 ## Обработка одного задания
 
 ```csharp

@@ -64,3 +64,40 @@
 | **Status callbacks** | Track item lifecycle: `Running` → `Completed` / `Faulted` / `Cancelled` / `Aborted` / `Skipped` | [Status Lifecycle](Backpressure.md#status-lifecycle) |
 | **Pool observability** | `PoolState` names why a non-idle queue is not draining — paused on purpose, lost every reader, or stopped — which the published numbers cannot say | [Pool Observability](Concurrency.md#pool-observability) |
 | **Emergency stop** | `ForceCancelReadersAsync` stop the reader pool without stopping the queue; the buffer is dropped unless the wait times out | [Important Notes](#-important-notes) |
+
+## Result queue
+
+`ISaWorkChannel<TInput, TResult>` returns a distinct `Task<TResult>` for each
+`ExecuteAsync(input, startTimeout, cancellationToken)`. Construct `SaWorkChannel<TInput, TResult>`
+with a `Func<TInput, CancellationToken, Task<TResult>>` processor and optional
+`SaWorkQueueSettings` and `TimeProvider`. Settings are read at construction. For DI
+register a singleton factory and dispose the provider asynchronously.
+
+| Event | Outcome |
+|---|---|
+| Processor returns or fails | Its value or original exception. Other requests continue |
+| Full buffer with `Throw` or `Skip`, or too many pending writers with `Wait` | `SaWorkQueueFullException`. No placeholder result |
+| Start deadline expires | `TimeoutException`. The processor never runs for this request |
+| Caller cancels before start | Canceled task with the caller token, even while paused |
+| Caller cancels during execution | Signal the processor and await its exit. Cancellation preserves the caller token |
+| New request after shutdown or disposal | `InvalidOperationException` |
+
+A finite `startTimeout` must be positive and at most 4,294,967,294 ms. Null and
+`Timeout.InfiniteTimeSpan` disable it. Admission and time in the buffer share one
+deadline. The timer is disarmed when processing starts. Result requests always observe
+caller cancellation regardless of the regular queue's `ProducerCancellation` setting.
+If the processor ignores cancellation and returns a value, that value wins.
+
+The pool supports `ConcurrencyLimit` (zero pauses processing), `PoolState`, `IsEnabled`,
+`QueueTasks`, `AvailableCapacity` and `WaitForIdleAsync`. Cancellation or timeout before
+start releases the caller immediately. An abandoned entry already buffered still counts
+towards capacity until a reader skips it or shutdown drains it. A paused queue can
+therefore stay full. Await the task from `ExecuteAsync` to observe a specific result.
+
+`ShutdownAsync` and `DisposeAsync` close admission, cancel pending calls including blocked
+writers and request cancellation of active work. All accepted calls settle by the time
+shutdown returns. If a processor fails to exit within `ShutdownTimeout` (default 30 seconds),
+its call fails with `TimeoutException`. **The processor itself may still be running**.
+Obtain separate confirmation of its exit before reusing its streams or buffers.
+To finish all work normally, stop submitting requests and call
+`WaitForIdleAsync(failIfNoProgress: true)` before shutdown.
