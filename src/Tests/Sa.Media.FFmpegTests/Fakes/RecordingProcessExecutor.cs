@@ -1,3 +1,4 @@
+using Sa.Media.FFmpeg;
 using Sa.Media.FFmpeg.Services;
 using System.Diagnostics;
 using System.Text;
@@ -16,6 +17,9 @@ namespace Sa.Media.FFmpegTests.Fakes;
 internal sealed class RecordingProcessExecutor : IProcessExecutor
 {
     readonly List<string> _commands = [];
+
+    internal static string AudioJson(int channels, int rate)
+        => $$"""{"format":{"format_name":"wav"},"streams":[{"channels":{{channels}},"sample_rate":"{{rate}}"}]}""";
 
     /// <summary>Код возврата, которым «процесс» ответит.</summary>
     public int ExitCode { get; set; }

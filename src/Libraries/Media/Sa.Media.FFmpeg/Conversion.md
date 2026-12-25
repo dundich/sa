@@ -30,7 +30,7 @@ Pass two mono files to `JoinAsync`. The first input becomes the left channel.
 | ChannelLengthPolicy | Output |
 |---|---|
 | `PadWithSilence` (default) | Keep the longer recording and fill the missing tail with zeros |
-| `RequireEqual` | Fail with `ProcessExecutionException` before publication if output frame counts differ |
+| `RequireEqual` | Fail with `OutputValidationException` before publication if output frame counts differ |
 | `TrimToShortest` | End when the shorter input ends, as in previous versions |
 
 The comparison uses decoded PCM frames at the output rate. For example, 8,000 samples at
@@ -62,8 +62,7 @@ bytes already received if the call fails. Raw commands keep their own error poli
 ```csharp
 using var input = File.OpenRead("input.mp3");
 using var output = new MemoryStream();
-await client.Encoder.ConvertStreamAsync(input, "mp3",
-    (audio, ct) => audio.CopyToAsync(output, ct),
+var result = await client.Encoder.ConvertStreamAsync(input, "mp3", output,
     new AudioConversionOptions(AudioOutputFormat.RawF32Le)
     {
         SampleRate = 48000,
@@ -73,15 +72,30 @@ await client.Encoder.ConvertStreamAsync(input, "mp3",
 output.Position = 0;
 ```
 
+```csharp
+var encoder = client.Encoder;
+await encoder.ConvertFileToStreamAsync("input.wav", destination, cancellationToken: ct);
+await encoder.ConvertStreamToFileAsync(source, "wav", "output.wav", overwrite: false, cancellationToken: ct);
+await encoder.ConvertFileToStreamAsync("input.wav",
+    (audio, token) => audio.CopyToAsync(anotherDestination, token), cancellationToken: ct);
+```
+
 Pass the input demuxer name without a dot. To read metadata from a fresh stream use
-`await client.Probe.GetStreamMetadataAsync(input, "mp3")`. A stream may be consumed only
+`await client.Probe.GetAudioInfoAsync(input, "mp3")`. A stream may be consumed only
 partially. Rewind a seekable input before reusing it.
 
 ### Stream ownership and cancellation
 
-The caller owns the input stream. Wait for the operation to finish before reusing or closing it.
-The output stream is available only inside `onOutput`. Drain it to EOF and pass its `ct` to
-every asynchronous operation.
+The caller owns both streams. Reads and writes start at the current position. The library
+does not seek, truncate, flush or close caller streams. Use distinct streams and await completion
+before reusing them. The stdout stream supplied to `onOutput` is valid only inside the callback.
+Read to EOF with its token. On early return the library drains and discards remaining bytes.
+Unread bytes or empty stdout raise `OutputValidationException` after a successful exit.
+
+FFmpeg writes unknown RIFF and data sizes to WAV on stdout even with a `MemoryStream`
+destination. Strict decoding may reject the final packet on a subsequent read. Use a file
+destination for finalized WAV headers. Ogg Opus works for piping audio between processes.
+A nested conversion requires another available FFmpeg slot.
 
 A source read failure aborts the operation even if FFmpeg has already received part of the file.
 When FFprobe exits early, the library stops feeding input and checks the exit code. Callback

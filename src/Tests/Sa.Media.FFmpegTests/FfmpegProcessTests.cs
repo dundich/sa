@@ -243,7 +243,7 @@ public sealed class FfmpegProcessTests : IDisposable
 
         Assert.True(new FileInfo(output).Length > 1024);
 
-        var (channels, sampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(output, cancellationToken: CancellationToken);
+        var (channels, sampleRate) = await FFmpegClient.Create().Probe.GetAudioInfoAsync(output, cancellationToken: CancellationToken);
         Assert.Equal(2, channels);
         Assert.Equal(sampleRate, 16000);
     }

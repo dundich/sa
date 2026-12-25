@@ -15,7 +15,7 @@ public sealed class PublicationLockTests
         var left = work.Combine("out_channel_0.wav");
         var right = work.Combine("out_channel_1.wav");
         var encoder = new FFmpegExecutor(new FFRawExecutor(new RecordingProcessExecutor(), "/ffmpeg", TimeSpan.Zero));
-        var probe = new RecordingProcessExecutor { StandardOutput = "channels=2\nsample_rate=44100" };
+        var probe = new RecordingProcessExecutor { StandardOutput = RecordingProcessExecutor.AudioJson(2, 44100) };
         var channels = new PcmS16LeChannelManipulator(encoder,
             () => new FFprobeExecutor(new FFRawExecutor(probe, "/ffprobe", TimeSpan.Zero)));
         const string Input = "./data/12345.wav";

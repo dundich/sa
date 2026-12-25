@@ -39,12 +39,12 @@ internal sealed class PcmS16LeChannelManipulator(
         FFmpegArgs.ValidateFileNameToken(channelSuffix, nameof(channelSuffix));
 
         // Получаем количество каналов из метаданных
-        var (channels, _) = await probe().GetChannelsAndSampleRateAsync(inputFileName, childTimeout, cancellationToken)
+        var (channels, _) = await probe().GetAudioInfoAsync(inputFileName, childTimeout, cancellationToken)
             .ConfigureAwait(false);
 
         if (!channels.HasValue || channels.Value <= 0)
         {
-            throw new ProcessExecutionException(0,
+            throw new OutputValidationException(
                 $"Failed to determine the number of audio channels in '{inputFileName}'.");
         }
 

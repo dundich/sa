@@ -9,42 +9,19 @@ internal sealed partial class FFprobeExecutor(
 {
     public IFFRawExecutor Raw => executor;
 
-    public async Task<(int? channels, int? sampleRate)> GetChannelsAndSampleRateAsync(string filePath, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    private const string Query = "-v error -select_streams a:0 -of json -show_entries " +
+        "stream=codec_name,sample_fmt,channels,sample_rate,bits_per_sample,bits_per_raw_sample,duration,bit_rate" +
+        ":format=format_name,duration,bit_rate,size";
+
+    public async Task<AudioInfo> GetAudioInfoAsync(string filePath, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-
         filePath = Path.GetFullPath(filePath);
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"File not found: '{filePath}'.", filePath);
 
-        // -select_streams a:0 обязателен. Без него ffprobe печатает параметры КАЖДОГО потока
-        // подряд, и наш парсер заканчивал на последнем — то есть на дорожке с чужом языке.
-        var result = await executor.ExecuteCommandAsync(
-            $"-v error -select_streams a:0 -show_entries stream=channels,sample_rate -of default=nw=1 {FFmpegArgs.Quote(filePath)}",
-            timeout: timeout,
-            throwOnError: true,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-
-        // Ненулевой код уже разобран throwOnError; ветка ниже оставлена как защита от
-        // IFFRawExecutor-реализаций, которые код возврата игнорируют.
-        if (result.ExitCode != 0)
-            throw new ProcessExecutionResultException(result);
-
-        return FFOutputParser.ParseChannelsAndSampleRate(result.StandardOutput);
-    }
-
-    public async Task<MediaMetadata> GetFileMetadataAsync(string filePath, CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-
-        filePath = Path.GetFullPath(filePath);
-        if (!File.Exists(filePath))
-            throw new FileNotFoundException($"File not found: '{filePath}'.", filePath);
-
-        // Раньше здесь стоял throwOnError: false по умолчанию: на битом/отсутствующем файле
-        // возвращался MediaMetadata.Empty, и вызывающий принимал это за «файл без метаданных».
         var output = await executor.ExecuteCommandAsync(
-            $"-v error -print_format json -show_streams -show_format {FFmpegArgs.Quote(filePath)}",
+            $"{Query} {FFmpegArgs.Quote(filePath)}", timeout: timeout,
             throwOnError: true,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
@@ -60,20 +37,22 @@ internal sealed partial class FFprobeExecutor(
         }
     }
 
-    public Task<MediaMetadata> GetStreamMetadataAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
+    public Task<AudioInfo> GetAudioInfoAsync(Stream audioStream, string inputFormat, TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(audioStream);
+        if (!audioStream.CanRead) throw new ArgumentException("Expected a readable stream.", nameof(audioStream));
         FFmpegArgs.ValidateFormatName(inputFormat, nameof(inputFormat));
 
-        return GetMetaInfoCoreAsync(audioStream, inputFormat, cancellationToken);
+        return ReadStreamAsync(audioStream, inputFormat, timeout, cancellationToken);
     }
 
-    private async Task<MediaMetadata> GetMetaInfoCoreAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken)
+    private async Task<AudioInfo> ReadStreamAsync(Stream audioStream, string inputFormat, TimeSpan? timeout, CancellationToken cancellationToken)
     {
         FFprobeMetaDataInfo? data = null;
         JsonException? parseError = null;
         await executor.ExecuteStreamCommandAsync(
-            $"-v error -print_format json -show_streams -show_format -f {inputFormat} -i pipe:0",
+            $"{Query} -f {inputFormat} -i pipe:0",
             audioStream,
             async (output, ct) =>
             {
@@ -88,31 +67,51 @@ internal sealed partial class FFprobeExecutor(
                     parseError = ex;
                     await output.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
                 }
-            },
+            }, timeout: timeout,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (parseError != null) throw InvalidMetadata(inputFormat, parseError);
         return ToMetadata(data);
     }
 
-    private ProcessExecutionException InvalidMetadata(string source, JsonException error)
+    private OutputValidationException InvalidMetadata(string source, JsonException error)
     {
         if (logger != null) Log.ProbeJsonFailed(logger, error, source);
-        return new ProcessExecutionException(0, $"FFprobe returned invalid JSON for '{source}'.", error);
+        return new OutputValidationException($"FFprobe returned invalid JSON for '{source}'.", error);
     }
 
-    private static MediaMetadata ToMetadata(FFprobeMetaDataInfo? data)
+    private static AudioInfo ToMetadata(FFprobeMetaDataInfo? data)
     {
         if (data?.Format is not { } format)
-            throw new ProcessExecutionException(0, "FFprobe returned no format object.");
+            throw new OutputValidationException("FFprobe returned no format object.");
 
-        return new MediaMetadata
+        if (data.Streams is not [{ } audio, ..])
+            throw new OutputValidationException("FFprobe returned no audio stream.");
+
+        return new AudioInfo(Positive(audio.Channels), Positive(audio.SampleRate.StrToInt()))
         {
-            Duration = format.Duration.StrToDouble(),
+            Duration = ParseDuration(audio.Duration) ?? ParseDuration(format.Duration),
             FormatName = format.FormatName,
-            BitRate = format.BitRate.StrToInt(),
-            Size = format.Size.StrToLong()
+            CodecName = audio.CodecName,
+            SampleFormat = audio.SampleFormat,
+            BitsPerSample = Positive(audio.RawBits.StrToInt()) ?? Positive(audio.BitsPerSample),
+            BitRate = Positive(audio.BitRate.StrToLong()) ?? Positive(format.BitRate.StrToLong()),
+            SizeBytes = format.Size.StrToLong() is >= 0 and { } size ? size : null
         };
+    }
+
+    private static int? Positive(int? value) => value is > 0 ? value : null;
+    private static long? Positive(long? value) => value is > 0 ? value : null;
+
+    private static TimeSpan? ParseDuration(string? text)
+    {
+        if (!decimal.TryParse(text, System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out var seconds) ||
+            seconds > (decimal)long.MaxValue / TimeSpan.TicksPerSecond)
+        {
+            return null;
+        }
+        return TimeSpan.FromTicks((long)(seconds * TimeSpan.TicksPerSecond));
     }
 
     private static partial class Log

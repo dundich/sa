@@ -16,7 +16,7 @@ public sealed class FFProbeProcessorTests
     public async Task GetAudioChannelCount_ShouldBeWork(string testFilePath)
     {
         // Act
-        var (channels, sampleRate) = await Processor.GetChannelsAndSampleRateAsync(testFilePath, cancellationToken: CancellationToken);
+        var (channels, sampleRate) = await Processor.GetAudioInfoAsync(testFilePath, cancellationToken: CancellationToken);
         Assert.InRange(channels!.Value, 1, 2);
         Assert.True(sampleRate >= 8000);
     }
@@ -29,11 +29,11 @@ public sealed class FFProbeProcessorTests
     public async Task GetMetaInfo_CorrectlyReadsRealFile(string testFilePath)
     {
         // Act
-        var result = await Processor.GetFileMetadataAsync(testFilePath, CancellationToken);
+        var result = await Processor.GetAudioInfoAsync(testFilePath, cancellationToken: CancellationToken);
 
         // Assert
         Assert.NotNull(result);
-        Assert.True(result.Duration > 0);
+        Assert.True(result.Duration > TimeSpan.Zero);
         Assert.False(string.IsNullOrWhiteSpace(result.FormatName));
         Assert.True(result.BitRate > 0);
     }
@@ -49,7 +49,7 @@ public sealed class FFProbeProcessorTests
         var ext = Path.GetExtension(testFilePath).TrimStart('.');
         using var stream = File.OpenRead(testFilePath);
         // Act
-        var result = await Processor.GetStreamMetadataAsync(stream, ext, CancellationToken);
+        var result = await Processor.GetAudioInfoAsync(stream, ext, cancellationToken: CancellationToken);
 
         Assert.Equal(ext, result.FormatName);
     }

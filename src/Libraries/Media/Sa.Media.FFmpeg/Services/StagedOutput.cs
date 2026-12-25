@@ -39,14 +39,15 @@ internal sealed class StagedOutput : IDisposable
         return this;
     }
 
-    internal void Validate(string standardError)
+    internal long Validate(string standardError)
     {
         var file = new FileInfo(TemporaryPath);
         if (!file.Exists || file.LinkTarget != null || !OutputValidation.IsValid(file, _format))
         {
-            throw new ProcessExecutionException(0,
+            throw new OutputValidationException(
                 $"FFmpeg did not produce a valid {_format} file for '{_destination}'.{Environment.NewLine}{standardError}");
         }
+        return file.Length;
     }
 
     internal void Publish()

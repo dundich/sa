@@ -73,8 +73,3 @@ public sealed record AudioConversionOptions
         };
     }
 }
-
-/// <summary>Published file and diagnostics from a successful conversion.</summary>
-/// <param name="OutputPath">Absolute path after resolving the configured writable directory.</param>
-/// <param name="StandardError">Captured FFmpeg diagnostics.</param>
-public sealed record FileConversionResult(string OutputPath, string StandardError);

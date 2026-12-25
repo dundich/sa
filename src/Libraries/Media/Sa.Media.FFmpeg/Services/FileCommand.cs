@@ -4,7 +4,24 @@ namespace Sa.Media.FFmpeg.Services;
 internal readonly record struct FileCommand(string Arguments, StagedOutput First, StagedOutput? Second = null,
     StagedOutput? Overlap = null, bool RequireEqual = false)
 {
-    internal async Task<string> ExecuteAsync(IFFRawExecutor executor, DecodingErrorPolicy policy, TimeSpan? timeout, CancellationToken ct)
+    internal Task<(string Diagnostics, long Size)> ExecuteAsync(IFFRawExecutor executor, DecodingErrorPolicy policy,
+        TimeSpan? timeout, CancellationToken ct)
+    {
+        string arguments = Arguments;
+        return ExecuteCoreAsync(() => EncodeAsync(executor, arguments, timeout, ct), policy, ct);
+    }
+
+    internal Task<(string Diagnostics, long Size)> ExecuteAsync(FFRawExecutor executor, Stream? input,
+        DecodingErrorPolicy policy, TimeSpan? timeout, CancellationToken ct)
+    {
+        if (input is null) return ExecuteAsync(executor, policy, timeout, ct);
+        string arguments = Arguments;
+        return ExecuteCoreAsync(() => executor.ExecutePipeAsync(arguments, input,
+            static (output, token) => output.CopyToAsync(Stream.Null, token), timeout, ct), policy, ct);
+    }
+
+    private async Task<(string Diagnostics, long Size)> ExecuteCoreAsync(Func<Task<string>> encode,
+        DecodingErrorPolicy policy, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         First.CheckDestination();
@@ -12,21 +29,26 @@ internal readonly record struct FileCommand(string Arguments, StagedOutput First
         using var first = First.Reserve();
         using var second = Second?.Reserve();
         using var overlap = Overlap?.Reserve();
-        var result = await executor.ExecuteCommandAsync(Arguments, throwOnError: true, timeout: timeout,
-            cancellationToken: ct).ConfigureAwait(false);
+        string diagnostics = await encode().ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        if (result.ExitCode != 0) throw new ProcessExecutionResultException(result, Arguments);
-        first.Validate(result.StandardError);
-        second?.Validate(result.StandardError);
-        overlap?.Validate(result.StandardError);
-        OutputValidation.CheckDiagnostics(policy, result.StandardError);
-        if (RequireEqual && overlap != null &&
-            new FileInfo(first.TemporaryPath).Length != new FileInfo(overlap.TemporaryPath).Length)
+        long size = first.Validate(diagnostics);
+        second?.Validate(diagnostics);
+        long? overlapSize = overlap?.Validate(diagnostics);
+        OutputValidation.CheckDiagnostics(policy, diagnostics);
+        if (RequireEqual && size != overlapSize)
         {
-            throw new ProcessExecutionException(0, "The channels have different lengths at the output sample rate.");
+            throw new OutputValidationException("The channels have different lengths at the output sample rate.");
         }
 
         await PublishAsync(first, second, ct).ConfigureAwait(false);
+        return (diagnostics, size);
+    }
+
+    private static async Task<string> EncodeAsync(IFFRawExecutor executor, string arguments, TimeSpan? timeout, CancellationToken ct)
+    {
+        var result = await executor.ExecuteCommandAsync(arguments, throwOnError: true, timeout: timeout,
+            cancellationToken: ct).ConfigureAwait(false);
+        if (result.ExitCode != 0) throw new ProcessExecutionResultException(result, arguments);
         return result.StandardError;
     }
 

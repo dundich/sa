@@ -44,13 +44,10 @@ internal sealed class FFRawExecutor(
             cancellationToken);
     }
 
-    internal async Task ConvertStreamAsync(string command, Stream input, Func<Stream, CancellationToken, Task> onOutput,
-        AudioConversionOptions options, CancellationToken cancellationToken)
-    {
-        string diagnostics = await executor.ExecuteStdOutAsync(GetStartInfo(ExecutablePath, command),
-            input, onOutput, options.Timeout ?? DefaultTimeout, cancellationToken).ConfigureAwait(false);
-        OutputValidation.CheckDiagnostics(options.DecodingErrorPolicy, diagnostics);
-    }
+    internal Task<string> ExecutePipeAsync(string command, Stream input, Func<Stream, CancellationToken, Task> onOutput,
+        TimeSpan? timeout, CancellationToken cancellationToken)
+        => executor.ExecuteStdOutAsync(GetStartInfo(ExecutablePath, command), input, onOutput,
+            timeout ?? DefaultTimeout, cancellationToken);
 
     public Task ExecuteStreamCommandAsync(
         string commandArguments,

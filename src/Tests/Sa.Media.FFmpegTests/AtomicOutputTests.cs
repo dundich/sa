@@ -24,7 +24,7 @@ public sealed class AtomicOutputTests : IDisposable
         => new(new FFRawExecutor(process, "/ffprobe", TimeSpan.FromSeconds(10)));
 
     private static PcmS16LeChannelManipulator Channels(RecordingProcessExecutor process)
-        => new(Encoder(process), () => Probe(new() { StandardOutput = "channels=2\nsample_rate=44100" }));
+        => new(Encoder(process), () => Probe(new() { StandardOutput = RecordingProcessExecutor.AudioJson(2, 44100) }));
 
     [Fact]
     public async Task RealEncoder_InvalidInputPreservesDestination()
@@ -59,8 +59,8 @@ public sealed class AtomicOutputTests : IDisposable
     public async Task Split_NoChannelInformationFailsBeforeEncoding()
     {
         var process = new RecordingProcessExecutor();
-        var channels = new PcmS16LeChannelManipulator(Encoder(process), () => Probe(new()));
-        var error = await Assert.ThrowsAsync<ProcessExecutionException>(() =>
+        var channels = new PcmS16LeChannelManipulator(Encoder(process), () => Probe(new() { StandardOutput = RecordingProcessExecutor.AudioJson(0, 44100) }));
+        var error = await Assert.ThrowsAsync<OutputValidationException>(() =>
             channels.SplitAsync(Input, Output, cancellationToken: TestToken));
         Assert.Equal(0, error.ExitCode);
         Assert.Empty(process.Commands);
@@ -120,7 +120,7 @@ public sealed class AtomicOutputTests : IDisposable
             }
         });
 
-        var error = await Assert.ThrowsAsync<ProcessExecutionException>(() =>
+        var error = await Assert.ThrowsAsync<OutputValidationException>(() =>
             encoder.ConvertFileAsync(Input, Output, cancellationToken: TestToken));
 
         Assert.Equal(0, error.ExitCode);
@@ -220,7 +220,7 @@ public sealed class AtomicOutputTests : IDisposable
         File.WriteAllText(Left, "old");
         var channels = Channels(new() { WriteOutputs = paths => File.Copy(Input, paths[0], true) });
 
-        var error = await Assert.ThrowsAsync<ProcessExecutionException>(() =>
+        var error = await Assert.ThrowsAsync<OutputValidationException>(() =>
             channels.SplitAsync(Input, Output, cancellationToken: TestToken));
 
         Assert.Contains(Right, error.Message, StringComparison.Ordinal);
@@ -274,9 +274,9 @@ public sealed class AtomicOutputTests : IDisposable
         var probe = Probe(new() { StandardOutput = output, ExitCode = exitCode, StandardError = "probe error" });
         using var input = File.OpenRead(Input);
         var fileError = await Assert.ThrowsAnyAsync<ProcessExecutionException>(() =>
-            probe.GetFileMetadataAsync(Input, TestToken));
+            probe.GetAudioInfoAsync(Input, cancellationToken: TestToken));
         var streamError = await Assert.ThrowsAnyAsync<ProcessExecutionException>(() =>
-            probe.GetStreamMetadataAsync(input, "wav", TestToken));
+            probe.GetAudioInfoAsync(input, "wav", cancellationToken: TestToken));
 
         Assert.Equal(fileError.GetType(), streamError.GetType());
         Assert.Equal(exitCode, streamError.ExitCode);

@@ -30,7 +30,7 @@ if (files.Count == 2)
 | ChannelLengthPolicy | Результат |
 |---|---|
 | `PadWithSilence` (по умолчанию) | Сохраняет длинную запись и заполняет недостающий хвост короткого канала нулями |
-| `RequireEqual` | При разном числе выходных сэмплов выбрасывает `ProcessExecutionException` до публикации файла |
+| `RequireEqual` | При разном числе выходных сэмплов выбрасывает `OutputValidationException` до публикации файла |
 | `TrimToShortest` | Заканчивает запись вместе с коротким каналом, как в прежних версиях |
 
 Длина сравнивается по декодированным сэмплам на выходной частоте. Например, 8 000 сэмплов
@@ -63,8 +63,7 @@ Console.WriteLine(recovered.StandardError);
 ```csharp
 using var input = File.OpenRead("input.mp3");
 using var output = new MemoryStream();
-await client.Encoder.ConvertStreamAsync(input, "mp3",
-    (audio, ct) => audio.CopyToAsync(output, ct),
+var result = await client.Encoder.ConvertStreamAsync(input, "mp3", output,
     new AudioConversionOptions(AudioOutputFormat.RawF32Le)
     {
         SampleRate = 48000,
@@ -74,15 +73,31 @@ await client.Encoder.ConvertStreamAsync(input, "mp3",
 output.Position = 0;
 ```
 
+```csharp
+var encoder = client.Encoder;
+await encoder.ConvertFileToStreamAsync("input.wav", destination, cancellationToken: ct);
+await encoder.ConvertStreamToFileAsync(source, "wav", "output.wav", overwrite: false, cancellationToken: ct);
+await encoder.ConvertFileToStreamAsync("input.wav",
+    (audio, token) => audio.CopyToAsync(anotherDestination, token), cancellationToken: ct);
+```
+
 Укажите входной формат без точки. Для получения метаданных из нового потока вызовите
-`await client.Probe.GetStreamMetadataAsync(input, "mp3")`. Поток может быть прочитан частично.
+`await client.Probe.GetAudioInfoAsync(input, "mp3")`. Поток может быть прочитан частично.
 Перед повторным использованием верните его позицию в начало, если это возможно.
 
 ### Владение потоками и отмена
 
-Входной поток остаётся у вызывающего кода. Дождитесь завершения операции, прежде чем читать
-его повторно или закрывать. Выходной поток доступен только внутри `onOutput`. Прочитайте его
-до конца и передавайте полученный `ct` во все асинхронные операции.
+Входной и выходной потоки принадлежат вызывающему коду. Библиотека работает с текущей
+позиции, не перематывает, не обрезает и не закрывает их. Передавайте разные потоки.
+Дождитесь завершения операции перед повторным использованием. За сброс буферов отвечает владелец.
+Поток stdout в `onOutput` действует только внутри обработчика. Читайте его до конца с переданным
+токеном. При досрочном возврате остаток считывается и отбрасывается. Если процесс завершился
+успешно, непрочитанные данные или пустой stdout приводят к `OutputValidationException`.
+
+FFmpeg пишет WAV в stdout с неизвестными размерами RIFF и data даже при передаче
+`MemoryStream` на выходе. При повторном декодировании строгий режим может отклонить
+последний пакет. Для WAV с точными размерами используйте файловый вывод. Для передачи
+между двумя процессами подходит Ogg Opus. Вложенная конвертация требует свободного места FFmpeg.
 
 Ошибка чтения источника прерывает обработку, даже если FFmpeg успел получить часть файла.
 Если FFprobe завершился раньше, библиотека прекращает подачу данных и проверяет код выхода.

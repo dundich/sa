@@ -28,7 +28,7 @@ public sealed class CommandLineTests : IDisposable
 
     static (FFmpegExecutor Executor, RecordingProcessExecutor Process) CreateMpegExecutor()
     {
-        var process = new RecordingProcessExecutor();
+        var process = new RecordingProcessExecutor { StandardOutput = "12" };
         var raw = new FFRawExecutor(process, "/ffmpeg", TimeSpan.FromSeconds(30));
         return (new FFmpegExecutor(raw), process);
     }
@@ -150,7 +150,7 @@ public sealed class CommandLineTests : IDisposable
         var (mpeg, process) = CreateMpegExecutor();
         using var input = new MemoryStream([1, 2, 3]);
 
-        await mpeg.ConvertStreamAsync(input, format, (_, _) => Task.CompletedTask, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertStreamAsync(input, format, Stream.Null, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken);
 
         var args = Args(process);
         Assert.Contains("-f", args);
@@ -164,7 +164,7 @@ public sealed class CommandLineTests : IDisposable
         using var input = new MemoryStream([1, 2, 3]);
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => mpeg.ConvertStreamAsync(input, "wav -i /etc/passwd", (_, _) => Task.CompletedTask, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken));
+            () => mpeg.ConvertStreamAsync(input, "wav -i /etc/passwd", Stream.Null, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class CommandLineTests : IDisposable
         var (mpeg, process) = CreateMpegExecutor();
         using var input = new MemoryStream([1, 2, 3]);
 
-        await mpeg.ConvertStreamAsync(input, "wav", (_, _) => Task.CompletedTask, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertStreamAsync(input, "wav", Stream.Null, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("pipe:1", Args(process).Last());
     }
@@ -222,10 +222,10 @@ public sealed class CommandLineTests : IDisposable
     {
         // Регрессия: без -select_streams ffprobe печатает блок на каждый поток, и «последний
         // выигрывает» молча отдавал параметры чужой дорожки (например, видео, где 0 каналов).
-        var process = new RecordingProcessExecutor { StandardOutput = "channels=2\nsample_rate=48000\n" };
+        var process = new RecordingProcessExecutor { StandardOutput = RecordingProcessExecutor.AudioJson(2, 48000) };
         var probe = CreateProbeExecutor(process);
 
-        var (channels, sampleRate) = await probe.GetChannelsAndSampleRateAsync(
+        var (channels, sampleRate) = await probe.GetAudioInfoAsync(
             Input, cancellationToken: TestContext.Current.CancellationToken);
 
         var args = Args(process);
@@ -239,12 +239,12 @@ public sealed class CommandLineTests : IDisposable
     public async Task GetMetaInfo_Throws_WhenFFprobeFails()
     {
         // Регрессия: стоял throwOnError: false, и на битом файле возвращался
-        // MediaMetadata.Empty — вызывающий принимал это за «метаданных нет».
+        // пустой объект — вызывающий принимал это за «метаданных нет».
         var process = new RecordingProcessExecutor { ExitCode = 1, StandardError = "moov atom not found" };
         var probe = CreateProbeExecutor(process);
 
         var ex = await Assert.ThrowsAsync<ProcessExecutionResultException>(
-            () => probe.GetFileMetadataAsync(Input, TestContext.Current.CancellationToken));
+            () => probe.GetAudioInfoAsync(Input, cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Contains("moov atom not found", ex.Message);
     }
@@ -255,8 +255,8 @@ public sealed class CommandLineTests : IDisposable
         var process = new RecordingProcessExecutor { StandardOutput = "not json at all" };
         var probe = CreateProbeExecutor(process);
 
-        await Assert.ThrowsAsync<ProcessExecutionException>(
-            () => probe.GetFileMetadataAsync(Input, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<OutputValidationException>(
+            () => probe.GetAudioInfoAsync(Input, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public sealed class CommandLineTests : IDisposable
         var probe = CreateProbeExecutor(process);
 
         await Assert.ThrowsAsync<FileNotFoundException>(
-            () => probe.GetFileMetadataAsync("./data/definitely-missing.wav", TestContext.Current.CancellationToken));
+            () => probe.GetAudioInfoAsync("./data/definitely-missing.wav", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Empty(process.Commands);
     }

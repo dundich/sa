@@ -11,7 +11,9 @@ Version 0.23 replaces the old API. Update registrations, injected types and call
 | `AddSaFFMpeg`, `FFMpegOptions` | `AddSaFFmpeg`, `FFmpegOptions` |
 | Static `Default` properties and `IFFMpegExecutorFactory` | Inject services or reuse `FFmpegClient.Create(options)` |
 | `IFFMpegExecutor.ConvertTo…Async` | `IFFmpegExecutor.ConvertFileAsync` or `ConvertStreamAsync` with `AudioConversionOptions` |
-| `IFFProbeExecutor.GetMetaInfoAsync` | `IFFprobeExecutor.GetFileMetadataAsync` or `GetStreamMetadataAsync` |
+| `IFFProbeExecutor.GetMetaInfoAsync`, `GetFileMetadataAsync`, `GetStreamMetadataAsync`, `GetChannelsAndSampleRateAsync` | `IFFprobeExecutor.GetAudioInfoAsync` |
+| `MediaMetadata.Size`, `double? Duration` | `AudioInfo.SizeBytes`, `TimeSpan? Duration` |
+| `Sa.Media.FFmpeg.Services.Process…` | `Sa.Media.FFmpeg.Process…` |
 | Positional split and join settings | `SplitOptions` for split and `ChannelOptions` for join |
 | `Executor` property | `Raw` on the encoder or probe |
 
@@ -26,13 +28,23 @@ var options = new AudioConversionOptions(AudioOutputFormat.WavF32Le)
     Timeout = TimeSpan.FromSeconds(30)
 };
 FileConversionResult file = await client.Encoder.ConvertFileAsync("a.mp3", "a.wav", options);
-var (channels, rate) = await client.Probe.GetChannelsAndSampleRateAsync(file.OutputPath);
+var (channels, rate) = await client.Probe.GetAudioInfoAsync(file.OutputPath);
 ```
 
-Both conversion methods accept the same formats. Sample rate and channel count must be positive
-or null. Null omits the corresponding FFmpeg flag. File conversions return `OutputPath` and
-`StandardError`. Pass `overwrite: false` for create-only mode. Stream conversions write through
-the callback. Inspect the encoder with `GetVersionAsync`, `GetFormatsAsync` and `GetCodecsAsync`.
+| Source → destination | Method | Result |
+|---|---|---|
+| File → file | `ConvertFileAsync` | `FileConversionResult` |
+| Stream → file | `ConvertStreamToFileAsync` | `FileConversionResult` |
+| File → stream or callback | `ConvertFileToStreamAsync` | `ConversionResult` |
+| Stream → stream or callback | `ConvertStreamAsync` | `ConversionResult` |
+
+`ConversionResult` includes the requested `Format`, encoded `BytesWritten` including headers,
+`Elapsed` including queue wait and output handling, and the `StandardError` tail.
+The byte count measures callback reads or the validated file before publication.
+The derived `FileConversionResult` adds an absolute `OutputPath`. Use `overwrite: false`
+for create-only mode. Sample rate and channel count must be positive or null.
+Null omits the corresponding FFmpeg flag. Inspect the encoder with `GetVersionAsync`,
+`GetFormatsAsync` and `GetCodecsAsync`.
 
 | AudioOutputFormat | Container | Default rate |
 |---|---|---|
@@ -56,24 +68,19 @@ Only pass trusted command lines. The raw executor provides `ExecutablePath` and 
 
 ## Domain Types
 
-### MediaMetadata
+### AudioInfo
 
 ```csharp
-public sealed record MediaMetadata
-{
-    public double? Duration { get; init; }
-
-    public string? FormatName { get; init; }
-
-    public int? BitRate { get; init; }
-
-    public long? Size { get; init; }
-
-    public static readonly MediaMetadata Empty = new();
-}
+AudioInfo info = await client.Probe.GetAudioInfoAsync("input.wav", cancellationToken: ct);
+using var source = File.OpenRead("input.wav");
+AudioInfo streamed = await client.Probe.GetAudioInfoAsync(source, "wav", cancellationToken: ct);
 ```
 
-> `Size` is `long?` (bytes): `int` overflowed on files over 2 GB, and ffprobe reported garbage for them.
+One FFprobe invocation selects the first audio stream (`a:0`) and reads the container.
+`Channels`, `SampleRate` (Hz), `CodecName`, `SampleFormat` and `BitsPerSample` describe the audio.
+`Duration` and `BitRate` (bits per second) fall back to container values when unavailable
+on the stream. `FormatName` and `SizeBytes` describe the container. Unknown values are null,
+especially duration and size on pipes. Missing audio is an error.
 
 ### ProcessExecutionResult
 
@@ -94,8 +101,8 @@ A positive `SplitOptions.Timeout` replaces both executors’ defaults and sets a
 deadline for probing and encoding. Zero or `Timeout.InfiniteTimeSpan` disables both timers.
 Null retains each executor’s own default. The caller’s cancellation token always applies.
 
-`GetChannelsAndSampleRateAsync` now takes an optional `TimeSpan? timeout` before the token.
-Use `GetChannelsAndSampleRateAsync(path, cancellationToken: ct)` for the default timeout.
+`GetAudioInfoAsync` now takes an optional `TimeSpan? timeout` before the token.
+Use `GetAudioInfoAsync(path, cancellationToken: ct)` for the default timeout.
 Built-in file operations resolve local inputs to absolute paths, including names starting with
 a dash. Raw commands pass the arguments you provide.
 
@@ -111,12 +118,13 @@ See [Stream ownership and cancellation](Conversion.md#stream-ownership-and-cance
 
 | Exception | Namespace | When thrown |
 |-----------|-----------|------------|
-| `ProcessExecutionException` | `Sa.Media.FFmpeg.Services` | Common base. Zero exit code indicates invalid output, strict decoding diagnostics, unequal channels under `RequireEqual`, invalid metadata JSON, missing format or missing channel count during split |
-| `ProcessExecutionResultException` | `Sa.Media.FFmpeg.Services` | Non-zero exit for file or stream. Includes `ExitCode`, `CommandLine` and `Result.StandardError` |
-| `ProcessStartException` | `Sa.Media.FFmpeg.Services` | Process could not start |
-| `ProcessQueueFullException` | `Sa.Media.FFmpeg.Services` | No free slot or waiting place |
-| `ProcessQueueTimeoutException` | `Sa.Media.FFmpeg.Services` | Wait for a process slot expired |
-| `ProcessTimeoutException` | `Sa.Media.FFmpeg.Services` | Deadline expired |
+| `ProcessExecutionException` | `Sa.Media.FFmpeg` | Base for process and validation failures |
+| `OutputValidationException` | `Sa.Media.FFmpeg` | Exit zero with invalid output, missing audio, invalid JSON, unread stdout, strict diagnostics or unequal lengths under `RequireEqual` |
+| `ProcessExecutionResultException` | `Sa.Media.FFmpeg` | Non-zero exit for file or stream. Includes `ExitCode`, `CommandLine` and `Result.StandardError` |
+| `ProcessStartException` | `Sa.Media.FFmpeg` | Process could not start |
+| `ProcessQueueFullException` | `Sa.Media.FFmpeg` | No free slot or waiting place |
+| `ProcessQueueTimeoutException` | `Sa.Media.FFmpeg` | Wait for a process slot expired |
+| `ProcessTimeoutException` | `Sa.Media.FFmpeg` | Deadline expired |
 | `OperationCanceledException` | `System` | Caller or callback cancellation |
 | `FileNotFoundException` | `System.IO` | Missing input file |
 | `IOException` | `System.IO` | Destination conflict, file I/O or rollback failure |

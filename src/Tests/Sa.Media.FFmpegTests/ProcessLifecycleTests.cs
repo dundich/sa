@@ -207,17 +207,15 @@ public sealed class ProcessLifecycleTests
     {
         public IFFRawExecutor Raw => throw new NotSupportedException();
 
-        public async Task<(int? channels, int? sampleRate)> GetChannelsAndSampleRateAsync(string filePath,
+        public async Task<AudioInfo> GetAudioInfoAsync(string filePath,
             TimeSpan? timeout = null, CancellationToken cancellationToken = default)
         {
             await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
             throw new InvalidOperationException("The probe missed the deadline.");
         }
 
-        public Task<MediaMetadata> GetFileMetadataAsync(string filePath, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-        public Task<MediaMetadata> GetStreamMetadataAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
+        public Task<AudioInfo> GetAudioInfoAsync(Stream audioStream, string inputFormat, TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 

@@ -1,5 +1,3 @@
-using Sa.Media.FFmpeg.Services;
-
 namespace Sa.Media.FFmpeg;
 
 /// <summary>
@@ -7,7 +5,7 @@ namespace Sa.Media.FFmpeg;
 /// </summary>
 /// <remarks>
 /// File conversions validate a temporary sibling before publishing it with a single move.
-/// Invalid output raises <see cref="ProcessExecutionException"/> with exit code zero.
+/// Invalid output raises <see cref="OutputValidationException"/> with exit code zero.
 /// A non-zero exit raises <see cref="ProcessExecutionResultException"/> for both files and streams.
 /// </remarks>
 public interface IFFmpegExecutor
@@ -46,11 +44,30 @@ public interface IFFmpegExecutor
         bool overwrite = true,
         CancellationToken cancellationToken = default);
 
+#pragma warning disable RS0026 // Stream and callback destinations ship together with the same optional settings.
     /// <summary>Read stdout inside the callback, honoring its token. The caller retains ownership of inputStream.</summary>
-    Task ConvertStreamAsync(
+    Task<ConversionResult> ConvertStreamAsync(
         Stream inputStream,
         string inputFormat,
         Func<Stream, CancellationToken, Task> onOutput,
         AudioConversionOptions? options = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Write encoded bytes to a caller-owned stream at its current position.</summary>
+    Task<ConversionResult> ConvertStreamAsync(Stream inputStream, string inputFormat, Stream outputStream,
+        AudioConversionOptions? options = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Convert a local file directly to a caller-owned writable stream.</summary>
+    Task<ConversionResult> ConvertFileToStreamAsync(string inputFileName, Stream outputStream,
+        AudioConversionOptions? options = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Consume the complete encoded file output in a callback. Honor its cancellation token.</summary>
+    Task<ConversionResult> ConvertFileToStreamAsync(string inputFileName, Func<Stream, CancellationToken, Task> onOutput,
+        AudioConversionOptions? options = null, CancellationToken cancellationToken = default);
+
+#pragma warning restore RS0026
+
+    /// <summary>Encode from a caller-owned stream, validate a staged file and atomically publish it.</summary>
+    Task<FileConversionResult> ConvertStreamToFileAsync(Stream inputStream, string inputFormat, string outputFileName,
+        AudioConversionOptions? options = null, bool overwrite = true, CancellationToken cancellationToken = default);
 }

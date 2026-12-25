@@ -91,8 +91,8 @@ public sealed class PcmS16LeChannelManipulatorPathTests : IDisposable
     {
         var process = new RecordingProcessExecutor
         {
-            // Ответ ffprobe на GetChannelsAndSampleRateAsync.
-            StandardOutput = $"channels={channels}\nsample_rate=44100\n",
+            // Ответ ffprobe на GetAudioInfoAsync.
+            StandardOutput = RecordingProcessExecutor.AudioJson(channels, 44100),
         };
 
         var mpeg = new FFmpegExecutor(

@@ -10,7 +10,7 @@ internal static class OutputValidation
     internal static void CheckDiagnostics(DecodingErrorPolicy policy, string diagnostics)
     {
         if (policy == DecodingErrorPolicy.Strict && !string.IsNullOrWhiteSpace(diagnostics))
-            throw new ProcessExecutionException(0, $"FFmpeg reported errors during conversion.{Environment.NewLine}{diagnostics}");
+            throw new OutputValidationException($"FFmpeg reported errors during conversion.{Environment.NewLine}{diagnostics}");
     }
 
     internal static bool IsValid(FileInfo file, string format)

@@ -11,7 +11,9 @@
 | `AddSaFFMpeg`, `FFMpegOptions` | `AddSaFFmpeg`, `FFmpegOptions` |
 | Статические свойства `Default` и `IFFMpegExecutorFactory` | Внедрение сервисов или один клиент `FFmpegClient.Create(options)` |
 | `IFFMpegExecutor.ConvertTo…Async` | `IFFmpegExecutor.ConvertFileAsync` или `ConvertStreamAsync` с `AudioConversionOptions` |
-| `IFFProbeExecutor.GetMetaInfoAsync` | `IFFprobeExecutor.GetFileMetadataAsync` или `GetStreamMetadataAsync` |
+| `IFFProbeExecutor.GetMetaInfoAsync`, `GetFileMetadataAsync`, `GetStreamMetadataAsync`, `GetChannelsAndSampleRateAsync` | `IFFprobeExecutor.GetAudioInfoAsync` |
+| `MediaMetadata.Size`, `double? Duration` | `AudioInfo.SizeBytes`, `TimeSpan? Duration` |
+| `Sa.Media.FFmpeg.Services.Process…` | `Sa.Media.FFmpeg.Process…` |
 | Позиционные настройки разделения и объединения | `SplitOptions` для разделения и `ChannelOptions` для объединения |
 | Свойство `Executor` | `Raw` у кодировщика и FFprobe |
 
@@ -26,14 +28,23 @@ var options = new AudioConversionOptions(AudioOutputFormat.WavF32Le)
     Timeout = TimeSpan.FromSeconds(30)
 };
 FileConversionResult file = await client.Encoder.ConvertFileAsync("a.mp3", "a.wav", options);
-var (channels, rate) = await client.Probe.GetChannelsAndSampleRateAsync(file.OutputPath);
+var (channels, rate) = await client.Probe.GetAudioInfoAsync(file.OutputPath);
 ```
 
-Оба метода принимают одинаковые форматы. Частота и число каналов должны быть положительными
-или равными null. При null соответствующий флаг FFmpeg опускается. Для файла возвращаются
-`OutputPath` и `StandardError`. Передайте `overwrite: false`, чтобы запретить замену файла.
-В потоковом режиме данные получает обработчик. Для проверки кодировщика доступны
-`GetVersionAsync`, `GetFormatsAsync` и `GetCodecsAsync`.
+| Источник → результат | Метод | Тип результата |
+|---|---|---|
+| Файл → файл | `ConvertFileAsync` | `FileConversionResult` |
+| Поток → файл | `ConvertStreamToFileAsync` | `FileConversionResult` |
+| Файл → поток или обработчик | `ConvertFileToStreamAsync` | `ConversionResult` |
+| Поток → поток или обработчик | `ConvertStreamAsync` | `ConversionResult` |
+
+`ConversionResult` содержит запрошенный `Format`, число байтов результата `BytesWritten`
+с заголовками, время `Elapsed` с ожиданием в очереди и обработкой результата, а также
+хвост `StandardError`. Для обработчика учитываются прочитанные байты, для файла — размер
+проверенного файла до публикации. Производный `FileConversionResult` добавляет абсолютный
+`OutputPath`. Передайте `overwrite: false`, чтобы запретить замену файла.
+Частота и число каналов должны быть положительными или равными null. При null соответствующий
+флаг FFmpeg опускается. Для проверки кодировщика доступны `GetVersionAsync`, `GetFormatsAsync` и `GetCodecsAsync`.
 
 | AudioOutputFormat | Контейнер | Частота по умолчанию |
 |---|---|---|
@@ -57,24 +68,19 @@ Console.WriteLine(result.StandardOutput);
 
 ## Доменные типы
 
-### MediaMetadata
+### AudioInfo
 
 ```csharp
-public sealed record MediaMetadata
-{
-    public double? Duration { get; init; }
-
-    public string? FormatName { get; init; }
-
-    public int? BitRate { get; init; }
-
-    public long? Size { get; init; }
-
-    public static readonly MediaMetadata Empty = new();
-}
+AudioInfo info = await client.Probe.GetAudioInfoAsync("input.wav", cancellationToken: ct);
+using var source = File.OpenRead("input.wav");
+AudioInfo streamed = await client.Probe.GetAudioInfoAsync(source, "wav", cancellationToken: ct);
 ```
 
-> `Size` — `long?` (байты): `int` переполнялся на файлах больше 2 ГБ, и ffprobe в этом случае отдавал мусор вместо размера.
+Один вызов FFprobe выбирает первую аудиодорожку (`a:0`) и читает контейнер. Поля
+`Channels`, `SampleRate` (Гц), `CodecName`, `SampleFormat` и `BitsPerSample` описывают аудио.
+Для `Duration` и `BitRate` (бит/с) при отсутствии значения у дорожки используется значение
+контейнера. `FormatName` и `SizeBytes` относятся к контейнеру. Неизвестные значения равны
+null. В потоке часто неизвестны длительность и размер. Отсутствие аудиодорожки — ошибка.
 
 ### ProcessExecutionResult
 
@@ -96,8 +102,8 @@ public record ProcessExecutionResult
 оба таймера. При null каждый исполнитель использует свой таймаут. Переданный токен отмены
 действует во всех режимах.
 
-У `GetChannelsAndSampleRateAsync` перед токеном появился необязательный `TimeSpan? timeout`.
-Для стандартного таймаута вызывайте `GetChannelsAndSampleRateAsync(path, cancellationToken: ct)`.
+У `GetAudioInfoAsync` перед токеном появился необязательный `TimeSpan? timeout`.
+Для стандартного таймаута вызывайте `GetAudioInfoAsync(path, cancellationToken: ct)`.
 Встроенные файловые операции преобразуют локальные входные пути в абсолютные, включая имена
 с начальным дефисом. В произвольных командах передаются указанные вами аргументы.
 
@@ -114,7 +120,8 @@ public record ProcessExecutionResult
 
 | Исключение | Когда выбрасывается |
 |------------|-------------------|
-| `ProcessExecutionException` | Общий тип. Нулевой код выхода означает непригодный файл, ошибки в строгом режиме, разную длину при `RequireEqual`, ошибку JSON, отсутствие объекта формата или числа каналов при разделении |
+| `ProcessExecutionException` | Базовый тип ошибок выполнения и проверки результата |
+| `OutputValidationException` | Код выхода 0, но результат непригоден. Например, нет аудио, повреждён JSON, обработчик не дочитал вывод, обнаружены ошибки декодирования в строгом режиме или каналы разной длины при `RequireEqual` |
 | `ProcessExecutionResultException` | Ненулевой код выхода для файла или потока. Доступны `ExitCode`, `CommandLine` и `Result.StandardError` |
 | `ProcessStartException` | Не удалось запустить процесс |
 | `ProcessQueueFullException` | Заняты все места выполнения и ожидания |

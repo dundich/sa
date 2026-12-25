@@ -1,4 +1,4 @@
-namespace Sa.Media.FFmpeg.Services;
+namespace Sa.Media.FFmpeg;
 
 /// <summary>
 /// The command failed or produced unusable output.
@@ -52,3 +52,7 @@ public sealed class ProcessQueueFullException(string message) : InvalidOperation
 
 /// <summary>The command timed out before acquiring a process slot.</summary>
 public sealed class ProcessQueueTimeoutException(string message) : TimeoutException(message);
+
+/// <summary>A successful process produced unusable output. ExitCode is zero.</summary>
+public sealed class OutputValidationException(string message, Exception? inner = null)
+    : ProcessExecutionException(0, message, inner);

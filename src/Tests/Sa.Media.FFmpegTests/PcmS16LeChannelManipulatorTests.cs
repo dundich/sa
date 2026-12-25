@@ -32,7 +32,7 @@ public sealed class PcmS16LeChannelManipulatorTests : IDisposable
         Assert.EndsWith("output_channel_1.wav_", result[1]);
         Assert.All(result, file => Assert.True(File.Exists(file), file));
 
-        (int? channels, int? sampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(result[0], cancellationToken: CancellationToken);
+        (int? channels, int? sampleRate) = await FFmpegClient.Create().Probe.GetAudioInfoAsync(result[0], cancellationToken: CancellationToken);
 
         Assert.Equal(1, channels);
         Assert.Equal(16000, sampleRate);
@@ -61,7 +61,7 @@ public sealed class PcmS16LeChannelManipulatorTests : IDisposable
         Assert.True(File.Exists(result));
 
         (int? channels, int? sampleRate) =
-            await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(result, cancellationToken: CancellationToken);
+            await FFmpegClient.Create().Probe.GetAudioInfoAsync(result, cancellationToken: CancellationToken);
 
         Assert.Equal(2, channels);
         Assert.Equal(16000, sampleRate);

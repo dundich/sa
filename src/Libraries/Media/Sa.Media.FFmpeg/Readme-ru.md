@@ -18,18 +18,22 @@ dotnet add package Sa.Media.FFmpeg
 using Sa.Media.FFmpeg;
 
 var client = FFmpegClient.Create();
-var metadata = await client.Probe.GetFileMetadataAsync("input.mp3");
-Console.WriteLine(metadata.Duration);
+var metadata = await client.Probe.GetAudioInfoAsync("input.mp3");
+Console.WriteLine($"{metadata.Duration} · {metadata.CodecName} · {metadata.SampleRate} Hz");
 
 var result = await client.Encoder.ConvertFileAsync(
     "input.mp3", "output.wav", new AudioConversionOptions { Channels = 1 });
-Console.WriteLine(result.OutputPath);
+Console.WriteLine($"{result.OutputPath} · {result.BytesWritten} B · {result.Elapsed}");
 ```
 
 Клиент можно использовать многократно. Каждый сервис создаётся при первом обращении.
 Результат конвертации содержит абсолютный путь и диагностику в `StandardError`.
 По умолчанию получается WAV PCM S16 LE, 16 кГц. Для сохранения исходной частоты
 передайте `new AudioConversionOptions { SampleRate = null }`.
+
+Для записи в поток используйте `ConvertFileToStreamAsync` или `ConvertStreamAsync`.
+Оба принимают выходной поток или обработчик. Для атомарной записи из потока в файл
+используйте `ConvertStreamToFileAsync`. [Примеры и владение потоками](Conversion-ru.md#потоковая-конвертация).
 
 ## Регистрация в DI
 
@@ -90,7 +94,7 @@ services.AddSaFFmpeg(b => b.Configure(o =>
 
 Общее исключение для ошибок выполнения и проверки результата — `ProcessExecutionException`.
 Подтип `ProcessExecutionResultException` содержит ненулевой код выхода и `Result.StandardError`.
-Нулевой код в исключении означает, что результат не прошёл проверку.
+При нулевом коде выхода и непригодном результате возникает `OutputValidationException`.
 
 ## Оглавление
 

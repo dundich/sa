@@ -101,22 +101,11 @@ Sa.Media.FFmpeg.FFmpegOptions.TimeoutSeconds.set -> void
 Sa.Media.FFmpeg.FFmpegOptions.Validate() -> void
 Sa.Media.FFmpeg.FFmpegOptions.WritableDirectory.get -> string?
 Sa.Media.FFmpeg.FFmpegOptions.WritableDirectory.set -> void
-Sa.Media.FFmpeg.FileConversionResult
-Sa.Media.FFmpeg.FileConversionResult.<Clone>$() -> Sa.Media.FFmpeg.FileConversionResult!
-Sa.Media.FFmpeg.FileConversionResult.Deconstruct(out string! OutputPath, out string! StandardError) -> void
-Sa.Media.FFmpeg.FileConversionResult.Equals(Sa.Media.FFmpeg.FileConversionResult? other) -> bool
-Sa.Media.FFmpeg.FileConversionResult.FileConversionResult(string! OutputPath, string! StandardError) -> void
-Sa.Media.FFmpeg.FileConversionResult.OutputPath.get -> string!
-Sa.Media.FFmpeg.FileConversionResult.OutputPath.init -> void
-Sa.Media.FFmpeg.FileConversionResult.StandardError.get -> string!
-Sa.Media.FFmpeg.FileConversionResult.StandardError.init -> void
 Sa.Media.FFmpeg.IFFmpegBuilder
 Sa.Media.FFmpeg.IFFmpegBuilder.Configure(System.Action<Sa.Media.FFmpeg.FFmpegOptions!>! configure) -> Sa.Media.FFmpeg.IFFmpegBuilder!
 Sa.Media.FFmpeg.IFFmpegBuilder.FromConfiguration(string! configSectionPath) -> Sa.Media.FFmpeg.IFFmpegBuilder!
 Sa.Media.FFmpeg.IFFmpegBuilder.Options(System.Action<Microsoft.Extensions.Options.OptionsBuilder<Sa.Media.FFmpeg.FFmpegOptions!>!>! configureSettings) -> Sa.Media.FFmpeg.IFFmpegBuilder!
 Sa.Media.FFmpeg.IFFmpegExecutor
-Sa.Media.FFmpeg.IFFmpegExecutor.ConvertFileAsync(string! inputFileName, string! outputFileName, Sa.Media.FFmpeg.AudioConversionOptions? options = null, bool overwrite = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.FileConversionResult!>!
-Sa.Media.FFmpeg.IFFmpegExecutor.ConvertStreamAsync(System.IO.Stream! inputStream, string! inputFormat, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! onOutput, Sa.Media.FFmpeg.AudioConversionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Sa.Media.FFmpeg.IFFmpegExecutor.GetCodecsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 Sa.Media.FFmpeg.IFFmpegExecutor.GetFormatsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 Sa.Media.FFmpeg.IFFmpegExecutor.GetVersionAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
@@ -125,7 +114,6 @@ Sa.Media.FFmpeg.IFFmpegLocator
 Sa.Media.FFmpeg.IFFmpegLocator.FindFFmpegExecutablePath() -> string!
 Sa.Media.FFmpeg.IFFmpegLocator.FindFFprobeExecutablePath(string! ffmpegExecutablePath) -> string!
 Sa.Media.FFmpeg.IFFprobeExecutor
-Sa.Media.FFmpeg.IFFprobeExecutor.GetChannelsAndSampleRateAsync(string! filePath, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(int? channels, int? sampleRate)>!
 Sa.Media.FFmpeg.IFFprobeExecutor.Raw.get -> Sa.Media.FFmpeg.IFFRawExecutor!
 Sa.Media.FFmpeg.IPcmS16LeChannelManipulator.JoinAsync(string! leftFileName, string! rightFileName, string! outputFileName, Sa.Media.FFmpeg.ChannelOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 Sa.Media.FFmpeg.IPcmS16LeChannelManipulator.SplitAsync(string! inputFileName, string! outputFileName, Sa.Media.FFmpeg.SplitOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
@@ -143,9 +131,6 @@ override Sa.Media.FFmpeg.ChannelOptions.ToString() -> string!
 override Sa.Media.FFmpeg.FFmpegOptions.Equals(object? obj) -> bool
 override Sa.Media.FFmpeg.FFmpegOptions.GetHashCode() -> int
 override Sa.Media.FFmpeg.FFmpegOptions.ToString() -> string!
-override Sa.Media.FFmpeg.FileConversionResult.Equals(object? obj) -> bool
-override Sa.Media.FFmpeg.FileConversionResult.GetHashCode() -> int
-override Sa.Media.FFmpeg.FileConversionResult.ToString() -> string!
 override Sa.Media.FFmpeg.SplitOptions.<Clone>$() -> Sa.Media.FFmpeg.SplitOptions!
 override Sa.Media.FFmpeg.SplitOptions.Equals(object? obj) -> bool
 override Sa.Media.FFmpeg.SplitOptions.GetHashCode() -> int
@@ -158,8 +143,6 @@ static Sa.Media.FFmpeg.ChannelOptions.operator ==(Sa.Media.FFmpeg.ChannelOptions
 static Sa.Media.FFmpeg.FFmpegClient.Create(Sa.Media.FFmpeg.FFmpegOptions? options = null) -> Sa.Media.FFmpeg.FFmpegClient!
 static Sa.Media.FFmpeg.FFmpegOptions.operator !=(Sa.Media.FFmpeg.FFmpegOptions? left, Sa.Media.FFmpeg.FFmpegOptions? right) -> bool
 static Sa.Media.FFmpeg.FFmpegOptions.operator ==(Sa.Media.FFmpeg.FFmpegOptions? left, Sa.Media.FFmpeg.FFmpegOptions? right) -> bool
-static Sa.Media.FFmpeg.FileConversionResult.operator !=(Sa.Media.FFmpeg.FileConversionResult? left, Sa.Media.FFmpeg.FileConversionResult? right) -> bool
-static Sa.Media.FFmpeg.FileConversionResult.operator ==(Sa.Media.FFmpeg.FileConversionResult? left, Sa.Media.FFmpeg.FileConversionResult? right) -> bool
 static Sa.Media.FFmpeg.Setup.AddSaFFmpeg(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.FFmpeg.IFFmpegBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Sa.Media.FFmpeg.SplitOptions.operator !=(Sa.Media.FFmpeg.SplitOptions? left, Sa.Media.FFmpeg.SplitOptions? right) -> bool
 static Sa.Media.FFmpeg.SplitOptions.operator ==(Sa.Media.FFmpeg.SplitOptions? left, Sa.Media.FFmpeg.SplitOptions? right) -> bool
@@ -167,11 +150,8 @@ virtual Sa.Media.FFmpeg.ChannelOptions.<Clone>$() -> Sa.Media.FFmpeg.ChannelOpti
 virtual Sa.Media.FFmpeg.ChannelOptions.EqualityContract.get -> System.Type!
 virtual Sa.Media.FFmpeg.ChannelOptions.Equals(Sa.Media.FFmpeg.ChannelOptions? other) -> bool
 virtual Sa.Media.FFmpeg.ChannelOptions.PrintMembers(System.Text.StringBuilder! builder) -> bool
-Sa.Media.FFmpeg.IFFRawExecutor.ExecuteCommandAsync(string! commandArguments, bool throwOnError = false, System.TimeSpan? timeout = null, System.Action<System.Diagnostics.ProcessStartInfo!>? configure = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.Services.ProcessExecutionResult!>!
 Sa.Media.FFmpeg.IFFRawExecutor.ExecuteStdOutAsync(System.Collections.Generic.IEnumerable<string!>! commandArguments, System.IO.Stream! inputStream, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! onOutput, System.TimeSpan? timeout = null, System.Action<System.Diagnostics.ProcessStartInfo!>? configure = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Sa.Media.FFmpeg.IFFRawExecutor.ExecuteStreamCommandAsync(string! commandArguments, System.IO.Stream! inputStream, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! onOutput, System.TimeSpan? timeout = null, System.Action<System.Diagnostics.ProcessStartInfo!>? configure = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Sa.Media.FFmpeg.IFFprobeExecutor.GetFileMetadataAsync(string! filePath, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.MediaMetadata!>!
-Sa.Media.FFmpeg.IFFprobeExecutor.GetStreamMetadataAsync(System.IO.Stream! audioStream, string! inputFormat, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.MediaMetadata!>!
 Sa.Media.FFmpeg.AudioConversionOptions.DecodingErrorPolicy.get -> Sa.Media.FFmpeg.DecodingErrorPolicy
 Sa.Media.FFmpeg.AudioConversionOptions.DecodingErrorPolicy.init -> void
 Sa.Media.FFmpeg.ChannelLengthPolicy
@@ -193,7 +173,158 @@ Sa.Media.FFmpeg.FFmpegOptions.MaxQueuedProcesses.get -> int
 Sa.Media.FFmpeg.FFmpegOptions.MaxQueuedProcesses.set -> void
 Sa.Media.FFmpeg.FFmpegOptions.QueueTimeout.get -> System.TimeSpan
 Sa.Media.FFmpeg.FFmpegOptions.QueueTimeout.set -> void
-Sa.Media.FFmpeg.Services.ProcessQueueFullException
-Sa.Media.FFmpeg.Services.ProcessQueueFullException.ProcessQueueFullException(string! message) -> void
-Sa.Media.FFmpeg.Services.ProcessQueueTimeoutException
-Sa.Media.FFmpeg.Services.ProcessQueueTimeoutException.ProcessQueueTimeoutException(string! message) -> void
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata
+*REMOVED*override Sa.Media.FFmpeg.MediaMetadata.ToString() -> string!
+*REMOVED*static Sa.Media.FFmpeg.MediaMetadata.operator !=(Sa.Media.FFmpeg.MediaMetadata? left, Sa.Media.FFmpeg.MediaMetadata? right) -> bool
+*REMOVED*static Sa.Media.FFmpeg.MediaMetadata.operator ==(Sa.Media.FFmpeg.MediaMetadata? left, Sa.Media.FFmpeg.MediaMetadata? right) -> bool
+*REMOVED*override Sa.Media.FFmpeg.MediaMetadata.GetHashCode() -> int
+*REMOVED*override Sa.Media.FFmpeg.MediaMetadata.Equals(object? obj) -> bool
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.Equals(Sa.Media.FFmpeg.MediaMetadata? other) -> bool
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.<Clone>$() -> Sa.Media.FFmpeg.MediaMetadata!
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.MediaMetadata() -> void
+*REMOVED*static readonly Sa.Media.FFmpeg.MediaMetadata.Empty -> Sa.Media.FFmpeg.MediaMetadata!
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResultException
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessTimeoutException
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult
+*REMOVED*virtual Sa.Media.FFmpeg.Services.ProcessExecutionResult.EqualityContract.get -> System.Type!
+*REMOVED*override Sa.Media.FFmpeg.Services.ProcessExecutionResult.ToString() -> string!
+*REMOVED*virtual Sa.Media.FFmpeg.Services.ProcessExecutionResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
+*REMOVED*static Sa.Media.FFmpeg.Services.ProcessExecutionResult.operator !=(Sa.Media.FFmpeg.Services.ProcessExecutionResult? left, Sa.Media.FFmpeg.Services.ProcessExecutionResult? right) -> bool
+*REMOVED*static Sa.Media.FFmpeg.Services.ProcessExecutionResult.operator ==(Sa.Media.FFmpeg.Services.ProcessExecutionResult? left, Sa.Media.FFmpeg.Services.ProcessExecutionResult? right) -> bool
+*REMOVED*override Sa.Media.FFmpeg.Services.ProcessExecutionResult.GetHashCode() -> int
+*REMOVED*override Sa.Media.FFmpeg.Services.ProcessExecutionResult.Equals(object? obj) -> bool
+*REMOVED*virtual Sa.Media.FFmpeg.Services.ProcessExecutionResult.Equals(Sa.Media.FFmpeg.Services.ProcessExecutionResult? other) -> bool
+*REMOVED*virtual Sa.Media.FFmpeg.Services.ProcessExecutionResult.<Clone>$() -> Sa.Media.FFmpeg.Services.ProcessExecutionResult!
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult.ProcessExecutionResult(Sa.Media.FFmpeg.Services.ProcessExecutionResult! original) -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult.ProcessExecutionResult() -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessStartException
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionException
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.Duration.get -> double?
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.Duration.init -> void
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.FormatName.get -> string?
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.FormatName.init -> void
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.BitRate.get -> int?
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.BitRate.init -> void
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.Size.get -> long?
+*REMOVED*Sa.Media.FFmpeg.MediaMetadata.Size.init -> void
+*REMOVED*Sa.Media.FFmpeg.IFFRawExecutor.ExecuteAsync(System.Collections.Generic.IEnumerable<string!>! commandArguments, bool throwOnError = false, System.TimeSpan? timeout = null, System.Action<System.Diagnostics.ProcessStartInfo!>? configure = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.Services.ProcessExecutionResult!>!
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionException.ProcessExecutionException(int exitCode, string! message, System.Exception? inner = null) -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionException.ExitCode.get -> int
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessStartException.ProcessStartException(string! message) -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessTimeoutException.ProcessTimeoutException(string! message, System.Exception? inner = null) -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult.ExitCode.get -> int
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult.ExitCode.init -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult.StandardOutput.get -> string!
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult.StandardOutput.init -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult.StandardError.get -> string!
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResult.StandardError.init -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResultException.ProcessExecutionResultException(Sa.Media.FFmpeg.Services.ProcessExecutionResult! result, string? commandLine = null) -> void
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResultException.Result.get -> Sa.Media.FFmpeg.Services.ProcessExecutionResult!
+*REMOVED*Sa.Media.FFmpeg.Services.ProcessExecutionResultException.CommandLine.get -> string?
+Sa.Media.FFmpeg.AudioInfo
+Sa.Media.FFmpeg.AudioInfo.<Clone>$() -> Sa.Media.FFmpeg.AudioInfo!
+Sa.Media.FFmpeg.AudioInfo.AudioInfo(int? Channels, int? SampleRate) -> void
+Sa.Media.FFmpeg.AudioInfo.BitRate.get -> long?
+Sa.Media.FFmpeg.AudioInfo.BitRate.init -> void
+Sa.Media.FFmpeg.AudioInfo.BitsPerSample.get -> int?
+Sa.Media.FFmpeg.AudioInfo.BitsPerSample.init -> void
+Sa.Media.FFmpeg.AudioInfo.Channels.get -> int?
+Sa.Media.FFmpeg.AudioInfo.Channels.init -> void
+Sa.Media.FFmpeg.AudioInfo.CodecName.get -> string?
+Sa.Media.FFmpeg.AudioInfo.CodecName.init -> void
+Sa.Media.FFmpeg.AudioInfo.Deconstruct(out int? Channels, out int? SampleRate) -> void
+Sa.Media.FFmpeg.AudioInfo.Duration.get -> System.TimeSpan?
+Sa.Media.FFmpeg.AudioInfo.Duration.init -> void
+Sa.Media.FFmpeg.AudioInfo.Equals(Sa.Media.FFmpeg.AudioInfo? other) -> bool
+Sa.Media.FFmpeg.AudioInfo.FormatName.get -> string?
+Sa.Media.FFmpeg.AudioInfo.FormatName.init -> void
+Sa.Media.FFmpeg.AudioInfo.SampleFormat.get -> string?
+Sa.Media.FFmpeg.AudioInfo.SampleFormat.init -> void
+Sa.Media.FFmpeg.AudioInfo.SampleRate.get -> int?
+Sa.Media.FFmpeg.AudioInfo.SampleRate.init -> void
+Sa.Media.FFmpeg.AudioInfo.SizeBytes.get -> long?
+Sa.Media.FFmpeg.AudioInfo.SizeBytes.init -> void
+Sa.Media.FFmpeg.ConversionResult
+Sa.Media.FFmpeg.ConversionResult.BytesWritten.get -> long
+Sa.Media.FFmpeg.ConversionResult.BytesWritten.init -> void
+Sa.Media.FFmpeg.ConversionResult.ConversionResult(Sa.Media.FFmpeg.AudioOutputFormat Format, long BytesWritten, System.TimeSpan Elapsed, string! StandardError) -> void
+Sa.Media.FFmpeg.ConversionResult.ConversionResult(Sa.Media.FFmpeg.ConversionResult! original) -> void
+Sa.Media.FFmpeg.ConversionResult.Deconstruct(out Sa.Media.FFmpeg.AudioOutputFormat Format, out long BytesWritten, out System.TimeSpan Elapsed, out string! StandardError) -> void
+Sa.Media.FFmpeg.ConversionResult.Elapsed.get -> System.TimeSpan
+Sa.Media.FFmpeg.ConversionResult.Elapsed.init -> void
+Sa.Media.FFmpeg.ConversionResult.Format.get -> Sa.Media.FFmpeg.AudioOutputFormat
+Sa.Media.FFmpeg.ConversionResult.Format.init -> void
+Sa.Media.FFmpeg.ConversionResult.StandardError.get -> string!
+Sa.Media.FFmpeg.ConversionResult.StandardError.init -> void
+Sa.Media.FFmpeg.FileConversionResult
+Sa.Media.FFmpeg.FileConversionResult.Deconstruct(out string! OutputPath, out Sa.Media.FFmpeg.AudioOutputFormat Format, out long BytesWritten, out System.TimeSpan Elapsed, out string! StandardError) -> void
+Sa.Media.FFmpeg.FileConversionResult.Equals(Sa.Media.FFmpeg.FileConversionResult? other) -> bool
+Sa.Media.FFmpeg.FileConversionResult.FileConversionResult(string! OutputPath, Sa.Media.FFmpeg.AudioOutputFormat Format, long BytesWritten, System.TimeSpan Elapsed, string! StandardError) -> void
+Sa.Media.FFmpeg.FileConversionResult.OutputPath.get -> string!
+Sa.Media.FFmpeg.FileConversionResult.OutputPath.init -> void
+Sa.Media.FFmpeg.IFFRawExecutor.ExecuteAsync(System.Collections.Generic.IEnumerable<string!>! commandArguments, bool throwOnError = false, System.TimeSpan? timeout = null, System.Action<System.Diagnostics.ProcessStartInfo!>? configure = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.ProcessExecutionResult!>!
+Sa.Media.FFmpeg.IFFRawExecutor.ExecuteCommandAsync(string! commandArguments, bool throwOnError = false, System.TimeSpan? timeout = null, System.Action<System.Diagnostics.ProcessStartInfo!>? configure = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.ProcessExecutionResult!>!
+Sa.Media.FFmpeg.IFFmpegExecutor.ConvertFileAsync(string! inputFileName, string! outputFileName, Sa.Media.FFmpeg.AudioConversionOptions? options = null, bool overwrite = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.FileConversionResult!>!
+Sa.Media.FFmpeg.IFFmpegExecutor.ConvertFileToStreamAsync(string! inputFileName, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! onOutput, Sa.Media.FFmpeg.AudioConversionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.ConversionResult!>!
+Sa.Media.FFmpeg.IFFmpegExecutor.ConvertFileToStreamAsync(string! inputFileName, System.IO.Stream! outputStream, Sa.Media.FFmpeg.AudioConversionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.ConversionResult!>!
+Sa.Media.FFmpeg.IFFmpegExecutor.ConvertStreamAsync(System.IO.Stream! inputStream, string! inputFormat, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! onOutput, Sa.Media.FFmpeg.AudioConversionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.ConversionResult!>!
+Sa.Media.FFmpeg.IFFmpegExecutor.ConvertStreamAsync(System.IO.Stream! inputStream, string! inputFormat, System.IO.Stream! outputStream, Sa.Media.FFmpeg.AudioConversionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.ConversionResult!>!
+Sa.Media.FFmpeg.IFFmpegExecutor.ConvertStreamToFileAsync(System.IO.Stream! inputStream, string! inputFormat, string! outputFileName, Sa.Media.FFmpeg.AudioConversionOptions? options = null, bool overwrite = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.FileConversionResult!>!
+Sa.Media.FFmpeg.IFFprobeExecutor.GetAudioInfoAsync(System.IO.Stream! audioStream, string! inputFormat, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.AudioInfo!>!
+Sa.Media.FFmpeg.IFFprobeExecutor.GetAudioInfoAsync(string! filePath, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.AudioInfo!>!
+Sa.Media.FFmpeg.OutputValidationException
+Sa.Media.FFmpeg.OutputValidationException.OutputValidationException(string! message, System.Exception? inner = null) -> void
+Sa.Media.FFmpeg.ProcessExecutionException
+Sa.Media.FFmpeg.ProcessExecutionException.ExitCode.get -> int
+Sa.Media.FFmpeg.ProcessExecutionException.ProcessExecutionException(int exitCode, string! message, System.Exception? inner = null) -> void
+Sa.Media.FFmpeg.ProcessExecutionResult
+Sa.Media.FFmpeg.ProcessExecutionResult.ExitCode.get -> int
+Sa.Media.FFmpeg.ProcessExecutionResult.ExitCode.init -> void
+Sa.Media.FFmpeg.ProcessExecutionResult.ProcessExecutionResult() -> void
+Sa.Media.FFmpeg.ProcessExecutionResult.ProcessExecutionResult(Sa.Media.FFmpeg.ProcessExecutionResult! original) -> void
+Sa.Media.FFmpeg.ProcessExecutionResult.StandardError.get -> string!
+Sa.Media.FFmpeg.ProcessExecutionResult.StandardError.init -> void
+Sa.Media.FFmpeg.ProcessExecutionResult.StandardOutput.get -> string!
+Sa.Media.FFmpeg.ProcessExecutionResult.StandardOutput.init -> void
+Sa.Media.FFmpeg.ProcessExecutionResultException
+Sa.Media.FFmpeg.ProcessExecutionResultException.CommandLine.get -> string?
+Sa.Media.FFmpeg.ProcessExecutionResultException.ProcessExecutionResultException(Sa.Media.FFmpeg.ProcessExecutionResult! result, string? commandLine = null) -> void
+Sa.Media.FFmpeg.ProcessExecutionResultException.Result.get -> Sa.Media.FFmpeg.ProcessExecutionResult!
+Sa.Media.FFmpeg.ProcessQueueFullException
+Sa.Media.FFmpeg.ProcessQueueFullException.ProcessQueueFullException(string! message) -> void
+Sa.Media.FFmpeg.ProcessQueueTimeoutException
+Sa.Media.FFmpeg.ProcessQueueTimeoutException.ProcessQueueTimeoutException(string! message) -> void
+Sa.Media.FFmpeg.ProcessStartException
+Sa.Media.FFmpeg.ProcessStartException.ProcessStartException(string! message) -> void
+Sa.Media.FFmpeg.ProcessTimeoutException
+Sa.Media.FFmpeg.ProcessTimeoutException.ProcessTimeoutException(string! message, System.Exception? inner = null) -> void
+override Sa.Media.FFmpeg.AudioInfo.Equals(object? obj) -> bool
+override Sa.Media.FFmpeg.AudioInfo.GetHashCode() -> int
+override Sa.Media.FFmpeg.AudioInfo.ToString() -> string!
+override Sa.Media.FFmpeg.ConversionResult.Equals(object? obj) -> bool
+override Sa.Media.FFmpeg.ConversionResult.GetHashCode() -> int
+override Sa.Media.FFmpeg.ConversionResult.ToString() -> string!
+override Sa.Media.FFmpeg.FileConversionResult.<Clone>$() -> Sa.Media.FFmpeg.FileConversionResult!
+override Sa.Media.FFmpeg.FileConversionResult.Equals(object? obj) -> bool
+override Sa.Media.FFmpeg.FileConversionResult.GetHashCode() -> int
+override Sa.Media.FFmpeg.FileConversionResult.ToString() -> string!
+override Sa.Media.FFmpeg.ProcessExecutionResult.Equals(object? obj) -> bool
+override Sa.Media.FFmpeg.ProcessExecutionResult.GetHashCode() -> int
+override Sa.Media.FFmpeg.ProcessExecutionResult.ToString() -> string!
+override sealed Sa.Media.FFmpeg.FileConversionResult.Equals(Sa.Media.FFmpeg.ConversionResult? other) -> bool
+static Sa.Media.FFmpeg.AudioInfo.operator !=(Sa.Media.FFmpeg.AudioInfo? left, Sa.Media.FFmpeg.AudioInfo? right) -> bool
+static Sa.Media.FFmpeg.AudioInfo.operator ==(Sa.Media.FFmpeg.AudioInfo? left, Sa.Media.FFmpeg.AudioInfo? right) -> bool
+static Sa.Media.FFmpeg.ConversionResult.operator !=(Sa.Media.FFmpeg.ConversionResult? left, Sa.Media.FFmpeg.ConversionResult? right) -> bool
+static Sa.Media.FFmpeg.ConversionResult.operator ==(Sa.Media.FFmpeg.ConversionResult? left, Sa.Media.FFmpeg.ConversionResult? right) -> bool
+static Sa.Media.FFmpeg.FileConversionResult.operator !=(Sa.Media.FFmpeg.FileConversionResult? left, Sa.Media.FFmpeg.FileConversionResult? right) -> bool
+static Sa.Media.FFmpeg.FileConversionResult.operator ==(Sa.Media.FFmpeg.FileConversionResult? left, Sa.Media.FFmpeg.FileConversionResult? right) -> bool
+static Sa.Media.FFmpeg.ProcessExecutionResult.operator !=(Sa.Media.FFmpeg.ProcessExecutionResult? left, Sa.Media.FFmpeg.ProcessExecutionResult? right) -> bool
+static Sa.Media.FFmpeg.ProcessExecutionResult.operator ==(Sa.Media.FFmpeg.ProcessExecutionResult? left, Sa.Media.FFmpeg.ProcessExecutionResult? right) -> bool
+virtual Sa.Media.FFmpeg.ConversionResult.<Clone>$() -> Sa.Media.FFmpeg.ConversionResult!
+virtual Sa.Media.FFmpeg.ConversionResult.EqualityContract.get -> System.Type!
+virtual Sa.Media.FFmpeg.ConversionResult.Equals(Sa.Media.FFmpeg.ConversionResult? other) -> bool
+virtual Sa.Media.FFmpeg.ConversionResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Sa.Media.FFmpeg.ProcessExecutionResult.<Clone>$() -> Sa.Media.FFmpeg.ProcessExecutionResult!
+virtual Sa.Media.FFmpeg.ProcessExecutionResult.EqualityContract.get -> System.Type!
+virtual Sa.Media.FFmpeg.ProcessExecutionResult.Equals(Sa.Media.FFmpeg.ProcessExecutionResult? other) -> bool
+virtual Sa.Media.FFmpeg.ProcessExecutionResult.PrintMembers(System.Text.StringBuilder! builder) -> bool

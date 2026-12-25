@@ -93,12 +93,12 @@ public sealed class ConversionSafetyTests : IDisposable
         var process = new RecordingProcessExecutor { StandardError = "CRC mismatch!" };
         var encoder = new FFmpegExecutor(new FFRawExecutor(process, "/ffmpeg", TimeSpan.FromSeconds(5)));
         File.WriteAllText(Output, "old");
-        var ex = await Assert.ThrowsAsync<ProcessExecutionException>(() =>
+        var ex = await Assert.ThrowsAsync<OutputValidationException>(() =>
             encoder.ConvertFileAsync("./data/12345.wav", Output, cancellationToken: TestToken));
         Assert.Equal(0, ex.ExitCode);
         Assert.Contains(process.StandardError, ex.Message, StringComparison.Ordinal);
         AssertPreserved();
-        await Assert.ThrowsAsync<ProcessExecutionException>(() =>
+        await Assert.ThrowsAsync<OutputValidationException>(() =>
             encoder.ConvertStreamAsync(Stream.Null, "wav", (_, _) => Task.CompletedTask, cancellationToken: TestToken));
         var raw = await encoder.Raw.ExecuteAsync(["-version"], cancellationToken: TestToken);
         Assert.Equal(process.StandardError, raw.StandardError);
@@ -134,8 +134,8 @@ public sealed class ConversionSafetyTests : IDisposable
         string right = Wave("right.wav", 16000, 200, 16000);
         await _client.Channels.JoinAsync(left, right, Output,
             new() { LengthPolicy = ChannelLengthPolicy.RequireEqual, SampleRate = 16000 }, TestToken);
-        var metadata = await _client.Probe.GetFileMetadataAsync(Output, TestToken);
-        Assert.Equal(1d, metadata.Duration);
+        var metadata = await _client.Probe.GetAudioInfoAsync(Output, cancellationToken: TestToken);
+        Assert.Equal(TimeSpan.FromSeconds(1), metadata.Duration);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class ConversionSafetyTests : IDisposable
     [InlineData(2, null)]
     public async Task SplitUsesOneOverrideOrEachCommandDefault(int channels, int? milliseconds)
     {
-        var probe = new RecordingProcessExecutor { StandardOutput = $"channels={channels}" };
+        var probe = new RecordingProcessExecutor { StandardOutput = RecordingProcessExecutor.AudioJson(channels, 44100) };
         var encoder = new RecordingProcessExecutor();
         var manipulator = new PcmS16LeChannelManipulator(
             new FFmpegExecutor(new FFRawExecutor(encoder, "/ffmpeg", TimeSpan.FromSeconds(2))),
@@ -201,9 +201,9 @@ public sealed class ConversionSafetyTests : IDisposable
         File.Copy("./data/12345.wav", name);
         try
         {
-            var info = await _client.Probe.GetFileMetadataAsync(name, TestToken);
+            var info = await _client.Probe.GetAudioInfoAsync(name, cancellationToken: TestToken);
             Assert.Equal("wav", info.FormatName);
-            Assert.Equal(1, (await _client.Probe.GetChannelsAndSampleRateAsync(name, cancellationToken: TestToken)).channels);
+            Assert.Equal(1, info.Channels);
             await _client.Encoder.ConvertFileAsync(name, Output, cancellationToken: TestToken);
             var files = await _client.Channels.SplitAsync(name, Output, cancellationToken: TestToken);
             await _client.Channels.JoinAsync(name, Assert.Single(files), Output, cancellationToken: TestToken);

@@ -77,7 +77,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         Assert.True(fileStream.Length > 0);
 
         fileStream.Position = 0;
-        var info = await FFmpegClient.Create().Probe.GetStreamMetadataAsync(fileStream, "wav", CancellationToken);
+        var info = await FFmpegClient.Create().Probe.GetAudioInfoAsync(fileStream, "wav", cancellationToken: CancellationToken);
         Assert.Equal("wav", info.FormatName);
     }
 
@@ -216,7 +216,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         Assert.True(File.Exists(outputPath));
 
         var ffprobe = CreateFFprobeExecutor();
-        var (channels, sampleRate) = await ffprobe.GetChannelsAndSampleRateAsync(outputPath, cancellationToken: CancellationToken);
+        var (channels, sampleRate) = await ffprobe.GetAudioInfoAsync(outputPath, cancellationToken: CancellationToken);
 
         Assert.Equal(1, channels);
         Assert.Equal(8000, sampleRate);
@@ -233,8 +233,7 @@ public sealed class FFMpegProcessorTests : IDisposable
             File.Delete(outputPath);
 
         // Получаем исходные настройки
-        _ = await FFmpegClient.Create().Probe.GetFileMetadataAsync(inputPath, CancellationToken);
-        var (origChannels, origSampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(inputPath, cancellationToken: CancellationToken);
+        var (origChannels, origSampleRate) = await FFmpegClient.Create().Probe.GetAudioInfoAsync(inputPath, cancellationToken: CancellationToken);
 
         // Act
         await Processor.ConvertFileAsync(
@@ -246,7 +245,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         Assert.True(File.Exists(outputPath));
 
         var ffprobe = CreateFFprobeExecutor();
-        var (outChannels, outSampleRate) = await ffprobe.GetChannelsAndSampleRateAsync(outputPath, cancellationToken: CancellationToken);
+        var (outChannels, outSampleRate) = await ffprobe.GetAudioInfoAsync(outputPath, cancellationToken: CancellationToken);
 
         Assert.Equal(origChannels, outChannels);
         Assert.Equal(origSampleRate, outSampleRate);
@@ -273,7 +272,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         Assert.True(new FileInfo(outputPath).Length > 0);
 
         var ffprobe = CreateFFprobeExecutor();
-        var (channels, sampleRate) = await ffprobe.GetChannelsAndSampleRateAsync(outputPath, cancellationToken: CancellationToken);
+        var (channels, sampleRate) = await ffprobe.GetAudioInfoAsync(outputPath, cancellationToken: CancellationToken);
 
         Assert.Equal(2, channels);
         Assert.Equal(48000, sampleRate);

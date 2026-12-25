@@ -18,17 +18,21 @@ dotnet add package Sa.Media.FFmpeg
 using Sa.Media.FFmpeg;
 
 var client = FFmpegClient.Create();
-var metadata = await client.Probe.GetFileMetadataAsync("input.mp3");
-Console.WriteLine(metadata.Duration);
+var metadata = await client.Probe.GetAudioInfoAsync("input.mp3");
+Console.WriteLine($"{metadata.Duration} · {metadata.CodecName} · {metadata.SampleRate} Hz");
 
 var result = await client.Encoder.ConvertFileAsync(
     "input.mp3", "output.wav", new AudioConversionOptions { Channels = 1 });
-Console.WriteLine(result.OutputPath);
+Console.WriteLine($"{result.OutputPath} · {result.BytesWritten} B · {result.Elapsed}");
 ```
 
 Reuse the client. Each service is created on first use. File conversion returns the absolute
 output path and captured diagnostics in `StandardError`. The default is 16 kHz PCM S16 LE WAV.
 Use `new AudioConversionOptions { SampleRate = null }` to keep the source rate.
+
+Use `ConvertFileToStreamAsync` or `ConvertStreamAsync` with a destination stream or callback.
+For atomic file output from a stream use `ConvertStreamToFileAsync`.
+See [examples and stream ownership](Conversion.md#stream-conversion).
 
 ## Dependency injection
 
@@ -84,7 +88,7 @@ to roll back the first if the second fails. Raw commands and stream callbacks ow
 
 Catch `ProcessExecutionException` for command and validation failures. Its subtype
 `ProcessExecutionResultException` carries a non-zero exit code and `Result.StandardError`.
-An exit code of zero on the exception means the result failed validation.
+A zero exit with unusable output raises `OutputValidationException`.
 
 ## Guides
 

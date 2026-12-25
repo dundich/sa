@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
 <!-- 0.23 replaces Default and the factory with FFmpegClient, normalizes FFmpeg and FFprobe naming,
-     separates raw command strings from tokens and groups conversion and channel options.
-     Drop the 0.22 baseline entries when the release is pinned. -->
+     separates raw commands from tokens, groups options, replaces MediaMetadata with AudioInfo
+     and moves process results and exceptions into the root namespace. Drop when 0.23 is pinned. -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
@@ -42,6 +42,55 @@
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
     <Target>T:Sa.Media.FFmpeg.IFFProbeExecutor</Target>
+    <Left>lib/net10.0/Sa.Media.FFmpeg.dll</Left>
+    <Right>lib/net10.0/Sa.Media.FFmpeg.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Media.FFmpeg.MediaMetadata</Target>
+    <Left>lib/net10.0/Sa.Media.FFmpeg.dll</Left>
+    <Right>lib/net10.0/Sa.Media.FFmpeg.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Media.FFmpeg.Services.ProcessExecutionException</Target>
+    <Left>lib/net10.0/Sa.Media.FFmpeg.dll</Left>
+    <Right>lib/net10.0/Sa.Media.FFmpeg.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Media.FFmpeg.Services.ProcessExecutionResult</Target>
+    <Left>lib/net10.0/Sa.Media.FFmpeg.dll</Left>
+    <Right>lib/net10.0/Sa.Media.FFmpeg.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Media.FFmpeg.Services.ProcessExecutionResultException</Target>
+    <Left>lib/net10.0/Sa.Media.FFmpeg.dll</Left>
+    <Right>lib/net10.0/Sa.Media.FFmpeg.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Media.FFmpeg.Services.ProcessStartException</Target>
+    <Left>lib/net10.0/Sa.Media.FFmpeg.dll</Left>
+    <Right>lib/net10.0/Sa.Media.FFmpeg.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Media.FFmpeg.Services.ProcessTimeoutException</Target>
+    <Left>lib/net10.0/Sa.Media.FFmpeg.dll</Left>
+    <Right>lib/net10.0/Sa.Media.FFmpeg.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Media.FFmpeg.IFFRawExecutor.ExecuteAsync(System.Collections.Generic.IEnumerable{System.String},System.Boolean,System.Nullable{System.TimeSpan},System.Action{System.Diagnostics.ProcessStartInfo},System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Media.FFmpeg.dll</Left>
     <Right>lib/net10.0/Sa.Media.FFmpeg.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

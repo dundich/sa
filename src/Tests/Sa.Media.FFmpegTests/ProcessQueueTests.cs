@@ -62,7 +62,7 @@ public sealed class ProcessQueueTests
             await hold.Started.Task.WaitAsync(Limit, TestToken);
             using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
             Task waiting = probe
-                ? provider.GetRequiredService<IFFprobeExecutor>().GetFileMetadataAsync("./data/12345.wav", caller.Token)
+                ? provider.GetRequiredService<IFFprobeExecutor>().GetAudioInfoAsync("./data/12345.wav", cancellationToken: caller.Token)
                 : provider.GetRequiredService<IFFmpegExecutor>().GetVersionAsync(caller.Token);
             Assert.False(waiting.IsCompleted);
             await Assert.ThrowsAsync<ProcessQueueFullException>(() => raw.ExecuteAsync(["-version"], cancellationToken: TestToken));
