@@ -73,6 +73,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)LibraryVisibilityTests.cs" Link="LibraryVisibilityTests.cs"
+             Condition="$(MSBuildProjectName.EndsWith('Tests'))" />
     <Using Include="Xunit" />
   </ItemGroup>
 
