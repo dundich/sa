@@ -10,6 +10,30 @@ High-performance async task queue for .NET with bounded capacity, dynamic concur
 dotnet add package Sa.Utils.WorkQueue
 ```
 
+## Wait for an individual result
+
+```csharp
+using Sa.Utils.WorkQueue;
+
+await using var queue = new SaWorkChannel<int, int>(
+    (value, ct) => Task.FromResult(checked(value * value)),
+    new SaWorkQueueSettings
+    {
+        MaxConcurrency = 4,
+        ConcurrencyLimit = 2,
+        QueueCapacity = 16,
+        MaxPendingWriters = 8
+    });
+
+using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+int square = await queue.ExecuteAsync(7, TimeSpan.FromSeconds(2), caller.Token);
+Console.WriteLine(square); // 49
+```
+
+The two-second budget covers admission and waiting for a reader. Once execution starts,
+only the caller and the pool can request cancellation. An exception from the processor
+affects that call alone. See [result and shutdown contracts](Reference.md#result-queue).
+
 ## Process one item
 
 ```csharp
