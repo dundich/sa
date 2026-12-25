@@ -60,6 +60,52 @@ public sealed record OrderCreated(string Id);
 
 Для Native AOT передайте сериализатор с генерацией кода через `WithMessageSerializer`.
 
+## Результат публикации каждого сообщения
+
+Используйте `PublishBatchDetailedAsync`, когда нужно сопоставить отказ с конкретным входом.
+Если достаточно количества принятых сообщений, используйте `PublishBatchAsync`.
+В примере `ct` — токен вызывающей стороны.
+
+```csharp
+OrderCreated[] messages = [new("order-42"), new("order-43")];
+var results = await publisher.PublishBatchDetailedAsync(messages, tenantId: 1, cancellationToken: ct);
+
+foreach (var row in results)
+{
+    if (row.Status == OutboxPublishStatus.Accepted) continue;
+    Console.WriteLine($"{row.InputIndex} {row.Input.Id} {row.Status} {row.Reason} {row.Error?.Message}");
+}
+
+var skipped = results
+    .Where(row => row.Reason == OutboxRejectionReason.NotAttempted)
+    .Select(row => row.Input)
+    .ToArray();
+```
+
+| Status | Reason | Что произошло |
+|---|---|---|
+| `Accepted` | `null` | Хранилище подтвердило запись. Внешнюю транзакцию ещё нужно зафиксировать |
+| `Rejected` | `InvalidInput` | Для этого входа не удалось определить тенанта, получить метаданные или сериализовать данные |
+| `Rejected` | `StorageRejected` | Хранилище отказало в записи либо запись отменена вместе с блоком |
+| `Rejected` | `NotAttempted` | До записи этого сообщения не дошли |
+| `Unknown` | `null` | Сообщение могло сохраниться. Перед повтором проверьте запись или обеспечьте идемпотентность |
+
+Метод возвращает `OutboxPublishResult<TMessage>[]` в порядке перечисления входов.
+`InputIndex` начинается с нуля, `Input` содержит исходный объект или значение. Даже два
+вхождения одного объекта имеют разные индексы. `TenantId`, `PayloadId` и `TraceId`
+заполняются по мере подготовки. До этого идентификаторы могут быть `null` или `Guid.Empty`.
+Для диагностики используйте `Error`, для автоматических решений — `Status` и `Reason`.
+
+Вместо фиксированного тенанта можно передать `m => m.TenantId`. Для `IOutboxPublishable`
+достаточно `publisher.PublishBatchDetailedAsync(messages, ct)`. Тенанты определяются
+до записи и обрабатываются в порядке первого появления. Внутри тенанта сохраняется
+порядок сообщений. После первого неуспешного блока размером до `MaxBatchSize` новые
+блоки не отправляются. Ранее принятые блоки автоматически не откатываются.
+
+Отмена вызывает `OperationCanceledException`, частичный отчёт не возвращается.
+Подтверждённые записи могут сохраниться. Неподдерживаемый контекст и ошибки аргументов
+вызова остаются исключениями. Приём в Outbox не означает, что обработчик уже выполнился.
+
 ## Оглавление
 
 - [Обработчики Run, DI и пачки](Configuration/Handlers-ru.md)

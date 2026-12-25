@@ -14,22 +14,39 @@ internal sealed class OutboxBulkWriter(
         OutboxMessageBatch<TMessage> batch,
         object? context,
         CancellationToken cancellationToken = default)
+        => await WriteAsync(batch, ResolveTransaction(context), null, cancellationToken).ConfigureAwait(false);
+
+    public ValueTask<OutboxWriteResult[]> InsertBulkDetailedAsync<TMessage>(
+        OutboxMessageBatch<TMessage> batch, object? context, CancellationToken cancellationToken = default)
+        => WriteDetailedAsync(batch, ResolveTransaction(context), cancellationToken);
+
+    private async ValueTask<OutboxWriteResult[]> WriteDetailedAsync<TMessage>(
+        OutboxMessageBatch<TMessage> batch, NpgsqlTransaction? transaction, CancellationToken cancellationToken)
     {
-        NpgsqlTransaction? transaction = ResolveTransaction(context);
-
-        // The guard runs before any partition bookkeeping so a foreign transaction fails fast
-        // without creating leftover partitions in the Outbox database.
-        if (transaction is not null)
+        var progress = new PgWriteProgress();
+        try
         {
-            databaseGuard.EnsureSameDatabase(transaction);
+            ulong count = await WriteAsync(batch, transaction, progress, cancellationToken).ConfigureAwait(false);
+            return OutboxWriteResult.FromCount(batch.Count, count);
         }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return progress.Failure(batch.Count, error);
+        }
+    }
 
+    private async ValueTask<ulong> WriteAsync<TMessage>(
+        OutboxMessageBatch<TMessage> batch, NpgsqlTransaction? transaction, PgWriteProgress? progress,
+        CancellationToken cancellationToken)
+    {
+        // Reject foreign transactions before creating partitions in the Outbox database.
+        if (transaction is not null) databaseGuard.EnsureSameDatabase(transaction);
         if (batch.IsEmpty) return 0;
 
         await schema.EnsureAsync(cancellationToken).ConfigureAwait(false);
 
         var part = new OutboxPartInfo(batch.PartInfo.TenantId, batch.PartInfo.Part, clock.GetUtcNow());
-        var stamped = new PgWriteBatch<TMessage>(batch.Messages, part);
+        var stamped = new PgWriteBatch<TMessage>(batch.Messages, part) { Progress = progress };
         await partRepository.EnsureMsgPartsAsync([part], cancellationToken);
 
         return transaction is null

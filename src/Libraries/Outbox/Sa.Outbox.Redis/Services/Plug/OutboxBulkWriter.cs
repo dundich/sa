@@ -31,6 +31,13 @@ internal sealed class OutboxBulkWriter(PublishMessagesCommand publishCommand) : 
             : publishCommand.ExecuteAsync(batch, cancellationToken);
     }
 
+    public ValueTask<OutboxWriteResult[]> InsertBulkDetailedAsync<TMessage>(
+        OutboxMessageBatch<TMessage> batch, object? context, CancellationToken cancellationToken = default)
+    {
+        EnsureNoContext(context);
+        return publishCommand.ExecuteDetailedAsync(batch, cancellationToken);
+    }
+
     private static void EnsureNoContext(object? context)
     {
         if (context is not null)

@@ -62,7 +62,10 @@ internal sealed class BulkInsertMsgCommand(
 
         await WriteRowsAsync(writer, typeCode, batch, cancellationToken).ConfigureAwait(false);
 
-        return await writer.CompleteAsync(cancellationToken).ConfigureAwait(false);
+        if (batch.Progress is { } progress) progress.AwaitingConfirmation = true;
+        ulong count = await writer.CompleteAsync(cancellationToken).ConfigureAwait(false);
+        if (batch.Progress is { } confirmed) confirmed.ConfirmedCount = count;
+        return count;
     }
 
     /// <summary>
@@ -107,8 +110,9 @@ internal sealed class BulkInsertMsgCommand(
                     await WriteRowsAsync(writer, typeCode, batch, ct).ConfigureAwait(false);
                     return await writer.CompleteAsync(ct);
                 },
-                t)
-            , cancellationToken: cancellationToken);
+                batch.Progress, t),
+            next: batch.Progress is { } progress ? progress.CanRetry : null,
+            cancellationToken: cancellationToken);
     }
 
     /// <summary>
@@ -120,6 +124,7 @@ internal sealed class BulkInsertMsgCommand(
     private async Task<ulong> InsertUnderPartLockAsync(
         int[] keys,
         Func<NpgsqlBinaryImporter, CancellationToken, Task<ulong>> write,
+        PgWriteProgress? progress,
         CancellationToken cancellationToken)
     {
         await using NpgsqlConnection connection = await dataSource.OpenDbConnectionAsync(cancellationToken)
@@ -142,7 +147,9 @@ internal sealed class BulkInsertMsgCommand(
             written = await write(writer, cancellationToken).ConfigureAwait(false);
         }
 
+        if (progress is not null) progress.AwaitingConfirmation = true;
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        if (progress is not null) progress.ConfirmedCount = written;
 
         return written;
     }
@@ -195,10 +202,13 @@ internal sealed class BulkInsertMsgCommand(
             cancellationToken.ThrowIfCancellationRequested();
             var row = batch.Messages.Span[i];
             Guid id = idGenerator.GenId(part.CreatedAt);
+            if (batch.Progress is { } preparing) preparing.SerializationIndex = i;
             int length = WritePayload(stream, row.Payload);
+            if (batch.Progress is { } prepared) prepared.SerializationIndex = null;
             bytes += length;
             cancellationToken.ThrowIfCancellationRequested();
 
+            if (batch.Progress is { } progress) progress.CopyStarted = true;
             await writer.StartRowAsync(cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(id, NpgsqlDbType.Uuid, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(part.TenantId, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);

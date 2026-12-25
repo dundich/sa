@@ -82,3 +82,16 @@ byte[] owned = JsonSerializer.SerializeToUtf8Bytes(message.Payload);
 
 Do not keep the `IOutboxContextOperations<T>` instance (or a `messages` slice) in a field,
 static collection, background task, or log scope.
+
+## Detailed write outcomes
+
+Implement `IOutboxBulkWriter.InsertBulkDetailedAsync` for `PublishBatchDetailedAsync`.
+Return exactly one `OutboxWriteResult` per chunk position in input order. Payload and
+trace IDs may repeat. Set `Reason` only for `Rejected`. Include the original exception
+in `Error` for `Rejected` and `Unknown`. Leave both fields null for `Accepted`.
+
+The default implementation calls `InsertBulk` once. A matching count gives `Accepted`.
+Any other count, a malformed report or an unidentified storage failure gives `Unknown`
+for the whole chunk. The publisher does not retry or fall back to individual writes.
+Custom implementations of `IOutboxMessagePublisher` must explicitly implement the
+detailed method to support it.

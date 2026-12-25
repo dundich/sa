@@ -8,7 +8,7 @@ using System.Diagnostics;
 
 namespace Sa.Outbox.Publication;
 
-internal sealed class OutboxMessagePublisher(
+internal sealed partial class OutboxMessagePublisher(
     TimeProvider timeProvider,
     IOutboxIdGenerator idGenerator,
     IOutboxBulkWriter bulkWriter,

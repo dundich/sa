@@ -93,3 +93,15 @@ For Native AOT, register a source-generated serializer with `WithMessageSerializ
 ## License
 
 MIT
+
+## PublishBatchDetailedAsync
+
+Each provider-owned transaction writes a chunk via `COPY`. Detailed publication stops
+automatic retries before issuing `COMMIT`. A lost commit reply gives `Unknown` for the
+chunk. Verify before retrying. On serialization failure earlier rows in that chunk
+roll back, the bad input gets `InvalidInput` and later inputs get `NotAttempted`.
+
+With `PgOutboxPublishOptions.InTransaction(tx)`, `Accepted` means that `COPY` completed
+inside the caller's transaction. The caller decides the final outcome through
+`CommitAsync` or `RollbackAsync`. Inspect the report before committing. Roll back after
+a failed `COPY`. Loss of the `COPY` acknowledgement itself can produce `Unknown`.

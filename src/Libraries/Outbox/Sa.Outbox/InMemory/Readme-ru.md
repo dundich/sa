@@ -51,3 +51,9 @@ services.AddSaOutboxUsingInMemory(
 
 - [Пошаговое подключение обработчика](Registration-ru.md)
 - [Повторы, отмена и устройство провайдера](Delivery-ru.md)
+
+## PublishBatchDetailedAsync
+
+Сначала провайдер сериализует блок целиком. Ошибка сериализации даёт `Rejected / InvalidInput`
+для конкретного входа и `Rejected / NotAttempted` для остальных входов блока. Если превышена
+ёмкость, весь блок получает `Rejected / StorageRejected`. Ранее принятые блоки сохраняются.

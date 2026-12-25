@@ -6,6 +6,37 @@ namespace Sa.Outbox.Publication;
 /// <summary>Convenience overloads and tenant grouping for outbox publication.</summary>
 public static class OutboxPublisherExtensions
 {
+    /// <summary>Report storage outcomes for a single tenant.</summary>
+    public static ValueTask<OutboxPublishResult<TMessage>[]> PublishBatchDetailedAsync<TMessage>(
+        this IOutboxMessagePublisher publisher, IReadOnlyCollection<TMessage> messages,
+        int tenantId, OutboxPublishOptions options = default, CancellationToken cancellationToken = default)
+        => publisher.PublishBatchDetailedAsync(messages, _ => tenantId, options, cancellationToken);
+
+    /// <summary>Report storage outcomes for one tenant with positional cancellation.</summary>
+    public static ValueTask<OutboxPublishResult<TMessage>[]> PublishBatchDetailedAsync<TMessage>(
+        this IOutboxMessagePublisher publisher, IReadOnlyCollection<TMessage> messages,
+        int tenantId, CancellationToken cancellationToken)
+        => publisher.PublishBatchDetailedAsync(messages, tenantId, default, cancellationToken);
+
+    /// <summary>Report storage outcomes using the message tenant.</summary>
+    public static ValueTask<OutboxPublishResult<TMessage>[]> PublishBatchDetailedAsync<TMessage>(
+        this IOutboxMessagePublisher publisher, IReadOnlyCollection<TMessage> messages,
+        OutboxPublishOptions options = default, CancellationToken cancellationToken = default)
+        where TMessage : IOutboxPublishable
+        => publisher.PublishBatchDetailedAsync(messages, static message => message.GetTenantId(), options, cancellationToken);
+
+    /// <summary>Resolve tenants and report storage outcomes with positional cancellation.</summary>
+    public static ValueTask<OutboxPublishResult<TMessage>[]> PublishBatchDetailedAsync<TMessage>(
+        this IOutboxMessagePublisher publisher, IReadOnlyCollection<TMessage> messages,
+        Func<TMessage, int> getTenantId, CancellationToken cancellationToken)
+        => publisher.PublishBatchDetailedAsync(messages, getTenantId, default, cancellationToken);
+
+    /// <summary>Report message tenant outcomes with positional cancellation.</summary>
+    public static ValueTask<OutboxPublishResult<TMessage>[]> PublishBatchDetailedAsync<TMessage>(
+        this IOutboxMessagePublisher publisher, IReadOnlyCollection<TMessage> messages,
+        CancellationToken cancellationToken) where TMessage : IOutboxPublishable
+        => publisher.PublishBatchDetailedAsync(messages, default(OutboxPublishOptions), cancellationToken);
+
     /// <summary>
     /// Publishes a collection of messages without a publish context (auto-commit).
     /// </summary>

@@ -1,4 +1,6 @@
+using Sa.Outbox.Exceptions;
 using Sa.Outbox.PlugServices;
+using Sa.Outbox.Publication;
 using Sa.Outbox.Serialization;
 
 namespace Sa.Outbox.InMemory;
@@ -39,22 +41,57 @@ internal sealed class InMemoryOutboxBulkWriter(
 
         foreach (OutboxMessageBatchItem<TMessage> item in messages)
         {
-            records.Add(new InMemoryOutboxRecord
-            {
-                TenantId = batch.PartInfo.TenantId,
-                Part = batch.PartInfo.Part,
-                PayloadType = typeof(TMessage).Name,
-                PayloadId = item.PayloadId,
-                TraceId = item.TraceId,
-                ParentSpanId = item.ParentSpanId,
-                TraceFlags = item.TraceFlags,
-                Payload = OutboxPayloadCodec.Serialize(serializer, item.Payload),
-                CreatedAt = createdAt,
-            });
+            records.Add(CreateRecord(item, batch.PartInfo, createdAt));
         }
 
         return ValueTask.FromResult(store.Insert(records));
     }
+
+    public ValueTask<OutboxWriteResult[]> InsertBulkDetailedAsync<TMessage>(
+        OutboxMessageBatch<TMessage> batch, object? context, CancellationToken cancellationToken = default)
+    {
+        EnsureNoContext(context);
+        var createdAt = clock.GetUtcNow();
+        List<InMemoryOutboxRecord> records = new(batch.Count);
+        foreach (var item in batch.Messages.Span)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                records.Add(CreateRecord(item, batch.PartInfo, createdAt));
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                return ValueTask.FromResult(OutboxWriteResult.PreparationFailed(batch.Count, records.Count, error));
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            return ValueTask.FromResult(OutboxWriteResult.FromCount(batch.Count, store.Insert(records)));
+        }
+        catch (OutboxException error)
+        {
+            // Capacity is checked under the store lock before inserting any row.
+            return ValueTask.FromResult(OutboxWriteResult.All(batch.Count, OutboxPublishStatus.Rejected, error, OutboxRejectionReason.StorageRejected));
+        }
+    }
+
+    private InMemoryOutboxRecord CreateRecord<TMessage>(
+        OutboxMessageBatchItem<TMessage> item, OutboxWriteTarget target, DateTimeOffset createdAt)
+        => new()
+        {
+            TenantId = target.TenantId,
+            Part = target.Part,
+            PayloadType = typeof(TMessage).Name,
+            PayloadId = item.PayloadId,
+            TraceId = item.TraceId,
+            ParentSpanId = item.ParentSpanId,
+            TraceFlags = item.TraceFlags,
+            Payload = OutboxPayloadCodec.Serialize(serializer, item.Payload),
+            CreatedAt = createdAt,
+        };
 
     private static void EnsureNoContext(object? context)
     {

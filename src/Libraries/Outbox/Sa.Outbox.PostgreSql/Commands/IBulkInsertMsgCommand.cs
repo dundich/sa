@@ -20,4 +20,7 @@ internal interface IBulkInsertMsgCommand
         CancellationToken cancellationToken);
 }
 
-internal readonly record struct PgWriteBatch<TMessage>(ReadOnlyMemory<OutboxMessageBatchItem<TMessage>> Messages, OutboxPartInfo PartInfo);
+internal readonly record struct PgWriteBatch<TMessage>(ReadOnlyMemory<OutboxMessageBatchItem<TMessage>> Messages, OutboxPartInfo PartInfo)
+{
+    internal PgWriteProgress? Progress { get; init; }
+}

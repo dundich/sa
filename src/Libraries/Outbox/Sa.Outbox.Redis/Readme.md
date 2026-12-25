@@ -60,3 +60,10 @@ For Native AOT, register a source-generated serializer with `WithMessageSerializ
 - [Stream keys, publishing and limitations](Streams.md)
 - [Claim pending entries and retry](Delivery.md)
 - [Upgrade existing consumers](Upgrading.md)
+
+## PublishBatchDetailedAsync
+
+The provider checks every pipelined `XADD`. An acknowledged command gives `Accepted`,
+a server refusal gives `Rejected / StorageRejected`, and a lost reply gives `Unknown`.
+A tenant registration failure before dispatch gives `Rejected / NotAttempted` for all
+inputs in the chunk. Retrying `Unknown` can duplicate messages.

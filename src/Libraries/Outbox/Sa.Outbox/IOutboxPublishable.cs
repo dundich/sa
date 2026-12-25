@@ -19,8 +19,8 @@ public interface IOutboxPublishable
     /// </summary>
     /// <remarks>
     /// The correlation id can be shared by multiple messages in one operation. Empty uses
-    /// the ambient W3C activity, then a generated UUID v7. Generated ids are not returned by
-    /// publication. Supply an id when a caller needs to query messages by trace later.
+    /// the ambient W3C activity, then a generated UUID v7. PublishBatchDetailedAsync returns the resolved id for each
+    /// prepared input. Supply a stable id when a retry must reuse it.
     /// </remarks>
     Guid GetTraceId() => Guid.Empty;
 

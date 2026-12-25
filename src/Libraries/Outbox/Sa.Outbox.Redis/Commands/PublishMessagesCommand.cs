@@ -9,7 +9,7 @@ namespace Sa.Outbox.Redis.Commands;
 /// <summary>
 /// Appends a publish batch to its stream.
 /// </summary>
-internal sealed class PublishMessagesCommand(
+internal sealed partial class PublishMessagesCommand(
     IDatabase database,
     RedisOutboxSettings settings,
     IOutboxMessageSerializer serializer,
@@ -40,18 +40,7 @@ internal sealed class PublishMessagesCommand(
 
         foreach (OutboxMessageBatchItem<TMessage> item in batch.Messages.Span)
         {
-            NameValueEntry[] fields = new NameValueEntry[item.ParentSpanId == 0 ? 5 : 7];
-            fields[0] = new(RedisOutboxFields.PayloadId, item.PayloadId);
-            fields[1] = new(RedisOutboxFields.TraceId, item.TraceId.ToString("D"));
-            fields[2] = new(RedisOutboxFields.PayloadType, typeName);
-            fields[3] = new(RedisOutboxFields.CreatedAt, createdAt);
-            fields[4] = new(RedisOutboxFields.Payload, OutboxPayloadCodec.Serialize(serializer, item.Payload));
-            if (item.ParentSpanId != 0)
-            {
-                fields[5] = new(RedisOutboxFields.SpanId, item.ParentSpanId);
-                fields[6] = new(RedisOutboxFields.TraceFlags, (int)item.TraceFlags);
-            }
-
+            var fields = CreateFields(item, typeName, createdAt);
             appends.Add(redisBatch.StreamAddAsync(streamKey, fields));
         }
 
@@ -69,5 +58,22 @@ internal sealed class PublishMessagesCommand(
             .ConfigureAwait(false);
 
         return (ulong)appends.Count;
+    }
+
+    private NameValueEntry[] CreateFields<TMessage>(
+        OutboxMessageBatchItem<TMessage> item, string typeName, long createdAt)
+    {
+        NameValueEntry[] fields = new NameValueEntry[item.ParentSpanId == 0 ? 5 : 7];
+        fields[0] = new(RedisOutboxFields.PayloadId, item.PayloadId);
+        fields[1] = new(RedisOutboxFields.TraceId, item.TraceId.ToString("D"));
+        fields[2] = new(RedisOutboxFields.PayloadType, typeName);
+        fields[3] = new(RedisOutboxFields.CreatedAt, createdAt);
+        fields[4] = new(RedisOutboxFields.Payload, OutboxPayloadCodec.Serialize(serializer, item.Payload));
+        if (item.ParentSpanId != 0)
+        {
+            fields[5] = new(RedisOutboxFields.SpanId, item.ParentSpanId);
+            fields[6] = new(RedisOutboxFields.TraceFlags, (int)item.TraceFlags);
+        }
+        return fields;
     }
 }

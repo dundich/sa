@@ -52,4 +52,12 @@ public interface IOutboxBulkWriter
         OutboxMessageBatch<TMessage> batch,
         CancellationToken cancellationToken = default)
             => InsertBulk(batch, context: null, cancellationToken);
+
+    /// <summary>Report one outcome per input in chunk order. A count-only provider cannot identify partial writes.</summary>
+    async ValueTask<OutboxWriteResult[]> InsertBulkDetailedAsync<TMessage>(
+        OutboxMessageBatch<TMessage> batch, object? context, CancellationToken cancellationToken = default)
+    {
+        ulong count = await InsertBulk(batch, context, cancellationToken).ConfigureAwait(false);
+        return OutboxWriteResult.FromCount(batch.Count, count);
+    }
 }

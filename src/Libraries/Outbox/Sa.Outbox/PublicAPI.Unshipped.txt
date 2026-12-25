@@ -277,3 +277,63 @@ static Sa.Outbox.PlugServices.OutboxProviderContext.GetRoutes(System.IServicePro
 static Sa.Outbox.Telemetry.OutboxMetricPolicy.operator !=(Sa.Outbox.Telemetry.OutboxMetricPolicy? left, Sa.Outbox.Telemetry.OutboxMetricPolicy? right) -> bool
 static Sa.Outbox.Telemetry.OutboxMetricPolicy.operator ==(Sa.Outbox.Telemetry.OutboxMetricPolicy? left, Sa.Outbox.Telemetry.OutboxMetricPolicy? right) -> bool
 static Sa.Outbox.Telemetry.OutboxTelemetryExtensions.AddSaOutboxProviderTelemetry(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<System.IServiceProvider!, Sa.Outbox.Telemetry.OutboxTelemetryOptions?>! factory) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Sa.Outbox.PlugServices.IOutboxBulkWriter.InsertBulkDetailedAsync<TMessage>(Sa.Outbox.PlugServices.OutboxMessageBatch<TMessage> batch, object? context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PlugServices.OutboxWriteResult[]!>
+Sa.Outbox.PlugServices.OutboxWriteResult
+Sa.Outbox.PlugServices.OutboxWriteResult.Deconstruct(out Sa.Outbox.Publication.OutboxPublishStatus Status, out System.Exception? Error, out Sa.Outbox.Publication.OutboxRejectionReason? Reason) -> void
+Sa.Outbox.PlugServices.OutboxWriteResult.Equals(Sa.Outbox.PlugServices.OutboxWriteResult other) -> bool
+Sa.Outbox.PlugServices.OutboxWriteResult.Error.get -> System.Exception?
+Sa.Outbox.PlugServices.OutboxWriteResult.Error.init -> void
+Sa.Outbox.PlugServices.OutboxWriteResult.OutboxWriteResult() -> void
+Sa.Outbox.PlugServices.OutboxWriteResult.OutboxWriteResult(Sa.Outbox.Publication.OutboxPublishStatus Status, System.Exception? Error = null, Sa.Outbox.Publication.OutboxRejectionReason? Reason = null) -> void
+Sa.Outbox.PlugServices.OutboxWriteResult.Reason.get -> Sa.Outbox.Publication.OutboxRejectionReason?
+Sa.Outbox.PlugServices.OutboxWriteResult.Reason.init -> void
+Sa.Outbox.PlugServices.OutboxWriteResult.Status.get -> Sa.Outbox.Publication.OutboxPublishStatus
+Sa.Outbox.PlugServices.OutboxWriteResult.Status.init -> void
+Sa.Outbox.Publication.IOutboxMessagePublisher.PublishBatchDetailedAsync<TMessage>(System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Func<TMessage, int>! getTenantId, Sa.Outbox.Publication.OutboxPublishOptions options = default(Sa.Outbox.Publication.OutboxPublishOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.Publication.OutboxPublishResult<TMessage>[]!>
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Deconstruct(out int InputIndex, out TMessage Input, out int? TenantId, out string? PayloadId, out System.Guid TraceId, out Sa.Outbox.Publication.OutboxPublishStatus Status, out System.Exception? Error) -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Equals(Sa.Outbox.Publication.OutboxPublishResult<TMessage> other) -> bool
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Error.get -> System.Exception?
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Error.init -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Input.get -> TMessage
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Input.init -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.InputIndex.get -> int
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.InputIndex.init -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.OutboxPublishResult() -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.OutboxPublishResult(int InputIndex, TMessage Input, int? TenantId, string? PayloadId, System.Guid TraceId, Sa.Outbox.Publication.OutboxPublishStatus Status, System.Exception? Error) -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.PayloadId.get -> string?
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.PayloadId.init -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Reason.get -> Sa.Outbox.Publication.OutboxRejectionReason?
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Reason.init -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Status.get -> Sa.Outbox.Publication.OutboxPublishStatus
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Status.init -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.TenantId.get -> int?
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.TenantId.init -> void
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.TraceId.get -> System.Guid
+Sa.Outbox.Publication.OutboxPublishResult<TMessage>.TraceId.init -> void
+Sa.Outbox.Publication.OutboxPublishStatus
+Sa.Outbox.Publication.OutboxPublishStatus.Accepted = 1 -> Sa.Outbox.Publication.OutboxPublishStatus
+Sa.Outbox.Publication.OutboxPublishStatus.Rejected = 2 -> Sa.Outbox.Publication.OutboxPublishStatus
+Sa.Outbox.Publication.OutboxPublishStatus.Unknown = 0 -> Sa.Outbox.Publication.OutboxPublishStatus
+Sa.Outbox.Publication.OutboxRejectionReason
+Sa.Outbox.Publication.OutboxRejectionReason.InvalidInput = 1 -> Sa.Outbox.Publication.OutboxRejectionReason
+Sa.Outbox.Publication.OutboxRejectionReason.NotAttempted = 0 -> Sa.Outbox.Publication.OutboxRejectionReason
+Sa.Outbox.Publication.OutboxRejectionReason.StorageRejected = 2 -> Sa.Outbox.Publication.OutboxRejectionReason
+override Sa.Outbox.PlugServices.OutboxWriteResult.GetHashCode() -> int
+override Sa.Outbox.Publication.OutboxPublishResult<TMessage>.GetHashCode() -> int
+static Sa.Outbox.PlugServices.OutboxWriteResult.All(int count, Sa.Outbox.Publication.OutboxPublishStatus status, System.Exception? error = null, Sa.Outbox.Publication.OutboxRejectionReason? reason = null) -> Sa.Outbox.PlugServices.OutboxWriteResult[]!
+static Sa.Outbox.PlugServices.OutboxWriteResult.FromCount(int count, ulong written) -> Sa.Outbox.PlugServices.OutboxWriteResult[]!
+static Sa.Outbox.PlugServices.OutboxWriteResult.PreparationFailed(int count, int index, System.Exception! error) -> Sa.Outbox.PlugServices.OutboxWriteResult[]!
+static Sa.Outbox.PlugServices.OutboxWriteResult.operator !=(Sa.Outbox.PlugServices.OutboxWriteResult left, Sa.Outbox.PlugServices.OutboxWriteResult right) -> bool
+static Sa.Outbox.PlugServices.OutboxWriteResult.operator ==(Sa.Outbox.PlugServices.OutboxWriteResult left, Sa.Outbox.PlugServices.OutboxWriteResult right) -> bool
+static Sa.Outbox.Publication.OutboxPublishResult<TMessage>.operator !=(Sa.Outbox.Publication.OutboxPublishResult<TMessage> left, Sa.Outbox.Publication.OutboxPublishResult<TMessage> right) -> bool
+static Sa.Outbox.Publication.OutboxPublishResult<TMessage>.operator ==(Sa.Outbox.Publication.OutboxPublishResult<TMessage> left, Sa.Outbox.Publication.OutboxPublishResult<TMessage> right) -> bool
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchDetailedAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, Sa.Outbox.Publication.OutboxPublishOptions options = default(Sa.Outbox.Publication.OutboxPublishOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.Publication.OutboxPublishResult<TMessage>[]!>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchDetailedAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Func<TMessage, int>! getTenantId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Sa.Outbox.Publication.OutboxPublishResult<TMessage>[]!>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchDetailedAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Sa.Outbox.Publication.OutboxPublishResult<TMessage>[]!>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchDetailedAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, int tenantId, Sa.Outbox.Publication.OutboxPublishOptions options = default(Sa.Outbox.Publication.OutboxPublishOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.Publication.OutboxPublishResult<TMessage>[]!>
+static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchDetailedAsync<TMessage>(this Sa.Outbox.Publication.IOutboxMessagePublisher! publisher, System.Collections.Generic.IReadOnlyCollection<TMessage>! messages, int tenantId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Sa.Outbox.Publication.OutboxPublishResult<TMessage>[]!>
+~override Sa.Outbox.PlugServices.OutboxWriteResult.Equals(object obj) -> bool
+~override Sa.Outbox.PlugServices.OutboxWriteResult.ToString() -> string
+~override Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Equals(object obj) -> bool
+~override Sa.Outbox.Publication.OutboxPublishResult<TMessage>.ToString() -> string

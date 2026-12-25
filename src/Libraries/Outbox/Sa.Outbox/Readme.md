@@ -60,6 +60,51 @@ public sealed record OrderCreated(string Id);
 
 For Native AOT, register a source-generated serializer with `WithMessageSerializer`.
 
+## Per-message publication results
+
+Use `PublishBatchDetailedAsync` to match failures to inputs. Use `PublishBatchAsync` for
+a count of accepted writes. In the example, `ct` is the caller's cancellation token.
+
+```csharp
+OrderCreated[] messages = [new("order-42"), new("order-43")];
+var results = await publisher.PublishBatchDetailedAsync(messages, tenantId: 1, cancellationToken: ct);
+
+foreach (var row in results)
+{
+    if (row.Status == OutboxPublishStatus.Accepted) continue;
+    Console.WriteLine($"{row.InputIndex} {row.Input.Id} {row.Status} {row.Reason} {row.Error?.Message}");
+}
+
+var skipped = results
+    .Where(row => row.Reason == OutboxRejectionReason.NotAttempted)
+    .Select(row => row.Input)
+    .ToArray();
+```
+
+| Status | Reason | Meaning |
+|---|---|---|
+| `Accepted` | `null` | Storage acknowledged the write. A caller-owned transaction still needs to commit |
+| `Rejected` | `InvalidInput` | Tenant selection, metadata extraction or serialization failed for this input |
+| `Rejected` | `StorageRejected` | Storage refused the write or rolled it back with its chunk |
+| `Rejected` | `NotAttempted` | Publication stopped before writing this input |
+| `Unknown` | `null` | Storage may have written the message. Verify or deduplicate before retrying |
+
+The returned `OutboxPublishResult<TMessage>[]` follows original enumeration order.
+`InputIndex` is zero-based and `Input` is the original reference or value. Repeated
+references have separate positions. `TenantId`, `PayloadId` and `TraceId` become available
+as preparation progresses. Earlier failures may leave them null or `Guid.Empty`.
+Use `Error` for diagnostics and `Status` and `Reason` for decisions.
+
+Pass `m => m.TenantId` instead of a fixed tenant, or call
+`publisher.PublishBatchDetailedAsync(messages, ct)` for `IOutboxPublishable`.
+Tenants are resolved before writing and processed in first-seen order. Within each
+tenant, messages remain in input order. The first unsuccessful chunk of up to
+`MaxBatchSize` stops subsequent chunks. Earlier accepted chunks are not rolled back automatically.
+
+Cancellation throws `OperationCanceledException` without a partial report. Previously
+accepted writes may remain. Unsupported contexts and invalid call arguments still throw.
+Acceptance by storage gives no guarantee of delivery to a consumer.
+
 ## Guides
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Outbox/Sa.Outbox)

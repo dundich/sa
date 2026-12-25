@@ -18,8 +18,8 @@ public readonly record struct OutboxPublishItem(string PayloadId, Guid TraceId);
 /// <para>
 /// <see cref="Sent"/> and <see cref="Items"/> are best effort, not an exact ledger. A chunk is
 /// atomic only where the provider makes it so (one transaction per chunk in PostgreSQL, the
-/// in-memory store). A provider that writes entries and then does bookkeeping — Redis appends the
-/// stream entries before updating its tenant set and trimmer — can fail after some or all of
+/// in-memory store). Redis pipelines independent XADD commands. A connection failure
+/// can occur after some or all of
 /// <see cref="Items"/> are already stored. In that case <see cref="Sent"/> under-reports and a retry
 /// of <see cref="Items"/> can duplicate messages: the outbox is at-least-once, so a retry must be
 /// idempotent. A PostgreSQL <c>COMMIT</c> that fails in an ambiguous way is the same situation.
@@ -31,9 +31,8 @@ public readonly record struct OutboxPublishItem(string PayloadId, Guid TraceId);
 /// failing chunk", not as "visible in the database".
 /// </para>
 /// <para>
-/// A retry keeps the trace id only for a caller-supplied id. An id the outbox generated is reported
-/// in <see cref="Items"/> for correlation and idempotency; it cannot be fed back through
-/// <c>Publish</c>, which returns the message count rather than the generated ids.
+/// Keep a caller-supplied trace id stable across retries. PublishBatchDetailedAsync
+/// reports resolved trace ids for prepared inputs. Multiple inputs can share one trace id.
 /// </para>
 /// <para>
 /// Cancellation is never wrapped: an <see cref="OperationCanceledException"/> reaches the caller

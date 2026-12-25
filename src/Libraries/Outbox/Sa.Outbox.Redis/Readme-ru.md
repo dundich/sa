@@ -58,3 +58,10 @@ public sealed record OrderCreated(string Id);
 - [Ключи, запись и ограничения](Streams-ru.md)
 - [Получение сообщений и повторы](Delivery-ru.md)
 - [Миграция на новую версию](Upgrading-ru.md)
+
+## PublishBatchDetailedAsync
+
+Провайдер проверяет каждую команду `XADD` в пакете. Подтверждённая команда даёт `Accepted`,
+явный отказ сервера — `Rejected / StorageRejected`, потерянный ответ — `Unknown`.
+Если не удалось зарегистрировать тенанта до отправки команд, у блока будет
+`Rejected / NotAttempted`. При повторе `Unknown` возможны дубли.

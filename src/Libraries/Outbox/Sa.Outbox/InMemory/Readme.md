@@ -55,3 +55,9 @@ no store, no contracts, no schedule.
 
 - [Build a complete in-memory consumer](Registration.md)
 - [Retries, cancellation and internals](Delivery.md)
+
+## PublishBatchDetailedAsync
+
+Serialization precedes insertion of the entire chunk. A serialization error gives
+`Rejected / InvalidInput` for that input and `Rejected / NotAttempted` for its peers.
+Capacity refusal gives `Rejected / StorageRejected` for the whole chunk. Earlier writes remain.
