@@ -20,7 +20,7 @@ internal sealed partial class S3FileStorage(
     private readonly string _schemePrefix = $"{options.StorageType}{SchemeSeparator}";
     private readonly string _fileIdPrefix = $"{options.StorageType}{SchemeSeparator}{options.Basket}/";
     private readonly string _storageType = options.StorageType;
-    private readonly bool _conditionalWrites = options.SupportsConditionalWrites && client is S3BucketClient;
+    private readonly bool _conditionalWrites = options.SupportsConditionalWrites && client is IS3ObjectTransfers;
     private readonly bool _conditionalDelete = options.SupportsConditionalDelete;
     private readonly bool _isReadOnly = options.IsReadOnly;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -35,7 +35,7 @@ internal sealed partial class S3FileStorage(
 
     public string StorageType => _storageType;
     public bool IsReadOnly => _isReadOnly;
-    public StorageCapabilities Capabilities => (client is S3BucketClient ? StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead : StorageCapabilities.None)
+    public StorageCapabilities Capabilities => (client is IS3ObjectTransfers ? StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead : StorageCapabilities.None)
         | StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata | StorageCapabilities.SignedUrl
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete
             | (_conditionalWrites ? StorageCapabilities.CreateNew : StorageCapabilities.None));
@@ -136,7 +136,7 @@ internal sealed partial class S3FileStorage(
         {
             try
             {
-                await ((S3BucketClient)client).CreateNewAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false);
+                await ((IS3ObjectTransfers)client).CreateNewAsync(filePath, contentType, fileStream, cancellationToken).ConfigureAwait(false);
             }
             catch (S3DestinationExistsException)
             {
@@ -331,13 +331,13 @@ internal sealed partial class S3FileStorage(
     }
 
     Task IRangeSource.ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
-        => ((S3BucketClient)client).ReadRangeAsync(GetFilePath(id.ToString()), offset, length, consume, ct);
+        => ((IS3ObjectTransfers)client).ReadRangeAsync(GetFilePath(id.ToString()), offset, length, consume, ct);
 
     async Task<StorageResult?> INativeTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
         FileMetadata metadata, bool move, CancellationToken ct)
     {
-        if (move || client is not S3BucketClient from || destination is not S3FileStorage target
-            || target.Client is not S3BucketClient to || from.Endpoint != to.Endpoint || from.Bucket != to.Bucket
+        if (move || client is not IS3ObjectTransfers from || destination is not S3FileStorage target
+            || target.Client is not IS3ObjectTransfers to || from.Endpoint != to.Endpoint || from.Bucket != to.Bucket
             || metadata.Length == null)
         {
             return null;

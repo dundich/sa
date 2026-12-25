@@ -75,7 +75,7 @@ internal static class S3FileStorageRegistrar
         // S3 storage gets its own client (even two storages with the same basket never share one).
         // IOptionsMonitor caches one instance per name, so both consumers below receive the same
         // reference.
-        services.AddSaS3BucketClientCore(optionsName, sp =>
+        services.AddSaS3BucketClientFromFactory(optionsName, sp =>
             sp.GetRequiredService<IOptionsMonitor<S3FileStorageOptions>>().Get(optionsName));
 
         services.TryAddSingleton(TimeProvider.System);

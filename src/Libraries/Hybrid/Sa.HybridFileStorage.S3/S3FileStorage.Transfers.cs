@@ -8,7 +8,7 @@ namespace Sa.HybridFileStorage.S3;
 internal sealed partial class S3FileStorage
 {
     bool IAccessTransfer.SupportsRoute(IFileStorage destination)
-        => client is S3BucketClient from && destination is S3FileStorage { Client: S3BucketClient to }
+        => client is IS3ObjectTransfers from && destination is S3FileStorage { Client: IS3ObjectTransfers to }
             && from.Endpoint == to.Endpoint;
 
     private static string SourceTag(FileMetadata expected)
@@ -26,15 +26,15 @@ internal sealed partial class S3FileStorage
             EnsureWritable();
             if (!_conditionalDelete) throw new NotSupportedException("Moving requires S3 conditional DELETE support.");
         }
-        var from = (S3BucketClient)client;
+        var from = (IS3ObjectTransfers)client;
         var target = (S3FileStorage)destination;
         target.EnsureWritable();
-        var to = (S3BucketClient)target.Client;
+        var to = (IS3ObjectTransfers)target.Client;
         string original = GetFilePath(source.ToString());
         string key = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{input.FileName}");
         var id = FileId.Parse(target._schemePrefix + key, FileIdFormat.WithoutTimestamp);
         string tag = SourceTag(expected);
-        var conditions = new CopyConditions(from.Bucket, input.Mode == FileWriteMode.CreateNew, guard.Check, guard.Progress);
+        var conditions = new S3CopyConditions(from.Bucket, input.Mode == FileWriteMode.CreateNew, guard.Check, guard.Progress);
         await target.EnsureBucketAsync(ct).ConfigureAwait(false);
         try
         {
@@ -52,5 +52,5 @@ internal sealed partial class S3FileStorage
     }
 
     Task IConditionalSourceDelete.DeleteOriginalAsync(FileId source, FileMetadata expected, CancellationToken ct)
-        => ((S3BucketClient)client).DeleteMatchingAsync(GetFilePath(source.ToString()), SourceTag(expected), ct);
+        => ((IS3ObjectTransfers)client).DeleteMatchingAsync(GetFilePath(source.ToString()), SourceTag(expected), ct);
 }

@@ -164,6 +164,27 @@ public static class Setup
         }
     }
 
+    /// <summary>Register a named client using a lazy settings factory. Settings are normalized and validated once per container.</summary>
+    public static IServiceCollection AddSaS3BucketClientFromFactory(
+        this IServiceCollection services, string clientName, Func<IServiceProvider, S3BucketClientSetupOptions> settingsFactory)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(clientName);
+        ArgumentNullException.ThrowIfNull(settingsFactory);
+        EnsureUniqueClientName(services, clientName);
+        var registration = new S3BucketClientRegistration(clientName);
+        services.AddSingleton(registration);
+        services.AddKeyedSingleton<S3BucketClientSetupOptions>(clientName, (sp, _) =>
+        {
+            var settings = settingsFactory(sp) ?? throw new InvalidOperationException("The S3 settings factory returned null.");
+            settings.Normalize();
+            settings.Validate();
+            return settings;
+        });
+        return services.AddSaS3BucketClientCore(clientName,
+            sp => sp.GetRequiredKeyedService<S3BucketClientSetupOptions>(clientName), registration);
+    }
+
     /// <summary>
     /// Регистрирует HTTP-обвязку клиента (<c>IS3BucketClient</c>, пул соединений, resilience,
     /// время жизни handler'а) под заданным именем поверх произвольной ленивой фабрики настроек.
@@ -181,8 +202,7 @@ public static class Setup
     /// значения ещё не материализованы и прочитать их нельзя.
     /// </param>
     /// <param name="registration">
-    /// Маркер этой регистрации (может быть <c>null</c> для внешних вызовов, например из
-    /// <c>Sa.HybridFileStorage.S3</c>). В него записывается имя конвейера устойчивости: имя
+    /// Маркер регистрации клиента. В него записывается имя конвейера устойчивости: имя
     /// вычисляет <c>AddStandardResilienceHandler</c>, и выводить его заново как «имя клиента +
     /// суффикс» значило бы заложить связь с чужим соглашением об именовании.
     /// </param>
@@ -196,11 +216,11 @@ public static class Setup
     /// здесь же каждая регистрация читает собственный keyed-экземпляр настроек — именно это делает
     /// возможными N клиентов в одной коллекции.
     /// </remarks>
-    internal static IServiceCollection AddSaS3BucketClientCore(
+    private static IServiceCollection AddSaS3BucketClientCore(
         this IServiceCollection services,
         string clientName,
         Func<IServiceProvider, S3BucketClientSetupOptions> settingsFactory,
-        S3BucketClientRegistration? registration = null)
+        S3BucketClientRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(clientName);
@@ -235,7 +255,7 @@ public static class Setup
         // свой, так что два клиента не пересекаются по настройкам.
         var resilienceBuilder = builder.AddStandardResilienceHandler();
         string pipelineName = resilienceBuilder.PipelineName;
-        registration?.ResiliencePipelineName = pipelineName;
+        registration.ResiliencePipelineName = pipelineName;
 
         services.AddSingleton<IConfigureOptions<HttpStandardResilienceOptions>>(
             sp => new ConfigureNamedOptions<HttpStandardResilienceOptions>(
@@ -270,6 +290,8 @@ public static class Setup
 
         services.AddKeyedSingleton<IS3ObjectMetadataProvider>(clientName,
             static (sp, key) => (IS3ObjectMetadataProvider)sp.GetRequiredKeyedService<IS3BucketClient>(key));
+        services.AddKeyedSingleton<IS3ObjectTransfers>(clientName,
+            static (sp, key) => (IS3ObjectTransfers)sp.GetRequiredKeyedService<IS3BucketClient>(key));
         services.AddKeyedSingleton<IS3ObjectListing>(clientName,
             static (sp, key) => (IS3ObjectListing)sp.GetRequiredKeyedService<IS3BucketClient>(key));
 

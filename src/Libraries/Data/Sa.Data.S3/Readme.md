@@ -102,6 +102,17 @@ DI exposes the same instance under the same key as `IS3ObjectMetadataProvider` a
 
 - [Configure endpoints and named clients](Clients.md)
 
+## Provider transfers
+
+Use `services.AddSaS3BucketClientFromFactory("archive", sp => ...)` when another module owns the settings.
+The factory returns `S3BucketClientSetupOptions` and runs lazily once per container on successful resolution.
+Client names must be unique across both registration methods.
+
+Resolve `IS3ObjectTransfers` with the same key for ranged reads, create-only uploads, server-side copies
+and conditional deletes. Keep upload streams open until completion. A conditional delete requires a strong
+quoted ETag. On a copy, a failed precondition can also mean the source changed. Check its ETag before
+treating `S3DestinationExistsException` as a destination conflict.
+
 ## License
 
 MIT

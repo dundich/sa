@@ -5,13 +5,40 @@ using System.Xml.Linq;
 
 namespace Sa.Data.S3;
 
-internal sealed class S3DestinationExistsException : IOException;
+/// <summary>Conditional creation failed. For conditional copies, check the source ETag before inferring a destination collision.</summary>
+public sealed class S3DestinationExistsException : IOException;
 
-internal sealed record CopyConditions(string Bucket, bool CreateOnly, Action Check, Action<long>? Progress);
+/// <summary>Source bucket, destination create-only mode, pre-commit check and cumulative multipart progress.</summary>
+public sealed record S3CopyConditions(string Bucket, bool CreateOnly, Action Check, Action<long>? Progress);
 
-public sealed partial class S3BucketClient
+/// <summary>Optional native operations on a bucket. The caller retains ownership of upload streams.</summary>
+public interface IS3ObjectTransfers : IS3BucketClient, IS3ObjectMetadataProvider
 {
-    internal async Task ReadRangeAsync(string key, long offset, long length,
+    /// <summary>Await consume with the requested byte window and the full object size if known.</summary>
+    Task ReadRangeAsync(string key, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct);
+    /// <summary>Delete only the version matching the strong quoted ETag.</summary>
+    Task DeleteMatchingAsync(string key, string etag, CancellationToken ct);
+    /// <summary>Create an object without replacing an existing key.</summary>
+    Task CreateNewAsync(string key, string type, Stream data, CancellationToken ct);
+    /// <summary>Copy into this bucket. Use metadata from the source and supply conditions for a different source bucket.</summary>
+    Task CopyObjectAsync(string source, string destination, S3ObjectMetadata metadata, S3CopyConditions? conditions, CancellationToken ct);
+}
+
+public sealed partial class S3BucketClient : IS3ObjectTransfers
+{
+    /// <inheritdoc/>
+    public Task ReadRangeAsync(string key, long offset, long length,
+        Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        ArgumentNullException.ThrowIfNull(consume);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(length - 1, long.MaxValue - offset);
+        return ReadRangeCoreAsync(key, offset, length, consume, ct);
+    }
+
+    private async Task ReadRangeCoreAsync(string key, long offset, long length,
         Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
     {
         using var request = CreateRequest(HttpMethod.Get, key);
@@ -30,7 +57,16 @@ public sealed partial class S3BucketClient
         await consume(stream, range.Length, ct).ConfigureAwait(false);
     }
 
-    internal async Task DeleteMatchingAsync(string key, string etag, CancellationToken ct)
+    /// <inheritdoc/>
+    public Task DeleteMatchingAsync(string key, string etag, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        if (!EntityTagHeaderValue.TryParse(etag, out var tag) || tag.IsWeak || tag.Tag == "*")
+            throw new ArgumentException("Expected a strong quoted ETag.", nameof(etag));
+        return DeleteMatchingCoreAsync(key, etag, ct);
+    }
+
+    private async Task DeleteMatchingCoreAsync(string key, string etag, CancellationToken ct)
     {
         using var request = CreateRequest(HttpMethod.Delete, key);
         request.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(etag));
@@ -39,7 +75,16 @@ public sealed partial class S3BucketClient
             throw new IOException($"Conditional S3 delete was not confirmed ({response.StatusCode}).");
     }
 
-    internal async Task CreateNewAsync(string key, string type, Stream data, CancellationToken ct)
+    /// <inheritdoc/>
+    public Task CreateNewAsync(string key, string type, Stream data, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(type);
+        ArgumentNullException.ThrowIfNull(data);
+        return CreateNewCoreAsync(key, type, data, ct);
+    }
+
+    private async Task CreateNewCoreAsync(string key, string type, Stream data, CancellationToken ct)
     {
         await using var upload = await MultipartStart(key, type, ct).ConfigureAwait(false);
         if (!await upload.AddPartsAsync(data, ct).ConfigureAwait(false))
@@ -60,8 +105,23 @@ public sealed partial class S3BucketClient
         response.EnsureSuccessStatusCode();
     }
 
-    internal async Task CopyObjectAsync(string source, string destination, S3ObjectMetadata metadata,
-        CopyConditions? conditions, CancellationToken ct)
+    /// <inheritdoc/>
+    public Task CopyObjectAsync(string source, string destination, S3ObjectMetadata metadata,
+        S3CopyConditions? conditions, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(source);
+        ArgumentException.ThrowIfNullOrEmpty(destination);
+        if (metadata.Length < 0) throw new ArgumentOutOfRangeException(nameof(metadata));
+        if (conditions != null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(conditions.Bucket);
+            ArgumentNullException.ThrowIfNull(conditions.Check);
+        }
+        return CopyObjectCoreAsync(source, destination, metadata, conditions, ct);
+    }
+
+    private async Task CopyObjectCoreAsync(string source, string destination, S3ObjectMetadata metadata,
+        S3CopyConditions? conditions, CancellationToken ct)
     {
         string from = $"/{(conditions?.Bucket ?? Bucket).ToLowerInvariant()}/{UrlUtils.UrlEncodeName(source)}";
         conditions?.Check();
@@ -77,7 +137,7 @@ public sealed partial class S3BucketClient
     }
 
     private async Task CopyMultipartAsync(string from, string destination, S3ObjectMetadata metadata,
-        CopyConditions? conditions, CancellationToken ct)
+        S3CopyConditions? conditions, CancellationToken ct)
     {
         string encoded = UrlUtils.UrlEncodeName(destination);
         long size = metadata.Length!.Value;

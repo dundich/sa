@@ -61,7 +61,7 @@ services.AddSaS3BucketClient("archive", b => b.Configure(x =>
 }));
 ```
 
-Два клиента никогда не делят учётные данные, таймауты и пул соединений. Общая HTTP-обвязка под ними — внутренний `AddSaS3BucketClientCore(services, clientName, settingsFactory)`.
+Два клиента никогда не делят учётные данные, таймауты и пул соединений. Для подключения настроек другого модуля к общей HTTP-обвязке используйте `AddSaS3BucketClientFromFactory(services, clientName, settingsFactory)`.
 
 Резолв клиента — по имени регистрации; unkeyed-псевдонимов нет, поэтому `GetService<IS3BucketClient>()` без ключа возвращает `null`, а `GetRequiredService<IS3BucketClient>()` бросает исключение:
 

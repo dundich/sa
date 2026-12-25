@@ -418,20 +418,20 @@ public sealed class SetupBucketClientTests
     }
 
     [Fact]
-    public void Core_RegistersTwoClients_EachWithItsOwnKeyedClientAndSettings()
+    public void Factory_RegistersTwoClients_EachWithItsOwnKeyedClientAndSettings()
     {
         // The multi-instance capability of the HTTP wiring: two calls with different names yield
         // two independent clients — own named HttpClient, own keyed settings, own keyed client.
         var services = new ServiceCollection();
 
-        services.AddSaS3BucketClientCore("first", _ => new S3BucketClientSetupOptions
+        services.AddSaS3BucketClientFromFactory("first", _ => new S3BucketClientSetupOptions
         {
             AccessKey = "ROOTUSER",
             SecretKey = "ChangeMe123",
             Bucket = "bucket-a",
             Endpoint = "http://localhost:9000",
         });
-        services.AddSaS3BucketClientCore("second", _ => new S3BucketClientSetupOptions
+        services.AddSaS3BucketClientFromFactory("second", _ => new S3BucketClientSetupOptions
         {
             AccessKey = "ROOTUSER",
             SecretKey = "ChangeMe123",

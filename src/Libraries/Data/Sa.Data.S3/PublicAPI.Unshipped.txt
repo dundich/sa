@@ -72,3 +72,33 @@ static Sa.Data.S3.S3BucketClientExtensions.ListEntriesAsync(this Sa.Data.S3.IS3B
 static Sa.Data.S3.S3BucketClientExtensions.UploadFileAsync(this Sa.Data.S3.IFileOperations! client, string! fileName, string! contentType) -> System.Threading.Tasks.Task<Sa.Data.S3.S3Upload!>!
 static Sa.Data.S3.S3BucketClientExtensions.UploadFileAsync(this Sa.Data.S3.IFileOperations! client, string! fileName, string! contentType, System.IO.Stream! data) -> System.Threading.Tasks.Task<bool>!
 static Sa.Data.S3.S3BucketClientExtensions.UploadFileAsync(this Sa.Data.S3.IFileOperations! client, string! fileName, string! contentType, byte[]! data) -> System.Threading.Tasks.Task<bool>!
+Sa.Data.S3.IS3ObjectTransfers
+Sa.Data.S3.IS3ObjectTransfers.CopyObjectAsync(string! source, string! destination, Sa.Data.S3.S3ObjectMetadata metadata, Sa.Data.S3.S3CopyConditions? conditions, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Data.S3.IS3ObjectTransfers.CreateNewAsync(string! key, string! type, System.IO.Stream! data, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Data.S3.IS3ObjectTransfers.DeleteMatchingAsync(string! key, string! etag, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Data.S3.IS3ObjectTransfers.ReadRangeAsync(string! key, long offset, long length, System.Func<System.IO.Stream!, long?, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! consume, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Data.S3.S3BucketClient.CopyObjectAsync(string! source, string! destination, Sa.Data.S3.S3ObjectMetadata metadata, Sa.Data.S3.S3CopyConditions? conditions, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Data.S3.S3BucketClient.CreateNewAsync(string! key, string! type, System.IO.Stream! data, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Data.S3.S3BucketClient.DeleteMatchingAsync(string! key, string! etag, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Data.S3.S3BucketClient.ReadRangeAsync(string! key, long offset, long length, System.Func<System.IO.Stream!, long?, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! consume, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Data.S3.S3CopyConditions
+Sa.Data.S3.S3CopyConditions.<Clone>$() -> Sa.Data.S3.S3CopyConditions!
+Sa.Data.S3.S3CopyConditions.Bucket.get -> string!
+Sa.Data.S3.S3CopyConditions.Bucket.init -> void
+Sa.Data.S3.S3CopyConditions.Check.get -> System.Action!
+Sa.Data.S3.S3CopyConditions.Check.init -> void
+Sa.Data.S3.S3CopyConditions.CreateOnly.get -> bool
+Sa.Data.S3.S3CopyConditions.CreateOnly.init -> void
+Sa.Data.S3.S3CopyConditions.Deconstruct(out string! Bucket, out bool CreateOnly, out System.Action! Check, out System.Action<long>? Progress) -> void
+Sa.Data.S3.S3CopyConditions.Equals(Sa.Data.S3.S3CopyConditions? other) -> bool
+Sa.Data.S3.S3CopyConditions.Progress.get -> System.Action<long>?
+Sa.Data.S3.S3CopyConditions.Progress.init -> void
+Sa.Data.S3.S3CopyConditions.S3CopyConditions(string! Bucket, bool CreateOnly, System.Action! Check, System.Action<long>? Progress) -> void
+Sa.Data.S3.S3DestinationExistsException
+Sa.Data.S3.S3DestinationExistsException.S3DestinationExistsException() -> void
+override Sa.Data.S3.S3CopyConditions.Equals(object? obj) -> bool
+override Sa.Data.S3.S3CopyConditions.GetHashCode() -> int
+override Sa.Data.S3.S3CopyConditions.ToString() -> string!
+static Sa.Data.S3.S3CopyConditions.operator !=(Sa.Data.S3.S3CopyConditions? left, Sa.Data.S3.S3CopyConditions? right) -> bool
+static Sa.Data.S3.S3CopyConditions.operator ==(Sa.Data.S3.S3CopyConditions? left, Sa.Data.S3.S3CopyConditions? right) -> bool
+static Sa.Data.S3.Setup.AddSaS3BucketClientFromFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! clientName, System.Func<System.IServiceProvider!, Sa.Data.S3.S3BucketClientSetupOptions!>! settingsFactory) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

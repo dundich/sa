@@ -61,7 +61,7 @@ services.AddSaS3BucketClient("archive", b => b.Configure(x =>
 }));
 ```
 
-Two clients never share credentials, timeouts or a connection pool. The HTTP wiring underneath is shared code exposed internally as `AddSaS3BucketClientCore(services, clientName, settingsFactory)`.
+Two clients never share credentials, timeouts or a connection pool. Use `AddSaS3BucketClientFromFactory(services, clientName, settingsFactory)` to reuse the HTTP configuration with settings supplied by another module.
 
 Resolving the client — keyed by the registration name; there are no unkeyed aliases, so `GetService<IS3BucketClient>()` returns `null` and `GetRequiredService<IS3BucketClient>()` throws:
 

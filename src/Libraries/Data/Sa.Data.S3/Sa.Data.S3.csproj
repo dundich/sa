@@ -22,9 +22,6 @@
 
 	<ItemGroup>
 		<InternalsVisibleTo Include="Sa.Data.S3Tests" />
-		<!-- Провайдер Sa.HybridFileStorage.S3 собирает HTTP-обвязку клиента через общий внутренний
-		     AddSaS3BucketClientCore: у него свой тип опций (S3FileStorageOptions), а обвязка должна быть одна. -->
-		<InternalsVisibleTo Include="Sa.HybridFileStorage.S3" />
 	</ItemGroup>
 
 	<ItemGroup>
