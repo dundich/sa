@@ -20,6 +20,8 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
     /// <summary>Код возврата, которым «процесс» ответит.</summary>
     public int ExitCode { get; set; }
 
+    public Action<string[]>? WriteOutputs { get; init; }
+
     /// <summary>Что процесс напечатал бы в stdout.</summary>
     public string StandardOutput { get; set; } = "";
 
@@ -44,12 +46,23 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
         cancellationToken.ThrowIfCancellationRequested();
         _commands.Add(startInfo.Arguments);
 
-        // Успешный ffmpeg с файловым выходом создаёт выходной файл — RunFileAsync проверяет
-        // его наличие после запуска (FFmpeg 7.1 при отказе в перезаписи выходит с кодом 0,
-        // не написав ничего, и код возврата нельзя доверять). Подделка повторяет это, иначе
-        // каждый файловый тест упрётся в проверку «файл не создан».
-        if (ExitCode == 0)
-            CreateOutputFileIfFileCommand(startInfo);
+        if (Path.GetFileNameWithoutExtension(startInfo.FileName).Equals("ffmpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            var args = FFmpegArgsTests.SplitArguments(startInfo.Arguments).ToArray();
+            if (args.Length != 0 && args[^1] != "pipe:1" && args.Contains("-i"))
+            {
+                string[] paths = args.Contains("[right]") ? [args[Array.IndexOf(args, "[right]") - 2], args[^1]] : [args[^1]];
+                if (WriteOutputs != null)
+                {
+                    WriteOutputs(paths);
+                }
+                else if (ExitCode == 0)
+                {
+                    foreach (string path in paths)
+                        File.Copy(args.Contains("mp3") ? "./data/input.mp3" : "./data/12345.wav", path, overwrite: true);
+                }
+            }
+        }
 
         if (outputDataReceived != null)
         {
@@ -64,24 +77,6 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
         }
 
         return Task.FromResult(ExitCode);
-    }
-
-    static void CreateOutputFileIfFileCommand(ProcessStartInfo startInfo)
-    {
-        // Только ffmpeg: в команде ffprobe последним аргументом идёт входной файл,
-        // и «создать его» означало бы затереть фикстуру.
-        if (!Path.GetFileNameWithoutExtension(startInfo.FileName).Equals("ffmpeg", StringComparison.OrdinalIgnoreCase))
-            return;
-
-        // В файловой команде ffmpeg последним аргументом идёт выход; в потоковой — pipe:1.
-        var last = FFmpegArgsTests.SplitArguments(startInfo.Arguments).LastOrDefault();
-        if (last is null || last.StartsWith("pipe:", StringComparison.Ordinal))
-            return;
-
-        var dir = Path.GetDirectoryName(Path.GetFullPath(last));
-        if (dir is not null)
-            Directory.CreateDirectory(dir);
-        File.WriteAllBytes(last, [0x52, 0x49, 0x46, 0x46]);
     }
 
     public async Task ExecuteStdOutAsync(
@@ -103,9 +98,8 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
 
         if (ExitCode != 0)
         {
-            throw new ProcessExecutionException(
-                ExitCode,
-                $"Process failed (exit={ExitCode}): {startInfo.Arguments}{Environment.NewLine}{StandardError}");
+            throw new ProcessExecutionResultException(
+                new ProcessExecutionResult { ExitCode = ExitCode, StandardError = StandardError }, startInfo.Arguments);
         }
     }
 }

@@ -118,3 +118,34 @@ Console.WriteLine($"Duration: {meta.Duration}s, Bitrate: {meta.BitRate} bps");
 | Any | **MP3** | `ConvertToMp3Async()` | 16 kHz, 128 kbps, libmp3lame |
 | Any | **OGG Vorbis** | `ConvertToOggAsync(isLibopus: false)` | Standard Vorbis codec |
 | Any | **OGG Opus** | `ConvertToOggAsync(isLibopus: true)` | Opus codec |
+
+## File publication
+
+The built-in file converters, `SplitAsync` and `JoinAsync` reserve a unique temporary file
+in the destination directory for each output. An explicit directory must already exist and
+allow file creation and renaming. On Unix the library requests owner-only access (0600).
+Replacement changes the file at the path and may change its permissions.
+
+Before publishing, the library checks for a successful exit and a nonempty file. The requested
+format determines the additional checks, regardless of the filename extension.
+
+| Format | Checks |
+|---|---|
+| WAV | RIFF/WAVE header, declared sizes, format chunk and nonempty audio data |
+| MP3 | MPEG Layer III frame sync after an optional ID3v2 tag |
+| Ogg | First page header, segment table and enough bytes for its payload |
+| Raw PCM | Whole samples of 2 bytes for s16le or 4 bytes for f32le |
+
+These checks do not decode the entire recording or verify its duration. A stream callback
+can receive bytes before the process exits. If you need atomic publication, use the file API.
+
+With `isOverwrite: false`, the library checks all destinations before encoding and refuses to
+replace a file that appears during conversion. Cancellation is checked immediately before
+publication. Once that step starts, the library finishes publication or rollback.
+
+Each rename is atomic on filesystems supporting atomic same-directory moves. Stereo split
+validates both channels first. Readers may see a mixed pair between moves. If the second move
+fails, the library tries to restore the previous first channel or delete the newly created one.
+If restoration fails, the resulting `IOException` describes the backup location, if any.
+Temporary file cleanup is best effort. Coordinate external writers separately. A crash can
+leave temporary files or a mixed pair.

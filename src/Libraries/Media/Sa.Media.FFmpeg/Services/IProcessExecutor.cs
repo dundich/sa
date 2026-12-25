@@ -86,7 +86,7 @@ internal interface IProcessExecutor
     /// <param name="onOutput">Callback that receives the stdout stream. Must read until EOF.</param>
     /// <param name="timeout">Operation timeout. Use <c>null</c> or <see cref="TimeSpan.Zero"/> for no timeout.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <exception cref="ProcessExecutionException">Thrown when the process returns a non-zero exit code.</exception>
+    /// <exception cref="ProcessExecutionResultException">Thrown when the process returns a non-zero exit code.</exception>
     /// <exception cref="ProcessTimeoutException">Thrown on our own timeout. Never thrown for caller cancellation.</exception>
     Task ExecuteStdOutAsync(
         ProcessStartInfo startInfo

@@ -6,7 +6,7 @@ namespace Sa.Media.FFmpeg.Services;
 internal partial class FFmpegJsonSerializerContext : JsonSerializerContext { }
 
 internal sealed record FFProbeMetaDataInfo(
-    [property: JsonPropertyName("format")] FFProbeFormat Format
+    [property: JsonPropertyName("format")] FFProbeFormat? Format
 );
 
 internal sealed record FFProbeFormat(

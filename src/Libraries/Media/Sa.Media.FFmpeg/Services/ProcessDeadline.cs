@@ -25,9 +25,9 @@ internal static class ProcessDeadline
         var token = linked?.Token ?? cancellationToken;
         try
         {
-            var result = await run(token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            return result;
+            // The operation checks its token at the commit point. A late cancellation must
+            // not report a failure after output files have already been published.
+            return await run(token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

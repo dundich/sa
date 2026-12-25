@@ -65,12 +65,16 @@
 ### MediaMetadata
 
 ```csharp
-public sealed record MediaMetadata(
-    double? Duration = null,
-    string? FormatName = null,
-    int? BitRate = null,
-    long? Size = null)
+public sealed record MediaMetadata
 {
+    public double? Duration { get; init; }
+
+    public string? FormatName { get; init; }
+
+    public int? BitRate { get; init; }
+
+    public long? Size { get; init; }
+
     public static readonly MediaMetadata Empty = new();
 }
 ```
@@ -80,10 +84,14 @@ public sealed record MediaMetadata(
 ### ProcessExecutionResult
 
 ```csharp
-public record ProcessExecutionResult(
-    int ExitCode,
-    string StandardOutput,
-    string StandardError);
+public record ProcessExecutionResult
+{
+    public int ExitCode { get; init; }
+
+    public string StandardOutput { get; init; } = string.Empty;
+
+    public string StandardError { get; init; } = string.Empty;
+}
 ```
 
 ## Отмена и таймауты
@@ -102,7 +110,17 @@ public record ProcessExecutionResult(
 
 | Исключение | Когда выбрасывается |
 |------------|-------------------|
-| `ProcessExecutionException` | FFmpeg завершается с ненулевым кодом |
-| `ProcessExecutionResultException` | Обёртка над `ProcessExecutionResult` с форматированным сообщением |
-| `ProcessStartException` | Не удалось запустить процесс FFmpeg |
-| `ProcessTimeoutException` | Операция превысила таймаут |
+| `ProcessExecutionException` | Общий тип. Нулевой код выхода означает непригодный файл, ошибку JSON, отсутствие объекта формата или числа каналов при разделении |
+| `ProcessExecutionResultException` | Ненулевой код выхода для файла или потока. Доступны `ExitCode`, `CommandLine` и `Result.StandardError` |
+| `ProcessStartException` | Не удалось запустить процесс |
+| `ProcessTimeoutException` | Истёк таймаут |
+| `OperationCanceledException` | Отмена вызова или обработчика |
+| `FileNotFoundException` | Отсутствует входной файл |
+| `IOException` | Конфликт имён, ошибка ввода-вывода или отката |
+
+Для раздельной обработки перехватывайте `ProcessExecutionResultException` перед базовым
+`ProcessExecutionException`. В потоковом режиме stdout передаётся обработчику и в исключении
+не сохраняется. Если FFprobe завершился с ошибкой и вывел некорректный JSON, приоритет имеет
+ненулевой код выхода. Низкоуровневый `IFFRawExecutor.ExecuteAsync` по умолчанию возвращает код
+выхода. Для получения исключений укажите `throwOnError: true`.
+См. [Публикация файлов](Conversion-ru.md#публикация-файлов).

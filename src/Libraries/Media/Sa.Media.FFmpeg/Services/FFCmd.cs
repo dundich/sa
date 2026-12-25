@@ -2,17 +2,8 @@ namespace Sa.Media.FFmpeg.Services;
 
 /// <summary>
 /// Единственный способ собрать командную строку FFmpeg в этой библиотеке.
-/// <para>
-/// Раньше на каждый вызов приходился свой почти-идентичный метод: у части стояли флаги
-/// «побайтового» WAV, у части нет, перезапись проверялась по-разному, пути к файлам квотились
-/// вручную и одинаково неэкранированно. Здесь всё это задаётся один раз, поэтому разъехаться
-/// вызовы больше не могут.
-/// </para>
-/// <para>
-/// <c>-nostdin</c> входит в <see cref="Constants.CleanBannerFlags"/>: без него FFmpeg при
-/// <c>isOverwrite: false</c> печатает <c>Overwrite? [y/N]</c> и блокируется на stdin, который у
-/// нас перенаправлен, — процесс висел бы до таймаута.
-/// </para>
+/// <c>-nostdin</c> отключает интерактивный ввод. Флаг <c>-y</c> разрешает FFmpeg писать
+/// в зарезервированный временный файл. Перезапись конечного пути контролирует FileCommand.
 /// <para>
 /// Тип — <c>ref struct</c>: командная строка собирается в пул из <c>ArrayPool</c> и не
 /// аллоцирует промежуточных строк. Из этого следует ограничение, которое видно на вызовах в
@@ -25,6 +16,7 @@ internal ref struct FFCmd : IDisposable
     ValueStringBuilder _b;
     string? _outputFileName;
     bool _isOverwrite;
+    string? _format;
     bool _consumed;
 
     public FFCmd()
@@ -38,8 +30,8 @@ internal ref struct FFCmd : IDisposable
     {
         FFMpegExecutor.CheckFiles(inputFileName, outputFileName);
 
-        var cmd = new FFCmd { _outputFileName = outputFileName };
-        cmd.AppendOverwrite(isOverwrite);
+        var cmd = new FFCmd { _outputFileName = outputFileName, _isOverwrite = isOverwrite };
+        cmd._b.Append(" -y");
         cmd.Input(inputFileName);
         cmd.MapFirstAudioStream();
         cmd.Codec(codec);
@@ -81,6 +73,7 @@ internal ref struct FFCmd : IDisposable
 
     public FFCmd Format(string muxer)
     {
+        _format = muxer;
         _b.Append(" -f ");
         _b.Append(muxer);
         return this;
@@ -94,38 +87,36 @@ internal ref struct FFCmd : IDisposable
         return this;
     }
 
-    /// <summary>Одноразовый: возвращает строку и возвращает буфер в пул.</summary>
     public override string ToString()
     {
         EnsureNotConsumed();
-        _consumed = true;
-
-        string command = Build();
-        _b.Dispose();
-        return command;
+        _b.Append(" pipe:1");
+        return Finish();
     }
 
-    /// <summary>
-    /// Одноразовый: для файловых конвертаций возвращает команду вместе с выходным файлом и
-    /// флагом перезаписи. <c>FFMpegExecutor.RunFileAsync</c> нужен и путь (чтобы проверить
-    /// файл до и после запуска — FFmpeg 7.1 при отказе в перезаписи по <c>-n</c> выходит с
-    /// кодом 0, и код возврата это не ловит), и флаг (чтобы решить, проверять ли «уже есть»).
-    /// </summary>
-    public (string Command, string OutputFileName, bool IsOverwrite) BuildFile()
+    public FileCommand BuildFile()
     {
         EnsureNotConsumed();
-        _consumed = true;
-
-        if (_outputFileName is null)
+        try
         {
-            throw new InvalidOperationException(
-                $"{nameof(BuildFile)}() requires a file command built by {nameof(File)}(). " +
-                "This command has no output file — it writes to stdout.");
+            if (_outputFileName is null || _format is null)
+                throw new InvalidOperationException("File output requires a destination and muxer.");
+            var output = new StagedOutput(_outputFileName, _isOverwrite, _format);
+            _b.Append(' ');
+            FFmpegArgs.AppendQuoted(ref _b, output.TemporaryPath);
+            return new FileCommand(_b.ToString(), output);
         }
+        finally
+        {
+            Dispose();
+        }
+    }
 
-        string command = Build();
-        _b.Dispose();
-        return (command, _outputFileName, _isOverwrite);
+    private string Finish()
+    {
+        var command = _b.ToString();
+        Dispose();
+        return command;
     }
 
     /// <summary>Returns the pooled buffer when the command was built but never used.</summary>
@@ -148,29 +139,6 @@ internal ref struct FFCmd : IDisposable
                 $"{nameof(FFCmd)} is single-use: the command has already been built. " +
                 "Call ToString() or BuildFile() exactly once, at the point where the command is handed to the executor.");
         }
-    }
-
-    string Build()
-    {
-        if (_outputFileName is null)
-        {
-            _b.Append(" pipe:1");
-        }
-        else
-        {
-            _b.Append(' ');
-            FFmpegArgs.AppendQuoted(ref _b, _outputFileName);
-        }
-
-        return _b.ToString();
-    }
-
-    void AppendOverwrite(bool isOverwrite)
-    {
-        // -y перезаписывает молча, -n отказывает молча. Раньше при isOverwrite: false не было
-        // ни того, ни другого: FFmpeg задавал вопрос в stdin и ждал ответа, которого не было.
-        _isOverwrite = isOverwrite;
-        _b.Append(isOverwrite ? " -y" : " -n");
     }
 
     void Input(string inputFileName)

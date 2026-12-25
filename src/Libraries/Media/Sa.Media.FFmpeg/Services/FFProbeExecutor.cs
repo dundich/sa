@@ -41,11 +41,20 @@ internal sealed partial class FFProbeExecutor(
         // Раньше здесь стоял throwOnError: false по умолчанию: на битом/отсутствующем файле
         // возвращался MediaMetadata.Empty, и вызывающий принимал это за «файл без метаданных».
         var output = await executor.ExecuteAsync(
-            $"-v quiet -print_format json -show_streams -show_format {FFmpegArgs.Quote(filePath)}",
+            $"-v error -print_format json -show_streams -show_format {FFmpegArgs.Quote(filePath)}",
             throwOnError: true,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        return Parse(output.StandardOutput, filePath);
+        if (output.ExitCode != 0) throw new ProcessExecutionResultException(output);
+        try
+        {
+            return ToMetadata(JsonSerializer.Deserialize(output.StandardOutput,
+                FFmpegJsonSerializerContext.Default.FFProbeMetaDataInfo));
+        }
+        catch (JsonException ex)
+        {
+            throw InvalidMetadata(filePath, ex);
+        }
     }
 
     public Task<MediaMetadata> GetMetaInfoAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
@@ -58,74 +67,55 @@ internal sealed partial class FFProbeExecutor(
 
     private async Task<MediaMetadata> GetMetaInfoCoreAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken)
     {
-        MediaMetadata metadata = MediaMetadata.Empty;
-
+        FFProbeMetaDataInfo? data = null;
+        JsonException? parseError = null;
         await executor.ExecuteStdOutAsync(
-            $"-v quiet -print_format json -show_streams -show_format -f {inputFormat} -i pipe:0",
+            $"-v error -print_format json -show_streams -show_format -f {inputFormat} -i pipe:0",
             audioStream,
-            async (onOutput, ct) =>
+            async (output, ct) =>
             {
                 try
                 {
-                    var metaDataInfo = await JsonSerializer.DeserializeAsync<FFProbeMetaDataInfo>(
-                        onOutput,
-                        FFmpegJsonSerializerContext.Default.FFProbeMetaDataInfo,
-                        cancellationToken: ct).ConfigureAwait(false);
-
-                    metadata = ToMetadata(metaDataInfo);
+                    data = await JsonSerializer.DeserializeAsync(output,
+                        FFmpegJsonSerializerContext.Default.FFProbeMetaDataInfo, ct).ConfigureAwait(false);
                 }
-                catch (JsonException jsonEx)
+                catch (JsonException ex)
                 {
-                    // Потоковый вариант: если JSON не распознан, исключение наружу не выходит —
-                    // ExecuteStdOutAsync уже проверил код возврата, а «пустые метаданные» здесь
-                    // означают лишь, что ffprobe нечего сообщить. Логируем и возвращаем пустое.
-                    if (logger is not null) Log.ProbeJsonStreamFailed(logger, jsonEx, inputFormat);
-                    metadata = MediaMetadata.Empty;
+                    // Drain stdout and let the process report a non-zero exit with its stderr first.
+                    parseError = ex;
+                    await output.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
                 }
             },
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        return metadata;
+        if (parseError != null) throw InvalidMetadata(inputFormat, parseError);
+        return ToMetadata(data);
     }
 
-    MediaMetadata Parse(string json, string filePath)
+    private ProcessExecutionException InvalidMetadata(string source, JsonException error)
     {
-        try
-        {
-            var metaDataInfo = JsonSerializer.Deserialize(
-                json,
-                FFmpegJsonSerializerContext.Default.FFProbeMetaDataInfo);
-
-            return ToMetadata(metaDataInfo);
-        }
-        catch (JsonException jsonEx)
-        {
-            // JSON невалиден — это уже настоящая ошибка, а не «нет метаданных».
-            if (logger is not null) Log.ProbeJsonFailed(logger, jsonEx, filePath);
-            throw new ProcessExecutionException(
-                0,
-                $"FFprobe returned output that is not valid JSON for '{filePath}'. First 512 chars: {json.AsSpan(0, Math.Min(512, json.Length))}",
-                jsonEx);
-        }
+        if (logger != null) Log.ProbeJsonFailed(logger, error, source);
+        return new ProcessExecutionException(0, $"FFprobe returned invalid JSON for '{source}'.", error);
     }
 
-    static MediaMetadata ToMetadata(FFProbeMetaDataInfo? metaDataInfo) => new()
+    private static MediaMetadata ToMetadata(FFProbeMetaDataInfo? data)
     {
-        Duration = metaDataInfo?.Format?.Duration.StrToDouble(),
-        FormatName = metaDataInfo?.Format?.FormatName,
-        BitRate = metaDataInfo?.Format?.BitRate.StrToInt(),
-        Size = metaDataInfo?.Format?.Size.StrToLong(),
-    };
+        if (data?.Format is not { } format)
+            throw new ProcessExecutionException(0, "FFprobe returned no format object.");
 
+        return new MediaMetadata
+        {
+            Duration = format.Duration.StrToDouble(),
+            FormatName = format.FormatName,
+            BitRate = format.BitRate.StrToInt(),
+            Size = format.Size.StrToLong()
+        };
+    }
 
     private static partial class Log
     {
-        [LoggerMessage(EventId = 2001, Level = LogLevel.Warning,
-            Message = "Failed to deserialize FFprobe JSON output from a '{InputFormat}' stream. Returning empty metadata.")]
-        public static partial void ProbeJsonStreamFailed(ILogger logger, Exception exception, string inputFormat);
-
         [LoggerMessage(EventId = 2002, Level = LogLevel.Warning,
-            Message = "Failed to deserialize FFprobe JSON output for '{FilePath}'.")]
-        public static partial void ProbeJsonFailed(ILogger logger, Exception exception, string filePath);
+            Message = "Failed to deserialize FFprobe JSON output for '{Source}'.")]
+        public static partial void ProbeJsonFailed(ILogger logger, Exception exception, string source);
     }
 }

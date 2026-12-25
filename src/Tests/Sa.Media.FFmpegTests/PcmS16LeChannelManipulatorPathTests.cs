@@ -37,9 +37,11 @@ public sealed class PcmS16LeChannelManipulatorPathTests : IDisposable
 
         Assert.Equal(expected, files);
 
-        // Команда ffmpeg должна называть те же файлы, что и вернулись вызывающему.
-        Assert.Contains(expected[0], process.LastCommand, StringComparison.Ordinal);
-        Assert.Contains(expected[1], process.LastCommand, StringComparison.Ordinal);
+        Assert.All(expected, path =>
+        {
+            Assert.True(File.Exists(path));
+            Assert.DoesNotContain(path, process.LastCommand, StringComparison.Ordinal);
+        });
     }
 
     [Fact]
@@ -64,7 +66,8 @@ public sealed class PcmS16LeChannelManipulatorPathTests : IDisposable
         string expected = _writable.Combine("joined.wav");
 
         Assert.Equal(expected, result);
-        Assert.Contains(expected, process.LastCommand, StringComparison.Ordinal);
+        Assert.True(File.Exists(expected));
+        Assert.DoesNotContain(expected, process.LastCommand, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -72,6 +75,7 @@ public sealed class PcmS16LeChannelManipulatorPathTests : IDisposable
     {
         (IPcmS16LeChannelManipulator manipulator, _) = Create(channels: 2);
 
+        Directory.CreateDirectory(_writable.Combine("explicit"));
         string requested = _writable.Combine(Path.Combine("explicit", "out.wav"));
 
         IReadOnlyList<string> files = await manipulator.SplitAsync(

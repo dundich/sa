@@ -5,6 +5,11 @@ namespace Sa.Media.FFmpeg;
 /// <summary>
 /// Interface for executing FFmpeg commands to extract audio/video.
 /// </summary>
+/// <remarks>
+/// File conversions validate a temporary sibling before publishing it with a single move.
+/// Invalid output raises <see cref="ProcessExecutionException"/> with exit code zero.
+/// A non-zero exit raises <see cref="ProcessExecutionResultException"/> for both files and streams.
+/// </remarks>
 public interface IFFMpegExecutor
 {
     /// <summary>
@@ -40,7 +45,7 @@ public interface IFFMpegExecutor
     /// <param name="outputFileName">Path to the output file.</param>
     /// <param name="outputSampleRate">Optional target sample rate. Use <c>null</c> to preserve the original rate.</param>
     /// <param name="outputChannelCount">Optional number of output channels. Use <c>null</c> to preserve the original channel count.</param>
-    /// <param name="isOverwrite">If true, overwrites the output file if it already exists.</param>
+    /// <param name="isOverwrite">If false, an existing destination causes an IOException.</param>
     /// <param name="timeout">Optional override for the operation timeout.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>Stderr output from FFmpeg (useful for logging warnings/errors).</returns>
@@ -66,7 +71,7 @@ public interface IFFMpegExecutor
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous conversion operation.</returns>
     /// <exception cref="ProcessStartException">Thrown when FFmpeg process fails to start.</exception>
-    /// <exception cref="ProcessExecutionException">Thrown when FFmpeg returns a non-zero exit code (e.g. unsupported format, decoding error).</exception>
+    /// <exception cref="ProcessExecutionResultException">Thrown when FFmpeg returns a non-zero exit code (e.g. unsupported format, decoding error).</exception>
     /// <exception cref="ArgumentException">Thrown if required parameters are invalid (e.g. null stream, empty format).</exception>
     Task ConvertToPcmS16LeAsync(
             Stream inputStream,
@@ -82,7 +87,7 @@ public interface IFFMpegExecutor
     /// </summary>
     /// <param name="inputFileName">Path to the input audio file.</param>
     /// <param name="outputFileName">Path to the output file.</param>
-    /// <param name="isOverwrite">If true, overwrites the output file if it already exists.</param>
+    /// <param name="isOverwrite">If false, an existing destination causes an IOException.</param>
     /// <param name="timeout">Optional override for the operation timeout.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>Stderr output from FFmpeg (useful for logging warnings/errors).</returns>
@@ -101,7 +106,7 @@ public interface IFFMpegExecutor
     /// <param name="outputFileName">Path to the output file.</param>
     /// <param name="outputSampleRate">Optional target sample rate. Use <c>null</c> to preserve the original rate.</param>
     /// <param name="outputChannelCount">Optional number of output channels. Use <c>null</c> to preserve the original channel count.</param>
-    /// <param name="isOverwrite">If true, overwrites the output file if it already exists.</param>
+    /// <param name="isOverwrite">If false, an existing destination causes an IOException.</param>
     /// <param name="timeout">Optional override for the operation timeout.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>Stderr output from FFmpeg (useful for logging warnings/errors).</returns>
@@ -127,7 +132,7 @@ public interface IFFMpegExecutor
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous conversion operation.</returns>
     /// <exception cref="ProcessStartException">Thrown when FFmpeg process fails to start.</exception>
-    /// <exception cref="ProcessExecutionException">Thrown when FFmpeg returns a non-zero exit code (e.g. unsupported format, decoding error).</exception>
+    /// <exception cref="ProcessExecutionResultException">Thrown when FFmpeg returns a non-zero exit code (e.g. unsupported format, decoding error).</exception>
     /// <exception cref="ArgumentException">Thrown if required parameters are invalid (e.g. null stream, empty format).</exception>
     Task ConvertToPcmS16LeRawAsync(
         Stream inputStream,
@@ -146,7 +151,7 @@ public interface IFFMpegExecutor
     /// <param name="outputFileName">Path to the output file.</param>
     /// <param name="outputSampleRate">Optional target sample rate. Use <c>null</c> to preserve the original rate.</param>
     /// <param name="outputChannelCount">Optional number of output channels. Use <c>null</c> to preserve the original channel count.</param>
-    /// <param name="isOverwrite">If true, overwrites the output file if it already exists.</param>
+    /// <param name="isOverwrite">If false, an existing destination causes an IOException.</param>
     /// <param name="timeout">Optional override for the operation timeout.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>Stderr output from FFmpeg (useful for logging warnings/errors).</returns>
@@ -167,7 +172,7 @@ public interface IFFMpegExecutor
     /// <param name="outputFileName">Path to the output file.</param>
     /// <param name="outputSampleRate">Optional target sample rate. Use <c>null</c> to preserve the original rate.</param>
     /// <param name="outputChannelCount">Optional number of output channels. Use <c>null</c> to preserve the original channel count.</param>
-    /// <param name="isOverwrite">If true, overwrites the output file if it already exists.</param>
+    /// <param name="isOverwrite">If false, an existing destination causes an IOException.</param>
     /// <param name="timeout">Optional override for the operation timeout.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>Stderr output from FFmpeg (useful for logging warnings/errors).</returns>
@@ -188,7 +193,7 @@ public interface IFFMpegExecutor
     /// <param name="outputFileName">Path to the output file.</param>
     /// <param name="outputSampleRate">Optional target sample rate. Use <c>null</c> to preserve the original rate.</param>
     /// <param name="outputChannelCount">Optional number of output channels. Use <c>null</c> to preserve the original channel count.</param>
-    /// <param name="isOverwrite">If true, overwrites the output file if it already exists.</param>
+    /// <param name="isOverwrite">If false, an existing destination causes an IOException.</param>
     /// <param name="timeout">Optional override for the operation timeout.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>Stderr output from FFmpeg (useful for logging warnings/errors).</returns>
@@ -228,7 +233,7 @@ public interface IFFMpegExecutor
     /// </summary>
     /// <param name="inputFileName">Path to the input audio file.</param>
     /// <param name="outputFileName">Path to the output file.</param>
-    /// <param name="isOverwrite">If true, overwrites the output file if it already exists.</param>
+    /// <param name="isOverwrite">If false, an existing destination causes an IOException.</param>
     /// <param name="timeout">Optional override for the operation timeout.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>Stderr output from FFmpeg (useful for logging warnings/errors).</returns>
@@ -245,7 +250,7 @@ public interface IFFMpegExecutor
     /// <param name="inputFileName">Path to the input audio file.</param>
     /// <param name="outputFileName">Path to the output file.</param>
     /// <param name="isLibopus">If true, uses the Opus codec (Linux only); otherwise uses Vorbis.</param>
-    /// <param name="isOverwrite">If true, overwrites the output file if it already exists.</param>
+    /// <param name="isOverwrite">If false, an existing destination causes an IOException.</param>
     /// <param name="timeout">Optional override for the operation timeout.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>Stderr output from FFmpeg (useful for logging warnings/errors).</returns>

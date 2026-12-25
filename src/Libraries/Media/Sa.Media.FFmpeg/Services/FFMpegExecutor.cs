@@ -196,54 +196,8 @@ internal sealed class FFMpegExecutor(IFFRawExecutor executor, string? writableDi
                 .Format("f32le").ToString(),
             inputStream, onOutput, timeout, cancellationToken);
 
-    /// <summary>
-    /// Общий путь для всех файловых конвертаций.
-    /// <para>
-    /// <c>throwOnError: true</c> — обязателен. Раньше здесь стоял <c>false</c>, и ошибка FFmpeg
-    /// (нет файла на входе, неизвестный кодек, занятый output) молча возвращалась вызывающему как
-    /// пустая строка: метод завершался «успешно», не создав ни одного файла.
-    /// </para>
-    /// <para>
-    /// Но и кода возврата недостаточно: FFmpeg 7.1 при отказе перезаписывать файл по <c>-n</c>
-    /// печатает «File '...' already exists. Exiting.» в stderr и <b>выходит с кодом 0</b>
-    /// (проверено на 7.1.5). Поэтому успех дополнительно подтверждается наличием выходного
-    /// файла, а отказ перезаписывать ловится до запуска процесса.
-    /// </para>
-    /// <para>
-    /// Аргумент — результат <c>FFCmd.BuildFile()</c>, а не готовая строка: путь к выходному
-    /// файлу и флаг перезаписи нужны для проверок, и держать их во второй переменной на
-    /// вызовах было бы повторением той же информации в двух местах.
-    /// </para>
-    /// </summary>
-    async Task<string> RunFileAsync(
-        (string Command, string OutputFileName, bool IsOverwrite) file,
-        TimeSpan? timeout,
-        CancellationToken cancellationToken)
-    {
-        // Проверяем сами, потому что на это поведение FFmpeg код возврата не смотрит.
-        if (!file.IsOverwrite && File.Exists(file.OutputFileName))
-        {
-            throw new IOException(
-                $"Output file already exists and isOverwrite is false: '{file.OutputFileName}'. " +
-                "Pass isOverwrite: true to replace it.");
-        }
-
-        var result = await executor.ExecuteAsync(
-            file.Command,
-            throwOnError: true,
-            timeout: timeout,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-
-        if (!File.Exists(file.OutputFileName))
-        {
-            throw new ProcessExecutionException(
-                0,
-                $"FFmpeg reported success but did not create '{file.OutputFileName}'. " +
-                $"Most likely the bundled build lacks the requested encoder.{Environment.NewLine}{result.StandardError}");
-        }
-
-        return result.StandardError;
-    }
+    private Task<string> RunFileAsync(FileCommand file, TimeSpan? timeout, CancellationToken cancellationToken)
+        => file.ExecuteAsync(executor, timeout, cancellationToken);
 
     async Task RunStreamAsync(
         string cmd,
@@ -278,7 +232,7 @@ internal sealed class FFMpegExecutor(IFFRawExecutor executor, string? writableDi
         {
             throw new ArgumentException(
                 $"Input and output must be different files, but both are '{input}'. " +
-                "FFmpeg would truncate the input before reading it.",
+                "Publishing the output would replace the input.",
                 nameof(outputFileName));
         }
 

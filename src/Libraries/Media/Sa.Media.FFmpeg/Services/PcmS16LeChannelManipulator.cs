@@ -49,7 +49,7 @@ internal sealed class PcmS16LeChannelManipulator(
 
         if (!channels.HasValue || channels.Value <= 0)
         {
-            throw new InvalidOperationException(
+            throw new ProcessExecutionException(0,
                 $"Failed to determine the number of audio channels in '{inputFileName}'.");
         }
 
@@ -88,15 +88,12 @@ internal sealed class PcmS16LeChannelManipulator(
             $"{outFilePrefix}{channelSuffix}1{outFileExtension}"
         };
 
-        var cmd = BuildSplitCommand(inputFileName, files, outputSampleRate, isOverwrite);
-
-        // throwOnError: true — раньше ошибка FFmpeg проглатывалась, и метод возвращал пути к
-        // файлам, которых не существует. То же касается JoinAsync.
-        _ = await _ffmpeg.Executor.ExecuteAsync(
-            cmd,
-            throwOnError: true,
-            timeout: timeout,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        FFMpegExecutor.CheckFiles(inputFileName, files[0]);
+        FFMpegExecutor.CheckFiles(inputFileName, files[1]);
+        var left = new StagedOutput(files[0], isOverwrite);
+        var right = new StagedOutput(files[1], isOverwrite);
+        var cmd = BuildSplitCommand(inputFileName, left.TemporaryPath, right.TemporaryPath, outputSampleRate);
+        await new FileCommand(cmd, left, right).ExecuteAsync(_ffmpeg.Executor, timeout, cancellationToken).ConfigureAwait(false);
 
         return files;
     }
@@ -115,21 +112,12 @@ internal sealed class PcmS16LeChannelManipulator(
         ArgumentNullException.ThrowIfNullOrWhiteSpace(rightFileName);
         ArgumentNullException.ThrowIfNullOrWhiteSpace(outputFileName);
 
-        if (!File.Exists(leftFileName))
-            throw new FileNotFoundException($"Left input file not found: '{leftFileName}'.", leftFileName);
-        if (!File.Exists(rightFileName))
-            throw new FileNotFoundException($"Right input file not found: '{rightFileName}'.", rightFileName);
-
-        // Как и в SplitAsync: имя без каталога уходит в WritableDirectory, а возвращаем уже
-        // разрешённый путь — иначе вызывающий получал бы путь к файлу, которого нет.
         string resolvedOutput = ResolveOutput(outputFileName);
-        var cmd = BuildJoinCommand(leftFileName, rightFileName, resolvedOutput, outputSampleRate, isOverwrite);
-
-        _ = await _ffmpeg.Executor.ExecuteAsync(
-            cmd,
-            throwOnError: true,
-            timeout: timeout,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        FFMpegExecutor.CheckFiles(leftFileName, resolvedOutput);
+        FFMpegExecutor.CheckFiles(rightFileName, resolvedOutput);
+        var output = new StagedOutput(resolvedOutput, isOverwrite);
+        var cmd = BuildJoinCommand(leftFileName, rightFileName, output.TemporaryPath, outputSampleRate);
+        await new FileCommand(cmd, output).ExecuteAsync(_ffmpeg.Executor, timeout, cancellationToken).ConfigureAwait(false);
 
         return resolvedOutput;
     }
@@ -138,19 +126,19 @@ internal sealed class PcmS16LeChannelManipulator(
 
     private static string BuildSplitCommand(
         string inputFileName,
-        string[] outputFiles,
-        int? outputSampleRate,
-        bool isOverwrite)
+        string left,
+        string right,
+        int? outputSampleRate)
     {
         var b = new ValueStringBuilder(Constants.StringBuilderInitialCapacity);
         b.Append(Constants.CleanBannerFlags);
         // Флаг перезаписи — после баннера, иначе он склеивается с ним в «-y-nostdin».
-        b.Append(isOverwrite ? " -y " : " -n ");
+        b.Append(" -y");
         b.Append(" -i ");
         FFmpegArgs.AppendQuoted(ref b, inputFileName);
         b.Append(" -filter_complex \"[0:a]channelsplit=channel_layout=stereo[left][right]\" ");
-        b.Append($"-map \"[left]\" {WavOutput(outputSampleRate, outputFiles[0])} ");
-        b.Append($"-map \"[right]\" {WavOutput(outputSampleRate, outputFiles[1])}");
+        b.Append($"-map \"[left]\" {WavOutput(outputSampleRate, left)} ");
+        b.Append($"-map \"[right]\" {WavOutput(outputSampleRate, right)}");
         return b.ToString();
     }
 
@@ -158,12 +146,11 @@ internal sealed class PcmS16LeChannelManipulator(
         string leftFileName,
         string rightFileName,
         string outputFileName,
-        int? outputSampleRate,
-        bool isOverwrite)
+        int? outputSampleRate)
     {
         var b = new ValueStringBuilder(Constants.StringBuilderInitialCapacity);
         b.Append(Constants.CleanBannerFlags);
-        b.Append(isOverwrite ? " -y " : " -n ");
+        b.Append(" -y");
         b.Append(" -i ");
         FFmpegArgs.AppendQuoted(ref b, leftFileName);
         b.Append(" -i ");

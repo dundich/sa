@@ -40,6 +40,15 @@ public sealed class CommandLineTests : IDisposable
 
     static string[] Args(RecordingProcessExecutor process) => FFmpegArgsTests.SplitArguments(process.LastCommand).ToArray();
 
+    private static void AssertStaged(string destination, RecordingProcessExecutor process)
+    {
+        string temporary = Args(process).Last();
+        Assert.Equal(Path.GetDirectoryName(destination), Path.GetDirectoryName(temporary));
+        Assert.NotEqual(destination, temporary);
+        Assert.False(File.Exists(temporary));
+        Assert.True(File.Exists(destination));
+    }
+
     [Fact]
     public async Task ConvertToMp3_AlwaysPassesNostdin()
     {
@@ -65,17 +74,16 @@ public sealed class CommandLineTests : IDisposable
     }
 
     [Fact]
-    public async Task ConvertToMp3_WhenOverwriteForbidden_PassesDashN()
+    public async Task ConvertToMp3_WhenOverwriteForbidden_WritesOnlyToReservedFile()
     {
-        // Регрессия: раньше при isOverwrite: false не передавалось ни -y, ни -n, и FFmpeg
-        // печатал вопрос в stdin и блокировался.
         var (mpeg, process) = CreateMpegExecutor();
 
         await mpeg.ConvertToMp3Async(Input, Output, isOverwrite: false, cancellationToken: TestContext.Current.CancellationToken);
 
         var args = Args(process);
-        Assert.Contains("-n", args);
-        Assert.DoesNotContain("-y", args);
+        Assert.Contains("-y", args);
+        Assert.DoesNotContain(Output, args);
+        Assert.True(File.Exists(Output));
     }
 
     [Fact]
@@ -95,12 +103,13 @@ public sealed class CommandLineTests : IDisposable
     [Fact]
     public async Task ConvertToPcmS16Le_QuotesPathsContainingSpaces()
     {
-        var spaced = _output.Combine("out put.wav");
+        var spaced = _output.Combine(Path.Combine("with spaces", "out put.wav"));
+        Directory.CreateDirectory(_output.Combine("with spaces"));
         var (mpeg, process) = CreateMpegExecutor();
 
         await mpeg.ConvertToPcmS16LeAsync(Input, spaced, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Contains(spaced, Args(process));
+        AssertStaged(spaced, process);
     }
 
     [Fact]
@@ -114,7 +123,7 @@ public sealed class CommandLineTests : IDisposable
 
         await mpeg.ConvertToPcmS16LeAsync(Input, "bare.wav", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(Path.Combine(writable, "bare.wav"), Args(process).Last());
+        AssertStaged(Path.Combine(writable, "bare.wav"), process);
     }
 
     [Fact]
@@ -126,7 +135,7 @@ public sealed class CommandLineTests : IDisposable
 
         await mpeg.ConvertToPcmS16LeAsync(Input, Output, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(Output, Args(process).Last());
+        AssertStaged(Output, process);
     }
 
     [Theory]

@@ -91,7 +91,18 @@ Caller cancellation raises `OperationCanceledException` with the original token.
 
 On failure the library requests termination of the process tree and waits for stream operations.
 Keep the input stream open until the call completes and use the token supplied to `onOutput`.
-Only use the output after successful completion. Interrupted conversions may leave partial files.
+
+## File output and failures
+
+File conversions, split and join write temporary files beside the destination. After a successful
+exit the library validates each output and publishes it with an atomic move. Cancellation or an
+encoder error before publication leaves the previous file intact. With `isOverwrite: false`, a
+competing file causes an `IOException`. Stereo split publishes one channel at a time and attempts
+to roll back the first if the second fails. Raw commands and stream callbacks own their output.
+
+Catch `ProcessExecutionException` for command and validation failures. Its subtype
+`ProcessExecutionResultException` carries a non-zero exit code and `Result.StandardError`.
+An exit code of zero on the exception means the result failed validation.
 
 ## Guides
 

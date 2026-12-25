@@ -85,7 +85,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         using var inputStream = File.OpenRead(testFilePath);
 
         // Act
-        var ex = await Assert.ThrowsAsync<ProcessExecutionException>(async () =>
+        var ex = await Assert.ThrowsAsync<ProcessExecutionResultException>(async () =>
         {
             await Processor.ConvertToPcmS16LeAsync(inputStream, ext,
                 (_, __) => Task.CompletedTask,
@@ -118,7 +118,7 @@ public sealed class FFMpegProcessorTests : IDisposable
     [Fact]
     public async Task ConvertToPcmS16Le_WhenFmtInvalid_ExceptionIsPropagated()
     {
-        await Assert.ThrowsAsync<ProcessExecutionException>(async () =>
+        await Assert.ThrowsAsync<ProcessExecutionResultException>(async () =>
         {
             await Processor.ConvertToPcmS16LeAsync(new MemoryStream(),
                 "wav",

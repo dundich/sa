@@ -1,13 +1,13 @@
 namespace Sa.Media.FFmpeg.Services;
 
 /// <summary>
-/// Процесс завершился с ненулевым кодом возврата.
+/// The command failed or produced unusable output.
 /// </summary>
-public sealed class ProcessExecutionException(int exitCode, string message, Exception? inner = null)
+public class ProcessExecutionException(int exitCode, string message, Exception? inner = null)
     : Exception(message, inner)
 {
     /// <summary>
-    /// The non-zero exit code returned by the process.
+    /// Process exit code. Zero means the command completed but the result failed validation.
     /// </summary>
     public int ExitCode { get; } = exitCode;
 }
@@ -17,7 +17,7 @@ public sealed class ProcessExecutionException(int exitCode, string message, Exce
 /// исключение (<c>throwOnError: true</c>). Несёт stderr — он и объясняет, что пошло не так.
 /// </summary>
 public sealed class ProcessExecutionResultException(ProcessExecutionResult result, string? commandLine = null)
-    : Exception($"Process failed (exit={result.ExitCode})"
+    : ProcessExecutionException(result.ExitCode, $"Process failed (exit={result.ExitCode})"
                 + (string.IsNullOrEmpty(commandLine) ? "" : $": {commandLine}")
                 + $"{Environment.NewLine}{result.StandardError}")
 {

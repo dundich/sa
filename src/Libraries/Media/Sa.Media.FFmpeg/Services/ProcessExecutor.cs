@@ -41,7 +41,10 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
                 tasks.Add(ConsumeAsync(process.StandardOutput.BaseStream, onOutput, token));
             }, inputStream, ct).ConfigureAwait(false);
             if (code != 0)
-                throw new ProcessExecutionException(code, $"Process failed (exit={code}): {DescribeFailure()}");
+            {
+                throw new ProcessExecutionResultException(
+                    new ProcessExecutionResult { ExitCode = code, StandardError = error.ToString() }, Describe(startInfo));
+            }
             return code;
         }, DescribeFailure, cancellationToken);
     }

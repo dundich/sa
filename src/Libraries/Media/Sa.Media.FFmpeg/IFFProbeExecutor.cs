@@ -5,6 +5,10 @@ namespace Sa.Media.FFmpeg;
 /// <summary>
 /// Interface for executing FFprobe commands to extract audio/video metadata.
 /// </summary>
+/// <remarks>
+/// A non-zero exit raises <see cref="ProcessExecutionResultException"/>. Both metadata overloads
+/// raise <see cref="ProcessExecutionException"/> with exit code zero for invalid JSON or missing format.
+/// </remarks>
 public interface IFFProbeExecutor
 {
     /// <summary>

@@ -65,12 +65,16 @@
 ### MediaMetadata
 
 ```csharp
-public sealed record MediaMetadata(
-    double? Duration = null,
-    string? FormatName = null,
-    int? BitRate = null,
-    long? Size = null)
+public sealed record MediaMetadata
 {
+    public double? Duration { get; init; }
+
+    public string? FormatName { get; init; }
+
+    public int? BitRate { get; init; }
+
+    public long? Size { get; init; }
+
     public static readonly MediaMetadata Empty = new();
 }
 ```
@@ -80,10 +84,14 @@ public sealed record MediaMetadata(
 ### ProcessExecutionResult
 
 ```csharp
-public record ProcessExecutionResult(
-    int ExitCode,
-    string StandardOutput,
-    string StandardError);
+public record ProcessExecutionResult
+{
+    public int ExitCode { get; init; }
+
+    public string StandardOutput { get; init; } = string.Empty;
+
+    public string StandardError { get; init; } = string.Empty;
+}
 ```
 
 ## Cancellation and timeouts
@@ -100,7 +108,16 @@ See [Stream ownership and cancellation](Conversion.md#stream-ownership-and-cance
 
 | Exception | Namespace | When thrown |
 |-----------|-----------|------------|
-| `ProcessExecutionException` | `Sa.Media.FFmpeg.Services` | FFmpeg exits with non-zero code |
-| `ProcessExecutionResultException` | `Sa.Media.FFmpeg.Services` | Wraps `ProcessExecutionResult` with formatted message |
-| `ProcessStartException` | `Sa.Media.FFmpeg.Services` | Failed to start FFmpeg process |
-| `ProcessTimeoutException` | `Sa.Media.FFmpeg.Services` | Operation exceeded timeout |
+| `ProcessExecutionException` | `Sa.Media.FFmpeg.Services` | Common base. Zero exit code indicates invalid file output, invalid metadata JSON, missing format or missing channel count during split |
+| `ProcessExecutionResultException` | `Sa.Media.FFmpeg.Services` | Non-zero exit for file or stream. Includes `ExitCode`, `CommandLine` and `Result.StandardError` |
+| `ProcessStartException` | `Sa.Media.FFmpeg.Services` | Process could not start |
+| `ProcessTimeoutException` | `Sa.Media.FFmpeg.Services` | Deadline expired |
+| `OperationCanceledException` | `System` | Caller or callback cancellation |
+| `FileNotFoundException` | `System.IO` | Missing input file |
+| `IOException` | `System.IO` | Destination conflict, file I/O or rollback failure |
+
+For separate handling, catch `ProcessExecutionResultException` before its base class.
+Stream stdout goes to the callback and is not retained in the exception. If FFprobe fails
+and also prints malformed JSON, its non-zero exit takes precedence. Raw
+`IFFRawExecutor.ExecuteAsync` returns the exit code by default. Set `throwOnError: true`
+to opt into exceptions. See [File publication](Conversion.md#file-publication).
