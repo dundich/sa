@@ -93,19 +93,23 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
         }
     }
 
-    private static async Task WaitForCompletionAsync(List<Task> pending, Task exit,
+    internal static async Task WaitForCompletionAsync(List<Task> pending, Task exit,
         CancellationTokenSource? stopInput, CancellationToken ct)
     {
         // WhenAll alone can deadlock: a failed consumer may leave the child blocked writing stdout.
         while (pending.Count != 0)
         {
+            ct.ThrowIfCancellationRequested();
             var finished = await Task.WhenAny(pending).WaitAsync(ct).ConfigureAwait(false);
             pending.Remove(finished);
             await finished.ConfigureAwait(false);
             if (finished == exit && stopInput != null)
             {
                 // FFprobe may finish before consuming the entire source. Drain both outputs.
+                // Both WaitForExitAsync and CancelAsync can return Task.CompletedTask.
+                // Handle exit only once even if two entries share the same task instance.
                 pending.Add(stopInput.CancelAsync());
+                stopInput = null;
             }
         }
         ct.ThrowIfCancellationRequested();
