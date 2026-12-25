@@ -9,7 +9,7 @@ internal interface IProcessExecutor
     internal const int StandardErrorTailLimit = 64 * 1024;
 
     /// <summary>
-    /// Executes a process with real-time output handling via data received events.
+    /// Executes a process with real-time output handling via asynchronous line readers.
     /// </summary>
     /// <param name="startInfo">Process start configuration.</param>
     /// <param name="outputDataReceived">Callback for stdout lines. If <c>null</c>, stdout is not redirected.</param>

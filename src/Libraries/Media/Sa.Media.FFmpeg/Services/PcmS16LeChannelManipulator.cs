@@ -21,7 +21,7 @@ internal sealed class PcmS16LeChannelManipulator(
     /// <summary>
     /// Splits the audio file into individual channels and saves each channel as a separate WAV file.
     /// </summary>
-    public async Task<IReadOnlyList<string>> SplitAsync(
+    public Task<IReadOnlyList<string>> SplitAsync(
         string inputFileName,
         string outputFileName,
         int? outputSampleRate = null,
@@ -29,6 +29,13 @@ internal sealed class PcmS16LeChannelManipulator(
         bool isOverwrite = true,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
+        => ProcessDeadline.RunAsync(timeout,
+            ct => SplitCoreAsync(inputFileName, outputFileName, outputSampleRate, channelSuffix, isOverwrite, timeout, ct),
+            () => $"Split channels in '{inputFileName}'", cancellationToken);
+
+    private async Task<IReadOnlyList<string>> SplitCoreAsync(
+        string inputFileName, string outputFileName, int? outputSampleRate, string channelSuffix,
+        bool isOverwrite, TimeSpan? timeout, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNullOrWhiteSpace(inputFileName);
         ArgumentNullException.ThrowIfNullOrWhiteSpace(outputFileName);

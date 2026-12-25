@@ -79,7 +79,10 @@ same options and silently merge the settings.
 | `WritableDirectory` | `string?` | Default directory for bare output file names (names without a directory part); created if missing | Unset — bare names stay relative to the process working directory |
 | `TimeoutSeconds` | `int?` | Operation timeout in seconds | `300` (5 minutes) |
 
-Options are validated at host start (`ValidateOnStart`): `TimeoutSeconds` must be non-negative or unset, and `WritableDirectory` must not point at an existing *file* — a missing directory is fine, the factory creates it.
+The host checks options with `ValidateOnStart`. The factory also validates explicit `FFMpegOptions`
+before creating an executor. The .NET timer supports `TimeoutSeconds` from 0 through 4,294,967.
+Zero and `null` select the 300-second default. `WritableDirectory` must not point to a file.
+The FFmpeg factory creates the directory if needed.
 
 ## Bundled Binaries
 

@@ -15,6 +15,7 @@ internal sealed class FFMpegExecutorFactory(
 
     public IFFMpegExecutor CreateFFMpegExecutor(FFMpegOptions? options = null)
     {
+        options?.Validate();
         options?.EnsureWritableDirectory();
 
         var executablePath = GetExecutablePath(options);
@@ -24,6 +25,7 @@ internal sealed class FFMpegExecutorFactory(
 
     public IFFProbeExecutor CreateFFProbeExecutor(FFMpegOptions? options = null)
     {
+        options?.Validate();
         // ffprobe обязан лежать рядом с тем ffmpeg, которым мы собираемся работать: иначе
         // в плеере окажется чужой ffprobe из PATH, собранный с другими библиотеками.
         var ffprobePath = _mpegLocator.FindFFprobeExecutablePath(GetExecutablePath(options));

@@ -37,23 +37,41 @@ var joined = await merger.JoinAsync(
 ## Streaming conversion (no intermediate files)
 
 ```csharp
+using Sa.Media;
+using Sa.Media.FFmpeg;
+
 await using var inputStream = File.OpenRead("input.mp3");
+using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 
 await IFFMpegExecutor.Default.ConvertToPcmS16LeAsync(
     inputStream,
     inputFormat: "mp3",
     onOutput: async (stream, ct) =>
     {
-        // Process WAV stream directly — e.g., feed into AsyncWavReader
-        await using var reader = new AsyncWavReader(stream);
-        await foreach (var packet in reader.ReadDoubleSamplesAsync(ct))
+        await using var reader = AsyncWavReader.Create(stream);
+        await foreach (var chunk in reader.ReadChannelChunksAsync(
+            channel: 0, samplesPerBatch: 4096, cancellationToken: ct))
         {
-            Console.WriteLine($"Sample: {packet.Sample:F4}");
+            Console.WriteLine(chunk.Samples.Length);
         }
     },
     outputSampleRate: 16000,
-    outputChannelCount: 1);
+    outputChannelCount: 1,
+    cancellationToken: cancellation.Token);
 ```
+
+### Stream ownership and cancellation
+
+The caller owns the input stream. Wait for the operation to finish before reusing or closing it.
+The output stream is available only inside `onOutput`. Drain it to EOF and pass its `ct` to
+every asynchronous operation.
+
+A source read failure aborts the operation even if FFmpeg has already received part of the file.
+When FFprobe exits early, the library stops feeding input and checks the exit code. Callback
+failures propagate to the caller. On cancellation, timeout or failure the library requests
+termination of the process tree and waits for stream operations to finish. A custom stream or
+callback that ignores cancellation can delay completion beyond the timeout. Bytes already
+delivered to the callback cannot be rolled back.
 
 ## Raw streaming conversion
 

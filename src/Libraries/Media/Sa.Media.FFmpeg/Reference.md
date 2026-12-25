@@ -86,6 +86,16 @@ public record ProcessExecutionResult(
     string StandardError);
 ```
 
+## Cancellation and timeouts
+
+A positive `timeout` on `SplitAsync` covers probing and conversion together. With `timeout: null`
+each executor uses its own default. On individual commands, `TimeSpan.Zero` and
+`Timeout.InfiniteTimeSpan` disable the command timer. Invalid durations fail before process startup.
+
+Caller cancellation preserves the supplied token on `OperationCanceledException`. An expired timer
+raises `ProcessTimeoutException`. Independent cancellation inside `onOutput` retains its own token.
+See [Stream ownership and cancellation](Conversion.md#stream-ownership-and-cancellation).
+
 ## Exceptions
 
 | Exception | Namespace | When thrown |

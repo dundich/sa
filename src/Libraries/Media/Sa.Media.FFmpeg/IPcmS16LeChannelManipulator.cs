@@ -14,7 +14,7 @@ public interface IPcmS16LeChannelManipulator
     /// <param name="outputSampleRate">Optional target sample rate for resampling during split.</param>
     /// <param name="channelSuffix">Suffix to append before the file extension to distinguish channel files (default: "_channel_").</param>
     /// <param name="isOverwrite">If true, overwrites existing files; otherwise skips if files exist.</param>
-    /// <param name="timeout">Optional timeout for the operation.</param>
+    /// <param name="timeout">An explicit positive timeout covers both channel probing and conversion.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A list of paths to the generated mono channel files.</returns>
     Task<IReadOnlyList<string>> SplitAsync(

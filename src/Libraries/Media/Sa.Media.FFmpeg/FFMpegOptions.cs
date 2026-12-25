@@ -30,7 +30,7 @@ public sealed record FFMpegOptions
     public string? WritableDirectory { get; set; }
 
     /// <summary>
-    /// Таймаут выполнения команд, секунд. <c>null</c> или <c>0</c> — использовать
+    /// Таймаут выполнения команд в секундах, от 0 до 4 294 967. <c>null</c> или <c>0</c> — использовать
     /// <see cref="Services.Constants.DefaultTimeout"/> (5 минут).
     /// </summary>
     public int? TimeoutSeconds { get; set; }
@@ -61,9 +61,9 @@ public sealed record FFMpegOptions
     /// </remarks>
     public void Validate()
     {
-        if (TimeoutSeconds is < 0)
+        if (TimeoutSeconds is < 0 or > Services.ProcessDeadline.MaxSeconds)
         {
-            throw new ValidationException("FFMpegOptions:TimeoutSeconds must be non-negative or left unset.");
+            throw new ValidationException($"FFMpegOptions:TimeoutSeconds must be between 0 and {Services.ProcessDeadline.MaxSeconds} or left unset.");
         }
 
         // Каталог создаёт фабрика (EnsureWritableDirectory), так что его отсутствие — не ошибка

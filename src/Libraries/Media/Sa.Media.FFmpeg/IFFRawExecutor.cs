@@ -56,7 +56,9 @@ public interface IFFRawExecutor
 
     /// <summary>
     /// Executes stdout as a stream.
-    /// Stderr is captured and checked on completion
+    /// Read stdout inside the callback and honor the supplied token. The caller owns the input stream.
+    /// Completion waits for the process and all stream operations. Source and callback errors propagate.
+    /// A positive timeout cancels the operation and requests process termination.
     /// </summary>
     Task ExecuteStdOutAsync(
         string commandArguments,

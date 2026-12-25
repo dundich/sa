@@ -37,23 +37,41 @@ var joined = await merger.JoinAsync(
 ## Потоковая конвертация (без промежуточных файлов)
 
 ```csharp
+using Sa.Media;
+using Sa.Media.FFmpeg;
+
 await using var inputStream = File.OpenRead("input.mp3");
+using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 
 await IFFMpegExecutor.Default.ConvertToPcmS16LeAsync(
     inputStream,
     inputFormat: "mp3",
     onOutput: async (stream, ct) =>
     {
-        // Обрабатываем WAV-поток напрямую — например, подаём в AsyncWavReader
-        await using var reader = new AsyncWavReader(stream);
-        await foreach (var packet in reader.ReadDoubleSamplesAsync(ct))
+        await using var reader = AsyncWavReader.Create(stream);
+        await foreach (var chunk in reader.ReadChannelChunksAsync(
+            channel: 0, samplesPerBatch: 4096, cancellationToken: ct))
         {
-            Console.WriteLine($"Sample: {packet.Sample:F4}");
+            Console.WriteLine(chunk.Samples.Length);
         }
     },
     outputSampleRate: 16000,
-    outputChannelCount: 1);
+    outputChannelCount: 1,
+    cancellationToken: cancellation.Token);
 ```
+
+### Владение потоками и отмена
+
+Входной поток остаётся у вызывающего кода. Дождитесь завершения операции, прежде чем читать
+его повторно или закрывать. Выходной поток доступен только внутри `onOutput`. Прочитайте его
+до конца и передавайте полученный `ct` во все асинхронные операции.
+
+Ошибка чтения источника прерывает обработку, даже если FFmpeg успел получить часть файла.
+Если FFprobe завершился раньше, библиотека прекращает подачу данных и проверяет код выхода.
+Ошибки обработчика передаются вызывающему коду. При отмене, таймауте или ошибке библиотека
+запрашивает остановку дерева процессов и дожидается завершения операций с потоками.
+Если ваш поток или обработчик игнорирует отмену, ожидание может превысить таймаут.
+Уже переданные обработчику байты не откатываются.
 
 ## Сырая потоковая конвертация
 

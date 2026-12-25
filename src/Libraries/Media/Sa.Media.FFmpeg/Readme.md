@@ -83,6 +83,16 @@ var codecs  = await IFFMpegExecutor.Default.GetCodecsAsync();
 var version = await IFFMpegExecutor.Default.GetVersionAsync();
 ```
 
+## Cancellation and timeouts
+
+Pass `cancellationToken` to cancel a command and `timeout` to override the five-minute default.
+Caller cancellation raises `OperationCanceledException` with the original token. Expiry raises
+`ProcessTimeoutException`. A positive `SplitAsync` timeout covers probing and conversion together.
+
+On failure the library requests termination of the process tree and waits for stream operations.
+Keep the input stream open until the call completes and use the token supplied to `onOutput`.
+Only use the output after successful completion. Interrupted conversions may leave partial files.
+
 ## Guides
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Media/Sa.Media.FFmpeg)

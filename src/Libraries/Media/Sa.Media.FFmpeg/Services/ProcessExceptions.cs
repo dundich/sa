@@ -29,8 +29,12 @@ public sealed class ProcessExecutionResultException(ProcessExecutionResult resul
 }
 
 /// <summary>Не удалось запустить процесс (например, исполняемого файла нет).</summary>
-public sealed class ProcessStartException(string message) : IOException(message)
+public sealed class ProcessStartException : IOException
 {
+    /// <summary>Creates a process startup failure with the supplied message.</summary>
+    public ProcessStartException(string message) : base(message) { }
+
+    internal ProcessStartException(string message, Exception inner) : base(message, inner) { }
 }
 
 /// <summary>

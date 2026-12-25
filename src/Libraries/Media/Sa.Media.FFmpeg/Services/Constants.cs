@@ -16,11 +16,6 @@ static class Constants
     public static bool IsOsMacOs { get; } = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
     /// <summary>
-    /// Time to wait for a process to exit gracefully before forcing it to kill.
-    /// </summary>
-    public const int ShutdownGracePeriodMs = 500;
-
-    /// <summary>
     /// Time to wait for a process to exit after Kill() is called.
     /// </summary>
     public const int ShutdownKillTimeoutMs = 2000;
