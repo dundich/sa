@@ -1,1 +1,2 @@
 #nullable enable
+static Sa.Data.PostgreSql.PgDataSourceResolver.SharesPool(Sa.Data.PostgreSql.IPgDataSource! first, Sa.Data.PostgreSql.IPgDataSource! second) -> bool

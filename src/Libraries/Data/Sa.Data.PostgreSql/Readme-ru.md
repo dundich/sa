@@ -41,6 +41,12 @@ Console.WriteLine(await db.ExecuteScalarTypedAsync<int>("SELECT 1"));
 - [Команды и чтение строк](Queries-ru.md)
 - [Бинарный импорт, повторы и транзакции](Transactions-ru.md)
 
+## Общий пул
+
+`PgDataSourceResolver.SharesPool(first, second)` распознаёт один и тот же источник и обёртки
+`IPgDataSource.Create(pool)` над одним пулом Npgsql. Совпадения строк подключения недостаточно.
+Проверка не открывает соединение и не меняет владельца пула.
+
 ## Лицензия
 
 MIT

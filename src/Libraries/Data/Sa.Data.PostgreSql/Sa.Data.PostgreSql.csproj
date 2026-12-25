@@ -6,7 +6,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Sa.HybridFileStorage.Postgres" />
     <Compile Include="..\..\Sa\Classes\Retry.cs" Link="AsLink\Retry.cs" />
     <Compile Include="..\..\Sa\Extensions\ExceptionExtensions.cs" Link="AsLink\ExceptionExtensions.cs" />
   </ItemGroup>

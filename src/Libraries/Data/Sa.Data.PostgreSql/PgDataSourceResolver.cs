@@ -34,6 +34,14 @@ namespace Sa.Data.PostgreSql;
 /// </remarks>
 public static class PgDataSourceResolver
 {
+    /// <summary>True for the same source or two Sa wrappers around the same pool. Does not compare connection strings.</summary>
+    public static bool SharesPool(IPgDataSource first, IPgDataSource second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return PgDataSource.SharesPool(first, second);
+    }
+
     /// <summary>
     /// Resolves the data source for an optional key.
     /// </summary>

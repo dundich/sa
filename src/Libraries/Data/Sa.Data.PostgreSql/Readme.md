@@ -43,6 +43,12 @@ Console.WriteLine(await db.ExecuteScalarTypedAsync<int>("SELECT 1"));
 - [Execute commands and read rows](Queries.md)
 - [Binary import, retries and transactions](Transactions.md)
 
+## Pool identity
+
+`PgDataSourceResolver.SharesPool(first, second)` recognizes the same source and wrappers created
+by `IPgDataSource.Create(pool)` over one Npgsql pool. Equal connection strings alone do not establish
+pool identity. The check opens no connections and transfers no ownership.
+
 ## License
 
 MIT

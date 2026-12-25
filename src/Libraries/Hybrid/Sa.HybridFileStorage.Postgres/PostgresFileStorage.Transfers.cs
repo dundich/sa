@@ -40,7 +40,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
     async Task<StorageResult?> INativeTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
         FileMetadata metadata, bool move, CancellationToken ct)
     {
-        if (destination is not PostgresFileStorage target || !PgDataSource.SharesPool(dataSource, target.Database)) return null;
+        if (destination is not PostgresFileStorage target || !PgDataSourceResolver.SharesPool(dataSource, target.Database)) return null;
         return await TransferAsync(source, target, input, metadata, move, null, ct).ConfigureAwait(false);
     }
 
@@ -64,7 +64,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         if (target.MaxBytes > 0 && metadata.Length > target.MaxBytes) ThrowUploadTooLarge(metadata.Length.Value, target.MaxBytes);
         var now = target._timeProvider.GetUtcNow();
         var id = target.MakeId(input.TenantId, input.FileName);
-        bool shared = PgDataSource.SharesPool(dataSource, target.Database);
+        bool shared = PgDataSourceResolver.SharesPool(dataSource, target.Database);
         // Provision before renting the shared connection, even with Maximum Pool Size=1.
         var expires = input.NeverExpire ? null : input.ExpiresAt?.ToUniversalTime() ?? target.DefaultExpiry(now);
         DateOnly? period = null;
