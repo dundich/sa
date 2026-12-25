@@ -4,85 +4,65 @@
 
 ## With DI
 
-`AddSaFFMpeg` registers FFmpeg through the standard `Microsoft.Extensions.Options` pipeline and
-returns the `IServiceCollection`, so it composes with the other `Add...` calls. The `configure`
-callback receives the `IFFMpegBuilder`: the section comes from `FromConfiguration("…")`, the
-options pipeline from `Options(...)` — which gets the `OptionsBuilder<FFMpegOptions>`:
-
 ```csharp
-builder.Services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(options =>
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.FFmpeg;
+
+services.AddSaFFmpeg(b => b.Configure(o =>
 {
-    options.ExecutablePath = @"C:\tools\ffmpeg.exe"; // optional override
-    options.WritableDirectory = @"C:\temp\output";
-    options.TimeoutSeconds = 300; // 5 minutes
-})));
-
-// Usage:
-var sp = builder.Services.BuildServiceProvider();
-var executor = sp.GetRequiredService<IFFMpegExecutor>();
-var probe    = sp.GetRequiredService<IFFProbeExecutor>();
-var manip    = sp.GetRequiredService<IPcmS16LeChannelManipulator>();
+    o.WritableDirectory = "audio";
+    o.TimeoutSeconds = 90;
+}));
 ```
-
-### Pre- and post-initialisation
-
-The pipeline order is fixed — **`Configure` → `PostConfigure` → validation** — so a value
-normalised in post-initialisation is what validation sees. `Configure` runs first and receives the
-raw values; `PostConfigure` runs after every `Configure` and after the registration's own
-normalisation, so anything you add there sees an already-normalised value:
 
 ```csharp
-builder.Services.AddSaFFMpeg(o => o
-    .Options(ob => ob.Configure(options => options.ExecutablePath = @"C:\tools\ffmpeg.exe")
-    .PostConfigure(options => options.WritableDirectory ??= Path.GetTempPath())
-    .Validate(options => options.TimeoutSeconds is null or >= 5, "TimeoutSeconds must be at least 5.")));
+public sealed class AudioService(IFFmpegExecutor encoder)
+{
+    public Task<FileConversionResult> EncodeAsync(string source, CancellationToken ct)
+        => encoder.ConvertFileAsync(source, "output.ogg",
+            new AudioConversionOptions(AudioOutputFormat.OggOpus),
+            overwrite: false, cancellationToken: ct);
+}
 ```
 
-The registration's own `PostConfigure` resolves `ExecutablePath` and `WritableDirectory` to full
-paths and turns a blank value into "unset". The `Options(...)` actions replay after the section
-binding and the registration's own checks, so their `Configure` runs last and their `Validate`
-adds to — rather than replaces — the built-in checks.
-
-### Configuration section binding
-
-Pass the section via `FromConfiguration` and the options are bound from `IConfiguration`:
+Call `AddSaFFmpeg` once per service collection. With no arguments the defaults work without
+`IConfiguration`. For a host with configuration, use the following registration instead.
 
 ```csharp
-builder.Services.AddSaFFMpeg(b => b.FromConfiguration("Ffmpeg"));
-
-// appsettings.json:
-// {
-//   "Ffmpeg": {
-//     "ExecutablePath": "/usr/bin/ffmpeg",
-//     "WritableDirectory": "/tmp/output",
-//     "TimeoutSeconds": 300
-//   }
-// }
+services.AddSaFFmpeg(b => b
+    .FromConfiguration("Media:FFmpeg")
+    .Configure(o => o.TimeoutSeconds = 60)
+    .Options(o => o.Validate(x => x.TimeoutSeconds <= 120, "Limit exceeded")));
 ```
 
-The section binds in a fixed slot **before** the `Options(...)` actions replay, so their
-`Configure` has the last word when both are used.
+Bind one nonblank section. Code overrides run after binding regardless of call order.
+`Options` exposes the Microsoft options pipeline. Path normalization runs before and after the
+builder's post-configuration callbacks. Built-in and custom validators run at host startup
+(`ValidateOnStart`) or on first options access. Validation failures raise `OptionsValidationException`.
 
-### One registration per collection
+All client services are singletons and use a settings snapshot. Register custom implementations
+before `AddSaFFmpeg` to override the defaults, including `IFFmpegLocator`. The injected
+`FFmpegClient` resolves the same encoder, probe and channel services as direct injection.
+Joining requires only the encoder. Splitting also resolves the probe.
 
-`AddSaFFMpeg` owns the unnamed `FFMpegOptions` instance, so a second call throws
-`InvalidOperationException` — two registrations would stack both `Configure` callbacks over the
-same options and silently merge the settings.
+## Without DI
 
-## Settings
+```csharp
+var client = FFmpegClient.Create(new FFmpegOptions
+{
+    ExecutablePath = "/opt/tools/ffmpeg",
+    ProbeExecutablePath = "/opt/probe/ffprobe",
+    WritableDirectory = "audio",
+    TimeoutSeconds = 60
+});
+```
 
-### FFMpegOptions
-
-| Property | Type | Description | Default |
-|----------|------|-------------|---------|
-| `ExecutablePath` | `string?` | Full path to ffmpeg/ffprobe binary | Auto-discovery (bundled → PATH) |
-| `WritableDirectory` | `string?` | Default directory for bare output file names (names without a directory part); created if missing | Unset — bare names stay relative to the process working directory |
-| `TimeoutSeconds` | `int?` | Operation timeout in seconds | `300` (5 minutes) |
-
-The host checks options with `ValidateOnStart`. The factory also validates explicit `FFMpegOptions`
-before creating an executor. The .NET timer supports `TimeoutSeconds` from 0 through 4,294,967.
-Zero and `null` select the 300-second default. `WritableDirectory` must not point to a file.
-The FFmpeg factory creates the directory if needed.
+`Create` copies, normalizes and validates options. Invalid settings raise `ValidationException`.
+Explicit executable paths must be existing files. Leave both unset for automatic discovery.
+Without `ProbeExecutablePath`, FFprobe is located next to FFmpeg on first use. A failed
+lookup can be retried. The configured output directory is created when resolving the encoder
+and applies to bare names only. `TimeoutSeconds` accepts 0 through 4,294,967. Zero or null
+selects five minutes. Empty paths are treated as unset.
 
 ## Bundled Binaries
 
@@ -100,7 +80,8 @@ Both payloads are fully static: `readelf -d sa/native/ffmpeg` has no dynamic sec
 readelf -d sa/native/ffmpeg | grep NEEDED   # no output expected
 ```
 
-⚠️ **No fallback from a broken bundle.** Discovery takes the first *existing* file, so when `sa/native/ffmpeg` is present but cannot run, the system FFmpeg is not tried — fix the bundle or set `FFMpegOptions.ExecutablePath`. The real cause is surfaced: `GetVersionAsync()`, `GetFormatsAsync()` and `GetCodecsAsync()` throw `ProcessExecutionResultException` with the exit code and the ffmpeg stderr tail.
+Discovery stops at the first existing file. If it cannot start, expect `ProcessStartException`.
+A non-zero exit raises `ProcessExecutionResultException`. Set `ExecutablePath` to override discovery.
 
 **Discovery order:**
 1. `AppContext.BaseDirectory/ffmpeg`

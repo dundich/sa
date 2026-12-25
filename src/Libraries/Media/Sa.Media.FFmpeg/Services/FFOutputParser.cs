@@ -5,7 +5,7 @@ static class FFOutputParser
     /// <summary>
     /// Разбирает вывод <c>ffprobe -show_entries stream=channels,sample_rate</c>.
     /// <para>
-    /// ВНИМАНИЕ: вызывать только с <c>-select_streams a:0</c> (см. FFProbeExecutor). Без него
+    /// ВНИМАНИЕ: вызывать только с <c>-select_streams a:0</c> (см. FFprobeExecutor). Без него
     /// ffprobe печатает блок на каждый поток, и «последний выигрывает» молча возвращал параметры
     /// чужой дорожки. Параметры, которых нет в выводе, остаются null — раньше они были 0, и
     /// «0 каналов» неотличим от «каналы неизвестны».

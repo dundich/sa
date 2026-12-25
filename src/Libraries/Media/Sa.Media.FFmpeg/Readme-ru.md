@@ -14,60 +14,43 @@ dotnet add package Sa.Media.FFmpeg
 
 ## Быстрый старт
 
-### Дефолтные экземпляры (без настройки)
-
 ```csharp
 using Sa.Media.FFmpeg;
 
-// Извлечение метаданных
-var meta = await IFFProbeExecutor.Default.GetMetaInfoAsync("input.mp3");
-Console.WriteLine($"Duration: {meta.Duration}s, Format: {meta.FormatName}");
+var client = FFmpegClient.Create();
+var metadata = await client.Probe.GetFileMetadataAsync("input.mp3");
+Console.WriteLine(metadata.Duration);
 
-// Получение каналов и частоты отдельно
-var (channels, sampleRate) = await IFFProbeExecutor.Default.GetChannelsAndSampleRateAsync("input.mp3");
-
-// Конвертация аудио
-await IFFMpegExecutor.Default.ConvertToPcmS16LeAsync(
-    "input.mp3",
-    "output.wav",
-    outputSampleRate: 16000,
-    outputChannelCount: 1);
-
-// PCM S32 LE WAV конвертация
-await IFFMpegExecutor.Default.ConvertToPcmS32LeAsync(
-    "input.mp3",
-    "output_s32le.wav",
-    outputSampleRate: 48000,
-    outputChannelCount: 2);
-
-// Сырой float32 LE бинарник
-await IFFMpegExecutor.Default.ConvertToPcmF32LeRawAsync(
-    "input.mp3",
-    "output_raw.f32le",
-    outputSampleRate: 48000,
-    outputChannelCount: 2);
-
-// Конвертация с сохранением исходного формата
-await IFFMpegExecutor.Default.ConvertToPcmS16LePreservingFormatAsync(
-    "input.mp3",
-    "output_preserved.wav");
-
-// Сырой PCM S16 LE бинарник (без WAV-заголовка)
-await IFFMpegExecutor.Default.ConvertToPcmS16LeRawAsync(
-    "input.mp3",
-    "output_raw.s16le",
-    outputSampleRate: 16000,
-    outputChannelCount: 1);
-
-// Получение версии FFmpeg / форматов / кодеков
-var version = await IFFMpegExecutor.Default.GetVersionAsync();
-var formats = await IFFMpegExecutor.Default.GetFormatsAsync();
-var codecs  = await IFFMpegExecutor.Default.GetCodecsAsync();
+var result = await client.Encoder.ConvertFileAsync(
+    "input.mp3", "output.wav", new AudioConversionOptions { Channels = 1 });
+Console.WriteLine(result.OutputPath);
 ```
+
+Клиент можно использовать многократно. Каждый сервис создаётся при первом обращении.
+Результат конвертации содержит абсолютный путь и диагностику в `StandardError`.
+По умолчанию получается WAV PCM S16 LE, 16 кГц. Для сохранения исходной частоты
+передайте `new AudioConversionOptions { SampleRate = null }`.
+
+## Регистрация в DI
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.FFmpeg;
+
+services.AddSaFFmpeg(b => b.Configure(o =>
+{
+    o.WritableDirectory = "audio";
+    o.TimeoutSeconds = 90;
+}));
+```
+
+Внедряйте `IFFmpegExecutor`, `IFFprobeExecutor`, `IPcmS16LeChannelManipulator` или `FFmpegClient`.
+Клиент использует те же singleton-экземпляры. Зарегистрируйте библиотеку один раз.
+Вызов без параметров использует настройки по умолчанию.
 
 ## Отмена и таймауты
 
-Передайте `cancellationToken` для отмены команды и `timeout` для изменения таймаута по умолчанию
+Передайте `cancellationToken` для отмены команды и `AudioConversionOptions.Timeout` для изменения таймаута по умолчанию
 в пять минут. При отмене метод выбрасывает `OperationCanceledException` с исходным токеном,
 при истечении времени — `ProcessTimeoutException`. Положительный таймаут `SplitAsync` охватывает
 и анализ каналов, и конвертацию.
@@ -80,7 +63,7 @@ var codecs  = await IFFMpegExecutor.Default.GetCodecsAsync();
 
 При конвертации, разделении и объединении каналов FFmpeg пишет во временные файлы рядом
 с конечными. Библиотека проверяет результаты и атомарно переименовывает каждый файл.
-Отмена или ошибка кодировщика до публикации сохраняет прежний файл. При `isOverwrite: false`
+Отмена или ошибка кодировщика до публикации сохраняет прежний файл. При `overwrite: false`
 конфликт имён приводит к `IOException`. Стереоканалы публикуются по очереди. При сбое на втором
 канале библиотека пытается восстановить первый. В произвольных командах и потоковых обработчиках
 за сохранность результата отвечает вызывающий код.

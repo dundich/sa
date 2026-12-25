@@ -27,7 +27,7 @@ internal sealed class FFRawExecutor(
         };
     }
 
-    public Task<ProcessExecutionResult> ExecuteAsync(
+    public Task<ProcessExecutionResult> ExecuteCommandAsync(
         string commandArguments,
         bool throwOnError = false,
         TimeSpan? timeout = null,
@@ -44,7 +44,7 @@ internal sealed class FFRawExecutor(
             cancellationToken);
     }
 
-    public Task ExecuteStdOutAsync(
+    public Task ExecuteStreamCommandAsync(
         string commandArguments,
         Stream inputStream,
         Func<Stream, CancellationToken, Task> onOutput,

@@ -27,7 +27,7 @@ public interface IFFRawExecutor
     /// <param name="configure">Optional callback that can adjust the <see cref="ProcessStartInfo"/> before the process starts.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the execution.</param>
     /// <returns>A task that represents the asynchronous execution result.</returns>
-    Task<ProcessExecutionResult> ExecuteAsync(
+    Task<ProcessExecutionResult> ExecuteCommandAsync(
         string commandArguments,
         bool throwOnError = false,
         TimeSpan? timeout = null,
@@ -37,7 +37,7 @@ public interface IFFRawExecutor
 
     /// <summary>
     /// Executes a command with the specified sequence of arguments asynchronously.
-    /// Joins the arguments into a single string using space as a separator.
+    /// Pass each token verbatim, without manual quoting.
     /// </summary>
     /// <param name="commandArguments">An enumerable collection of command-line arguments.</param>
     /// <param name="throwOnError">If true, throws <see cref="ProcessExecutionResultException"/> when the process exits with a non-zero code. If false, the result is always returned regardless of exit code.</param>
@@ -51,7 +51,7 @@ public interface IFFRawExecutor
         TimeSpan? timeout = null,
         Action<ProcessStartInfo>? configure = null,
         CancellationToken cancellationToken = default)
-        => ExecuteAsync(string.Join(" ", commandArguments), throwOnError, timeout, configure, cancellationToken);
+        => ExecuteCommandAsync(FFmpegArgs.Join(commandArguments), throwOnError, timeout, configure, cancellationToken);
 
 
     /// <summary>
@@ -60,11 +60,21 @@ public interface IFFRawExecutor
     /// Completion waits for the process and all stream operations. Source and callback errors propagate.
     /// A positive timeout cancels the operation and requests process termination.
     /// </summary>
-    Task ExecuteStdOutAsync(
+    Task ExecuteStreamCommandAsync(
         string commandArguments,
         Stream inputStream,
         Func<Stream, CancellationToken, Task> onOutput,
         TimeSpan? timeout = null,
         Action<ProcessStartInfo>? configure = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Stream stdout using individual argument tokens without manual quoting.</summary>
+    Task ExecuteStdOutAsync(
+        IEnumerable<string> commandArguments,
+        Stream inputStream,
+        Func<Stream, CancellationToken, Task> onOutput,
+        TimeSpan? timeout = null,
+        Action<ProcessStartInfo>? configure = null,
+        CancellationToken cancellationToken = default)
+        => ExecuteStreamCommandAsync(FFmpegArgs.Join(commandArguments), inputStream, onOutput, timeout, configure, cancellationToken);
 }

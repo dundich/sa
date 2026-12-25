@@ -39,7 +39,7 @@ static class CodecProbe
 
     private static async Task CheckEncoder(string encoderName, CancellationToken token, bool skipWhenMissing)
     {
-        var codecs = await IFFMpegExecutor.Default.GetCodecsAsync(token);
+        var codecs = await FFmpegClient.Create().Encoder.GetCodecsAsync(token);
 
         if (!Tokens(codecs).Contains(encoderName, StringComparer.Ordinal))
         {
@@ -73,7 +73,7 @@ static class CodecProbe
     /// </summary>
     private static async Task<string> DescribeDetectedBuildAsync(CancellationToken token)
     {
-        var executor = IFFMpegExecutor.Default;
+        var executor = FFmpegClient.Create().Encoder;
 
         var version = (await executor.GetVersionAsync(token))
             .Split('\n')
@@ -86,7 +86,7 @@ static class CodecProbe
             .OrderBy(part => part, StringComparer.Ordinal));
 
         return $"Detected: {version}{Environment.NewLine}" +
-               $"Executable: {executor.Executor.ExecutablePath}{Environment.NewLine}" +
+               $"Executable: {executor.Raw.ExecutablePath}{Environment.NewLine}" +
                $"External encoders: {external}";
     }
 }

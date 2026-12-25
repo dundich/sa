@@ -7,7 +7,7 @@ namespace Sa.Media.FFmpeg.Services;
 /// <para>
 /// Тип — <c>ref struct</c>: командная строка собирается в пул из <c>ArrayPool</c> и не
 /// аллоцирует промежуточных строк. Из этого следует ограничение, которое видно на вызовах в
-/// FFMpegExecutor: <c>ToString()</c>/<c>BuildFile()</c> обязаны стоять в вызывающем коде,
+/// FFmpegExecutor: <c>ToString()</c>/<c>BuildFile()</c> обязаны стоять в вызывающем коде,
 /// потому что параметром <c>async</c>-метода ref struct быть не может (CS4012). Оба одноразовые.
 /// </para>
 /// </summary>
@@ -28,7 +28,7 @@ internal ref struct FFCmd : IDisposable
     /// <summary>Читает <paramref name="inputFileName"/>, пишет <paramref name="outputFileName"/>.</summary>
     public static FFCmd File(string inputFileName, string outputFileName, string codec, bool isOverwrite)
     {
-        FFMpegExecutor.CheckFiles(inputFileName, outputFileName);
+        FFmpegExecutor.CheckFiles(inputFileName, outputFileName);
 
         var cmd = new FFCmd { _outputFileName = outputFileName, _isOverwrite = isOverwrite };
         cmd._b.Append(" -y");
@@ -52,7 +52,15 @@ internal ref struct FFCmd : IDisposable
         return cmd;
     }
 
-    public FFCmd SampleRate(int? sampleRate)
+    public FFCmd Audio(AudioConversionOptions options, string muxer)
+    {
+        SampleRate(options.SampleRate);
+        Channels(options.Channels);
+        if (options.Format == AudioOutputFormat.Mp3) Raw("-b:a 128k");
+        return muxer == "wav" ? Wav() : Format(muxer);
+    }
+
+    private FFCmd SampleRate(int? sampleRate)
     {
         if (sampleRate is not { } rate) return this;
         _b.Append(" -ar ");
@@ -60,7 +68,7 @@ internal ref struct FFCmd : IDisposable
         return this;
     }
 
-    public FFCmd Channels(ushort? channels)
+    private FFCmd Channels(ushort? channels)
     {
         if (channels is not { } count) return this;
         _b.Append(" -ac ");
@@ -69,9 +77,9 @@ internal ref struct FFCmd : IDisposable
     }
 
     /// <summary>Флаги, делающие WAV воспроизводимым побайтово (без LIST/INFO, с известным data-размером).</summary>
-    public FFCmd Wav() => Format("wav").Raw(Constants.CleanWavOutputFlags);
+    private FFCmd Wav() => Format("wav").Raw(Constants.CleanWavOutputFlags);
 
-    public FFCmd Format(string muxer)
+    private FFCmd Format(string muxer)
     {
         _format = muxer;
         _b.Append(" -f ");
@@ -80,7 +88,7 @@ internal ref struct FFCmd : IDisposable
     }
 
     /// <summary>Дописывает готовый кусок аргументов как есть.</summary>
-    public FFCmd Raw(string args)
+    private FFCmd Raw(string args)
     {
         _b.Append(' ');
         _b.Append(args);

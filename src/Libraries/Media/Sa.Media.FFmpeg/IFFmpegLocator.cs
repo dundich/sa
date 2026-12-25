@@ -3,10 +3,10 @@ namespace Sa.Media.FFmpeg;
 /// <summary>
 /// Locates the FFmpeg and FFprobe executables used by the library.
 /// </summary>
-public interface IFFMpegLocator
+public interface IFFmpegLocator
 {
     /// <summary>
-    /// Путь к исполняемому файлу ffmpeg: сначала бандл <c>sa/native</c> рядом с приложением,
+    /// Путь к исполняемому файлу ffmpeg: сначала каталог приложения, затем бандл <c>sa/native</c> рядом с приложением,
     /// затем ffmpeg из <c>PATH</c>.
     /// </summary>
     string FindFFmpegExecutablePath();

@@ -68,8 +68,8 @@ public sealed class ProcessLifecycleTests
     {
         using var input = new FailingSource(File.ReadAllBytes("./data/input.wav"));
         var error = await Assert.ThrowsAsync<IOException>(() =>
-            IFFMpegExecutor.Default.ConvertToPcmS16LeRawAsync(input, "wav",
-                (output, ct) => output.CopyToAsync(Stream.Null, ct), cancellationToken: TestToken));
+            FFmpegClient.Create().Encoder.ConvertStreamAsync(input, "wav",
+                (output, ct) => output.CopyToAsync(Stream.Null, ct), options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestToken));
         Assert.Same(input.Error, error);
         Assert.True(input.CanRead);
     }
@@ -116,7 +116,7 @@ public sealed class ProcessLifecycleTests
         using var source = new WaitingSource();
         try
         {
-            var operation = IFFMpegExecutor.Default.Executor.ExecuteStdOutAsync("-version", source,
+            var operation = FFmpegClient.Create().Encoder.Raw.ExecuteStdOutAsync(["-version"], source,
                 (output, ct) => output.CopyToAsync(Stream.Null, ct), TimeSpan.FromSeconds(20), cancellationToken: TestToken);
             await operation.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
             Assert.True(!source.Started.Task.IsCompleted || source.Stopped.Task.IsCompletedSuccessfully);
@@ -156,7 +156,7 @@ public sealed class ProcessLifecycleTests
     {
         var drained = false;
         await Assert.ThrowsAsync<ProcessTimeoutException>(() =>
-            IFFMpegExecutor.Default.Executor.ExecuteStdOutAsync("-version", Stream.Null, async (output, ct) =>
+            FFmpegClient.Create().Encoder.Raw.ExecuteStdOutAsync(["-version"], Stream.Null, async (output, ct) =>
             {
                 await output.CopyToAsync(Stream.Null, ct);
                 drained = true;
@@ -190,22 +190,22 @@ public sealed class ProcessLifecycleTests
     public void TimeoutOutsideTimerRange_FailsOptionsValidation()
     {
         using var provider = new ServiceCollection()
-            .AddSaFFMpeg(b => b.Options(o => o.Configure(x => x.TimeoutSeconds = int.MaxValue)))
+            .AddSaFFmpeg(b => b.Options(o => o.Configure(x => x.TimeoutSeconds = int.MaxValue)))
             .BuildServiceProvider();
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<FFMpegOptions>>().Value);
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<FFmpegOptions>>().Value);
     }
 
     [Fact]
     public async Task SplitTimeout_IncludesProbe()
     {
-        var channels = new PcmS16LeChannelManipulator(IFFMpegExecutor.Default, new SlowProbe());
+        var channels = new PcmS16LeChannelManipulator(FFmpegClient.Create().Encoder, () => new SlowProbe());
         await Assert.ThrowsAsync<ProcessTimeoutException>(() => channels.SplitAsync("in.wav", "out.wav",
-            timeout: TimeSpan.FromMilliseconds(100), cancellationToken: TestToken));
+            new SplitOptions { Timeout = TimeSpan.FromMilliseconds(100) }, cancellationToken: TestToken));
     }
 
-    private sealed class SlowProbe : IFFProbeExecutor
+    private sealed class SlowProbe : IFFprobeExecutor
     {
-        public IFFRawExecutor Executor => throw new NotSupportedException();
+        public IFFRawExecutor Raw => throw new NotSupportedException();
 
         public async Task<(int? channels, int? sampleRate)> GetChannelsAndSampleRateAsync(string filePath,
             CancellationToken cancellationToken = default)
@@ -214,10 +214,10 @@ public sealed class ProcessLifecycleTests
             throw new InvalidOperationException("The probe missed the deadline.");
         }
 
-        public Task<MediaMetadata> GetMetaInfoAsync(string filePath, CancellationToken cancellationToken = default)
+        public Task<MediaMetadata> GetFileMetadataAsync(string filePath, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<MediaMetadata> GetMetaInfoAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
+        public Task<MediaMetadata> GetStreamMetadataAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 

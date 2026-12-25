@@ -1,5 +1,4 @@
 using Sa.Media.FFmpeg;
-using Sa.Media.FFmpeg.Services;
 
 namespace Sa.Media.FFmpegTests;
 
@@ -17,18 +16,14 @@ public sealed class PcmS16LeChannelManipulatorTests : IDisposable
     public async Task SplitAsync_WithValidInput_CreatesExpectedOutputFiles(string inputPath)
     {
         // Arrange
-        var fakeFFMpeg = IFFMpegExecutor.Default;
-        var fakeFFProbe = IFFProbeExecutor.Default;
-
-        var splitter = new PcmS16LeChannelManipulator(fakeFFMpeg, fakeFFProbe);
+        var splitter = FFmpegClient.Create().Channels;
 
         string outputPath = _output.Combine("output.wav_");
 
         // Act
         var result = await splitter.SplitAsync(
             inputPath, outputPath,
-            outputSampleRate: 16000,
-            isOverwrite: true,
+            new SplitOptions { SampleRate = 16000 },
             cancellationToken: CancellationToken);
 
         // Assert
@@ -37,7 +32,7 @@ public sealed class PcmS16LeChannelManipulatorTests : IDisposable
         Assert.EndsWith("output_channel_1.wav_", result[1]);
         Assert.All(result, file => Assert.True(File.Exists(file), file));
 
-        (int? channels, int? sampleRate) = await IFFProbeExecutor.Default.GetChannelsAndSampleRateAsync(result[0], CancellationToken);
+        (int? channels, int? sampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(result[0], CancellationToken);
 
         Assert.Equal(1, channels);
         Assert.Equal(16000, sampleRate);
@@ -49,7 +44,7 @@ public sealed class PcmS16LeChannelManipulatorTests : IDisposable
     {
         // Arrange
 
-        var manipulator = new PcmS16LeChannelManipulator();
+        var manipulator = FFmpegClient.Create().Channels;
 
         string outputPath = _output.Combine("stereo_join.wav_");
 
@@ -58,8 +53,7 @@ public sealed class PcmS16LeChannelManipulatorTests : IDisposable
             "./data/side_left.wav"
             , "./data/side_right.wav"
             , outputPath
-            , isOverwrite: true
-            , outputSampleRate: 16000
+            , new ChannelOptions { SampleRate = 16000 }
             , cancellationToken: CancellationToken);
 
         // Assert
@@ -67,7 +61,7 @@ public sealed class PcmS16LeChannelManipulatorTests : IDisposable
         Assert.True(File.Exists(result));
 
         (int? channels, int? sampleRate) =
-            await IFFProbeExecutor.Default.GetChannelsAndSampleRateAsync(result, CancellationToken);
+            await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(result, CancellationToken);
 
         Assert.Equal(2, channels);
         Assert.Equal(16000, sampleRate);

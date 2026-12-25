@@ -2,14 +2,14 @@ using System.Text.Json.Serialization;
 
 namespace Sa.Media.FFmpeg.Services;
 
-[JsonSerializable(typeof(FFProbeMetaDataInfo))]
+[JsonSerializable(typeof(FFprobeMetaDataInfo))]
 internal partial class FFmpegJsonSerializerContext : JsonSerializerContext { }
 
-internal sealed record FFProbeMetaDataInfo(
-    [property: JsonPropertyName("format")] FFProbeFormat? Format
+internal sealed record FFprobeMetaDataInfo(
+    [property: JsonPropertyName("format")] FFprobeFormat? Format
 );
 
-internal sealed record FFProbeFormat(
+internal sealed record FFprobeFormat(
     [property: JsonPropertyName("duration")] string? Duration,
     [property: JsonPropertyName("format_name")] string? FormatName,
     [property: JsonPropertyName("bit_rate")] string? BitRate,

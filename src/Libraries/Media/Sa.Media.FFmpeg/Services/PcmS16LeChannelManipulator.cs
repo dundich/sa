@@ -1,42 +1,32 @@
 namespace Sa.Media.FFmpeg.Services;
 
 internal sealed class PcmS16LeChannelManipulator(
-    IFFMpegExecutor? ffmpeg = null,
-    IFFProbeExecutor? ffprobe = null,
+    IFFmpegExecutor ffmpeg,
+    Func<IFFprobeExecutor> probe,
     string? writableDirectory = null)
     : IPcmS16LeChannelManipulator
 {
-    private readonly IFFMpegExecutor _ffmpeg = ffmpeg ?? IFFMpegExecutor.Default;
-    private readonly IFFProbeExecutor _ffprobe = ffprobe ?? IFFProbeExecutor.Default;
-    private readonly string? _writableDirectory =
-        string.IsNullOrWhiteSpace(writableDirectory) ? null : writableDirectory;
+    private static readonly SplitOptions SplitDefaults = new();
+    private static readonly ChannelOptions JoinDefaults = new();
 
-    /// <summary>
-    /// Разрешает имя выходного файла так же, как <see cref="FFMpegExecutor"/>:
-    /// иначе моно-ветка <see cref="SplitAsync"/> писала в <c>WritableDirectory</c>, а стерео-ветка
-    /// (raw-executor, без <see cref="OutputPaths"/>) — в текущий каталог процесса.
-    /// </summary>
-    private string ResolveOutput(string outputFileName) => OutputPaths.Resolve(outputFileName, _writableDirectory);
+    private string ResolveOutput(string outputFileName)
+        => Path.GetFullPath(OutputPaths.Resolve(outputFileName, writableDirectory));
 
-    /// <summary>
-    /// Splits the audio file into individual channels and saves each channel as a separate WAV file.
-    /// </summary>
-    public Task<IReadOnlyList<string>> SplitAsync(
-        string inputFileName,
-        string outputFileName,
-        int? outputSampleRate = null,
-        string channelSuffix = "_channel_",
-        bool isOverwrite = true,
-        TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
-        => ProcessDeadline.RunAsync(timeout,
-            ct => SplitCoreAsync(inputFileName, outputFileName, outputSampleRate, channelSuffix, isOverwrite, timeout, ct),
+    public Task<IReadOnlyList<string>> SplitAsync(string inputFileName, string outputFileName,
+        SplitOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= SplitDefaults;
+        options.Validate();
+        return ProcessDeadline.RunAsync(options.Timeout,
+            ct => SplitCoreAsync(inputFileName, outputFileName, options, ct),
             () => $"Split channels in '{inputFileName}'", cancellationToken);
+    }
 
     private async Task<IReadOnlyList<string>> SplitCoreAsync(
-        string inputFileName, string outputFileName, int? outputSampleRate, string channelSuffix,
-        bool isOverwrite, TimeSpan? timeout, CancellationToken cancellationToken)
+        string inputFileName, string outputFileName, SplitOptions options, CancellationToken cancellationToken)
     {
+        var channelSuffix = options.ChannelSuffix;
+        var outputSampleRate = options.SampleRate;
         ArgumentNullException.ThrowIfNullOrWhiteSpace(inputFileName);
         ArgumentNullException.ThrowIfNullOrWhiteSpace(outputFileName);
 
@@ -44,7 +34,7 @@ internal sealed class PcmS16LeChannelManipulator(
         FFmpegArgs.ValidateFileNameToken(channelSuffix, nameof(channelSuffix));
 
         // Получаем количество каналов из метаданных
-        var (channels, _) = await _ffprobe.GetChannelsAndSampleRateAsync(inputFileName, cancellationToken)
+        var (channels, _) = await probe().GetChannelsAndSampleRateAsync(inputFileName, cancellationToken)
             .ConfigureAwait(false);
 
         if (!channels.HasValue || channels.Value <= 0)
@@ -71,14 +61,9 @@ internal sealed class PcmS16LeChannelManipulator(
         if (channels == 1)
         {
             var file0 = $"{outFilePrefix}{channelSuffix}0{outFileExtension}";
-            await _ffmpeg.ConvertToPcmS16LeAsync(
-                inputFileName,
-                file0,
-                outputSampleRate,
-                1,
-                isOverwrite,
-                timeout,
-                cancellationToken).ConfigureAwait(false);
+            await ffmpeg.ConvertFileAsync(inputFileName, file0,
+                new AudioConversionOptions { SampleRate = outputSampleRate, Channels = 1, Timeout = options.Timeout },
+                options.Overwrite, cancellationToken).ConfigureAwait(false);
             return [file0];
         }
 
@@ -88,36 +73,33 @@ internal sealed class PcmS16LeChannelManipulator(
             $"{outFilePrefix}{channelSuffix}1{outFileExtension}"
         };
 
-        FFMpegExecutor.CheckFiles(inputFileName, files[0]);
-        FFMpegExecutor.CheckFiles(inputFileName, files[1]);
-        var left = new StagedOutput(files[0], isOverwrite);
-        var right = new StagedOutput(files[1], isOverwrite);
+        FFmpegExecutor.CheckFiles(inputFileName, files[0]);
+        FFmpegExecutor.CheckFiles(inputFileName, files[1]);
+        var left = new StagedOutput(files[0], options.Overwrite);
+        var right = new StagedOutput(files[1], options.Overwrite);
         var cmd = BuildSplitCommand(inputFileName, left.TemporaryPath, right.TemporaryPath, outputSampleRate);
-        await new FileCommand(cmd, left, right).ExecuteAsync(_ffmpeg.Executor, timeout, cancellationToken).ConfigureAwait(false);
+        await new FileCommand(cmd, left, right).ExecuteAsync(ffmpeg.Raw, options.Timeout, cancellationToken).ConfigureAwait(false);
 
         return files;
     }
 
 
-    public async Task<string> JoinAsync(
-        string leftFileName,
-        string rightFileName,
-        string outputFileName,
-        int? outputSampleRate = null,
-        bool isOverwrite = true,
-        TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
+    public async Task<string> JoinAsync(string leftFileName, string rightFileName, string outputFileName,
+        ChannelOptions? options = null, CancellationToken cancellationToken = default)
     {
+        options ??= JoinDefaults;
+        options.Validate();
+        var outputSampleRate = options.SampleRate;
         ArgumentNullException.ThrowIfNullOrWhiteSpace(leftFileName);
         ArgumentNullException.ThrowIfNullOrWhiteSpace(rightFileName);
         ArgumentNullException.ThrowIfNullOrWhiteSpace(outputFileName);
 
         string resolvedOutput = ResolveOutput(outputFileName);
-        FFMpegExecutor.CheckFiles(leftFileName, resolvedOutput);
-        FFMpegExecutor.CheckFiles(rightFileName, resolvedOutput);
-        var output = new StagedOutput(resolvedOutput, isOverwrite);
+        FFmpegExecutor.CheckFiles(leftFileName, resolvedOutput);
+        FFmpegExecutor.CheckFiles(rightFileName, resolvedOutput);
+        var output = new StagedOutput(resolvedOutput, options.Overwrite);
         var cmd = BuildJoinCommand(leftFileName, rightFileName, output.TemporaryPath, outputSampleRate);
-        await new FileCommand(cmd, output).ExecuteAsync(_ffmpeg.Executor, timeout, cancellationToken).ConfigureAwait(false);
+        await new FileCommand(cmd, output).ExecuteAsync(ffmpeg.Raw, options.Timeout, cancellationToken).ConfigureAwait(false);
 
         return resolvedOutput;
     }

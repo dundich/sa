@@ -4,84 +4,66 @@
 
 ## С DI
 
-`AddSaFFMpeg` подключает FFmpeg через стандартный конвейер `Microsoft.Extensions.Options` и
-возвращает `IServiceCollection`, поэтому он складывается в цепочку с остальными вызовами `Add...`.
-В callback `configure` передаётся `IFFMpegBuilder`: секция — через `FromConfiguration("…")`,
-конвейер опций — через `Options(...)`, который получает `OptionsBuilder<FFMpegOptions>`:
-
 ```csharp
-builder.Services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(options =>
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.FFmpeg;
+
+services.AddSaFFmpeg(b => b.Configure(o =>
 {
-    options.ExecutablePath = @"C:\tools\ffmpeg.exe"; // опциональный override
-    options.WritableDirectory = @"C:\temp\output";
-    options.TimeoutSeconds = 300; // 5 минут
-})));
-
-// Использование:
-var executor = serviceProvider.GetRequiredService<IFFMpegExecutor>();
-var probe    = serviceProvider.GetRequiredService<IFFProbeExecutor>();
-var manip    = serviceProvider.GetRequiredService<IPcmS16LeChannelManipulator>();
+    o.WritableDirectory = "audio";
+    o.TimeoutSeconds = 90;
+}));
 ```
-
-### Pre- и post-инициализация
-
-Порядок конвейера фиксирован — **`Configure` → `PostConfigure` → валидация** — поэтому валидация
-видит уже нормализованные значения. `Configure` выполняется первым и получает «сырые» значения;
-`PostConfigure` выполняется после всех `Configure` и после собственной нормализации регистрации,
-поэтому всё, что добавлено здесь, увидит уже нормализованное значение:
 
 ```csharp
-builder.Services.AddSaFFMpeg(o => o
-    .Options(ob => ob.Configure(options => options.ExecutablePath = @"C:\tools\ffmpeg.exe")
-    .PostConfigure(options => options.WritableDirectory ??= Path.GetTempPath())
-    .Validate(options => options.TimeoutSeconds is null or >= 5, "TimeoutSeconds должен быть не меньше 5.")));
+public sealed class AudioService(IFFmpegExecutor encoder)
+{
+    public Task<FileConversionResult> EncodeAsync(string source, CancellationToken ct)
+        => encoder.ConvertFileAsync(source, "output.ogg",
+            new AudioConversionOptions(AudioOutputFormat.OggOpus),
+            overwrite: false, cancellationToken: ct);
+}
 ```
 
-Собственный `PostConfigure` регистрации приводит `ExecutablePath` и `WritableDirectory` к полным
-путям, а пустое значение превращает в «не задано». Действия `Options(...)` воспроизводятся после
-привязки секции и собственных проверок регистрации, поэтому их `Configure` отрабатывает
-последним, а их `Validate` добавляется к встроенным проверкам, а не заменяет их.
-
-### Привязка секции конфигурации
-
-Передайте секцию через `FromConfiguration` — опции будут привязаны из `IConfiguration`:
+Вызовите `AddSaFFmpeg` один раз для коллекции сервисов. Без параметров регистрация работает
+и без `IConfiguration`. Для хоста с конфигурацией можно использовать следующий вариант.
 
 ```csharp
-builder.Services.AddSaFFMpeg(b => b.FromConfiguration("Ffmpeg"));
-
-// appsettings.json:
-// {
-//   "Ffmpeg": {
-//     "ExecutablePath": "/usr/bin/ffmpeg",
-//     "WritableDirectory": "/tmp/output",
-//     "TimeoutSeconds": 300
-//   }
-// }
+services.AddSaFFmpeg(b => b
+    .FromConfiguration("Media:FFmpeg")
+    .Configure(o => o.TimeoutSeconds = 60)
+    .Options(o => o.Validate(x => x.TimeoutSeconds <= 120, "Limit exceeded")));
 ```
 
-Привязка выполняется в фиксированном слоте **до** воспроизведения действий `Options(...)`,
-поэтому при одновременном использовании последнее слово остаётся за их `Configure`.
+Укажите одну непустую секцию. Настройки из кода применяются после привязки независимо
+от порядка вызовов. Через `Options` доступен стандартный конвейер Microsoft.Extensions.Options.
+Пути нормализуются до и после обработчиков PostConfigure, заданных в билдере. Встроенные
+и дополнительные проверки выполняются при запуске хоста (`ValidateOnStart`) или первом
+обращении к настройкам. Ошибка проверки приводит к `OptionsValidationException`.
 
-### Одна регистрация на коллекцию
+Сервисы регистрируются как singleton и работают со снимком настроек. Собственные реализации,
+включая `IFFmpegLocator`, регистрируйте до `AddSaFFmpeg`. Внедрённый `FFmpegClient` использует
+те же экземпляры, что и при прямом внедрении интерфейсов. Для объединения каналов достаточно
+кодировщика. Разделение дополнительно запрашивает FFprobe.
 
-`AddSaFFMpeg` владеет экземпляром `FFMpegOptions` без имени, поэтому второй вызов выбрасывает
-`InvalidOperationException`: две регистрации наложили бы обе `Configure` на одни и те же опции и
-молча слили настройки.
+## Без DI
 
-## Настройки
+```csharp
+var client = FFmpegClient.Create(new FFmpegOptions
+{
+    ExecutablePath = "/opt/tools/ffmpeg",
+    ProbeExecutablePath = "/opt/probe/ffprobe",
+    WritableDirectory = "audio",
+    TimeoutSeconds = 60
+});
+```
 
-### FFMpegOptions
-
-| Свойство | Тип | Описание | По умолчанию |
-|----------|-----|----------|-------------|
-| `ExecutablePath` | `string?` | Полный путь к бинарнику ffmpeg/ffprobe | Автопоиск (встроенный → PATH) |
-| `WritableDirectory` | `string?` | Каталог по умолчанию для выходных файлов без указания каталога; создаётся, если отсутствует | Не задан — имена без каталога остаются относительными к рабочему каталогу процесса |
-| `TimeoutSeconds` | `int?` | Таймаут операции в секундах | `300` (5 минут) |
-
-Хост проверяет настройки при запуске через `ValidateOnStart`. Фабрика проверяет переданные ей
-`FFMpegOptions` до создания исполнителя. Допустимый диапазон `TimeoutSeconds` от 0 до 4 294 967
-включительно ограничен таймером .NET. Ноль и `null` означают 300 секунд. Путь
-`WritableDirectory` не должен указывать на файл. Фабрика FFmpeg создаёт отсутствующий каталог.
+`Create` копирует, нормализует и проверяет настройки. При ошибке возникает `ValidationException`.
+Явные пути к программам должны указывать на существующие файлы. Оставьте оба пути пустыми
+для автоматического поиска. Без `ProbeExecutablePath` библиотека ищет FFprobe рядом с FFmpeg
+при первом обращении. Неудачный поиск можно повторить. Каталог для записи создаётся при
+получении кодировщика и применяется только к именам без каталога. Диапазон `TimeoutSeconds`
+от 0 до 4 294 967. Ноль и null задают пять минут. Пустые пути игнорируются.
 
 ## Встроенные бинарники
 
@@ -99,7 +81,8 @@ builder.Services.AddSaFFMpeg(b => b.FromConfiguration("Ffmpeg"));
 readelf -d sa/native/ffmpeg | grep NEEDED   # вывода быть не должно
 ```
 
-⚠️ **Фолбэка с нерабочего бандла нет.** Поиск берёт первый *существующий* файл, поэтому если `sa/native/ffmpeg` есть, но не запускается, системный FFmpeg не пробуется — чините бандл или задайте `FFMpegOptions.ExecutablePath`. Причина при этом не теряется: `GetVersionAsync()`, `GetFormatsAsync()` и `GetCodecsAsync()` бросают `ProcessExecutionResultException` с кодом возврата и хвостом stderr.
+Поиск останавливается на первом существующем файле. Ошибка запуска приводит к `ProcessStartException`,
+ненулевой код выхода — к `ProcessExecutionResultException`. Путь можно задать через `ExecutablePath`.
 
 **Порядок поиска:**
 1. `AppContext.BaseDirectory/ffmpeg`

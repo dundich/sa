@@ -1,0 +1,36 @@
+using Microsoft.Extensions.Logging;
+
+namespace Sa.Media.FFmpeg.Services;
+
+internal sealed class FFmpegExecutorFactory(
+    FFmpegOptions options,
+    IFFmpegLocator locator,
+    IProcessExecutor process,
+    ILoggerFactory? loggerFactory = null)
+{
+    private string? _encoderPath;
+
+    internal string? WritableDirectory => options.WritableDirectory;
+
+    private string EncoderPath => LazyInitializer.EnsureInitialized(ref _encoderPath,
+        () => options.ExecutablePath ?? locator.FindFFmpegExecutablePath());
+
+    public IFFmpegExecutor CreateEncoder()
+    {
+        var raw = CreateRaw(EncoderPath);
+        options.EnsureWritableDirectory();
+        return new FFmpegExecutor(raw, options.WritableDirectory);
+    }
+
+    public IFFprobeExecutor CreateProbe()
+    {
+        var path = options.ProbeExecutablePath ?? locator.FindFFprobeExecutablePath(EncoderPath);
+        return new FFprobeExecutor(CreateRaw(path), loggerFactory?.CreateLogger<FFprobeExecutor>());
+    }
+
+    private FFRawExecutor CreateRaw(string path)
+    {
+        if (!File.Exists(path)) throw new FileNotFoundException($"Executable not found: '{path}'.", path);
+        return new FFRawExecutor(process, Path.GetFullPath(path), options.Timeout ?? Constants.DefaultTimeout);
+    }
+}

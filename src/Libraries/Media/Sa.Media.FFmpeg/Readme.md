@@ -12,80 +12,43 @@ For a first conversion, put `input.mp3` in the working directory. Check its dura
 dotnet add package Sa.Media.FFmpeg
 ```
 
-## Quick Start
-
-### Default instances (no setup required)
+## Quick start
 
 ```csharp
 using Sa.Media.FFmpeg;
 
-// Metadata extraction
-var meta = await IFFProbeExecutor.Default.GetMetaInfoAsync("input.mp3");
-Console.WriteLine($"Duration: {meta.Duration}s, Format: {meta.FormatName}");
+var client = FFmpegClient.Create();
+var metadata = await client.Probe.GetFileMetadataAsync("input.mp3");
+Console.WriteLine(metadata.Duration);
 
-// Get channels and sample rate separately
-var (channels, sampleRate) = await IFFProbeExecutor.Default.GetChannelsAndSampleRateAsync("input.mp3");
-
-// Audio conversion
-await IFFMpegExecutor.Default.ConvertToPcmS16LeAsync(
-    "input.mp3",
-    "output.wav",
-    outputSampleRate: 16000,
-    outputChannelCount: 1);
-
-// PCM S32 LE WAV conversion
-await IFFMpegExecutor.Default.ConvertToPcmS32LeAsync(
-    "input.mp3",
-    "output_s32le.wav",
-    outputSampleRate: 48000,
-    outputChannelCount: 2);
-
-// PCM F32 LE WAV conversion (float samples with WAV header)
-await IFFMpegExecutor.Default.ConvertToPcmF32LeAsync(
-    "input.mp3",
-    "output_f32le.wav",
-    outputSampleRate: 48000,
-    outputChannelCount: 2);
-
-// Raw float32 LE binary
-await IFFMpegExecutor.Default.ConvertToPcmF32LeRawAsync(
-    "input.mp3",
-    "output_raw.f32le",
-    outputSampleRate: 48000,
-    outputChannelCount: 2);
-
-// Raw PCM S16 LE binary (no WAV header)
-await IFFMpegExecutor.Default.ConvertToPcmS16LeRawAsync(
-    "input.mp3",
-    "output_raw.s16le",
-    outputSampleRate: 16000,
-    outputChannelCount: 1);
-
-// Convert preserving original sample rate and channels
-await IFFMpegExecutor.Default.ConvertToPcmS16LePreservingFormatAsync(
-    "input.mp3",
-    "output_preserved.wav");
-
-// MP3 conversion
-await IFFMpegExecutor.Default.ConvertToMp3Async("input.wav", "output.mp3");
-
-// OGG Vorbis conversion
-await IFFMpegExecutor.Default.ConvertToOggAsync("input.wav", "output.ogg", isLibopus: false);
-
-// OGG Opus conversion
-await IFFMpegExecutor.Default.ConvertToOggAsync("input.wav", "output.opus", isLibopus: true);
-
-// Get supported formats/codecs
-var formats = await IFFMpegExecutor.Default.GetFormatsAsync();
-var codecs  = await IFFMpegExecutor.Default.GetCodecsAsync();
-
-// FFmpeg version
-var version = await IFFMpegExecutor.Default.GetVersionAsync();
+var result = await client.Encoder.ConvertFileAsync(
+    "input.mp3", "output.wav", new AudioConversionOptions { Channels = 1 });
+Console.WriteLine(result.OutputPath);
 ```
+
+Reuse the client. Each service is created on first use. File conversion returns the absolute
+output path and captured diagnostics in `StandardError`. The default is 16 kHz PCM S16 LE WAV.
+Use `new AudioConversionOptions { SampleRate = null }` to keep the source rate.
+
+## Dependency injection
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.FFmpeg;
+
+services.AddSaFFmpeg(b => b.Configure(o =>
+{
+    o.WritableDirectory = "audio";
+    o.TimeoutSeconds = 90;
+}));
+```
+
+Inject `IFFmpegExecutor`, `IFFprobeExecutor`, `IPcmS16LeChannelManipulator` or `FFmpegClient`.
+The client shares those singletons. Register once. The configuration callback is optional.
 
 ## Cancellation and timeouts
 
-Pass `cancellationToken` to cancel a command and `timeout` to override the five-minute default.
+Pass `cancellationToken` to cancel a command and `AudioConversionOptions.Timeout` to override the five-minute default.
 Caller cancellation raises `OperationCanceledException` with the original token. Expiry raises
 `ProcessTimeoutException`. A positive `SplitAsync` timeout covers probing and conversion together.
 
@@ -96,7 +59,7 @@ Keep the input stream open until the call completes and use the token supplied t
 
 File conversions, split and join write temporary files beside the destination. After a successful
 exit the library validates each output and publishes it with an atomic move. Cancellation or an
-encoder error before publication leaves the previous file intact. With `isOverwrite: false`, a
+encoder error before publication leaves the previous file intact. With `overwrite: false`, a
 competing file causes an `IOException`. Stereo split publishes one channel at a time and attempts
 to roll back the first if the second fails. Raw commands and stream callbacks own their output.
 

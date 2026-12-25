@@ -1,18 +1,17 @@
 namespace Sa.Media.FFmpeg.Services;
 
-internal sealed class FFMpegLocator : IFFMpegLocator
+internal sealed class FFmpegLocator : IFFmpegLocator
 {
     const string PlatformFolder = "sa/native";
 
     /// <summary>Каталог бандла относительно выходной папки приложения.</summary>
     static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, "sa", "native");
 
-    // Поиск диска не нужен: он идёт по фиксированным путям, а результат кэшируется, потому что
-    // и статические IFFMpegExecutor.Default, и DI-синглтоны зовут метод многократно.
+    // Cache successful discovery only. A missing executable can appear before the next request.
     readonly Lazy<string> _ffmpegPath;
 
-    public FFMpegLocator() =>
-        _ffmpegPath = new Lazy<string>(FindFFmpeg, LazyThreadSafetyMode.ExecutionAndPublication);
+    public FFmpegLocator() =>
+        _ffmpegPath = new Lazy<string>(FindFFmpeg, LazyThreadSafetyMode.PublicationOnly);
 
     /// <summary>
     /// Находит путь к ffmpeg-исполняемому файлу.
@@ -25,10 +24,7 @@ internal sealed class FFMpegLocator : IFFMpegLocator
         // и на машине с системным ffmpeg (/usr/bin/ffmpeg) попытка выставить ему бит
         // завершалась TypeInitializationException — до того, как дело доходило до конвертации.
         if (IsBundled(filePath))
-        {
             EnsureExecutable(filePath);
-            EnsureExecutableIfExists(Sibling(filePath, Constants.FFprobeExecutableFileName));
-        }
 
         return filePath;
     }
@@ -40,8 +36,6 @@ internal sealed class FFMpegLocator : IFFMpegLocator
 
         var ffprobePath = Sibling(ffmpegExecutablePath, Constants.FFprobeExecutableFileName);
 
-        // Не требуем ffprobe при поиске ffmpeg: ffmpeg без ffprobe — валидная конфигурация,
-        // а обратное — нет. Раньше тут бросался FileNotFoundException на каждом запуске.
         if (IsBundled(ffmpegExecutablePath))
             EnsureExecutableIfExists(ffprobePath);
 
@@ -49,9 +43,7 @@ internal sealed class FFMpegLocator : IFFMpegLocator
         {
             throw new FileNotFoundException(
                 $"ffprobe was not found next to '{ffmpegExecutablePath}'. " +
-                "FFmpeg metadata/streaming APIs need it: install the full FFmpeg build " +
-                "(not a minimal one without ffprobe) or set FFMpegOptions.ExecutablePath to a " +
-                "directory containing both ffmpeg and ffprobe.",
+                "Set FFmpegOptions.ProbeExecutablePath or install ffprobe next to ffmpeg.",
                 ffprobePath);
         }
 
@@ -91,7 +83,7 @@ internal sealed class FFMpegLocator : IFFMpegLocator
         throw new FileNotFoundException(
             $"ffmpeg not found. Searched: '{Path.Combine(appDir, executableName)}', " +
             $"'{Path.Combine(appDir, PlatformFolder, executableName)}' and PATH. " +
-            "Install FFmpeg system-wide, or set FFMpegOptions:ExecutablePath to the ffmpeg binary. " +
+            "Install FFmpeg system-wide, or set FFmpegOptions:ExecutablePath to the ffmpeg binary. " +
             "If you installed this NuGet package, the bundled binaries are extracted by the build " +
             "into 'sa/native' — check the build log for [Sa.Media.FFmpeg] warnings.",
             Constants.FFmpegExecutableFileName);
@@ -142,7 +134,7 @@ internal sealed class FFMpegLocator : IFFMpegLocator
             throw new IOException(
                 $"Cannot set the executable bit on the bundled FFmpeg binary '{path}'. " +
                 "If it sits on a filesystem mounted with 'noexec', move the app to a normal volume " +
-                "or point FFMpegOptions:ExecutablePath at your own ffmpeg.",
+                "or point FFmpegOptions:ExecutablePath at your own ffmpeg.",
                 e);
         }
     }

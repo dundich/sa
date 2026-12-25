@@ -1,0 +1,108 @@
+using System.Runtime.CompilerServices;
+
+namespace Sa.Media.FFmpeg.Services;
+
+internal sealed class FFmpegExecutor(IFFRawExecutor executor, string? writableDirectory = null) : IFFmpegExecutor
+{
+    // Если задан FFmpegOptions.WritableDirectory, выходной файл без каталога кладём в него:
+    // текущий рабочий каталог у службы, в контейнера с read-only rootfs и в процессах
+    // без заданного CWD может быть недоступен на запись. Раньше опция существовала,
+    // но нигде не читалась.
+    readonly string? _writableDirectory = string.IsNullOrWhiteSpace(writableDirectory) ? null : writableDirectory;
+
+    public IFFRawExecutor Raw => executor;
+
+    /// <summary>Разрешает имя выходного файла относительно <see cref="FFmpegOptions.WritableDirectory"/>.</summary>
+    string ResolveOutput(string outputFileName) => OutputPaths.Resolve(outputFileName, _writableDirectory);
+
+    // GetVersion/GetFormats/GetCodecs раньше игнорировали код возврата: если ffmpeg не запускался
+    // вовсе (битый бандл, noexec на каталоге, чужая платформа), метод возвращал пустую строку,
+    // а вызывающий падал где-то дальше с невнятной ошибкой. Теперь причина видна сразу:
+    // ProcessExecutionResultException несёт код возврата и хвост stderr.
+    public async Task<string> GetVersionAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await executor.ExecuteCommandAsync("-version", throwOnError: true, cancellationToken: cancellationToken);
+        return result.StandardOutput;
+    }
+
+    public async Task<string> GetFormatsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await executor.ExecuteCommandAsync("-formats", throwOnError: true, cancellationToken: cancellationToken);
+        return result.StandardOutput;
+    }
+
+    public async Task<string> GetCodecsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await executor.ExecuteCommandAsync("-codecs", throwOnError: true, cancellationToken: cancellationToken);
+        return result.StandardOutput;
+    }
+
+    private static readonly AudioConversionOptions Defaults = new();
+
+    public Task<FileConversionResult> ConvertFileAsync(
+        string inputFileName,
+        string outputFileName,
+        AudioConversionOptions? options = null,
+        bool overwrite = true,
+        CancellationToken cancellationToken = default)
+    {
+        options ??= Defaults;
+        var (codec, muxer) = options.GetEncoding();
+        string path = Path.GetFullPath(ResolveOutput(outputFileName));
+        var command = FFCmd.File(inputFileName, path, codec, overwrite).Audio(options, muxer).BuildFile();
+        return ConvertFileCoreAsync(command, path, options.Timeout, cancellationToken);
+    }
+
+    private async Task<FileConversionResult> ConvertFileCoreAsync(FileCommand command, string path,
+        TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        string diagnostics = await command.ExecuteAsync(executor, timeout, cancellationToken).ConfigureAwait(false);
+        return new FileConversionResult(path, diagnostics);
+    }
+
+    public Task ConvertStreamAsync(
+        Stream inputStream,
+        string inputFormat,
+        Func<Stream, CancellationToken, Task> onOutput,
+        AudioConversionOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(inputStream);
+        ArgumentNullException.ThrowIfNull(onOutput);
+        options ??= Defaults;
+        var (codec, muxer) = options.GetEncoding();
+        var command = FFCmd.Pipe(inputFormat, codec).Audio(options, muxer).ToString();
+        return executor.ExecuteStreamCommandAsync(command, inputStream, onOutput,
+            timeout: options.Timeout, cancellationToken: cancellationToken);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void CheckFiles(string inputFileName, string outputFileName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(inputFileName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputFileName);
+
+        // Сравнение путей должно учитывать регистр той ФС, на которой идёт конвертация.
+        // OrdinalIgnoreCase на Linux ловил несуществующую коллизию: /tmp/A.wav и /tmp/a.wav —
+        // разные файлы, и отказывать в конвертации было незачем.
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        var input = Path.GetFullPath(inputFileName);
+        var output = Path.GetFullPath(outputFileName);
+
+        if (string.Equals(input, output, comparison))
+        {
+            throw new ArgumentException(
+                $"Input and output must be different files, but both are '{input}'. " +
+                "Publishing the output would replace the input.",
+                nameof(outputFileName));
+        }
+
+        // Раньше несуществующий вход доходил до FFmpeg, который падал с exit code 1, а этот код
+        // молча проглатывал ошибку. Проверяем здесь — с понятным сообщением.
+        if (!File.Exists(input))
+            throw new FileNotFoundException($"Input file not found: '{input}'.", input);
+    }
+}

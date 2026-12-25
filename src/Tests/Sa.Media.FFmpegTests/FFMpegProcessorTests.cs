@@ -12,7 +12,7 @@ public sealed class FFMpegProcessorTests : IDisposable
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    static IFFMpegExecutor Processor => IFFMpegExecutor.Default;
+    static IFFmpegExecutor Processor => FFmpegClient.Create().Encoder;
 
 
     [Fact]
@@ -45,8 +45,8 @@ public sealed class FFMpegProcessorTests : IDisposable
     public async Task ConvertToPcm16Wav_CallsFFmpegWithCorrectArguments(string testFilePath)
     {
         // Act
-        await Processor.ConvertToPcmS16LeAsync(
-            testFilePath, _output.Combine("output.wav"), isOverwrite: true, cancellationToken: CancellationToken);
+        await Processor.ConvertFileAsync(
+            testFilePath, _output.Combine("output.wav"), cancellationToken: CancellationToken);
         Assert.True(File.Exists(_output.Combine("output.wav")));
     }
 
@@ -63,7 +63,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         using var fileStream = new MemoryStream();
 
         // Act
-        await Processor.ConvertToPcmS16LeAsync(inputStream, ext, async (outStream, _) =>
+        await Processor.ConvertStreamAsync(inputStream, ext, async (outStream, _) =>
         {
             await outStream.CopyToAsync(fileStream, CancellationToken);
             await fileStream.FlushAsync(CancellationToken);
@@ -72,7 +72,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         Assert.True(fileStream.Length > 0);
 
         fileStream.Position = 0;
-        var info = await IFFProbeExecutor.Default.GetMetaInfoAsync(fileStream, "wav", CancellationToken);
+        var info = await FFmpegClient.Create().Probe.GetStreamMetadataAsync(fileStream, "wav", CancellationToken);
         Assert.Equal("wav", info.FormatName);
     }
 
@@ -87,7 +87,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         // Act
         var ex = await Assert.ThrowsAsync<ProcessExecutionResultException>(async () =>
         {
-            await Processor.ConvertToPcmS16LeAsync(inputStream, ext,
+            await Processor.ConvertStreamAsync(inputStream, ext,
                 (_, __) => Task.CompletedTask,
                 cancellationToken: CancellationToken);
         });
@@ -106,7 +106,7 @@ public sealed class FFMpegProcessorTests : IDisposable
 
         var ex = await Assert.ThrowsAsync<Exception>(async () =>
         {
-            await Processor.ConvertToPcmS16LeAsync(inputStream, ext,
+            await Processor.ConvertStreamAsync(inputStream, ext,
                 (_, __) => throw new Exception("test"),
                 cancellationToken: CancellationToken);
         });
@@ -120,7 +120,7 @@ public sealed class FFMpegProcessorTests : IDisposable
     {
         await Assert.ThrowsAsync<ProcessExecutionResultException>(async () =>
         {
-            await Processor.ConvertToPcmS16LeAsync(new MemoryStream(),
+            await Processor.ConvertStreamAsync(new MemoryStream(),
                 "wav",
                 (_, __) => Task.CompletedTask,
                 cancellationToken: CancellationToken);
@@ -139,7 +139,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         // Act & Assert
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
         {
-            await Processor.ConvertToPcmS16LeAsync(
+            await Processor.ConvertStreamAsync(
                 inputStream: inputStream,
                 inputFormat: "mp3",
                 onOutput: (_, __) => Task.CompletedTask,
@@ -159,8 +159,8 @@ public sealed class FFMpegProcessorTests : IDisposable
 
         var fn = _output.Combine("output.mp3");
         // Act
-        await Processor.ConvertToMp3Async(
-            testFilePath, fn, isOverwrite: true, cancellationToken: CancellationToken);
+        await Processor.ConvertFileAsync(
+            testFilePath, fn, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: CancellationToken);
         Assert.True(File.Exists(fn));
 
         FileInfo fileInfo = new(fn);
@@ -182,8 +182,8 @@ public sealed class FFMpegProcessorTests : IDisposable
 
         var fn = _output.Combine("output.ogg_");
         // Act
-        await Processor.ConvertToOggAsync(
-            testFilePath, fn, isOverwrite: true, cancellationToken: CancellationToken);
+        await Processor.ConvertFileAsync(
+            testFilePath, fn, options: new AudioConversionOptions(AudioOutputFormat.OggVorbis), cancellationToken: CancellationToken);
         Assert.True(File.Exists(fn));
     }
 
@@ -200,18 +200,15 @@ public sealed class FFMpegProcessorTests : IDisposable
         if (File.Exists(outputPath))
             File.Delete(outputPath);
 
-        await Processor.ConvertToPcmS16LeAsync(
+        await Processor.ConvertFileAsync(
             inputFileName: inputPath,
             outputFileName: outputPath,
-            isOverwrite: true,
-            outputChannelCount: 1,
-            outputSampleRate: 8000,
-            cancellationToken: CancellationToken
+            options: new AudioConversionOptions { SampleRate = 8000, Channels = 1 }, cancellationToken: CancellationToken
         );
 
         Assert.True(File.Exists(outputPath));
 
-        var ffprobe = CreateFFProbeExecutor();
+        var ffprobe = CreateFFprobeExecutor();
         var (channels, sampleRate) = await ffprobe.GetChannelsAndSampleRateAsync(outputPath, cancellationToken: CancellationToken);
 
         Assert.Equal(1, channels);
@@ -229,20 +226,19 @@ public sealed class FFMpegProcessorTests : IDisposable
             File.Delete(outputPath);
 
         // Получаем исходные настройки
-        _ = await IFFProbeExecutor.Default.GetMetaInfoAsync(inputPath, CancellationToken);
-        var (origChannels, origSampleRate) = await IFFProbeExecutor.Default.GetChannelsAndSampleRateAsync(inputPath, CancellationToken);
+        _ = await FFmpegClient.Create().Probe.GetFileMetadataAsync(inputPath, CancellationToken);
+        var (origChannels, origSampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(inputPath, CancellationToken);
 
         // Act
-        await Processor.ConvertToPcmS16LePreservingFormatAsync(
+        await Processor.ConvertFileAsync(
             inputFileName: inputPath,
             outputFileName: outputPath,
-            isOverwrite: true,
-            cancellationToken: CancellationToken);
+            options: new AudioConversionOptions { SampleRate = null }, cancellationToken: CancellationToken);
 
         // Assert
         Assert.True(File.Exists(outputPath));
 
-        var ffprobe = CreateFFProbeExecutor();
+        var ffprobe = CreateFFprobeExecutor();
         var (outChannels, outSampleRate) = await ffprobe.GetChannelsAndSampleRateAsync(outputPath, cancellationToken: CancellationToken);
 
         Assert.Equal(origChannels, outChannels);
@@ -260,19 +256,16 @@ public sealed class FFMpegProcessorTests : IDisposable
             File.Delete(outputPath);
 
         // Act
-        await Processor.ConvertToPcmS32LeAsync(
+        await Processor.ConvertFileAsync(
             inputFileName: inputPath,
             outputFileName: outputPath,
-            outputSampleRate: 48000,
-            outputChannelCount: 2,
-            isOverwrite: true,
-            cancellationToken: CancellationToken);
+            options: new AudioConversionOptions(AudioOutputFormat.WavS32Le) { SampleRate = 48000, Channels = 2 }, cancellationToken: CancellationToken);
 
         // Assert
         Assert.True(File.Exists(outputPath));
         Assert.True(new FileInfo(outputPath).Length > 0);
 
-        var ffprobe = CreateFFProbeExecutor();
+        var ffprobe = CreateFFprobeExecutor();
         var (channels, sampleRate) = await ffprobe.GetChannelsAndSampleRateAsync(outputPath, cancellationToken: CancellationToken);
 
         Assert.Equal(2, channels);
@@ -290,13 +283,10 @@ public sealed class FFMpegProcessorTests : IDisposable
             File.Delete(outputPath);
 
         // Act
-        await Processor.ConvertToPcmF32LeRawAsync(
+        await Processor.ConvertFileAsync(
             inputFileName: inputPath,
             outputFileName: outputPath,
-            outputSampleRate: 48000,
-            outputChannelCount: 2,
-            isOverwrite: true,
-            cancellationToken: CancellationToken);
+            options: new AudioConversionOptions(AudioOutputFormat.RawF32Le) { SampleRate = 48000, Channels = 2 }, cancellationToken: CancellationToken);
 
         // Assert
         Assert.True(File.Exists(outputPath));
@@ -319,22 +309,20 @@ public sealed class FFMpegProcessorTests : IDisposable
 
         // Act
         var rawBytes = new MemoryStream();
-        await Processor.ConvertToPcmF32LeRawAsync(inputStream, ext,
+        await Processor.ConvertStreamAsync(inputStream, ext,
             async (outStream, _) =>
             {
                 await outStream.CopyToAsync(rawBytes, CancellationToken);
             },
-            outputSampleRate: 16000,
-            outputChannelCount: 1,
-            cancellationToken: CancellationToken);
+            options: new AudioConversionOptions(AudioOutputFormat.RawF32Le) { SampleRate = 16000, Channels = 1 }, cancellationToken: CancellationToken);
 
         // Assert
         Assert.True(rawBytes.Length > 0, "Raw f32le stream should produce data");
         Assert.True(rawBytes.Length % 4 == 0, "Raw f32le bytes should be divisible by 4 (float size)");
     }
 
-    private static IFFProbeExecutor CreateFFProbeExecutor()
+    private static IFFprobeExecutor CreateFFprobeExecutor()
     {
-        return IFFProbeExecutor.Default;
+        return FFmpegClient.Create().Probe;
     }
 }

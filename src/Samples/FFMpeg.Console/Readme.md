@@ -12,17 +12,25 @@ dotnet run --project src/Samples/FFMpeg.Console
 ## Program.cs
 
 ```csharp
-var ffmpeg = Sa.Media.FFmpeg.IFFMpegExecutor.Default;
+using Sa.Media.FFmpeg;
+
+Console.WriteLine("Hello, [Sa.Media.FFmpeg]!");
+var ffmpeg = FFmpegClient.Create().Encoder;
 
 var ver = await ffmpeg.GetVersionAsync();
 Console.WriteLine(ver.Split('\n')[0].TrimEnd('\r'));
 
+var codecs = await ffmpeg.GetCodecsAsync();
+Console.WriteLine(codecs);
+
+// Resolve the fixture relative to the application.
 var dataDir = Path.Combine(AppContext.BaseDirectory, "data");
 
-await ffmpeg.ConvertToPcmS16LeAsync(
+var result = await ffmpeg.ConvertFileAsync(
     Path.Combine(dataDir, "input.mp3"),
     Path.Combine(dataDir, "output.wav"),
-    outputChannelCount: 1);
+    new AudioConversionOptions { Channels = 1 });
+Console.WriteLine(result.OutputPath);
 ```
 
 > **Why `ProjectReference` and not `PackageReference`.** The sample deliberately references

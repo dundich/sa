@@ -12,7 +12,7 @@ internal readonly record struct FileCommand(string Arguments, StagedOutput First
         Second?.CheckDestination();
         using var first = First.Reserve();
         using var second = Second?.Reserve();
-        var result = await executor.ExecuteAsync(Arguments, throwOnError: true, timeout: timeout,
+        var result = await executor.ExecuteCommandAsync(Arguments, throwOnError: true, timeout: timeout,
             cancellationToken: ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (result.ExitCode != 0) throw new ProcessExecutionResultException(result, Arguments);

@@ -3,11 +3,11 @@ using System.Text.Json;
 
 namespace Sa.Media.FFmpeg.Services;
 
-internal sealed partial class FFProbeExecutor(
+internal sealed partial class FFprobeExecutor(
     IFFRawExecutor executor,
-    ILogger<FFProbeExecutor>? logger = null) : IFFProbeExecutor
+    ILogger<FFprobeExecutor>? logger = null) : IFFprobeExecutor
 {
-    public IFFRawExecutor Executor => executor;
+    public IFFRawExecutor Raw => executor;
 
     public async Task<(int? channels, int? sampleRate)> GetChannelsAndSampleRateAsync(string filePath, CancellationToken cancellationToken = default)
     {
@@ -18,7 +18,7 @@ internal sealed partial class FFProbeExecutor(
 
         // -select_streams a:0 обязателен. Без него ffprobe печатает параметры КАЖДОГО потока
         // подряд, и наш парсер заканчивал на последнем — то есть на дорожке с чужом языке.
-        var result = await executor.ExecuteAsync(
+        var result = await executor.ExecuteCommandAsync(
             $"-v error -select_streams a:0 -show_entries stream=channels,sample_rate -of default=nw=1 {FFmpegArgs.Quote(filePath)}",
             throwOnError: true,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -31,7 +31,7 @@ internal sealed partial class FFProbeExecutor(
         return FFOutputParser.ParseChannelsAndSampleRate(result.StandardOutput);
     }
 
-    public async Task<MediaMetadata> GetMetaInfoAsync(string filePath, CancellationToken cancellationToken = default)
+    public async Task<MediaMetadata> GetFileMetadataAsync(string filePath, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
@@ -40,7 +40,7 @@ internal sealed partial class FFProbeExecutor(
 
         // Раньше здесь стоял throwOnError: false по умолчанию: на битом/отсутствующем файле
         // возвращался MediaMetadata.Empty, и вызывающий принимал это за «файл без метаданных».
-        var output = await executor.ExecuteAsync(
+        var output = await executor.ExecuteCommandAsync(
             $"-v error -print_format json -show_streams -show_format {FFmpegArgs.Quote(filePath)}",
             throwOnError: true,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -49,7 +49,7 @@ internal sealed partial class FFProbeExecutor(
         try
         {
             return ToMetadata(JsonSerializer.Deserialize(output.StandardOutput,
-                FFmpegJsonSerializerContext.Default.FFProbeMetaDataInfo));
+                FFmpegJsonSerializerContext.Default.FFprobeMetaDataInfo));
         }
         catch (JsonException ex)
         {
@@ -57,7 +57,7 @@ internal sealed partial class FFProbeExecutor(
         }
     }
 
-    public Task<MediaMetadata> GetMetaInfoAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
+    public Task<MediaMetadata> GetStreamMetadataAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(audioStream);
         FFmpegArgs.ValidateFormatName(inputFormat, nameof(inputFormat));
@@ -67,9 +67,9 @@ internal sealed partial class FFProbeExecutor(
 
     private async Task<MediaMetadata> GetMetaInfoCoreAsync(Stream audioStream, string inputFormat, CancellationToken cancellationToken)
     {
-        FFProbeMetaDataInfo? data = null;
+        FFprobeMetaDataInfo? data = null;
         JsonException? parseError = null;
-        await executor.ExecuteStdOutAsync(
+        await executor.ExecuteStreamCommandAsync(
             $"-v error -print_format json -show_streams -show_format -f {inputFormat} -i pipe:0",
             audioStream,
             async (output, ct) =>
@@ -77,7 +77,7 @@ internal sealed partial class FFProbeExecutor(
                 try
                 {
                     data = await JsonSerializer.DeserializeAsync(output,
-                        FFmpegJsonSerializerContext.Default.FFProbeMetaDataInfo, ct).ConfigureAwait(false);
+                        FFmpegJsonSerializerContext.Default.FFprobeMetaDataInfo, ct).ConfigureAwait(false);
                 }
                 catch (JsonException ex)
                 {
@@ -98,7 +98,7 @@ internal sealed partial class FFProbeExecutor(
         return new ProcessExecutionException(0, $"FFprobe returned invalid JSON for '{source}'.", error);
     }
 
-    private static MediaMetadata ToMetadata(FFProbeMetaDataInfo? data)
+    private static MediaMetadata ToMetadata(FFprobeMetaDataInfo? data)
     {
         if (data?.Format is not { } format)
             throw new ProcessExecutionException(0, "FFprobe returned no format object.");

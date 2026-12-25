@@ -13,15 +13,15 @@ public sealed class DependencyInjectionTests
         var services = new ServiceCollection();
 
         // Act
-        services.AddSaFFMpeg();
+        services.AddSaFFmpeg();
 
         var serviceProvider = services.BuildServiceProvider();
 
         // Assert
-        var ffmpegExecutor = serviceProvider.GetService<IFFMpegExecutor>();
+        var ffmpegExecutor = serviceProvider.GetService<IFFmpegExecutor>();
         Assert.NotNull(ffmpegExecutor);
 
-        var ffprobeExecutor = serviceProvider.GetService<IFFProbeExecutor>();
+        var ffprobeExecutor = serviceProvider.GetService<IFFprobeExecutor>();
         Assert.NotNull(ffprobeExecutor);
     }
 
@@ -31,12 +31,12 @@ public sealed class DependencyInjectionTests
         // ValidateOnStart: неверная настройка должна проявиться при первом обращении к
         // опциям (старт хоста / первый resolve), а не посреди конвертации.
         var services = new ServiceCollection();
-        services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x => x.TimeoutSeconds = -1)));
+        services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x => x.TimeoutSeconds = -1)));
 
         var serviceProvider = services.BuildServiceProvider();
 
         var ex = Assert.Throws<OptionsValidationException>(
-            () => serviceProvider.GetRequiredService<IFFMpegExecutor>());
+            () => serviceProvider.GetRequiredService<IFFmpegExecutor>());
 
         Assert.Contains("TimeoutSeconds", ex.Message, StringComparison.Ordinal);
     }
@@ -44,16 +44,16 @@ public sealed class DependencyInjectionTests
     [Fact]
     public void WritableDirectory_IsCreatedOnResolve()
     {
-        // «Создаётся, если отсутствует» (FFMpegOptions): валидация не требует наличия
+        // «Создаётся, если отсутствует» (FFmpegOptions): валидация не требует наличия
         // каталога (его создаёт фабрика), а только что он не является файлом.
         var dir = Path.Combine(Path.GetTempPath(), "sa-ffmpeg-di-" + Guid.NewGuid().ToString("N"));
         try
         {
             var services = new ServiceCollection();
-            services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x => x.WritableDirectory = dir)));
+            services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x => x.WritableDirectory = dir)));
 
             var serviceProvider = services.BuildServiceProvider();
-            serviceProvider.GetRequiredService<IFFMpegExecutor>();
+            serviceProvider.GetRequiredService<IFFmpegExecutor>();
 
             Assert.True(Directory.Exists(dir));
         }
@@ -75,12 +75,12 @@ public sealed class DependencyInjectionTests
             File.WriteAllText(file, "not a directory");
 
             var services = new ServiceCollection();
-            services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x => x.WritableDirectory = file)));
+            services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x => x.WritableDirectory = file)));
 
             var serviceProvider = services.BuildServiceProvider();
 
             var ex = Assert.Throws<OptionsValidationException>(
-                () => serviceProvider.GetRequiredService<IFFMpegExecutor>());
+                () => serviceProvider.GetRequiredService<IFFmpegExecutor>());
 
             Assert.Contains("WritableDirectory", ex.Message, StringComparison.Ordinal);
         }
@@ -100,7 +100,7 @@ public sealed class DependencyInjectionTests
         try
         {
             var services = new ServiceCollection();
-            services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x => x.WritableDirectory = dir)));
+            services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x => x.WritableDirectory = dir)));
 
             using var serviceProvider = services.BuildServiceProvider();
             var manipulator = serviceProvider.GetRequiredService<IPcmS16LeChannelManipulator>();

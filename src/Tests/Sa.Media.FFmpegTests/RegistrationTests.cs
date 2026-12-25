@@ -22,8 +22,8 @@ public sealed class RegistrationTests : IDisposable
         try { Directory.Delete(_testDir, true); } catch { /* best effort */ }
     }
 
-    static FFMpegOptions Options(IServiceProvider provider)
-        => provider.GetRequiredService<IOptions<FFMpegOptions>>().Value;
+    static FFmpegOptions Options(IServiceProvider provider)
+        => provider.GetRequiredService<IOptions<FFmpegOptions>>().Value;
 
     // ---------- null / повторная регистрация ----------
 
@@ -32,22 +32,22 @@ public sealed class RegistrationTests : IDisposable
     {
         IServiceCollection services = null!;
 
-        Assert.Throws<ArgumentNullException>(() => services.AddSaFFMpeg());
+        Assert.Throws<ArgumentNullException>(() => services.AddSaFFmpeg());
     }
 
     [Fact]
     public void Register_RejectsASecondCall()
     {
-        // Безымянный FFMpegOptions принадлежит регистрации: второй вызов добавил бы ещё один
+        // Безымянный FFmpegOptions принадлежит регистрации: второй вызов добавил бы ещё один
         // IConfigureOptions в тот же экземпляр, и обе Configure-функции применились бы — настройки
         // молча слились бы.
         var services = new ServiceCollection();
-        services.AddSaFFMpeg();
+        services.AddSaFFmpeg();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => services.AddSaFFMpeg());
+        var ex = Assert.Throws<InvalidOperationException>(() => services.AddSaFFmpeg());
 
         Assert.Contains("already been registered", ex.Message, StringComparison.Ordinal);
-        Assert.Single(services, d => d.ServiceType == typeof(IValidateOptions<FFMpegOptions>));
+        Assert.Single(services, d => d.ServiceType == typeof(IValidateOptions<FFmpegOptions>));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class RegistrationTests : IDisposable
     {
         var services = new ServiceCollection();
 
-        var returned = services.AddSaFFMpeg();
+        var returned = services.AddSaFFmpeg();
 
         Assert.Same(services, returned);
     }
@@ -64,23 +64,23 @@ public sealed class RegistrationTests : IDisposable
     public void Register_AddsTheValidatorOnce()
     {
         var services = new ServiceCollection();
-        services.AddSaFFMpeg();
+        services.AddSaFFmpeg();
 
-        Assert.Single(services, d => d.ServiceType == typeof(IValidateOptions<FFMpegOptions>));
+        Assert.Single(services, d => d.ServiceType == typeof(IValidateOptions<FFmpegOptions>));
     }
 
     [Fact]
     public void Register_AddsTheExecutors()
     {
         var services = new ServiceCollection();
-        services.AddSaFFMpeg();
+        services.AddSaFFmpeg();
 
-        Assert.Contains(services, d => d.ServiceType == typeof(IFFMpegExecutor));
-        Assert.Contains(services, d => d.ServiceType == typeof(IFFProbeExecutor));
-        Assert.Contains(services, d => d.ServiceType == typeof(IFFMpegExecutorFactory));
+        Assert.Contains(services, d => d.ServiceType == typeof(IFFmpegExecutor));
+        Assert.Contains(services, d => d.ServiceType == typeof(IFFprobeExecutor));
+        Assert.Contains(services, d => d.ServiceType == typeof(FFmpegClient));
         Assert.Contains(services, d => d.ServiceType == typeof(IPcmS16LeChannelManipulator));
         Assert.Contains(services, d => d.ServiceType == typeof(IProcessExecutor));
-        Assert.Contains(services, d => d.ServiceType == typeof(IFFMpegLocator));
+        Assert.Contains(services, d => d.ServiceType == typeof(IFFmpegLocator));
     }
 
     // ---------- нормализация (PostConfigure) ----------
@@ -89,10 +89,10 @@ public sealed class RegistrationTests : IDisposable
     public void Register_PostConfigures_ThePathsToFullPaths()
     {
         var services = new ServiceCollection();
-        services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x =>
+        services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x =>
         {
             x.WritableDirectory = _testDir;
-            x.ExecutablePath = ".";
+            x.ExecutablePath = "./data/input.wav";
         })));
 
         using var provider = services.BuildServiceProvider();
@@ -100,7 +100,7 @@ public sealed class RegistrationTests : IDisposable
         var options = Options(provider);
 
         Assert.Equal(Path.GetFullPath(_testDir), options.WritableDirectory);
-        Assert.Equal(Path.GetFullPath("."), options.ExecutablePath);
+        Assert.Equal(Path.GetFullPath("./data/input.wav"), options.ExecutablePath);
         Assert.True(Path.IsPathFullyQualified(options.ExecutablePath!));
     }
 
@@ -112,7 +112,7 @@ public sealed class RegistrationTests : IDisposable
         // Path.GetFullPath("   ") на Unix успешно возвращает путь (пробелы — легальное имя файла),
         // так что без guard'а пустая опция превратилась бы в каталог "   ", а валидация прошла бы.
         var services = new ServiceCollection();
-        services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x =>
+        services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x =>
         {
             x.WritableDirectory = value;
             x.ExecutablePath = value;
@@ -132,7 +132,7 @@ public sealed class RegistrationTests : IDisposable
         // Путь из одних пробелов после нормализации становится «не задан», а значит проходит
         // проверку на файл — доказательство, что валидация идёт после PostConfigure.
         var services = new ServiceCollection();
-        services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x => x.WritableDirectory = "   ")));
+        services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x => x.WritableDirectory = "   ")));
 
         using var provider = services.BuildServiceProvider();
 
@@ -146,7 +146,7 @@ public sealed class RegistrationTests : IDisposable
     {
         var services = new ServiceCollection();
 
-        services.AddSaFFMpeg(o => o
+        services.AddSaFFmpeg(o => o
             .Options(ob => ob.Configure(x => x.TimeoutSeconds = 5)
             .PostConfigure(x => x.TimeoutSeconds = 120)));
 
@@ -161,7 +161,7 @@ public sealed class RegistrationTests : IDisposable
         string? seen = null;
 
         var services = new ServiceCollection();
-        services.AddSaFFMpeg(o => o
+        services.AddSaFFmpeg(o => o
             .Options(ob => ob.Configure(x => x.WritableDirectory = _testDir)
             .PostConfigure(x => seen = x.WritableDirectory)));
 
@@ -178,7 +178,7 @@ public sealed class RegistrationTests : IDisposable
     {
         var services = new ServiceCollection();
 
-        services.AddSaFFMpeg(o => o
+        services.AddSaFFmpeg(o => o
             .Options(ob => ob.Configure(x => x.TimeoutSeconds = 1)
             .Validate(x => x.TimeoutSeconds >= 60, "TimeoutSeconds must be at least 60.")));
 
@@ -195,7 +195,7 @@ public sealed class RegistrationTests : IDisposable
         // Validate из callback не заменяет встроенную проверку: сообщаются обе ошибки.
         var services = new ServiceCollection();
 
-        services.AddSaFFMpeg(o => o
+        services.AddSaFFmpeg(o => o
             .Options(ob => ob.Configure(x => { x.TimeoutSeconds = -1; x.ExecutablePath = _testDir; })
             .Validate(x => x.ExecutablePath is null, "ExecutablePath must be unset.")));
 
@@ -215,7 +215,7 @@ public sealed class RegistrationTests : IDisposable
         IConfiguration configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Ffmpeg:ExecutablePath"] = "/usr/bin/ffmpeg",
+                ["Ffmpeg:ExecutablePath"] = "./data/input.wav",
                 ["Ffmpeg:WritableDirectory"] = "/tmp/out",
                 ["Ffmpeg:TimeoutSeconds"] = "300",
             })
@@ -223,13 +223,13 @@ public sealed class RegistrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddSingleton(configuration);
-        services.AddSaFFMpeg(b => b.FromConfiguration("Ffmpeg"));
+        services.AddSaFFmpeg(b => b.FromConfiguration("Ffmpeg"));
 
         using var provider = services.BuildServiceProvider();
 
         var options = Options(provider);
 
-        Assert.Equal(Path.GetFullPath("/usr/bin/ffmpeg"), options.ExecutablePath);
+        Assert.Equal(Path.GetFullPath("./data/input.wav"), options.ExecutablePath);
         Assert.Equal(Path.GetFullPath("/tmp/out"), options.WritableDirectory);
         Assert.Equal(300, options.TimeoutSeconds);
         Assert.Equal(TimeSpan.FromMinutes(5), options.Timeout);
@@ -248,7 +248,7 @@ public sealed class RegistrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddSingleton(configuration);
-        services.AddSaFFMpeg(o => o
+        services.AddSaFFmpeg(o => o
             .FromConfiguration("Ffmpeg")
             .Options(ob => ob.Configure(x => x.TimeoutSeconds = 30)));
 
@@ -263,7 +263,7 @@ public sealed class RegistrationTests : IDisposable
         // BindConfiguration вызывается только когда задан путь, поэтому контейнер вовсе без
         // IConfiguration обязан работать и сохранять значения по умолчанию.
         var services = new ServiceCollection();
-        services.AddSaFFMpeg();
+        services.AddSaFFmpeg();
 
         using var provider = services.BuildServiceProvider();
 
@@ -281,7 +281,7 @@ public sealed class RegistrationTests : IDisposable
     public void Register_FailsValidation_OnResolve_NotOnRegistration()
     {
         var services = new ServiceCollection();
-        services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x => x.TimeoutSeconds = -1)));
+        services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x => x.TimeoutSeconds = -1)));
 
         using var provider = services.BuildServiceProvider();
 
@@ -294,7 +294,7 @@ public sealed class RegistrationTests : IDisposable
     public void Register_ZeroTimeout_IsAllowed_AndMeansTheDefault()
     {
         var services = new ServiceCollection();
-        services.AddSaFFMpeg(o => o.Options(ob => ob.Configure(x => x.TimeoutSeconds = 0)));
+        services.AddSaFFmpeg(o => o.Options(ob => ob.Configure(x => x.TimeoutSeconds = 0)));
 
         using var provider = services.BuildServiceProvider();
 
@@ -307,7 +307,7 @@ public sealed class RegistrationTests : IDisposable
     public void Validate_IsUsableOutsideDi()
     {
         // Собственный тип исключения у Validate() оставлен именно для этого сценария.
-        var options = new FFMpegOptions { TimeoutSeconds = -1 };
+        var options = new FFmpegOptions { TimeoutSeconds = -1 };
 
         Assert.Throws<ValidationException>(() => options.Validate());
     }
@@ -315,7 +315,7 @@ public sealed class RegistrationTests : IDisposable
     [Fact]
     public void Validate_AcceptsTheDefaults()
     {
-        var options = new FFMpegOptions();
+        var options = new FFmpegOptions();
 
         options.Validate();
     }

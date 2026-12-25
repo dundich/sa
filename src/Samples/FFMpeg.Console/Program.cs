@@ -1,6 +1,7 @@
+using Sa.Media.FFmpeg;
 
 Console.WriteLine("Hello, [Sa.Media.FFmpeg]!");
-var ffmpeg = Sa.Media.FFmpeg.IFFMpegExecutor.Default;
+var ffmpeg = FFmpegClient.Create().Encoder;
 
 var ver = await ffmpeg.GetVersionAsync();
 Console.WriteLine(ver.Split('\n')[0].TrimEnd('\r'));
@@ -12,7 +13,8 @@ Console.WriteLine(codecs);
 // `dotnet run --project Samples/FFMpeg.Console` из src\ иначе искал бы src\data\input.mp3.
 var dataDir = Path.Combine(AppContext.BaseDirectory, "data");
 
-await ffmpeg.ConvertToPcmS16LeAsync(
+var result = await ffmpeg.ConvertFileAsync(
     Path.Combine(dataDir, "input.mp3"),
     Path.Combine(dataDir, "output.wav"),
-    outputChannelCount: 1);
+    new AudioConversionOptions { Channels = 1 });
+Console.WriteLine(result.OutputPath);

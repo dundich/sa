@@ -1,3 +1,4 @@
+using Sa.Media.FFmpeg;
 using Sa.Media.FFmpeg.Services;
 using Sa.Media.FFmpegTests.Fakes;
 
@@ -25,17 +26,17 @@ public sealed class CommandLineTests : IDisposable
 
     string Output => _output.Combine("out.wav");
 
-    static (FFMpegExecutor Executor, RecordingProcessExecutor Process) CreateMpegExecutor()
+    static (FFmpegExecutor Executor, RecordingProcessExecutor Process) CreateMpegExecutor()
     {
         var process = new RecordingProcessExecutor();
         var raw = new FFRawExecutor(process, "/ffmpeg", TimeSpan.FromSeconds(30));
-        return (new FFMpegExecutor(raw), process);
+        return (new FFmpegExecutor(raw), process);
     }
 
-    static FFProbeExecutor CreateProbeExecutor(RecordingProcessExecutor process)
+    static FFprobeExecutor CreateProbeExecutor(RecordingProcessExecutor process)
     {
         var raw = new FFRawExecutor(process, "/ffprobe", TimeSpan.FromSeconds(30));
-        return new FFProbeExecutor(raw);
+        return new FFprobeExecutor(raw);
     }
 
     static string[] Args(RecordingProcessExecutor process) => FFmpegArgsTests.SplitArguments(process.LastCommand).ToArray();
@@ -56,7 +57,7 @@ public sealed class CommandLineTests : IDisposable
         // и ждёт ответа, которого не будет. Проявилось бы зависанием до таймаута.
         var (mpeg, process) = CreateMpegExecutor();
 
-        await mpeg.ConvertToMp3Async(Input, Output, cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertFileAsync(Input, Output, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("-nostdin", Args(process));
     }
@@ -66,7 +67,7 @@ public sealed class CommandLineTests : IDisposable
     {
         var (mpeg, process) = CreateMpegExecutor();
 
-        await mpeg.ConvertToMp3Async(Input, Output, isOverwrite: true, cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertFileAsync(Input, Output, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: TestContext.Current.CancellationToken);
 
         var args = Args(process);
         Assert.Contains("-y", args);
@@ -78,7 +79,7 @@ public sealed class CommandLineTests : IDisposable
     {
         var (mpeg, process) = CreateMpegExecutor();
 
-        await mpeg.ConvertToMp3Async(Input, Output, isOverwrite: false, cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertFileAsync(Input, Output, options: new AudioConversionOptions(AudioOutputFormat.Mp3), overwrite: false, cancellationToken: TestContext.Current.CancellationToken);
 
         var args = Args(process);
         Assert.Contains("-y", args);
@@ -93,7 +94,7 @@ public sealed class CommandLineTests : IDisposable
         // оказаться не та дорожка — в зависимости от кодека исходника.
         var (mpeg, process) = CreateMpegExecutor();
 
-        await mpeg.ConvertToPcmS16LeAsync(Input, Output, cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertFileAsync(Input, Output, cancellationToken: TestContext.Current.CancellationToken);
 
         var args = Args(process);
         Assert.Contains("-map", args);
@@ -107,7 +108,7 @@ public sealed class CommandLineTests : IDisposable
         Directory.CreateDirectory(_output.Combine("with spaces"));
         var (mpeg, process) = CreateMpegExecutor();
 
-        await mpeg.ConvertToPcmS16LeAsync(Input, spaced, cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertFileAsync(Input, spaced, cancellationToken: TestContext.Current.CancellationToken);
 
         AssertStaged(spaced, process);
     }
@@ -119,9 +120,9 @@ public sealed class CommandLineTests : IDisposable
         var writable = _output.Path;
         var process = new RecordingProcessExecutor();
         var raw = new FFRawExecutor(process, "/ffmpeg", TimeSpan.FromSeconds(30));
-        var mpeg = new FFMpegExecutor(raw, writable);
+        var mpeg = new FFmpegExecutor(raw, writable);
 
-        await mpeg.ConvertToPcmS16LeAsync(Input, "bare.wav", cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertFileAsync(Input, "bare.wav", cancellationToken: TestContext.Current.CancellationToken);
 
         AssertStaged(Path.Combine(writable, "bare.wav"), process);
     }
@@ -131,9 +132,9 @@ public sealed class CommandLineTests : IDisposable
     {
         var process = new RecordingProcessExecutor();
         var raw = new FFRawExecutor(process, "/ffmpeg", TimeSpan.FromSeconds(30));
-        var mpeg = new FFMpegExecutor(raw, _output.Path);
+        var mpeg = new FFmpegExecutor(raw, _output.Path);
 
-        await mpeg.ConvertToPcmS16LeAsync(Input, Output, cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertFileAsync(Input, Output, cancellationToken: TestContext.Current.CancellationToken);
 
         AssertStaged(Output, process);
     }
@@ -149,7 +150,7 @@ public sealed class CommandLineTests : IDisposable
         var (mpeg, process) = CreateMpegExecutor();
         using var input = new MemoryStream([1, 2, 3]);
 
-        await mpeg.ConvertToPcmS16LeRawAsync(input, format, (_, _) => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertStreamAsync(input, format, (_, _) => Task.CompletedTask, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken);
 
         var args = Args(process);
         Assert.Contains("-f", args);
@@ -163,7 +164,7 @@ public sealed class CommandLineTests : IDisposable
         using var input = new MemoryStream([1, 2, 3]);
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => mpeg.ConvertToPcmS16LeRawAsync(input, "wav -i /etc/passwd", (_, _) => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken));
+            () => mpeg.ConvertStreamAsync(input, "wav -i /etc/passwd", (_, _) => Task.CompletedTask, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -172,7 +173,7 @@ public sealed class CommandLineTests : IDisposable
         var (mpeg, process) = CreateMpegExecutor();
         using var input = new MemoryStream([1, 2, 3]);
 
-        await mpeg.ConvertToPcmS16LeRawAsync(input, "wav", (_, _) => Task.CompletedTask, cancellationToken: TestContext.Current.CancellationToken);
+        await mpeg.ConvertStreamAsync(input, "wav", (_, _) => Task.CompletedTask, options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("pipe:1", Args(process).Last());
     }
@@ -187,7 +188,7 @@ public sealed class CommandLineTests : IDisposable
         process.StandardError = "No such file or directory";
 
         var ex = await Assert.ThrowsAsync<ProcessExecutionResultException>(
-            () => mpeg.ConvertToMp3Async(Input, Output, cancellationToken: TestContext.Current.CancellationToken));
+            () => mpeg.ConvertFileAsync(Input, Output, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(1, ex.Result.ExitCode);
         Assert.Contains("No such file or directory", ex.Message);
@@ -200,7 +201,7 @@ public sealed class CommandLineTests : IDisposable
         var (mpeg, process) = CreateMpegExecutor();
 
         await Assert.ThrowsAsync<FileNotFoundException>(
-            () => mpeg.ConvertToMp3Async("./data/definitely-missing.wav", Output, cancellationToken: TestContext.Current.CancellationToken));
+            () => mpeg.ConvertFileAsync("./data/definitely-missing.wav", Output, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Empty(process.Commands);
     }
@@ -211,7 +212,7 @@ public sealed class CommandLineTests : IDisposable
         var (mpeg, process) = CreateMpegExecutor();
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => mpeg.ConvertToMp3Async(Input, Input, cancellationToken: TestContext.Current.CancellationToken));
+            () => mpeg.ConvertFileAsync(Input, Input, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Empty(process.Commands);
     }
@@ -243,7 +244,7 @@ public sealed class CommandLineTests : IDisposable
         var probe = CreateProbeExecutor(process);
 
         var ex = await Assert.ThrowsAsync<ProcessExecutionResultException>(
-            () => probe.GetMetaInfoAsync(Input, TestContext.Current.CancellationToken));
+            () => probe.GetFileMetadataAsync(Input, TestContext.Current.CancellationToken));
 
         Assert.Contains("moov atom not found", ex.Message);
     }
@@ -255,7 +256,7 @@ public sealed class CommandLineTests : IDisposable
         var probe = CreateProbeExecutor(process);
 
         await Assert.ThrowsAsync<ProcessExecutionException>(
-            () => probe.GetMetaInfoAsync(Input, TestContext.Current.CancellationToken));
+            () => probe.GetFileMetadataAsync(Input, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -265,7 +266,7 @@ public sealed class CommandLineTests : IDisposable
         var probe = CreateProbeExecutor(process);
 
         await Assert.ThrowsAsync<FileNotFoundException>(
-            () => probe.GetMetaInfoAsync("./data/definitely-missing.wav", TestContext.Current.CancellationToken));
+            () => probe.GetFileMetadataAsync("./data/definitely-missing.wav", TestContext.Current.CancellationToken));
 
         Assert.Empty(process.Commands);
     }

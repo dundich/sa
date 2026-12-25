@@ -11,6 +11,12 @@ namespace Sa.Media.FFmpeg.Services;
 /// </summary>
 internal static class FFmpegArgs
 {
+    internal static string Join(IEnumerable<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return string.Join(" ", arguments.Select(Quote));
+    }
+
     /// <summary>
     /// Имена форматов/демуксеров FFmpeg — идентификаторы из букв, цифр и подчёркиваний
     /// ("wav", "mp3", "s16le", "f32le", "matroska", ...). Ничего другого в -f передавать нельзя:
@@ -56,6 +62,7 @@ internal static class FFmpegArgs
     public static string Quote(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (value.Contains('\0')) throw new ArgumentException("Argument contains a null character.", nameof(value));
 
         var b = new ValueStringBuilder(value.Length + 2);
         AppendQuoted(ref b, value);

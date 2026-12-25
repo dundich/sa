@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace Sa.Media.FFmpeg;
 
 /// <summary>
-/// Настройки библиотеки. Биндиндятся из конфигурации через <c>AddSaFFMpeg(b => b.FromConfiguration("Section"))</c>
+/// Настройки библиотеки. Привязываются из конфигурации через <c>AddSaFFmpeg(b => b.FromConfiguration("Section"))</c>
 /// и валидируются при старте хоста.
 /// </summary>
 /// <remarks>
@@ -11,15 +11,33 @@ namespace Sa.Media.FFmpeg;
 /// <c>Microsoft.Extensions.Options</c>: <c>Configure</c> → <c>PostConfigure</c> (нормализация)
 /// → валидация. Фабрика исполнителей принимает ровно этот тип, отдельной «настроечной» копии нет.
 /// </remarks>
-public sealed record FFMpegOptions
+public sealed record FFmpegOptions
 {
     /// <summary>
-    /// Полный путь к исполняемому файлу ffmpeg. Если <c>null</c>, используется бандл
+    /// Полный путь к исполняемому файлу ffmpeg. Если <c>null</c>, проверяются каталог приложения, бандл
     /// <c>sa/native</c> рядом с приложением, затем поиск в PATH.
-    /// Рядом с ним должен лежать ffprobe — иначе операции чтения метаданных упадут с
-    /// FileNotFoundException на первой попытке.
+    /// По умолчанию ffprobe ищется рядом с ffmpeg.
     /// </summary>
     public string? ExecutablePath { get; set; }
+
+    /// <summary>Optional explicit path to ffprobe. Otherwise use the sibling of ffmpeg.</summary>
+    public string? ProbeExecutablePath { get; set; }
+
+    internal void Normalize()
+    {
+        ExecutablePath = NormalizePath(ExecutablePath);
+        ProbeExecutablePath = NormalizePath(ProbeExecutablePath);
+        WritableDirectory = NormalizePath(WritableDirectory);
+    }
+
+    private static string? NormalizePath(string? path)
+        => string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path.Trim());
+
+    private static void ValidateBinary(string? path, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(path) && !File.Exists(path.Trim()))
+            throw new ValidationException($"FFmpegOptions:{name} must point to an existing file: '{path}'.");
+    }
 
     /// <summary>
     /// Каталог для временных и выходных файлов по умолчанию. Нужен там, где текущий рабочий
@@ -43,7 +61,7 @@ public sealed record FFMpegOptions
     /// <summary>
     /// Создаёт <see cref="WritableDirectory"/>, если он задан и ещё не существует.
     /// </summary>
-    public void EnsureWritableDirectory()
+    internal void EnsureWritableDirectory()
     {
         if (!string.IsNullOrWhiteSpace(WritableDirectory))
             Directory.CreateDirectory(WritableDirectory);
@@ -55,7 +73,7 @@ public sealed record FFMpegOptions
     /// </summary>
     /// <exception cref="ValidationException">Выбрасывается, если настройки некорректны.</exception>
     /// <remarks>
-    /// Вызывается <see cref="FFMpegOptionsValidator"/> уже после нормализации, поэтому проверяются
+    /// Вызывается <see cref="FFmpegOptionsValidator"/> уже после нормализации, поэтому проверяются
     /// именно итоговые значения. Явные проверки вместо <c>ValidateDataAnnotations()</c>: тот помечен
     /// <c>RequiresUnreferencedCode</c> (IL2026) и ломает Native AOT.
     /// </remarks>
@@ -63,8 +81,11 @@ public sealed record FFMpegOptions
     {
         if (TimeoutSeconds is < 0 or > Services.ProcessDeadline.MaxSeconds)
         {
-            throw new ValidationException($"FFMpegOptions:TimeoutSeconds must be between 0 and {Services.ProcessDeadline.MaxSeconds} or left unset.");
+            throw new ValidationException($"FFmpegOptions:TimeoutSeconds must be between 0 and {Services.ProcessDeadline.MaxSeconds} or left unset.");
         }
+
+        ValidateBinary(ExecutablePath, nameof(ExecutablePath));
+        ValidateBinary(ProbeExecutablePath, nameof(ProbeExecutablePath));
 
         // Каталог создаёт фабрика (EnsureWritableDirectory), так что его отсутствие — не ошибка
         // настройки; настоящая ошибка — путь, указывающий на *файл*, в этом случае CreateDirectory
@@ -72,7 +93,7 @@ public sealed record FFMpegOptions
         if (WritableDirectory is not null && File.Exists(WritableDirectory))
         {
             throw new ValidationException(
-                "FFMpegOptions:WritableDirectory points to a file, not a directory. " +
+                "FFmpegOptions:WritableDirectory points to a file, not a directory. " +
                 "Leave the option unset to use the default, or point it at a directory (it is created if missing).");
         }
     }

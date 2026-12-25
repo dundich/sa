@@ -6,7 +6,7 @@ public sealed class FFProbeProcessorTests
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    static IFFProbeExecutor Processor => IFFProbeExecutor.Default;
+    static IFFprobeExecutor Processor => FFmpegClient.Create().Probe;
 
     [Theory]
     [InlineData("./data/ffout.wav")]
@@ -29,7 +29,7 @@ public sealed class FFProbeProcessorTests
     public async Task GetMetaInfo_CorrectlyReadsRealFile(string testFilePath)
     {
         // Act
-        var result = await Processor.GetMetaInfoAsync(testFilePath, CancellationToken);
+        var result = await Processor.GetFileMetadataAsync(testFilePath, CancellationToken);
 
         // Assert
         Assert.NotNull(result);
@@ -49,7 +49,7 @@ public sealed class FFProbeProcessorTests
         var ext = Path.GetExtension(testFilePath).TrimStart('.');
         using var stream = File.OpenRead(testFilePath);
         // Act
-        var result = await Processor.GetMetaInfoAsync(stream, ext, CancellationToken);
+        var result = await Processor.GetStreamMetadataAsync(stream, ext, CancellationToken);
 
         Assert.Equal(ext, result.FormatName);
     }

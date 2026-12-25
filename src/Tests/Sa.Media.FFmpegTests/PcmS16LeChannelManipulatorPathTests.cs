@@ -5,9 +5,9 @@ using Sa.Media.FFmpegTests.Fakes;
 namespace Sa.Media.FFmpegTests;
 
 /// <summary>
-/// Разрешение выходных путей манипулятора относительно <see cref="FFMpegOptions.WritableDirectory"/>.
+/// Разрешение выходных путей манипулятора относительно <see cref="FFmpegOptions.WritableDirectory"/>.
 /// <para>
-/// Регрессия: моно-ветка <c>SplitAsync</c> идёт через <see cref="FFMpegExecutor"/> (учитывает
+/// Регрессия: моно-ветка <c>SplitAsync</c> идёт через <see cref="FFmpegExecutor"/> (учитывает
 /// <c>WritableDirectory</c>), а стерео-ветка и <c>JoinAsync</c> — через raw-executor (не учитывал).
 /// При относительном имени файлы попадали в разные каталоги, а возвращённые пути могли вообще
 /// не существовать. Оба пути обязаны разрешать имя одинаково — и возвращать разрешённый путь.
@@ -95,12 +95,12 @@ public sealed class PcmS16LeChannelManipulatorPathTests : IDisposable
             StandardOutput = $"channels={channels}\nsample_rate=44100\n",
         };
 
-        var mpeg = new FFMpegExecutor(
+        var mpeg = new FFmpegExecutor(
             new FFRawExecutor(process, "/ffmpeg", TimeSpan.FromSeconds(30)),
             _writable.Path);
-        var probe = new FFProbeExecutor(
+        var probe = new FFprobeExecutor(
             new FFRawExecutor(process, "/ffprobe", TimeSpan.FromSeconds(30)));
 
-        return (new PcmS16LeChannelManipulator(mpeg, probe, _writable.Path), process);
+        return (new PcmS16LeChannelManipulator(mpeg, () => probe, _writable.Path), process);
     }
 }

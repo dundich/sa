@@ -54,7 +54,7 @@ public sealed class FfmpegProcessTests : IDisposable
     [Fact]
     public async Task ConvertToPcmS16Le_ReadsFileWhoseNameLooksLikeCommandLineInjection()
     {
-        var mpeg = IFFMpegExecutor.Default;
+        var mpeg = FFmpegClient.Create().Encoder;
 
         foreach (var name in HostileFileNames())
         {
@@ -62,7 +62,7 @@ public sealed class FfmpegProcessTests : IDisposable
             File.Copy(SourceWav, input, overwrite: true);
             var output = _work.Combine($"out_{Path.GetFileNameWithoutExtension(name)}.wav");
 
-            await mpeg.ConvertToPcmS16LeAsync(input, output, cancellationToken: CancellationToken);
+            await mpeg.ConvertFileAsync(input, output, cancellationToken: CancellationToken);
 
             Assert.True(File.Exists(output), $"No output produced for input named '{name}'.");
             Assert.True(new FileInfo(output).Length > 44, $"Output for '{name}' is empty.");
@@ -72,11 +72,11 @@ public sealed class FfmpegProcessTests : IDisposable
     [Fact]
     public async Task ConvertToPcmS16Le_ThrowsWhenInputIsMissing()
     {
-        var mpeg = IFFMpegExecutor.Default;
+        var mpeg = FFmpegClient.Create().Encoder;
         var missing = _work.Combine("нет-такого-файла.wav");
 
         await Assert.ThrowsAsync<FileNotFoundException>(
-            () => mpeg.ConvertToPcmS16LeAsync(missing, _work.Combine("o.wav"), cancellationToken: CancellationToken));
+            () => mpeg.ConvertFileAsync(missing, _work.Combine("o.wav"), cancellationToken: CancellationToken));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class FfmpegProcessTests : IDisposable
         // -n, при отказе в перезаписи печатает в stderr и выходит с кодом 0 (проверено на
         // 7.1.5), — код возврата это не ловит, и только проверка «файл существует» до запуска
         // (и после) делает поведение предсказуемым.
-        var mpeg = IFFMpegExecutor.Default;
+        var mpeg = FFmpegClient.Create().Encoder;
         var input = _work.Combine("no-overwrite-in.wav");
         var output = _work.Combine("no-overwrite-out.wav");
         File.Copy(SourceWav, input, overwrite: true);
@@ -99,7 +99,7 @@ public sealed class FfmpegProcessTests : IDisposable
         var before = File.ReadAllBytes(output);
 
         await Assert.ThrowsAsync<IOException>(
-            () => mpeg.ConvertToPcmS16LeAsync(input, output, isOverwrite: false, timeout: TimeSpan.FromSeconds(20), cancellationToken: CancellationToken));
+            () => mpeg.ConvertFileAsync(input, output, options: new AudioConversionOptions { Timeout = TimeSpan.FromSeconds(20) }, overwrite: false, cancellationToken: CancellationToken));
 
         // Файл остался нетронутым: не одно байт не переписано.
         Assert.Equal(before, File.ReadAllBytes(output));
@@ -108,13 +108,13 @@ public sealed class FfmpegProcessTests : IDisposable
     [Fact]
     public async Task ConvertToPcmS16Le_OverwritesWhenAllowed()
     {
-        var mpeg = IFFMpegExecutor.Default;
+        var mpeg = FFmpegClient.Create().Encoder;
         var input = _work.Combine("overwrite-in.wav");
         var output = _work.Combine("overwrite-out.wav");
         File.Copy(SourceWav, input, overwrite: true);
         File.WriteAllBytes(output, new byte[1024]);
 
-        await mpeg.ConvertToPcmS16LeAsync(input, output, isOverwrite: true, cancellationToken: CancellationToken);
+        await mpeg.ConvertFileAsync(input, output, cancellationToken: CancellationToken);
 
         Assert.NotEqual(1024, new FileInfo(output).Length);
     }
@@ -128,15 +128,15 @@ public sealed class FfmpegProcessTests : IDisposable
         // Сравнивается data-чанк, а не весь файл: FFmpeg, пишущий WAV в pipe, не знает
         // итоговый размер заранее и кладёт в RIFF-заголовок 0xFFFFFFFF, а файл-выход пишет
         // реальный размер. Само аудио в обоих случаях идентично.
-        var mpeg = IFFMpegExecutor.Default;
+        var mpeg = FFmpegClient.Create().Encoder;
 
         var fromFile = _work.Combine("determinism-file.wav");
-        await mpeg.ConvertToPcmS16LeAsync(SourceWav, fromFile, cancellationToken: CancellationToken);
+        await mpeg.ConvertFileAsync(SourceWav, fromFile, cancellationToken: CancellationToken);
 
         var fromStream = new MemoryStream();
         await using (var input = File.OpenRead(SourceWav))
         {
-            await mpeg.ConvertToPcmS16LeAsync(
+            await mpeg.ConvertStreamAsync(
                 input,
                 "wav",
                 (stream, ct) => stream.CopyToAsync(fromStream, ct),
@@ -154,13 +154,13 @@ public sealed class FfmpegProcessTests : IDisposable
         // Bit-exact-флаги (-bitexact -fflags +bitexact -map_metadata -1 -write_bext 0):
         // одна и та же команда, запущенная дважды, обязана дать побайтово идентичные файлы.
         // Иначе сравнение «одинакового аудио» по хешу между запусками бессмысленно.
-        var mpeg = IFFMpegExecutor.Default;
+        var mpeg = FFmpegClient.Create().Encoder;
 
         var first = _work.Combine("determinism-run1.wav");
         var second = _work.Combine("determinism-run2.wav");
 
-        await mpeg.ConvertToPcmS16LeAsync(SourceWav, first, cancellationToken: CancellationToken);
-        await mpeg.ConvertToPcmS16LeAsync(SourceWav, second, cancellationToken: CancellationToken);
+        await mpeg.ConvertFileAsync(SourceWav, first, cancellationToken: CancellationToken);
+        await mpeg.ConvertFileAsync(SourceWav, second, cancellationToken: CancellationToken);
 
         Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(second));
     }
@@ -199,10 +199,10 @@ public sealed class FfmpegProcessTests : IDisposable
     {
         // Регрессия: внутри стоял 'await using', и повторное использование того же потока
         // падало с ObjectDisposedException. Теперь поток остаётся в ведении вызывающего.
-        var mpeg = IFFMpegExecutor.Default;
+        var mpeg = FFmpegClient.Create().Encoder;
         using var input = File.OpenRead(SourceWav);
 
-        await mpeg.ConvertToPcmS16LeAsync(
+        await mpeg.ConvertStreamAsync(
             input,
             "wav",
             (stream, ct) => stream.CopyToAsync(Stream.Null, ct),
@@ -214,7 +214,7 @@ public sealed class FfmpegProcessTests : IDisposable
         // вернуть его в начало обязанность вызывающего, как и для любого Read-стрима.
         input.Position = 0;
         var second = new MemoryStream();
-        await mpeg.ConvertToPcmS16LeAsync(
+        await mpeg.ConvertStreamAsync(
             input,
             "wav",
             (stream, ct) => stream.CopyToAsync(second, ct),
@@ -236,14 +236,14 @@ public sealed class FfmpegProcessTests : IDisposable
         // payload пересоберут, тест снова выполняется.
         await CodecProbe.RequireEncoderAvailable("libmp3lame", CancellationToken);
 
-        var mpeg = IFFMpegExecutor.Default;
+        var mpeg = FFmpegClient.Create().Encoder;
         var output = _work.Combine("check.mp3");
 
-        await mpeg.ConvertToMp3Async(SourceWav, output, cancellationToken: CancellationToken);
+        await mpeg.ConvertFileAsync(SourceWav, output, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: CancellationToken);
 
         Assert.True(new FileInfo(output).Length > 1024);
 
-        var (channels, sampleRate) = await IFFProbeExecutor.Default.GetChannelsAndSampleRateAsync(output, CancellationToken);
+        var (channels, sampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(output, CancellationToken);
         Assert.Equal(2, channels);
         Assert.Equal(sampleRate, 16000);
     }

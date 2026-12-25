@@ -2,63 +2,57 @@
 
 [← Sa.Media.FFmpeg](Readme.md) · [Русский](Reference-ru.md)
 
-## Features
+## Migrating from 0.22
 
-- 🎵 **Metadata extraction** — duration, bitrate, format, size via `ffprobe`
-- 🔊 **Audio conversion** — PCM S16 LE WAV, PCM S32 LE WAV, raw PCM S16 LE/F32 LE binary, MP3, OGG Vorbis/Opus
-- 🎛️ **Channel manipulation** — split stereo to mono files, join two monos into stereo (via DI)
-- 📦 **Bundled FFmpeg binaries** — fully static builds for `win-x64` and `linux-x64`, extracted into the app's output directory at build time (no system install, no shared-library dependencies)
-- 💉 **DI support** — standard `IServiceCollection` integration with options configuration
-- ⚡ **Streaming I/O** — pipe audio directly from streams without intermediate files
+Version 0.23 replaces the old API. Update registrations, injected types and calls together.
 
-## Public API Reference
+| Previous API | Replacement |
+|---|---|
+| `AddSaFFMpeg`, `FFMpegOptions` | `AddSaFFmpeg`, `FFmpegOptions` |
+| Static `Default` properties and `IFFMpegExecutorFactory` | Inject services or reuse `FFmpegClient.Create(options)` |
+| `IFFMpegExecutor.ConvertTo…Async` | `IFFmpegExecutor.ConvertFileAsync` or `ConvertStreamAsync` with `AudioConversionOptions` |
+| `IFFProbeExecutor.GetMetaInfoAsync` | `IFFprobeExecutor.GetFileMetadataAsync` or `GetStreamMetadataAsync` |
+| Positional split and join settings | `SplitOptions` for split and `ChannelOptions` for join |
+| `Executor` property | `Raw` on the encoder or probe |
 
-### IFFMpegExecutor
+## Audio conversion
 
-| Property/Method | Returns | Description |
-|-----------------|---------|-------------|
-| `Default` | `IFFMpegExecutor` | Static default instance (uses bundled binary) |
-| `Executor` | `IFFRawExecutor` | Underlying raw process executor |
-| `GetVersionAsync()` | `Task<string>` | FFmpeg version string |
-| `GetFormatsAsync()` | `Task<string>` | All supported formats |
-| `GetCodecsAsync()` | `Task<string>` | All supported codecs |
-| `ConvertToPcmS16LeAsync(file, file, ...)` | `Task<string>` | Convert to WAV file (PCM S16 LE) |
-| `ConvertToPcmS16LeAsync(stream, func, ...)` | `Task` | Stream-based conversion |
-| `ConvertToPcmS16LePreservingFormatAsync(file, file, ...)` | `Task<string>` | Convert preserving original format |
-| `ConvertToPcmS16LeRawAsync(file, file, ...)` | `Task<string>` | Convert to raw s16le binary file |
-| `ConvertToPcmS16LeRawAsync(stream, func, ...)` | `Task` | Stream-based raw s16le conversion |
-| `ConvertToPcmS32LeAsync(file, file, ...)` | `Task<string>` | Convert to WAV file (PCM S32 LE) |
-| `ConvertToPcmF32LeAsync(file, file, ...)` | `Task<string>` | Convert to WAV file (PCM F32 LE) |
-| `ConvertToPcmF32LeRawAsync(file, file, ...)` | `Task<string>` | Convert to raw f32le binary file |
-| `ConvertToPcmF32LeRawAsync(stream, func, ...)` | `Task` | Stream-based raw f32le conversion |
-| `ConvertToMp3Async(file, file, ...)` | `Task<string>` | Convert to MP3 |
-| `ConvertToOggAsync(file, file, ...)` | `Task<string>` | Convert to OGG (Vorbis or Opus) |
+```csharp
+var client = FFmpegClient.Create();
+var options = new AudioConversionOptions(AudioOutputFormat.WavF32Le)
+{
+    SampleRate = 48000,
+    Channels = 2,
+    Timeout = TimeSpan.FromSeconds(30)
+};
+FileConversionResult file = await client.Encoder.ConvertFileAsync("a.mp3", "a.wav", options);
+var (channels, rate) = await client.Probe.GetChannelsAndSampleRateAsync(file.OutputPath);
+```
 
-### IFFProbeExecutor
+Both conversion methods accept the same formats. Sample rate and channel count must be positive
+or null. Null omits the corresponding FFmpeg flag. File conversions return `OutputPath` and
+`StandardError`. Pass `overwrite: false` for create-only mode. Stream conversions write through
+the callback. Inspect the encoder with `GetVersionAsync`, `GetFormatsAsync` and `GetCodecsAsync`.
 
-| Property/Method | Returns | Description |
-|-----------------|---------|-------------|
-| `Default` | `IFFProbeExecutor` | Static default instance |
-| `Executor` | `IFFRawExecutor` | Underlying raw process executor |
-| `GetChannelsAndSampleRateAsync()` | `Task<(int? channels, int? sampleRate)>` | Raw channel/sample-rate pair |
-| `GetMetaInfoAsync(file)` | `Task<MediaMetadata>` | Full metadata from file path |
-| `GetMetaInfoAsync(stream, format)` | `Task<MediaMetadata>` | Full metadata from stream |
+| AudioOutputFormat | Container | Default rate |
+|---|---|---|
+| `WavS16Le`, `WavS32Le`, `WavF32Le` | WAV | 16000 Hz |
+| `RawS16Le`, `RawF32Le` | PCM | 16000 Hz |
+| `Mp3` | MP3, 128 kbps | 16000 Hz |
+| `OggVorbis`, `OggOpus` | Ogg | null |
 
-### IPcmS16LeChannelManipulator
+## Raw commands
 
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `SplitAsync(input, output, ...)` | `Task<IReadOnlyList<string>>` | Split stereo → separate mono WAVs (naming: `{base}_channel_{N}.{ext}`); a bare output name is resolved against `WritableDirectory` and the returned paths are the ones actually written |
-| `JoinAsync(left, right, output, ...)` | `Task<string>` | Join two monos → stereo WAV; same output-name resolution as `SplitAsync` |
+```csharp
+var result = await client.Probe.Raw.ExecuteAsync(
+    ["-v", "error", "-show_format", "file with spaces.wav"],
+    throwOnError: true);
+Console.WriteLine(result.StandardOutput);
+```
 
-### IFFRawExecutor
-
-| Property/Method | Returns | Description |
-|-----------------|---------|-------------|
-| `ExecutablePath` | `string` | Path to the ffmpeg binary |
-| `DefaultTimeout` | `TimeSpan` | Default operation timeout |
-| `ExecuteAsync(args, ...)` | `Task<ProcessExecutionResult>` | Execute FFmpeg with arguments |
-| `ExecuteStdOutAsync(args, stream, func, ...)` | `Task` | Stream stdin/stdout through FFmpeg |
+Pass one unquoted argument per item to `ExecuteAsync` and `ExecuteStdOutAsync`.
+For a fully assembled command line use `ExecuteCommandAsync` or `ExecuteStreamCommandAsync`.
+Only pass trusted command lines. The raw executor provides `ExecutablePath` and `DefaultTimeout`.
 
 ## Domain Types
 
@@ -96,7 +90,7 @@ public record ProcessExecutionResult
 
 ## Cancellation and timeouts
 
-A positive `timeout` on `SplitAsync` covers probing and conversion together. With `timeout: null`
+A positive `SplitOptions.Timeout` on `SplitAsync` covers probing and conversion together. With `Timeout = null`
 each executor uses its own default. On individual commands, `TimeSpan.Zero` and
 `Timeout.InfiniteTimeSpan` disable the command timer. Invalid durations fail before process startup.
 

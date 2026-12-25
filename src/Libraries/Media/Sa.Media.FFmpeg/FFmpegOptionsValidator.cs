@@ -3,15 +3,15 @@ using Microsoft.Extensions.Options;
 namespace Sa.Media.FFmpeg;
 
 /// <summary>
-/// Валидирует <see cref="FFMpegOptions"/> для конвейера options.
+/// Валидирует <see cref="FFmpegOptions"/> для конвейера options.
 /// </summary>
 /// <remarks>
-/// Регистрируется в <see cref="Setup.AddSaFFMpeg"/> вместе с <c>ValidateOnStart()</c>, поэтому
+/// Регистрируется в <see cref="Setup.AddSaFFmpeg"/> вместе с <c>ValidateOnStart()</c>, поэтому
 /// неверная настройка всплывает как <see cref="OptionsValidationException"/> на старте хоста, а не
-/// посреди конвертации. Сам <see cref="FFMpegOptions.Validate"/> сохраняет собственный тип
+/// посреди конвертации. Сам <see cref="FFmpegOptions.Validate"/> сохраняет собственный тип
 /// исключения, чтобы те же проверки работали и вне DI.
 /// </remarks>
-internal sealed class FFMpegOptionsValidator : IValidateOptions<FFMpegOptions>
+internal sealed class FFmpegOptionsValidator : IValidateOptions<FFmpegOptions>
 {
     /// <summary>
     /// Проверяет экземпляр опций с указанным именем.
@@ -23,7 +23,7 @@ internal sealed class FFMpegOptionsValidator : IValidateOptions<FFMpegOptions>
     /// <see cref="ValidateOptionsResult.Success"/>, если всё в порядке; иначе — ошибка с текстом
     /// сообщения.
     /// </returns>
-    public ValidateOptionsResult Validate(string? name, FFMpegOptions options)
+    public ValidateOptionsResult Validate(string? name, FFmpegOptions options)
     {
         if (options is null)
         {
