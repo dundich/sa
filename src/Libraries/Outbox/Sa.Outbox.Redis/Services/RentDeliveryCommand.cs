@@ -89,9 +89,14 @@ internal sealed partial class RentDeliveryCommand(
         List<StreamEntry> entries = new(batchSize);
         List<int> attempts = new(batchSize);
 
+        long started = diagnostics.Clock.GetTimestamp();
         var poison = await ClaimStaleAsync(streamKey, consumer, batchSize, entries, attempts, filter, cancellationToken)
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Do not spend a fresh entry's first attempt if the handler cancels this rent.
+        if (poison is not null)
+            await HandlePoisonWithRenewalAsync(streamKey, poison, filter, cancellationToken).ConfigureAwait(false);
 
         if (entries.Count < batchSize)
         {
@@ -107,18 +112,25 @@ internal sealed partial class RentDeliveryCommand(
             }
         }
 
-        if (entries.Count == 0 && poison is null)
-            return 0;
+        if (entries.Count == 0) return 0;
 
-        cancellationToken.ThrowIfCancellationRequested();
+        int written = Materialize(writeBuffer, entries, attempts, filter, out var invalid, cancellationToken);
+        if (invalid is not null)
+            await HandlePoisonWithRenewalAsync(streamKey, invalid, filter, cancellationToken).ConfigureAwait(false);
 
-        return await MaterializeAsync(writeBuffer, streamKey, entries, attempts, poison, filter, cancellationToken).ConfigureAwait(false);
+        // A slow serializer or context factory can outlive the lease even for a clean batch.
+        if (poison is null && invalid is null && diagnostics.Clock.GetElapsedTime(started) < RenewalPeriod)
+            return written;
+
+        return await OwnedEntries.RefreshOwnedAsync(database, streamKey, filter, writeBuffer[..written], cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    private async Task<int> MaterializeAsync<TMessage>(Memory<IOutboxContextOperations<TMessage>> buffer,
-        RedisKey stream, List<StreamEntry> entries, List<int> attempts,
-        List<(RedisValue Id, RedisOutboxPoisonMessage Message)>? invalid, OutboxMessageFilter filter, CancellationToken ct)
+    private int Materialize<TMessage>(Memory<IOutboxContextOperations<TMessage>> buffer,
+        List<StreamEntry> entries, List<int> attempts, OutboxMessageFilter filter,
+        out List<(RedisValue Id, RedisOutboxPoisonMessage Message)>? invalid, CancellationToken ct)
     {
+        invalid = null;
         int written = 0;
         for (int i = 0; i < entries.Count; i++)
         {
@@ -139,19 +151,23 @@ internal sealed partial class RentDeliveryCommand(
             buffer.Span[written++] = contextFactory.Create(message);
         }
         ct.ThrowIfCancellationRequested();
-        if (invalid is null) return written;
+        return written;
+    }
 
-        // The core renewer starts only after rent returns. Keep this transaction alive
-        // while user code runs, including claimed entries that exceeded the retry limit.
-        long period = Math.Clamp(settings.ConsumeSettings.PendingClaimIdle.Ticks / TimeSpan.TicksPerMillisecond / 3, 1, int.MaxValue);
-        await using (LockRenewer.KeepLocked(TimeSpan.FromMilliseconds(period),
+    private TimeSpan RenewalPeriod => TimeSpan.FromMilliseconds(
+        Math.Clamp(settings.ConsumeSettings.PendingClaimIdle.Ticks / TimeSpan.TicksPerMillisecond / 3, 1, int.MaxValue));
+
+    private async Task HandlePoisonWithRenewalAsync(RedisKey stream,
+        List<(RedisValue Id, RedisOutboxPoisonMessage Message)> invalid, OutboxMessageFilter filter, CancellationToken ct)
+    {
+        // The core renewer starts only after rent returns.
+        await using (LockRenewer.KeepLocked(RenewalPeriod,
             token => OwnedEntries.RenewAsync(database, stream, filter, token), cancellationToken: ct))
         {
             await HandlePoisonAsync(stream, invalid, filter, ct).ConfigureAwait(false);
         }
 
         ct.ThrowIfCancellationRequested();
-        return await OwnedEntries.RefreshOwnedAsync(database, stream, filter, buffer[..written], ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -425,4 +441,5 @@ internal sealed partial class RentDeliveryCommand(
 
 internal sealed record RedisRentDiagnostics(
     OutboxProviderMetrics Metrics,
+    TimeProvider Clock,
     ILogger<RentDeliveryCommand>? Logger);

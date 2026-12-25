@@ -5,6 +5,7 @@ using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
 using Sa.Outbox.Redis.Configuration;
 using Sa.Outbox.Redis.Poison;
+using Sa.Outbox.Serialization;
 using StackExchange.Redis;
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
@@ -48,8 +49,33 @@ public sealed class OutboxRedisPoisonFixture : OutboxRedisFixture
 {
     public RecordingPoisonHandler Handler { get; } = new();
 
+    internal RentClock Clock { get; } = new();
+    internal HookSerializer Serializer { get; } = new();
+
+    internal sealed class RentClock : TimeProvider
+    {
+        private long _ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public void Advance(TimeSpan duration) => Interlocked.Add(ref _ticks, duration.Ticks);
+    }
+
+    internal sealed class HookSerializer : IOutboxMessageSerializer
+    {
+        public Action? OnDeserialize { get; set; }
+        public T? Deserialize<T>(Stream stream)
+        {
+            OnDeserialize?.Invoke();
+            return JsonOutboxMessageSerializer.Instance.Deserialize<T>(stream);
+        }
+
+        public void Serialize<T>(Stream stream, T value) => JsonOutboxMessageSerializer.Instance.Serialize(stream, value);
+    }
+
     public OutboxRedisPoisonFixture()
     {
+        Services.AddSingleton<TimeProvider>(Clock);
+        Services.AddSingleton<IOutboxMessageSerializer>(Serializer);
         Services.RemoveAll<IRedisOutboxPoisonHandler>();
         Services.AddSingleton<IRedisOutboxPoisonHandler>(Handler);
     }
@@ -178,6 +204,122 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
             var pending = await Database.StreamPendingMessagesAsync(stream, filter.ConsumerGroupId, 3, "competitor", null, null);
             Assert.Equal(stolen, pending.Select(row => row.MessageId));
             Assert.Equal(stolen.Length + 1, (await Database.StreamPendingAsync(stream, filter.ConsumerGroupId)).PendingMessageCount);
+        }
+        finally
+        {
+            fixture.Handler.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task CancellationOnAttemptLimitLeavesFreshEntryUnread()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "cancel-limit");
+        var stream = StreamKey(filter.TenantId, filter);
+        var previous = Settings.ConsumeSettings.MaxDeliveryAttempts;
+        fixture.Handler.Reset();
+        try
+        {
+            Settings.ConsumeSettings.MaxDeliveryAttempts = 1;
+            var buffer = new IOutboxContextOperations<TestMessage>[2];
+            await Publisher.PublishAsync(new TestMessage("old"), filter.TenantId, ct);
+            Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+            var oldId = Assert.Single(await Database.StreamRangeAsync(stream)).Id;
+            await Database.ExecuteAsync("XCLAIM", stream, filter.ConsumerGroupId, "abandoned", 0, oldId,
+                "IDLE", (long)Settings.ConsumeSettings.PendingClaimIdle.TotalMilliseconds + 1000, "JUSTID");
+            await Publisher.PublishAsync(new TestMessage("fresh"), filter.TenantId, ct);
+            fixture.Handler.BeforeAccept = () =>
+            {
+                source.Cancel();
+                return ValueTask.CompletedTask;
+            };
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1),
+                    filter with { TransactId = "cancelled" }, source.Token));
+            Assert.Equal(source.Token, error.CancellationToken);
+            Assert.Equal("old", Assert.Single(fixture.Handler.Messages).PayloadId);
+            var pending = await Database.StreamPendingAsync(stream, filter.ConsumerGroupId);
+            Assert.Equal(1, pending.PendingMessageCount);
+            Assert.Equal(oldId, pending.LowestPendingMessageId);
+
+            fixture.Handler.Reset();
+            var next = filter with { TransactId = "next" };
+            Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), next, ct));
+            Assert.Equal("fresh", buffer[0].PayloadId);
+            Assert.Equal(0, buffer[0].DeliveryInfo.Attempt);
+            buffer[0].Ok();
+            Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), next, ct));
+        }
+        finally
+        {
+            Settings.ConsumeSettings.MaxDeliveryAttempts = previous;
+            fixture.Handler.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task SlowCleanDeserializationExcludesReclaimedEntry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "slow-clean");
+        var stream = StreamKey(filter.TenantId, filter);
+        await Publisher.PublishBatchAsync([new TestMessage("first"), new TestMessage("second")], filter.TenantId, ct);
+        var id = (await Database.StreamRangeAsync(stream))[0].Id;
+        fixture.Serializer.OnDeserialize = () =>
+        {
+            fixture.Serializer.OnDeserialize = null;
+            fixture.Clock.Advance(Settings.ConsumeSettings.PendingClaimIdle);
+            Database.StreamClaimIdsOnly(stream, filter.ConsumerGroupId, "competitor", 0, [id]);
+        };
+        try
+        {
+            var buffer = new IOutboxContextOperations<TestMessage>[2];
+            Assert.Equal(1, await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct));
+            Assert.Equal("second", buffer[0].PayloadId);
+            buffer[0].Ok();
+            Assert.Equal(1, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, 1), filter, ct));
+            Assert.Equal(id, Assert.Single(await Database.StreamPendingMessagesAsync(stream,
+                filter.ConsumerGroupId, 2, "competitor", null, null)).MessageId);
+        }
+        finally
+        {
+            fixture.Serializer.OnDeserialize = null;
+        }
+    }
+
+    [Fact]
+    public async Task OwnershipRefreshCompactsAcrossPageBoundaryInStreamOrder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var filter = OutboxRedisFixture.CreateFilter<TestMessage>(NextTenant(), "paged-owner");
+        var stream = StreamKey(filter.TenantId, filter);
+        TestMessage[] messages = [.. Enumerable.Range(0, 515).Select(i => new TestMessage($"msg-{i}"))];
+        await Publisher.PublishBatchAsync(messages, filter.TenantId, ct);
+        var entries = await Database.StreamRangeAsync(stream);
+        RedisValue[] stolen = [entries[511].Id, entries[512].Id];
+        await Database.StreamAddAsync(stream, [new NameValueEntry("p", "{")]);
+        fixture.Handler.Reset();
+        fixture.Handler.BeforeAccept = async () =>
+        {
+            await Database.StreamClaimIdsOnlyAsync(stream, filter.ConsumerGroupId, "competitor", 0, stolen);
+        };
+        try
+        {
+            var buffer = new IOutboxContextOperations<TestMessage>[messages.Length + 1];
+            int rented = await Manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, ct);
+            Assert.Equal(messages.Length - stolen.Length, rented);
+            Assert.Equal(messages.Where((_, i) => i is not (511 or 512)).Select(m => m.PayloadId),
+                buffer.Take(rented).Select(m => m.PayloadId));
+            foreach (var context in buffer.Take(rented))
+            {
+                Assert.Equal(0, context.DeliveryInfo.Attempt);
+                context.Ok();
+            }
+            Assert.Equal(rented, await Manager.ReturnDelivery<TestMessage>(buffer.AsMemory(0, rented), filter, ct));
+            Assert.Equal(stolen, (await Database.StreamPendingMessagesAsync(stream,
+                filter.ConsumerGroupId, messages.Length, RedisValue.Null, null, null)).Select(row => row.MessageId));
         }
         finally
         {
@@ -413,7 +555,7 @@ public class OutboxRedisPoisonTests(OutboxRedisPoisonFixture fixture) : IClassFi
         Assert.Equal(DeliveryStatusCode.Error, message.StatusCode);
         Assert.Equal("permanent", message.StatusMessage);
         Assert.NotNull(message.Exception);
-        Assert.Contains("boom", message.Exception!.Message);
+        Assert.Contains("boom", message.Exception.Message);
         Assert.Contains("broken", Encoding.UTF8.GetString(message.Payload.Span));
 
         StreamPendingInfo pending = await Database.StreamPendingAsync(

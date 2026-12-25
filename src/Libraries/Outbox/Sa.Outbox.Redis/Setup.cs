@@ -13,8 +13,8 @@ public static class Setup
     /// </summary>
     /// <remarks>
     /// Messages are appended to a Redis stream per (tenant, part, payload type) and consumed through
-    /// native consumer groups (<c>XREADGROUP</c>/<c>XAUTOCLAIM</c>/<c>XACK</c>). The provider keeps no
-    /// tenant ids in a set. Unacknowledged entries stay in the pending entries list until reclaimed
+    /// native consumer groups (<c>XREADGROUP</c>/<c>XAUTOCLAIM</c>/<c>XACK</c>). Publishers register tenant
+    /// ids in a Redis set before dispatching stream writes. Unacknowledged entries stay in the pending entries list until reclaimed
     /// after <c>PendingClaimIdle</c>. Single-key Lua scripts require <c>EVAL</c> and <c>EVALSHA</c>
     /// for lease renewal, acknowledgement, consumer cleanup, poison reads and retention.
     /// Permanent failures also require <c>XRANGE</c>. Consumer cleanup uses <c>XINFO CONSUMERS</c>

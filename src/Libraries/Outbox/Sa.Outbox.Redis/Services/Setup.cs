@@ -49,7 +49,7 @@ internal static class Setup
                 sp.GetRequiredService<IOutboxContextFactory>(),
                 sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
                 new RedisRentDiagnostics(OutboxProviderMetrics.Resolve(sp, providerKey) ?? throw new InvalidOperationException("Missing outbox telemetry."),
-                    sp.GetService<ILogger<RentDeliveryCommand>>())));
+                    sp.GetRequiredService<TimeProvider>(), sp.GetService<ILogger<RentDeliveryCommand>>())));
 
         services.TryAddKeyedSingleton<FinishDeliveryCommand>(providerKey, (sp, _) =>
             new FinishDeliveryCommand(

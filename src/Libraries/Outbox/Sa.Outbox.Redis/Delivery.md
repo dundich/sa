@@ -54,7 +54,7 @@ Sa.Schedule job  (one per consumer group, Interval / InitialDelay / IdleMaxInter
    Their pending entries can still be reclaimed.
 3. `XPENDING` reads the delivery counter of the claimed ids. An entry whose counter exceeds
    `ConsumeSettings.MaxDeliveryAttempts` is handed to `IRedisOutboxPoisonHandler` and acknowledged
-   instead of being delivered again — this is the poison-message guard.
+   on acceptance. If cancellation interrupts this step, fresh entries remain unread.
 4. Remaining slots are filled with `XREADGROUP … >` — entries no group member has read yet
    (`deliveryCount = 1`, `Attempt = 0`).
 5. Each entry becomes an `IOutboxContextOperations<TMessage>`: `OutboxId` is the stream id packed
@@ -69,8 +69,9 @@ available to the poison handler (`RedisOutboxPoisonMessage.TraceId`) and in the 
 `XRANGE`.
 
 Malformed JSON, a null deserialization result or an invalid creation timestamp sends the raw
-payload to the poison handler. The provider renews the lease while the handler runs. Before
-delivery it checks ownership of the healthy entries again and excludes reclaimed entries.
+payload to the poison handler. The provider renews the lease while the handler runs. After
+poison handling, or when rent takes at least one renewal interval (about a third of
+`PendingClaimIdle`), the provider refreshes healthy leases and excludes reclaimed entries.
 
 ### Finish: appending the outcome
 

@@ -57,7 +57,7 @@ internal static class OwnedEntries
         return total;
     }
 
-    // Before handing off a mixed batch, keep only the IDs actually renewed by XCLAIM.
+    // Before handing off a mixed or slow batch, keep only the IDs actually renewed by XCLAIM.
     // Failed poison handlers can leave extra entries under this transaction.
     internal static async Task<int> RefreshOwnedAsync<TMessage>(IDatabase database, RedisKey stream,
         OutboxMessageFilter filter, Memory<IOutboxContextOperations<TMessage>> messages, CancellationToken ct)
@@ -135,8 +135,8 @@ internal static class OwnedEntries
             var response = await database.ScriptEvaluateAsync(RenewPage, [stream],
                 [filter.ConsumerGroupId, RedisOutboxGroupRegistry.ConsumerName(filter.TransactId), start, PageSize]).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            var page = (RedisResult[])response!;
-            total += (int)page![0];
+            var page = (RedisResult[]?)response ?? throw new InvalidDataException("Missing Redis renewal result.");
+            total += (int)page[0];
             start = (string?)page[1];
         } while (!string.IsNullOrEmpty(start));
         return total;
