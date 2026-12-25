@@ -345,8 +345,11 @@ internal sealed partial class S3FileStorage(
         string key = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{input.FileName}");
         var id = FileId.Parse(target._schemePrefix + key, FileIdFormat.WithoutTimestamp);
         await target.EnsureBucketAsync(ct).ConfigureAwait(false);
-        await to.CopyObjectAsync(GetFilePath(source.ToString()), key,
-            new(metadata.Length, metadata.ContentType, metadata.ETag, metadata.LastModifiedAt), null, ct).ConfigureAwait(false);
+        S3CopyConditions? conditions = input.Mode == FileWriteMode.CreateNew
+            ? new(from.Bucket, true, static () => { }, null)
+            : null;
+        await CopyAsync(from, to, GetFilePath(source.ToString()), key,
+            new(metadata.Length, metadata.ContentType, metadata.ETag, metadata.LastModifiedAt), conditions, ct).ConfigureAwait(false);
         return new StorageResult
         {
             Id = id,

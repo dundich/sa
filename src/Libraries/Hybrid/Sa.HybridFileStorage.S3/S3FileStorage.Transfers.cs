@@ -36,19 +36,25 @@ internal sealed partial class S3FileStorage
         string tag = SourceTag(expected);
         var conditions = new S3CopyConditions(from.Bucket, input.Mode == FileWriteMode.CreateNew, guard.Check, guard.Progress);
         await target.EnsureBucketAsync(ct).ConfigureAwait(false);
+        await CopyAsync(from, to, original, key,
+            new(expected.Length, expected.ContentType, tag, expected.LastModifiedAt), conditions, ct).ConfigureAwait(false);
+        return new StorageResult { Id = id, UploadedAt = target._timeProvider.GetUtcNow() };
+    }
+
+    private static async Task CopyAsync(IS3ObjectTransfers from, IS3ObjectTransfers to, string original, string key,
+        S3ObjectMetadata metadata, S3CopyConditions? conditions, CancellationToken ct)
+    {
         try
         {
-            await to.CopyObjectAsync(original, key,
-                new(expected.Length, expected.ContentType, tag, expected.LastModifiedAt), conditions, ct).ConfigureAwait(false);
+            await to.CopyObjectAsync(original, key, metadata, conditions, ct).ConfigureAwait(false);
         }
         catch (S3DestinationExistsException)
         {
             // CopyObject can return 412 for either condition. Never rename/skip a stale source.
-            if ((await from.HeadObjectAsync(original, ct).ConfigureAwait(false))?.ETag != tag)
+            if (metadata.ETag is { } tag && (await from.HeadObjectAsync(original, ct).ConfigureAwait(false))?.ETag != tag)
                 throw new IOException("The S3 source changed.");
             throw StorageConflict.AlreadyExists();
         }
-        return new StorageResult { Id = id, UploadedAt = target._timeProvider.GetUtcNow() };
     }
 
     Task IConditionalSourceDelete.DeleteOriginalAsync(FileId source, FileMetadata expected, CancellationToken ct)

@@ -143,6 +143,15 @@ The `AddSaS3FileStorage` extension method registers one `IS3BucketClient` per ca
 registration's name and built from its very options — through the same internal HTTP wiring
 (pool, resilience, handler lifetime) that the public named `AddSaS3BucketClient(name, ...)` uses.
 
+## Copy and move conflicts within a bucket
+
+For direct `CopyToAsync` and `MoveToAsync` calls using `Fail`, `Skip` or `Rename`, enable
+`SupportsConditionalWrites` on the destination after verifying that the endpoint enforces
+`If-None-Match: *`. The existing object is preserved. `Fail` throws `IOException`, `Skip`
+returns `Skipped = true`, and `Rename` retries with a new name. Only `Overwrite` allows
+replacement. Moves delete the source only after a successful copy. If the ETag check
+after a 412 response detects a changed source, even `Skip` and `Rename` fail.
+
 ## Access preconditions
 
 Enable only guarantees verified on the configured endpoint in `S3FileStorageOptions`.
