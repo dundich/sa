@@ -59,10 +59,7 @@ The sample stores files in process memory. To persist them, register a provider 
 ```csharp
 using Sa.HybridFileStorage;
 
-builder.Services.AddSaHybridFileStorage(storage =>
-{
-    storage.ConfigureStorage((_, options) => options.AddStorage(new InMemoryFileStorage()));
-});
+builder.Services.AddSaHybridFileStorage(h => h.AddSaInMemoryFileStorage());
 ```
 
 Inject `IHybridFileStorage`. Keep the ID returned by upload for subsequent reads. A basket is a logical destination that maps to one or more physical stores.
@@ -76,9 +73,9 @@ Inject `IHybridFileStorage`. Keep the ID returned by upload for subsequent reads
 | **S3 Compatible** | `Sa.HybridFileStorage.S3` | `AddSaS3FileStorage(...)` | Cloud storage (AWS S3, MinIO, etc.) |
 | **PostgreSQL** | `Sa.HybridFileStorage.Postgres` | `AddSaPostgreSqlFileStorage(...)` | Database-embedded files, transactional consistency, partitioning |
 
-> Each provider's `Add...` method registers an `IFileStorage`, and the hybrid container picks every
-> registered `IFileStorage` up automatically. The provider classes themselves are internal — construct
-> them through their `Add...` method, not with `new`.
+Each method above works on both `IServiceCollection` and the builder inside `AddSaHybridFileStorage`.
+For a custom `IFileStorage`, use `services.AddSaFileStorage<MyStorage>()` or
+`h.AddStorage<MyStorage>()`. See [registration, options and keys](Registration.md#custom-providers).
 
 ## Guides
 

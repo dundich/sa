@@ -16,7 +16,7 @@ internal sealed class PrivateStorage(IFileStorage provider, bool owns) : IDispos
         HideProviders(services);
     }
 
-    // Built-in provider registrations may also follow AddSaHybridFileStorage.
+    // Provider registrations may also follow AddSaHybridFileStorage.
     internal static void ProtectIfNeeded(IServiceCollection services)
     {
         if (services.Any(static d => d.ServiceType == typeof(ProtectedRegistration)))
@@ -49,14 +49,14 @@ internal sealed class PrivateStorage(IFileStorage provider, bool owns) : IDispos
         if (descriptor.ImplementationInstance is IFileStorage existing) return new(existing, false);
         var value = descriptor.ImplementationFactory?.Invoke(sp)
             ?? ActivatorUtilities.CreateInstance(sp, descriptor.ImplementationType!);
-        // Built-in keyed aliases borrow their provider from the keyed registration.
+        // Unkeyed aliases borrow their provider from the keyed registration.
         return new((IFileStorage)value, descriptor.ImplementationFactory?.Target is not Alias);
     }
 
     internal static IEnumerable<IFileStorage> Resolve(IServiceProvider sp, bool restricted)
         => restricted
             ? sp.GetServices<PrivateStorage>().Select(static p => p.Provider)
-            : sp.GetServices<IFileStorage>();
+            : sp.GetServices<IFileStorage>().Select(static p => p is BorrowedStorage alias ? alias.Provider : p);
 
     internal static void AddAlias(IServiceCollection services, string key)
     {
@@ -67,7 +67,11 @@ internal sealed class PrivateStorage(IFileStorage provider, bool owns) : IDispos
     private sealed class Alias(string key)
     {
         public IFileStorage Get(IServiceProvider sp)
-            => sp.GetKeyedService<PrivateStorage>(key)?.Provider ?? sp.GetRequiredKeyedService<IFileStorage>(key);
+        {
+            if (sp.GetKeyedService<PrivateStorage>(key) is { } hidden) return hidden.Provider;
+            var storage = sp.GetRequiredKeyedService<IFileStorage>(key);
+            return storage is IDisposable or IAsyncDisposable ? new BorrowedStorage(storage) : storage;
+        }
     }
 
     public void Dispose()

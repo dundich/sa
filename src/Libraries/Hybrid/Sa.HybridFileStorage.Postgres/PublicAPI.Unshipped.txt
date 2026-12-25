@@ -23,3 +23,8 @@ Sa.HybridFileStorage.Postgres.FilePartitionMode.TenantByWriteTime = 1 -> Sa.Hybr
 Sa.HybridFileStorage.Postgres.FilePartitionMode.TenantByExpiration = 2 -> Sa.HybridFileStorage.Postgres.FilePartitionMode
 Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartitionMode.get -> Sa.HybridFileStorage.Postgres.FilePartitionMode
 Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.PartitionMode.set -> void
+Sa.HybridFileStorage.Postgres.HybridStorageExtensions
+static Sa.HybridFileStorage.Postgres.HybridStorageExtensions.AddSaPostgreSqlFileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, string! key, Microsoft.Extensions.Options.IOptions<Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions!>! options) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
+static Sa.HybridFileStorage.Postgres.HybridStorageExtensions.AddSaPostgreSqlFileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, string! key, Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions! options) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
+static Sa.HybridFileStorage.Postgres.HybridStorageExtensions.AddSaPostgreSqlFileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, string! key, System.Action<Sa.HybridFileStorage.Postgres.IPostgresFileStorageBuilder!>? configure) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
+static Sa.HybridFileStorage.Postgres.HybridStorageExtensions.AddSaPostgreSqlFileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, string! key) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!

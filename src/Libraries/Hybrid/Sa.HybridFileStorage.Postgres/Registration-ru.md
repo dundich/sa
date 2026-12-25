@@ -2,6 +2,16 @@
 
 [← Sa.HybridFileStorage.Postgres](Readme-ru.md) · [English](Registration.md)
 
+Провайдер можно подключить через `IServiceCollection` или внутри `AddSaHybridFileStorage`. Выберите один вариант регистрации для каждого экземпляра.
+
+```csharp
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.Postgres;
+
+services.AddSaHybridFileStorage(h => h
+    .AddSaPostgreSqlFileStorage("files", b => b.FromConfiguration("Storage")));
+```
+
 ## Как подключиться к существующему NpgsqlDataSource
 
 Chained `AddDataSource(...)` необязателен. Если для хранилища не настроен собственный

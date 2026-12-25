@@ -61,10 +61,7 @@ dotnet run --project src/Samples/HybridFileStorage.Console
 ```csharp
 using Sa.HybridFileStorage;
 
-builder.Services.AddSaHybridFileStorage(storage =>
-{
-    storage.ConfigureStorage((_, options) => options.AddStorage(new InMemoryFileStorage()));
-});
+builder.Services.AddSaHybridFileStorage(h => h.AddSaInMemoryFileStorage());
 ```
 
 Получите `IHybridFileStorage` через DI. Сохраните ID, возвращённый при загрузке, для последующего чтения. Корзина задаёт логическое место назначения и связывает его с одним или несколькими хранилищами.
@@ -78,9 +75,9 @@ builder.Services.AddSaHybridFileStorage(storage =>
 | **S3-совместимое** | `Sa.HybridFileStorage.S3` | `AddSaS3FileStorage(...)` | Облачное хранилище (AWS S3, MinIO и др.) |
 | **PostgreSQL** | `Sa.HybridFileStorage.Postgres` | `AddSaPostgreSqlFileStorage(...)` | Файлы внутри БД, транзакционная согласованность, партиционирование |
 
-> Метод `Add...` каждого провайдера регистрирует `IFileStorage`, и гибридный контейнер
-> автоматически подхватывает все зарегистрированные `IFileStorage`. Сами классы провайдеров
-> внутренние — создавайте их через метод `Add...`, а не через `new`.
+Методы из таблицы доступны и на `IServiceCollection`, и внутри `AddSaHybridFileStorage`.
+Для своей реализации `IFileStorage` используйте `services.AddSaFileStorage<MyStorage>()`
+или `h.AddStorage<MyStorage>()`. [Регистрация, настройки и ключи](Registration-ru.md#свой-провайдер).
 
 ## Оглавление
 

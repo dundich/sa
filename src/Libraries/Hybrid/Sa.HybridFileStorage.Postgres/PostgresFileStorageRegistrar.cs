@@ -41,8 +41,7 @@ internal static class PostgresFileStorageRegistrar
 
         // One registration per key: a second call would collide on the named options instance, the
         // keyed partitional module (its schedules and jobs) and the keyed IFileStorage descriptor.
-        if (services.Any(d =>
-                d.ServiceType == typeof(PostgresFileStorageRegistration) && Equals(d.ServiceKey, key)))
+        if (services.IsSaFileStorageRegistered(key))
         {
             throw new InvalidOperationException(
                 $"A PostgreSQL file storage with key \"{key}\" is already registered in this service " +
@@ -80,12 +79,11 @@ internal static class PostgresFileStorageRegistrar
         // Register the keyed IFileStorage — resolvable by key — and alias it as an unkeyed
         // IFileStorage, which is what the hybrid container collects via
         // sp.GetServices<IFileStorage>() and orders into the failover chain.
-        services.AddKeyedSingleton<IFileStorage>(key, (sp, _) => PostgresFileStorageFactory.Create(
+        services.AddSaFileStorage(key, sp => PostgresFileStorageFactory.Create(
             sp,
             key,
             moduleKey,
             readOptions));
-        PrivateStorage.AddAlias(services, key);
 
         services.AddKeyedSingleton(key, new PostgresFileStorageRegistration(key, moduleKey, optionsName, partConfig));
 

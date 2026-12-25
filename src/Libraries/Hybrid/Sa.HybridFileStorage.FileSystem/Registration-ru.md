@@ -2,6 +2,16 @@
 
 [← Sa.HybridFileStorage.FileSystem](Readme-ru.md) · [English](Registration.md)
 
+Провайдер можно подключить через `IServiceCollection` или внутри `AddSaHybridFileStorage`. Выберите один вариант регистрации для каждого экземпляра.
+
+```csharp
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.FileSystem;
+
+services.AddSaHybridFileStorage(h => h
+    .AddSaFileSystemFileStorage("files", b => b.TempFolder(t => t.FromConfiguration("TempFolder"))));
+```
+
 ## Pre-инициализация (Configure)
 
 `Configure` выполняется первым и получает «сырые» значения:

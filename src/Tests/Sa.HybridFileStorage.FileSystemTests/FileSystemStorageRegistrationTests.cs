@@ -738,4 +738,15 @@ public sealed class FileSystemStorageRegistrationTests : IDisposable
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
+
+    [Fact]
+    public void HybridBuilder_PreservesProviderRegistration()
+    {
+        using var provider = new ServiceCollection()
+            .AddSaHybridFileStorage(h => h.AddSaFileSystemFileStorage(Name, b =>
+                b.TempFolder(t => t.Options(o => o.Configure(x => x.RootPath = _testDir)))))
+            .BuildServiceProvider();
+        var storage = Assert.Single(provider.GetRequiredService<IHybridFileStorage>().Storages);
+        Assert.Same(provider.GetRequiredKeyedService<IFileStorage>(Name), storage);
+    }
 }

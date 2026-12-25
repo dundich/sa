@@ -2,6 +2,16 @@
 
 [← Sa.HybridFileStorage.S3](Readme.md) · [Русский](Registration-ru.md)
 
+Register the provider on `IServiceCollection` or inside `AddSaHybridFileStorage`. Choose one registration path per instance.
+
+```csharp
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.S3;
+
+services.AddSaHybridFileStorage(h => h
+    .AddSaS3FileStorage(b => b.FromConfiguration("S3")));
+```
+
 ## Options pipeline
 
 `AddSaS3FileStorage` takes the standard options callback, so configuration goes through

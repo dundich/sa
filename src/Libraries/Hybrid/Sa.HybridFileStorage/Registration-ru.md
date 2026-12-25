@@ -6,9 +6,8 @@
 
 ### Регистрация (Generic Host)
 
-Публичного конструктора «без DI» нет: гибридное хранилище создаёт
-`AddSaHybridFileStorage`, и в цепочку failover попадает каждый `IFileStorage`,
-зарегистрированный до этого вызова, — в порядке регистрации.
+Вызовите `AddSaHybridFileStorage` один раз. Методы `AddSa…FileStorage` можно вызывать
+до него, внутри builder и после. Порядок вызовов задаёт порядок переключения по умолчанию.
 
 ```csharp
 using Microsoft.Extensions.Hosting;
@@ -93,6 +92,30 @@ builder.Services.AddSaS3FileStorage(o => o.Options(ob => ob.Configure(x =>
 // Затем регистрируем гибридный слой
 builder.Services.AddSaHybridFileStorage(cfg => cfg.AddLogging());
 ```
+
+## Свой провайдер
+
+Реализуйте `IFileStorage` из `Sa.HybridFileStorage.Domain`. В этом примере классы хранилищ,
+клиент и настройки определены приложением. Для каждой регистрации выберите один способ подключения.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.Domain;
+
+services.AddSaFileStorage<ArchiveStorage>();
+services.AddSaHybridFileStorage(h => h
+    .AddStorage<BlobStorage, BlobOptions>(o => o.Basket = "docs")
+    .AddStorage("backup", sp => new BackupStorage(sp.GetRequiredService<BackupClient>()))
+    .AddSaInMemoryFileStorage());
+```
+
+- `AddStorage<TStorage>()` получает зависимости конструктора из DI. Провайдер живёт как singleton даже при scoped-фасаде. Используйте потокобезопасные зависимости без привязки к запросу.
+- Для `AddStorage<TStorage, TOptions>(configure)` нужен класс настроек с публичным конструктором без параметров. Каждый вызов создаёт отдельные именованные настройки. Конструктор хранилища получает сам `TOptions` и остальные зависимости из DI.
+- Фабрика `AddStorage(sp => new MyStorage(...))` создаёт экземпляр, которым владеет DI. Не возвращайте уже принадлежащий DI объект. Необязательный ключ уникален для всех провайдеров, включая FileSystem и Postgres. В обычном режиме `GetRequiredKeyedService<IFileStorage>("backup")` возвращает тот же экземпляр, который один раз входит в цепочку. Для провайдера с ключом, реализующего `IDisposable` или `IAsyncDisposable`, безымянная регистрация возвращает обёртку `IFileStorage`. Дополнительные интерфейсы доступны по ключу и внутри Hybrid.
+- У всех этих перегрузок есть эквивалент `services.AddSaFileStorage(...)`. Для своего пакета можно обернуть регистрацию вместе с зависимостями в `h.ConfigureServices(s => s.AddMyStorage(...))`. При необходимости проверьте ключ через `s.IsSaFileStorageRegistered(key)` до регистрации зависимостей.
+- Прямой `AddSingleton<IFileStorage, MyStorage>()` допустим до фасада. После включения изоляции такая регистрация останется публичной и не попадёт в защищённую цепочку. Используйте `AddSaFileStorage` для любого порядка.
+- `ConfigureStorage((sp, c) => c.AddStorage(instance))` добавляет готовый объект после всех DI-провайдеров. Его освобождает владелец. Если задан `OrderTypes` или `OrderBasketTypes`, включите в список `StorageType` нового провайдера.
 
 ## Ключевые возможности
 
@@ -378,8 +401,8 @@ bool revoked = await revoker.RevokeAsync(sessionId, ct);
 Он должен быть потокобезопасным и не выбрасывать исключения, включая вызовы из таймера.
 
 `SingleTenant`, `StrictMultiTenant` и включение фабрики закрывают свойство `Storages`
-и публичные регистрации встроенных `IFileStorage`, включая именованные. Собственные
-провайдеры регистрируйте до фасада. Доступ к инфраструктурным клиентам, учётным данным
+и публичные регистрации `IFileStorage`, включая именованные. Для своих
+провайдеров используйте `AddSaFileStorage`. Доступ к инфраструктурным клиентам, учётным данным
 и конфигурации DI оставляйте доверенному коду. В режиме `MultiTenant` обычный фасад
 по-прежнему разрешает явный выбор тенанта. Для изоляции запросов используйте строгий режим.
 

@@ -50,7 +50,7 @@ internal static class FileSystemStorageRegistrar
         // temp folder and the named options instance. Different names are independent. The keyed
         // IFileStorage is the registration's real handle, so the guard is anchored on it — and it
         // is checked here, before AddSaTempFolder would raise its own (less specific) duplicate.
-        if (services.Any(d => (d.ServiceType == typeof(IFileStorage) || d.ServiceType == typeof(PrivateStorage)) && Equals(d.ServiceKey, name)))
+        if (services.IsSaFileStorageRegistered(name))
         {
             throw new InvalidOperationException(
                 $"A filesystem storage named '{name}' is already registered in this service " +
@@ -150,12 +150,10 @@ internal static class FileSystemStorageRegistrar
         // IFileStorage and its named options instance. Both views — keyed and the historical
         // unkeyed one — resolve the same instance, so one host can run several storages and
         // `GetRequiredService<IFileStorage>()` keeps working for the single-storage case.
-        services.AddKeyedSingleton<IFileStorage>(name, (sp, _) => new FileSystemStorage(
+        services.AddSaFileStorage(name, sp => new FileSystemStorage(
             sp.GetRequiredKeyedService<ITempFolder>(name),
             sp.GetRequiredService<IOptionsMonitor<FileSystemStorageOptions>>().Get(name),
             sp.GetRequiredService<TimeProvider>()));
-
-        PrivateStorage.AddAlias(services, name);
 
         return services;
     }

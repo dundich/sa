@@ -2,6 +2,16 @@
 
 [← Sa.HybridFileStorage.S3](Readme-ru.md) · [English](Registration.md)
 
+Провайдер можно подключить через `IServiceCollection` или внутри `AddSaHybridFileStorage`. Выберите один вариант регистрации для каждого экземпляра.
+
+```csharp
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.S3;
+
+services.AddSaHybridFileStorage(h => h
+    .AddSaS3FileStorage(b => b.FromConfiguration("S3")));
+```
+
 ## Конвейер опций
 
 `AddSaS3FileStorage` принимает стандартный колбэк опций, поэтому конфигурация идёт через

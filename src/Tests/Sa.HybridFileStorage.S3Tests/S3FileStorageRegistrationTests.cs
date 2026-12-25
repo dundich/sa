@@ -425,4 +425,15 @@ public sealed class S3FileStorageRegistrationTests
     }
 
     private sealed class TimeProviderStub : TimeProvider;
+
+    [Fact]
+    public void HybridBuilder_PreservesProviderRegistration()
+    {
+        using var provider = new ServiceCollection()
+            .AddSaHybridFileStorage(h => h.AddSaS3FileStorage(Configure(basket: "archive")))
+            .BuildServiceProvider();
+        var storage = Assert.Single(provider.GetRequiredService<IHybridFileStorage>().Storages);
+        Assert.Equal("archive", storage.Basket);
+        Assert.Same(provider.GetRequiredService<IFileStorage>(), storage);
+    }
 }

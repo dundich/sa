@@ -6,9 +6,8 @@
 
 ### Registration (Generic Host)
 
-There is no public non-DI constructor: the hybrid storage is created by
-`AddSaHybridFileStorage`, and every `IFileStorage` registered before it joins the failover chain
-in registration order.
+Call `AddSaHybridFileStorage` once. The `AddSa…FileStorage` methods work before that call,
+inside its builder and afterwards. Call order determines the default failover order.
 
 ```csharp
 using Microsoft.Extensions.Hosting;
@@ -93,6 +92,30 @@ builder.Services.AddSaS3FileStorage(o => o.Options(ob => ob.Configure(x =>
 // Then register the hybrid layer
 builder.Services.AddSaHybridFileStorage(cfg => cfg.AddLogging());
 ```
+
+## Custom providers
+
+Implement `IFileStorage` from `Sa.HybridFileStorage.Domain`. The storage classes, client and
+options below are application types. Choose one registration path per instance.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.Domain;
+
+services.AddSaFileStorage<ArchiveStorage>();
+services.AddSaHybridFileStorage(h => h
+    .AddStorage<BlobStorage, BlobOptions>(o => o.Basket = "docs")
+    .AddStorage("backup", sp => new BackupStorage(sp.GetRequiredService<BackupClient>()))
+    .AddSaInMemoryFileStorage());
+```
+
+- `AddStorage<TStorage>()` resolves constructor dependencies from DI. Providers are singletons even with a scoped facade. Use thread-safe dependencies independent of the current request.
+- `AddStorage<TStorage, TOptions>(configure)` requires an options class with a public parameterless constructor. Each registration has its own named options. The storage constructor receives the actual `TOptions` value and its other dependencies from DI.
+- The factory in `AddStorage(sp => new MyStorage(...))` creates a DI-owned singleton. Avoid returning an object already owned by DI. The optional key must be unique across providers including FileSystem and Postgres. In unrestricted mode `GetRequiredKeyedService<IFileStorage>("backup")` returns the same instance that appears once in the chain. For keyed providers implementing `IDisposable` or `IAsyncDisposable`, the unkeyed registration exposes an `IFileStorage` wrapper. Optional interfaces remain available by key and inside Hybrid.
+- Each overload also works as `services.AddSaFileStorage(...)`. Package authors can wrap provider and dependency registration with `h.ConfigureServices(s => s.AddMyStorage(...))`. Use `s.IsSaFileStorageRegistered(key)` to check a key before registering dependencies.
+- Direct `AddSingleton<IFileStorage, MyStorage>()` works before the facade. After protection is enabled, a direct registration stays public and misses the protected chain. Use `AddSaFileStorage` to support either order.
+- `ConfigureStorage((sp, c) => c.AddStorage(instance))` appends an existing object after all DI providers. Its owner handles disposal. When using `OrderTypes` or `OrderBasketTypes`, include the new provider’s `StorageType` in the list.
 
 ## Key Features
 
@@ -357,8 +380,8 @@ Correlate by `SessionId` and enrich with time and authenticated actor in the sin
 Implement a thread-safe non-throwing sink that also supports timer callbacks.
 
 Single-tenant and strict modes and enabling the factory hide `Storages` and the public
-built-in `IFileStorage` registrations, including keyed aliases. Register custom providers
-before the facade. Limit access to infrastructure clients, credentials and DI registration
+`IFileStorage` registrations, including keyed aliases. Use `AddSaFileStorage` for custom providers.
+Limit access to infrastructure clients, credentials and DI registration
 to trusted code. The regular `MultiTenant` facade still allows choosing arbitrary tenants.
 Use strict mode for per-request isolation.
 

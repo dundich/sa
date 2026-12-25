@@ -15,11 +15,7 @@ IHostBuilder builder = Host.CreateDefaultBuilder();
 
 builder.ConfigureServices(services =>
 {
-    services.AddSaHybridFileStorage(builder =>
-    {
-        builder.ConfigureStorage((_, c)
-            => c.AddStorage(new InMemoryFileStorage())).AddLogging();
-    });
+    services.AddSaHybridFileStorage(h => h.AddSaInMemoryFileStorage().AddLogging());
 
     services.AddLogging(builder => builder.AddConsole());
 

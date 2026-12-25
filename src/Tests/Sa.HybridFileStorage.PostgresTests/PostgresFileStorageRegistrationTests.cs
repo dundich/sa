@@ -249,4 +249,18 @@ public sealed class PostgresFileStorageRegistrationTests
 
         Assert.Equal(PostgresFileStorageSchema.FallbackSchema, schema.Value);
     }
+
+    [Fact]
+    public void HybridBuilder_PreservesProviderRegistration()
+    {
+        var services = new ServiceCollection().AddSaHybridFileStorage(h => h
+            .AddSaPostgreSqlFileStorage("one", b => b.Options(o => o.Configure(x => x.TableName = "files_one")))
+            .AddSaPostgreSqlFileStorage("two", new PostgresFileStorageOptions { TableName = "files_two" })
+            .AddSaPostgreSqlFileStorage("three", Options.Create(new PostgresFileStorageOptions { TableName = "files_three" })));
+        using var provider = services.BuildServiceProvider();
+        var monitor = provider.GetRequiredService<IOptionsMonitor<PostgresFileStorageOptions>>();
+        Assert.Equal("files_one", monitor.Get("one").TableName);
+        Assert.Equal("files_two", monitor.Get("two").TableName);
+        Assert.Equal("files_three", monitor.Get("three").TableName);
+    }
 }

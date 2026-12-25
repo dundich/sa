@@ -2,6 +2,16 @@
 
 [← Sa.HybridFileStorage.Postgres](Readme.md) · [Русский](Registration-ru.md)
 
+Register the provider on `IServiceCollection` or inside `AddSaHybridFileStorage`. Choose one registration path per instance.
+
+```csharp
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.Postgres;
+
+services.AddSaHybridFileStorage(h => h
+    .AddSaPostgreSqlFileStorage("files", b => b.FromConfiguration("Storage")));
+```
+
 ## Reusing an NpgsqlDataSource
 
 A chained `AddDataSource(...)` is optional. When no data source is configured for the storage,

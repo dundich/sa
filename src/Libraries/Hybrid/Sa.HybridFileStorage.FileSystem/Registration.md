@@ -2,6 +2,16 @@
 
 [← Sa.HybridFileStorage.FileSystem](Readme.md) · [Русский](Registration-ru.md)
 
+Register the provider on `IServiceCollection` or inside `AddSaHybridFileStorage`. Choose one registration path per instance.
+
+```csharp
+using Sa.HybridFileStorage;
+using Sa.HybridFileStorage.FileSystem;
+
+services.AddSaHybridFileStorage(h => h
+    .AddSaFileSystemFileStorage("files", b => b.TempFolder(t => t.FromConfiguration("TempFolder"))));
+```
+
 ## Pre-initialisation (Configure)
 
 `Configure` runs first and receives the raw values:

@@ -3,3 +3,5 @@ Sa.HybridFileStorage.S3.S3FileStorageOptions.SupportsConditionalDelete.get -> bo
 Sa.HybridFileStorage.S3.S3FileStorageOptions.SupportsConditionalDelete.set -> void
 Sa.HybridFileStorage.S3.S3FileStorageOptions.SupportsConditionalWrites.get -> bool
 Sa.HybridFileStorage.S3.S3FileStorageOptions.SupportsConditionalWrites.set -> void
+Sa.HybridFileStorage.S3.HybridStorageExtensions
+static Sa.HybridFileStorage.S3.HybridStorageExtensions.AddSaS3FileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, System.Action<Sa.HybridFileStorage.S3.IS3FileStorageBuilder!>? configure = null) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!

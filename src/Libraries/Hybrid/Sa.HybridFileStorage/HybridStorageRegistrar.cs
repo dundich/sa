@@ -75,7 +75,7 @@ internal static class HybridStorageRegistrar
         ArgumentNullException.ThrowIfNull(configuration);
 
         InMemoryFileStorageOptions captured = options ?? new();
-        return AttachToPipeline(configuration, services => RegisterCore(services, _ => captured));
+        return configuration.ConfigureServices(services => RegisterCore(services, _ => captured));
     }
 
     /// <summary>
@@ -90,8 +90,7 @@ internal static class HybridStorageRegistrar
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(configure);
 
-        return AttachToPipeline(
-            configuration,
+        return configuration.ConfigureServices(
             services => RegisterCore(services, CreateOptionsFactory(services, configure)));
     }
 
@@ -107,7 +106,7 @@ internal static class HybridStorageRegistrar
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(options);
 
-        return AttachToPipeline(configuration, services => RegisterCore(services, _ => options.Value));
+        return configuration.ConfigureServices(services => RegisterCore(services, _ => options.Value));
     }
 
     /// <summary>
@@ -118,7 +117,7 @@ internal static class HybridStorageRegistrar
         IServiceCollection services, Func<IServiceProvider, InMemoryFileStorageOptions> options)
     {
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<IFileStorage>(sp =>
+        services.AddSaFileStorage(sp =>
         {
             InMemoryFileStorageOptions instance = options(sp);
 
@@ -129,30 +128,6 @@ internal static class HybridStorageRegistrar
 
             return new InMemoryFileStorage(instance, sp.GetRequiredService<TimeProvider>());
         });
-        PrivateStorage.ProtectIfNeeded(services);
-    }
-
-    /// <summary>
-    /// Shared wiring of the pipeline channel: the storage registers through
-    /// <see cref="HybridStorageBuilder.ConfigureServices"/>, so it is part of
-    /// <c>sp.GetServices&lt;IFileStorage&gt;()</c> when the container is built.
-    /// </summary>
-    private static IHybridFileStorageConfiguration AttachToPipeline(
-        IHybridFileStorageConfiguration configuration,
-        Action<IServiceCollection> register)
-    {
-        // HybridStorageBuilder is the only implementation of the interface; the fallback keeps a
-        // hypothetical external implementation working, at the cost of requiring the storage to
-        // have been registered separately as an IFileStorage.
-        if (configuration is HybridStorageBuilder builder)
-        {
-            builder.ConfigureServices(register);
-
-            return builder;
-        }
-
-        return configuration.ConfigureStorage((sp, container) =>
-            container.AddStorage(sp.GetRequiredService<IFileStorage>()));
     }
 
     /// <summary>

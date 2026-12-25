@@ -1,1 +1,3 @@
 #nullable enable
+Sa.HybridFileStorage.FileSystem.HybridStorageExtensions
+static Sa.HybridFileStorage.FileSystem.HybridStorageExtensions.AddSaFileSystemFileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, string! name, System.Action<Sa.HybridFileStorage.FileSystem.IFileSystemStorageBuilder!>? configure = null) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
