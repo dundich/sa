@@ -18,7 +18,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Sa.ConfigurationTests" />
-    <InternalsVisibleTo Include="Sa.Configuration.PostgreSql" />
   </ItemGroup>
 
   <ItemGroup>

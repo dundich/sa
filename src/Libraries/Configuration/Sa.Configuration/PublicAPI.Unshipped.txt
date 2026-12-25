@@ -1,1 +1,3 @@
 #nullable enable
+Sa.Configuration.SaConfigurationRuntime.RegisterDynamicProvider(Microsoft.Extensions.Configuration.IConfigurationProvider! provider) -> void
+Sa.Configuration.SaConfigurationRuntime.RegisterInitializer(System.Func<System.IServiceProvider!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! initializer) -> void

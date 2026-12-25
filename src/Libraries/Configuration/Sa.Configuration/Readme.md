@@ -89,6 +89,13 @@ var pgConn = app.Configuration["sa:pg:connection"];
 - [Reload dynamic settings](Reload.md)
 - [Complete DI example](Registration.md)
 
+## External dynamic providers
+
+Obtain the builder's runtime through `SaConfigurationRuntime.GetOrAdd(builder)`. Register a layer
+with `RegisterDynamicProvider(provider)` before initialization. Use `RegisterInitializer((services, ct) => ...)`
+for setup that needs DI and attach the runtime with `services.AddSaConfigurationRuntime(builder)`.
+A failed initialization can be retried. After success, subsequent passes reload the layer without repeating setup.
+
 ## License
 
 MIT

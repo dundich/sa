@@ -87,6 +87,13 @@ var pgConn = app.Configuration["sa:pg:connection"];
 - [Обновление настроек во время работы](Reload-ru.md)
 - [Полный пример регистрации в DI](Registration-ru.md)
 
+## Внешние динамические провайдеры
+
+Получите `SaConfigurationRuntime.GetOrAdd(builder)` и вызовите `RegisterDynamicProvider(provider)`
+до инициализации. Если слою нужен DI, добавьте `RegisterInitializer((services, ct) => ...)` и подключите
+`services.AddSaConfigurationRuntime(builder)`. После ошибки инициализацию можно повторить.
+После успеха следующие вызовы обновляют слой без повторной настройки.
+
 ## Лицензия
 
 MIT

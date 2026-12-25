@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Configuration;
-using Sa.Configuration.PostProcessing;
 using Sa.Data.PostgreSql;
 
 namespace Sa.Configuration.PostgreSql;
@@ -49,12 +48,7 @@ public static class Setup
 
         builder.Add(new DatabaseConfigurationSource(options, connection));
 
-        // Deterministic ordering without a manual Finalize: a database source added after
-        // AddSaConfiguration would otherwise beat the alias pass for the keys it holds.
-        if (SaConfigurationState.Find(builder) is { } state)
-            PostProcessingPipeline.MoveToEnd(builder, state);
-
-        return builder;
+        return builder.FinalizeSaConfiguration();
     }
 
     /// <summary>

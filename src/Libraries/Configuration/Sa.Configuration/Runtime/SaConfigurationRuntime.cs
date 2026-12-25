@@ -204,7 +204,8 @@ public sealed class SaConfigurationRuntime : ISaConfigurationReloader, IDisposab
             registry.SetTransforms(() => PostProcessingTransforms?.Invoke() ?? []);
     }
 
-    internal void RegisterDynamicProvider(IConfigurationProvider provider)
+    /// <summary>Include this source in subsequent dynamic reloads. Register during configuration building.</summary>
+    public void RegisterDynamicProvider(IConfigurationProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
@@ -239,7 +240,7 @@ public sealed class SaConfigurationRuntime : ISaConfigurationReloader, IDisposab
     /// <summary>
     /// Registers an initializer that receives the attached service provider.
     /// </summary>
-    internal void RegisterInitializer(Func<IServiceProvider, CancellationToken, ValueTask> initializer)
+    public void RegisterInitializer(Func<IServiceProvider, CancellationToken, ValueTask> initializer)
     {
         ArgumentNullException.ThrowIfNull(initializer);
 
