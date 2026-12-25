@@ -181,6 +181,51 @@ public sealed class DeliveryTenantTests
         Assert.True(manager.Renewals > 0, "the renewer must have ticked during the release");
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public async Task RenewalFailureDuringRelease_PreservesConfirmationResult(int parallelism, bool failWrite)
+    {
+        const string meterName = "Delivery.Tenant.Release";
+        using ServiceProvider services = new ServiceCollection().BuildServiceProvider();
+        using var metrics = CreateMetrics(services, meterName);
+        using var collector = new MetricCollector(meterName);
+        var releasing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var renewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manager = new FakeManager(_ =>
+        {
+            if (!releasing.Task.IsCompleted) return Task.FromResult(1);
+            renewed.TrySetResult();
+            return Task.FromException<int>(new IOException("renewal failed"));
+        })
+        {
+            OnReturn = ct =>
+            {
+                releasing.SetResult();
+                return renewed.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            },
+            ReturnFailure = failWrite ? new InvalidOperationException("confirmation failed") : null,
+        };
+        var processor = new DeliveryProcessor(CreateTenant(manager, new FakeOkCourier(), metrics),
+            new DeliveryProcessorTests.FakeTenantProvider([1]));
+        var settings = CreateSettings() with { PerTenantMaxDegreeOfParallelism = parallelism };
+        var pass = processor.ProcessMessages<TestMessage>(settings, TestToken);
+        if (failWrite)
+        {
+            Assert.Same(manager.ReturnFailure, await Assert.ThrowsAsync<InvalidOperationException>(() => pass));
+            Assert.Empty(collector.Of(OutboxMetrics.DeliveredInstrumentName));
+            Assert.Empty(collector.Of(OutboxMetrics.DeliveryDurationInstrumentName));
+        }
+        else
+        {
+            Assert.Equal(1, await pass);
+            Assert.Equal(1, Assert.Single(collector.Of(OutboxMetrics.DeliveredInstrumentName)).Value);
+            Assert.Single(collector.Of(OutboxMetrics.DeliveryDurationInstrumentName));
+        }
+    }
+
     /// <summary>
     /// The delivery counters describe the pass, so they are reported once the statuses are actually
     /// persisted: the provider key (not the provider name) identifies the storage, the group identifies

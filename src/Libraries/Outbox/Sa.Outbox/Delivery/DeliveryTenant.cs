@@ -57,13 +57,20 @@ internal sealed class DeliveryTenant(
         int confirmed;
         try
         {
-            await using var locker = RenewerLocker(deliveryMan, settings, filter, messages, renewal, cancellationToken);
-            using (metrics?.For(settings.ProviderKey).Handler(filter, messages))
-                delivered = await deliveryCourier.Deliver(settings, filter, messages, consumer.Token);
+            var locker = RenewerLocker(deliveryMan, settings, filter, messages, renewal, cancellationToken);
+            try
+            {
+                using (metrics?.For(settings.ProviderKey).Handler(filter, messages))
+                    delivered = await deliveryCourier.Deliver(settings, filter, messages, consumer.Token);
 
-            // Wait for any renewal already in flight, even if the consumer ignored cancellation.
-            await renewal.BeginReleaseAsync(cancellationToken).ConfigureAwait(false);
-            confirmed = await ReleaseMessagesAsync(deliveryMan, messages, filter, cancellationToken);
+                // Wait for any renewal already in flight, even if the consumer ignored cancellation.
+                await renewal.BeginReleaseAsync(cancellationToken).ConfigureAwait(false);
+                confirmed = await ReleaseMessagesAsync(deliveryMan, messages, filter, cancellationToken);
+            }
+            finally
+            {
+                await renewal.StopAsync(locker).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested)
         {
@@ -202,6 +209,19 @@ internal sealed class DeliveryTenant(
         public bool Releasing { get; private set; }
 
         public Task CancelConsumerAsync() => consumer.CancelAsync();
+
+        public async ValueTask StopAsync(LockRenewerHandle locker)
+        {
+            try
+            {
+                await locker.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (LockRenewalException ex) when (Releasing)
+            {
+                // ReturnDelivery is authoritative for both confirmed counts and write failures.
+                Activity.Current?.AddException(ex);
+            }
+        }
 
         public async Task BeginReleaseAsync(CancellationToken cancellationToken)
         {
