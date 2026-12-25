@@ -96,10 +96,17 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
     /// <summary>
     /// Reads and caches the WAV header.
     /// </summary>
-    /// <param name="cancellationToken">A token to cancel the wait for the header.</param>
+    /// <param name="cancellationToken">
+    /// Cancels only this caller's wait. A token cancelled before the call takes precedence
+    /// even when the header is cached.
+    /// </param>
     /// <returns>The parsed WAV header.</returns>
     public Task<WavHeader> GetHeaderAsync(CancellationToken cancellationToken)
     {
+        // WaitAsync returns an already completed task even for a cancelled token.
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<WavHeader>(cancellationToken);
+
         if (_headerTask is null)
         {
             lock (_headerLock)

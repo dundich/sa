@@ -71,6 +71,55 @@ public sealed class AsyncWavReaderLifecycleTests
         Assert.Equal(8000u, header.SampleRate);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetHeaderAsync_PreCancelled_TakesPriorityOverReadyHeader(bool cached)
+    {
+        using TempDirectory directory = new();
+        string path = WavTestData.CreateConstantStereo(directory.Path, 1000, -2000, frames: 32);
+        using MemoryStream stream = new(File.ReadAllBytes(path));
+        await using var reader = AsyncWavReader.Create(stream);
+        var ct = TestContext.Current.CancellationToken;
+        if (cached) await reader.GetHeaderAsync(ct);
+        long position = stream.Position;
+
+        var cancelled = new CancellationToken(canceled: true);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader.GetHeaderAsync(cancelled));
+
+        Assert.Equal(cancelled, error.CancellationToken);
+        Assert.Equal(position, stream.Position);
+        Assert.Equal(8000u, (await reader.GetHeaderAsync(ct)).SampleRate);
+    }
+
+    [Fact]
+    public async Task GetHeaderAsync_CancellingOneWaiter_PreservesSharedRead()
+    {
+        using TempDirectory directory = new();
+        string path = WavTestData.CreateConstantStereo(directory.Path, 1000, -2000, frames: 32);
+        var ct = TestContext.Current.CancellationToken;
+        var pipe = new Pipe();
+        await using var reader = new AsyncWavReader(pipe.Reader, ownsReader: true);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            var first = reader.GetHeaderAsync(cancellation.Token);
+            var second = reader.GetHeaderAsync(ct);
+            await cancellation.CancelAsync();
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            Assert.Equal(cancellation.Token, error.CancellationToken);
+
+            await pipe.Writer.WriteAsync(File.ReadAllBytes(path), ct);
+            var header = await second;
+            Assert.Equal(8000u, header.SampleRate);
+            Assert.Same(header, await reader.GetHeaderAsync(ct));
+        }
+        finally
+        {
+            await pipe.Writer.CompleteAsync();
+        }
+    }
+
     [Fact]
     public async Task GetHeaderAsync_StreamingWavFile_ResolvesDataSizeFromFileLength()
     {
