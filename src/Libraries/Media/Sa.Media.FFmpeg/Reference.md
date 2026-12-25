@@ -114,6 +114,8 @@ See [Stream ownership and cancellation](Conversion.md#stream-ownership-and-cance
 | `ProcessExecutionException` | `Sa.Media.FFmpeg.Services` | Common base. Zero exit code indicates invalid output, strict decoding diagnostics, unequal channels under `RequireEqual`, invalid metadata JSON, missing format or missing channel count during split |
 | `ProcessExecutionResultException` | `Sa.Media.FFmpeg.Services` | Non-zero exit for file or stream. Includes `ExitCode`, `CommandLine` and `Result.StandardError` |
 | `ProcessStartException` | `Sa.Media.FFmpeg.Services` | Process could not start |
+| `ProcessQueueFullException` | `Sa.Media.FFmpeg.Services` | No free slot or waiting place |
+| `ProcessQueueTimeoutException` | `Sa.Media.FFmpeg.Services` | Wait for a process slot expired |
 | `ProcessTimeoutException` | `Sa.Media.FFmpeg.Services` | Deadline expired |
 | `OperationCanceledException` | `System` | Caller or callback cancellation |
 | `FileNotFoundException` | `System.IO` | Missing input file |

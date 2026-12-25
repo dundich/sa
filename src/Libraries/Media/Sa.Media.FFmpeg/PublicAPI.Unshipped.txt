@@ -185,3 +185,15 @@ Sa.Media.FFmpeg.ChannelOptions.LengthPolicy.init -> void
 Sa.Media.FFmpeg.DecodingErrorPolicy
 Sa.Media.FFmpeg.DecodingErrorPolicy.BestEffort = 1 -> Sa.Media.FFmpeg.DecodingErrorPolicy
 Sa.Media.FFmpeg.DecodingErrorPolicy.Strict = 0 -> Sa.Media.FFmpeg.DecodingErrorPolicy
+Sa.Media.FFmpeg.FFmpegOptions.MaxConcurrentConversions.get -> int
+Sa.Media.FFmpeg.FFmpegOptions.MaxConcurrentConversions.set -> void
+Sa.Media.FFmpeg.FFmpegOptions.MaxConcurrentProbes.get -> int
+Sa.Media.FFmpeg.FFmpegOptions.MaxConcurrentProbes.set -> void
+Sa.Media.FFmpeg.FFmpegOptions.MaxQueuedProcesses.get -> int
+Sa.Media.FFmpeg.FFmpegOptions.MaxQueuedProcesses.set -> void
+Sa.Media.FFmpeg.FFmpegOptions.QueueTimeout.get -> System.TimeSpan
+Sa.Media.FFmpeg.FFmpegOptions.QueueTimeout.set -> void
+Sa.Media.FFmpeg.Services.ProcessQueueFullException
+Sa.Media.FFmpeg.Services.ProcessQueueFullException.ProcessQueueFullException(string! message) -> void
+Sa.Media.FFmpeg.Services.ProcessQueueTimeoutException
+Sa.Media.FFmpeg.Services.ProcessQueueTimeoutException.ProcessQueueTimeoutException(string! message) -> void

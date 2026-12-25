@@ -90,6 +90,11 @@ termination of the process tree and waits for stream operations to finish. A cus
 callback that ignores cancellation can delay completion beyond the timeout. Bytes already
 delivered to the callback cannot be rolled back.
 
+If shutdown after interruption is still waiting for tasks after two seconds, the library
+logs warning 2102 once with the PID and pending task count. Without an injected logger
+it uses `Trace.TraceWarning`. The library keeps waiting and retains the slot until cleanup
+finishes. A callback ignoring cancellation can hold that slot indefinitely.
+
 ## File publication
 
 The built-in file converters, `SplitAsync` and `JoinAsync` reserve a unique temporary file
@@ -120,3 +125,8 @@ fails, the library tries to restore the previous first channel or delete the new
 If restoration fails, the resulting `IOException` describes the backup location, if any.
 Temporary file cleanup is best effort. Coordinate external writers separately. A crash can
 leave temporary files or a mixed pair.
+
+Within one process, built-in file operations coordinate publication by absolute output
+path across clients. Disjoint paths can publish concurrently. A stereo split locks both
+names in sorted order until publication or rollback completes. Waiting is cancelable.
+Windows comparisons ignore case. Symbolic links and other aliases are not resolved.

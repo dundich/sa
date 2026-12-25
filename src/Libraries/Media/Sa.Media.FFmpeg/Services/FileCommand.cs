@@ -4,8 +4,6 @@ namespace Sa.Media.FFmpeg.Services;
 internal readonly record struct FileCommand(string Arguments, StagedOutput First, StagedOutput? Second = null,
     StagedOutput? Overlap = null, bool RequireEqual = false)
 {
-    private static readonly Lock Publication = new();
-
     internal async Task<string> ExecuteAsync(IFFRawExecutor executor, DecodingErrorPolicy policy, TimeSpan? timeout, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -28,16 +26,29 @@ internal readonly record struct FileCommand(string Arguments, StagedOutput First
             throw new ProcessExecutionException(0, "The channels have different lengths at the output sample rate.");
         }
 
-        lock (Publication)
+        await PublishAsync(first, second, ct).ConfigureAwait(false);
+        return result.StandardError;
+    }
+
+    private static async Task PublishAsync(StagedOutput first, StagedOutput? second, CancellationToken ct)
+    {
+        // Acquire in a stable order even if another pair lists the same destinations in reverse.
+        var lower = first.Destination;
+        var upper = second?.Destination;
+        if (upper != null)
         {
-            ct.ThrowIfCancellationRequested();
-            // After this point finish publishing or rolling back even if cancellation arrives.
-            if (second is null)
-                first.Publish();
-            else
-                first.PublishPair(second);
+            int order = PublicationLock.Comparer.Compare(lower, upper);
+            if (order == 0) throw new IOException("Channel destinations must be different.");
+            if (order > 0) (lower, upper) = (upper, lower);
         }
 
-        return result.StandardError;
+        using var a = await PublicationLock.AcquireAsync(lower, ct).ConfigureAwait(false);
+        using var b = upper is null ? null : await PublicationLock.AcquireAsync(upper, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        // Keep both leases until commit or rollback finishes, even if cancellation arrives.
+        if (second is null)
+            first.Publish();
+        else
+            first.PublishPair(second);
     }
 }

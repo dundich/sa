@@ -55,7 +55,9 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
     private async Task<int> RunAsync(ProcessStartInfo startInfo,
         Action<Process, List<Task>, CancellationToken> read, Stream? input, CancellationToken ct)
     {
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Let the coordinator cancel I/O asynchronously. A consumer's cancellation handler
+        // may block and must never prevent the coordinator from killing the process.
+        using var stop = new CancellationTokenSource();
         using var stopInput = input is null ? null : CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         using var process = new Process { StartInfo = startInfo };
         List<Task> pending = new(4);
@@ -83,10 +85,9 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
         {
             // Cancel cooperative callers, kill the tree to unblock pipe I/O, then observe every
             // outstanding task before releasing the process or returning the caller's stream.
-            var cancel = stop.CancelAsync();
-            await TerminateAsync(process).ConfigureAwait(false);
-            pending.Add(cancel);
-            await Task.WhenAll(pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            pending.Add(stop.CancelAsync());
+            pending.Add(TerminateAsync(process));
+            await DrainAsync(process, pending).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             throw;
         }
@@ -104,7 +105,7 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
             if (finished == exit && stopInput != null)
             {
                 // FFprobe may finish before consuming the entire source. Drain both outputs.
-                await stopInput.CancelAsync().ConfigureAwait(false);
+                pending.Add(stopInput.CancelAsync());
             }
         }
         ct.ThrowIfCancellationRequested();
@@ -157,6 +158,28 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
         }
     }
 
+    private async Task DrainAsync(Process process, List<Task> pending)
+    {
+        var drain = Task.WhenAll(pending);
+        try
+        {
+            await drain.WaitAsync(TimeSpan.FromMilliseconds(Constants.ShutdownKillTimeoutMs))
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (!drain.IsCompleted)
+            {
+                int count = pending.Count(t => !t.IsCompleted);
+                if (logger != null)
+                    Log.ShutdownDelayed(logger, process.Id, count);
+                else
+                    Trace.TraceWarning($"Process {process.Id} shutdown delayed. Still waiting for {count} tasks.");
+            }
+        }
+        finally
+        {
+            await drain.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
     private async Task TerminateAsync(Process process)
     {
         try
@@ -192,6 +215,9 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
     {
         [LoggerMessage(EventId = 2101, Level = LogLevel.Warning, Message = "Process did not terminate after Kill().")]
         public static partial void ProcessDidNotTerminate(ILogger logger);
+
+        [LoggerMessage(EventId = 2102, Level = LogLevel.Warning, Message = "Process {ProcessId} shutdown delayed. Still waiting for {PendingTasks} tasks.")]
+        public static partial void ShutdownDelayed(ILogger logger, int processId, int pendingTasks);
 
         [LoggerMessage(EventId = 2103, Level = LogLevel.Error, Message = "Unexpected error during process termination.")]
         public static partial void ProcessTerminationFailed(ILogger logger, Exception exception);

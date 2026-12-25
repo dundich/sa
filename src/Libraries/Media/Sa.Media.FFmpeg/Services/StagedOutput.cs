@@ -16,6 +16,8 @@ internal sealed class StagedOutput : IDisposable
             ?? throw new IOException($"Expected an output file: '{destination}'."), $".sa-ffmpeg-{Guid.NewGuid():N}.tmp");
     }
 
+    internal string Destination => _destination;
+
     internal string TemporaryPath { get; }
 
     internal void CheckDestination()

@@ -46,6 +46,13 @@ services.AddSaFFmpeg(b => b.Configure(o =>
 Inject `IFFmpegExecutor`, `IFFprobeExecutor`, `IPcmS16LeChannelManipulator` or `FFmpegClient`.
 The client shares those singletons. Register once. The configuration callback is optional.
 
+## Process limits
+
+Each client allows 4 FFmpeg and 8 FFprobe commands concurrently by default.
+Each queue accepts 64 waiting commands for up to 30 seconds. See
+[limits and overload handling](Registration.md#process-limits-and-queues).
+If cleanup still has pending tasks after two seconds, event 2102 warns about the delay.
+
 ## Recording integrity
 
 File and stream conversions, split and join default to `DecodingErrorPolicy.Strict`.

@@ -23,6 +23,18 @@ public sealed record FFmpegOptions
     /// <summary>Optional explicit path to ffprobe. Otherwise use the sibling of ffmpeg.</summary>
     public string? ProbeExecutablePath { get; set; }
 
+    /// <summary>Maximum running FFmpeg commands per client, including raw commands.</summary>
+    public int MaxConcurrentConversions { get; set; } = 4;
+
+    /// <summary>Maximum running FFprobe commands per client.</summary>
+    public int MaxConcurrentProbes { get; set; } = 8;
+
+    /// <summary>Maximum waiting commands in each queue. Zero rejects contention immediately.</summary>
+    public int MaxQueuedProcesses { get; set; } = 64;
+
+    /// <summary>Maximum wait for a process slot. Zero means no wait. InfiniteTimeSpan disables the queue timer.</summary>
+    public TimeSpan QueueTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
     internal void Normalize()
     {
         ExecutablePath = NormalizePath(ExecutablePath);
@@ -82,6 +94,18 @@ public sealed record FFmpegOptions
         if (TimeoutSeconds is < 0 or > Services.ProcessDeadline.MaxSeconds)
         {
             throw new ValidationException($"FFmpegOptions:TimeoutSeconds must be between 0 and {Services.ProcessDeadline.MaxSeconds} or left unset.");
+        }
+
+        if (MaxConcurrentConversions <= 0)
+            throw new ValidationException("FFmpegOptions:MaxConcurrentConversions must be positive.");
+        if (MaxConcurrentProbes <= 0)
+            throw new ValidationException("FFmpegOptions:MaxConcurrentProbes must be positive.");
+        if (MaxQueuedProcesses < 0)
+            throw new ValidationException("FFmpegOptions:MaxQueuedProcesses cannot be negative.");
+        if (QueueTimeout != System.Threading.Timeout.InfiniteTimeSpan &&
+            (QueueTimeout < TimeSpan.Zero || QueueTimeout > TimeSpan.FromMilliseconds(int.MaxValue)))
+        {
+            throw new ValidationException("FFmpegOptions:QueueTimeout must be infinite or between 0 and 2147483647 ms.");
         }
 
         ValidateBinary(ExecutablePath, nameof(ExecutablePath));

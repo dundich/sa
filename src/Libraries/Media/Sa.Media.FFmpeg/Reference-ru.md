@@ -117,6 +117,8 @@ public record ProcessExecutionResult
 | `ProcessExecutionException` | Общий тип. Нулевой код выхода означает непригодный файл, ошибки в строгом режиме, разную длину при `RequireEqual`, ошибку JSON, отсутствие объекта формата или числа каналов при разделении |
 | `ProcessExecutionResultException` | Ненулевой код выхода для файла или потока. Доступны `ExitCode`, `CommandLine` и `Result.StandardError` |
 | `ProcessStartException` | Не удалось запустить процесс |
+| `ProcessQueueFullException` | Заняты все места выполнения и ожидания |
+| `ProcessQueueTimeoutException` | Истекло время ожидания места в очереди запуска |
 | `ProcessTimeoutException` | Истёк таймаут |
 | `OperationCanceledException` | Отмена вызова или обработчика |
 | `FileNotFoundException` | Отсутствует входной файл |

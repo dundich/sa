@@ -87,3 +87,32 @@ A non-zero exit raises `ProcessExecutionResultException`. Set `ExecutablePath` t
 1. `AppContext.BaseDirectory/ffmpeg`
 2. `AppContext.BaseDirectory/sa/native/ffmpeg`
 3. System `PATH`, plus common install dirs (`Program Files\ffmpeg\bin` on Windows; `/usr/local/bin`, `/usr/bin`, `/bin` on Unix)
+
+## Process limits and queues
+
+Reuse one client per workload. The singleton services within one DI provider share the same
+two queues. Each call to `FFmpegClient.Create` creates independent limits. The defaults are
+
+```csharp
+services.AddSaFFmpeg(b => b.Configure(o =>
+{
+    o.MaxConcurrentConversions = 4;
+    o.MaxConcurrentProbes = 8;
+    o.MaxQueuedProcesses = 64;
+    o.QueueTimeout = TimeSpan.FromSeconds(30);
+}));
+```
+
+Both concurrency limits must be positive. FFmpeg and FFprobe each have up to
+`MaxQueuedProcesses` waiting commands in addition to active commands. Zero rejects
+contention immediately. Raw, file and streaming calls use the same slots for each tool.
+A slot covers startup, execution and stream cleanup. Split releases the probe slot before
+requesting an encoder slot. Avoid awaiting a nested command from an output callback if
+it needs the same saturated queue.
+
+`QueueTimeout` accepts 0 through 2,147,483,647 milliseconds or `Timeout.InfiniteTimeSpan`.
+Zero only permits immediate admission. Infinite disables the wait timer. The caller can
+always cancel a wait. A full queue raises `ProcessQueueFullException`. A wait that expires
+raises `ProcessQueueTimeoutException`. Neither starts the process or consumes the input stream.
+The process timer starts after admission. An explicit positive `SplitOptions.Timeout` also
+limits the total time across both waits, both processes and waiting to publish.

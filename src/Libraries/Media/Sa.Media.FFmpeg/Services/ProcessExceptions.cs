@@ -46,3 +46,9 @@ public sealed class ProcessTimeoutException(string message, Exception? inner = n
     : TimeoutException(message, inner)
 {
 }
+
+/// <summary>All process slots and waiting places were occupied. No process was started.</summary>
+public sealed class ProcessQueueFullException(string message) : InvalidOperationException(message);
+
+/// <summary>The command timed out before acquiring a process slot.</summary>
+public sealed class ProcessQueueTimeoutException(string message) : TimeoutException(message);
