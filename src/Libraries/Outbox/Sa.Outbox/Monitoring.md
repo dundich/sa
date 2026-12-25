@@ -20,8 +20,13 @@ builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
 | `outbox.deliver.messages` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group`, `outbox.outcome` | Confirmed deliveries by final status |
 | `outbox.deliver.unconfirmed` | Counter | `{message}` | `outbox.provider`, `outbox.consumer_group` | Messages left unconfirmed when returning a batch |
 | `outbox.deliver.duration` | Histogram | `s` | `outbox.provider`, `outbox.consumer_group` | Time one non-empty pass spends from the rent call to its persisted statuses |
+| `outbox.deliver.inflight` | UpDownCounter | — | `outbox.provider`, `outbox.consumer_group` | Messages in active handlers |
 | `outbox.backlog.messages` | ObservableGauge | `{message}` | `outbox.provider`, `outbox.consumer_group` | Tasks the delivery loop would rent on its next poll |
 | `outbox.delivery.age` | ObservableGauge | `s` | `outbox.provider`, `outbox.consumer_group` | Age of the oldest rentable task, from the message's creation |
+
+The handler adds the batch size to `outbox.deliver.inflight` on entry and subtracts
+the same count on exit. Exceptions in listeners for `outbox.deliver.batch.size`
+or `outbox.deliver.attempts` leave these updates balanced.
 
 For regular batches the counter advances only after the whole batch is confirmed. PostgreSQL handles malformed payloads individually before invoking the consumer. Each confirmed transition to status 508 increments `dead` once. A lost lease or a failed poison handler leaves the counter unchanged.
 

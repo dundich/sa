@@ -89,13 +89,16 @@ internal sealed class OutboxInstruments(Meter meter, OutboxMetricPolicy policy, 
     {
         if (!policy.Delivery) return default;
         var tags = Group(filter);
+        // A broken histogram listener must not suppress the matching inflight increment.
+        try { _batch.Record(batch.Length, tags); }
+        catch (Exception) { /* Isolate listeners. */ }
         try
         {
-            _batch.Record(batch.Length, tags);
             if (_attempts.Enabled)
                 foreach (var item in batch.Span) _attempts.Record(item.DeliveryInfo.Attempt + 1, tags);
-            _inflight.Add(batch.Length, tags);
         }
+        catch (Exception) { /* Isolate listeners. */ }
+        try { _inflight.Add(batch.Length, tags); }
         catch (Exception) { /* Isolate listeners. */ }
         return new(_handler, tags, _inflight, batch.Length);
     }
@@ -146,11 +149,9 @@ internal sealed class OutboxInstruments(Meter meter, OutboxMetricPolicy policy, 
         public void Dispose()
         {
             if (duration == null) return;
-            try
-            {
-                inflight?.Add(-count, tags);
-                duration.Record(Stopwatch.GetElapsedTime(_start).TotalSeconds, tags);
-            }
+            try { inflight?.Add(-count, tags); }
+            catch (Exception) { /* Isolate listeners. */ }
+            try { duration.Record(Stopwatch.GetElapsedTime(_start).TotalSeconds, tags); }
             catch (Exception) { /* Metrics are best effort. */ }
         }
     }
