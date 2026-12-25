@@ -38,21 +38,23 @@ Console.WriteLine(square); // 49
 
 ```csharp
 int[] inputs = [7, 3, 7];
+int[] results = await queue.ExecuteManyAsync(inputs, cancellationToken: caller.Token);
+// [49, 9, 49]
+```
+
+При `Wait` отправка ждёт свободного места в буфере, результаты собираются в конце.
+Каждому входу соответствует позиция в массиве, даже при повторах. Если нужны задачи
+для отдельных результатов и ошибок, сохраните их по индексу.
+
+```csharp
 Task<int>[] tasks = inputs
     .Select(input => queue.ExecuteAsync(input, cancellationToken: caller.Token))
     .ToArray();
-
-int[] results = await Task.WhenAll(tasks); // [49, 9, 49]
+await Task.WhenAll(tasks);
 ```
 
-`ToArray()` вызывает `ExecuteAsync` для каждого входа. Возвращённая задача отслеживает
-и приём, и выполнение. Её получение ещё не гарантирует место в буфере.
-При успехе `Task.WhenAll` сохраняет порядок входов. Если один вызов завершился ошибкой,
-после завершения группы можно проверить каждую задачу по индексу.
-При стратегии `Wait` учитывайте `MaxPendingWriters`. Для больших наборов ограничьте
-число отправленных запросов, например через `inputs.Chunk(16)` с ожиданием каждой
-порции. Если достаточно узнать число принятых заданий, используйте
-`SaWorkChannel<TInput>.EnqueueManyAsync`.
+Во втором варианте при большом числе вызовов можно исчерпать `MaxPendingWriters`.
+Если достаточно числа принятых заданий, используйте `SaWorkChannel<TInput>.EnqueueManyAsync`.
 
 ## Управление очередями с результатом
 

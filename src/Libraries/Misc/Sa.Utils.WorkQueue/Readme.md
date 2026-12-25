@@ -38,19 +38,23 @@ affects that call alone. See [result and shutdown contracts](Reference.md#result
 
 ```csharp
 int[] inputs = [7, 3, 7];
+int[] results = await queue.ExecuteManyAsync(inputs, cancellationToken: caller.Token);
+// [49, 9, 49]
+```
+
+With `Wait`, submission waits for buffer space and collects results at the end.
+Each input has its own output position, including duplicates. To inspect individual
+results and errors, keep the tasks by index.
+
+```csharp
 Task<int>[] tasks = inputs
     .Select(input => queue.ExecuteAsync(input, cancellationToken: caller.Token))
     .ToArray();
-
-int[] results = await Task.WhenAll(tasks); // [49, 9, 49]
+await Task.WhenAll(tasks);
 ```
 
-`ToArray()` calls `ExecuteAsync` for each input. A returned task covers both admission
-and execution. It does not guarantee a buffer slot. On success, `Task.WhenAll` preserves
-input order. On failure, inspect individual tasks by index after the group settles.
-With `Wait`, account for `MaxPendingWriters`. For large inputs, bound outstanding requests,
-for example by awaiting one batch at a time with `inputs.Chunk(16)`. If you only need
-the accepted count, use `SaWorkChannel<TInput>.EnqueueManyAsync`.
+The second approach can exhaust `MaxPendingWriters` for large batches.
+If you only need the accepted count, use `SaWorkChannel<TInput>.EnqueueManyAsync`.
 
 ## Control result queues
 

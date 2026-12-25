@@ -48,6 +48,7 @@ static Sa.Utils.WorkQueue.SaWorkResult.operator ==(Sa.Utils.WorkQueue.SaWorkResu
 Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>
 Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.AvailableCapacity.get -> int
 Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.ExecuteAsync(TInput input, System.TimeSpan? startTimeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResult>!
+Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.ExecuteManyAsync(System.ReadOnlyMemory<TInput> inputs, System.TimeSpan? startTimeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResult[]!>!
 Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.QueueTasks.get -> int
 Sa.Utils.WorkQueue.ISaWorkChannel<TInput, TResult>.WaitForIdleAsync(bool failIfNoProgress = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Sa.Utils.WorkQueue.ISaWorkQueueControl
@@ -65,6 +66,7 @@ Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.ConcurrencyLimit.get -> int
 Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.ConcurrencyLimit.set -> void
 Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.DisposeAsync() -> System.Threading.Tasks.ValueTask
 Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.ExecuteAsync(TInput input, System.TimeSpan? startTimeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResult>!
+Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.ExecuteManyAsync(System.ReadOnlyMemory<TInput> inputs, System.TimeSpan? startTimeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResult[]!>!
 Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.IsEnabled.get -> bool
 Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.MaxConcurrency.get -> int
 Sa.Utils.WorkQueue.SaWorkChannel<TInput, TResult>.PauseProcessing() -> void

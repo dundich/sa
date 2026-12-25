@@ -121,3 +121,21 @@ Each request holds its input and completion source together. The processor compl
 that request directly without comparing inputs or looking up keys.
 Use [the --results benchmark](../../../Benchmarks/Sa.Utils.WorkQueue.Benchmarks/Readme.md)
 to measure allocations.
+
+### Batch results
+
+`ExecuteManyAsync(ReadOnlyMemory<TInput> inputs, TimeSpan? startTimeout = null, CancellationToken cancellationToken = default)`
+returns a `Task<TResult[]>` in input order. An empty batch on an enabled queue yields
+an empty array. Keep the input memory unchanged until completion. Memory use is linear
+in batch size.
+
+- With `Wait`, each batch needs at most one pending writer. Submission advances as soon
+  as each item is admitted. Readers share the pool limit. Each start deadline begins
+  when submission of that item starts.
+- A processor failure or an already admitted item's timeout leaves submission and
+  concurrency unchanged. The method waits for all results. Failure yields no partial
+  array. Use individual `ExecuteAsync` calls to observe independent outcomes.
+- Admission failure stops submission, cancels unstarted batch requests and waits for
+  active calls to settle before reporting the admission error. Completed effects remain.
+  Abandoned entries occupy buffer space until read or drained. Caller cancellation also
+  signals active processors. The usual `ShutdownTimeout` applies during shutdown.

@@ -181,13 +181,24 @@ internal static class Program
             await queue.WaitForIdleAsync(cancellationToken: token);
         }
 
-        await BatchAsync();
-        Collect();
-        long before = GC.GetTotalAllocatedBytes(precise: true);
-        var stopwatch = Stopwatch.StartNew();
-        for (int i = 0; i < batches; i++) await BatchAsync();
-        stopwatch.Stop();
-        Report("result" + suffix, count * batches, stopwatch.Elapsed, GC.GetTotalAllocatedBytes(precise: true) - before);
+        await MeasureAsync("result" + suffix, BatchAsync);
+        var inputs = Enumerable.Repeat(input, count).ToArray();
+        await MeasureAsync("batch" + suffix, async () =>
+        {
+            await queue.ExecuteManyAsync(inputs, timeout, token);
+            await queue.WaitForIdleAsync(cancellationToken: token);
+        });
+
+        static async Task MeasureAsync(string name, Func<Task> run)
+        {
+            await run();
+            Collect();
+            long before = GC.GetTotalAllocatedBytes(precise: true);
+            var stopwatch = Stopwatch.StartNew();
+            for (int i = 0; i < batches; i++) await run();
+            stopwatch.Stop();
+            Report(name, count * batches, stopwatch.Elapsed, GC.GetTotalAllocatedBytes(precise: true) - before);
+        }
     }
 
     private static async Task RunEnqueue<T>(

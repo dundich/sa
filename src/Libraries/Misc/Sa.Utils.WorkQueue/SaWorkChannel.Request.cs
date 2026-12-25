@@ -4,7 +4,7 @@ public sealed partial class SaWorkChannel<TInput, TResult>
 {
     // Only the winner of the start/abandon race can access the input. A buffered
     // request can therefore be cancelled while the last reader is paused.
-    private sealed class Request(TInput input, CancellationToken caller)
+    private class Request(TInput input, CancellationToken caller)
     {
         private int _claimed;
         internal TInput Input { get; private set; } = input;

@@ -27,3 +27,6 @@ returns a cached integer task. The token cases use a shared cancellable token.
 The timeout case adds a 30-second start deadline to each call.
 B/op includes allocations across all threads, including cancellation and scheduling.
 It measures allocation traffic, not retained memory or individual request latency.
+
+The `batch` rows measure `ExecuteManyAsync` with the same inputs and include the returned
+array. The `result` rows measure separate `ExecuteAsync` calls using a reusable task array.

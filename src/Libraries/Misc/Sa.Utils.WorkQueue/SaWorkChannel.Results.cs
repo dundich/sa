@@ -75,10 +75,18 @@ public sealed partial class SaWorkChannel<TInput, TResult> : ISaWorkChannel<TInp
     /// <inheritdoc/>
     public Task<TResult> ExecuteAsync(TInput input, TimeSpan? startTimeout = null, CancellationToken cancellationToken = default)
     {
+        ValidateStartTimeout(startTimeout);
+        return Submit(new Request(input, cancellationToken), startTimeout, cancellationToken);
+    }
+
+    private static void ValidateStartTimeout(TimeSpan? startTimeout)
+    {
         if (startTimeout is { } delay && delay != Timeout.InfiniteTimeSpan && !QueueTimeout.IsValid(delay))
             throw new ArgumentOutOfRangeException(nameof(startTimeout));
+    }
 
-        var request = new Request(input, cancellationToken);
+    private Task<TResult> Submit(Request request, TimeSpan? startTimeout, CancellationToken cancellationToken)
+    {
         lock (_sync)
         {
             if (_stopped) throw new InvalidOperationException("The work queue has stopped.");
@@ -101,7 +109,11 @@ public sealed partial class SaWorkChannel<TInput, TResult> : ISaWorkChannel<TInp
             using var registration = admission.UnsafeRegister(static state => ((Request)state!).CancelWait(), request);
             try
             {
-                await _pool.EnqueueAsync(request, admission, cancellationToken).ConfigureAwait(false);
+                var write = _pool.EnqueueAsync(request, admission, cancellationToken);
+                if (request is BatchRequest item)
+                    await item.ShareAdmission(write).ConfigureAwait(false);
+                else
+                    await write.ConfigureAwait(false);
             }
             catch (Exception error)
             {

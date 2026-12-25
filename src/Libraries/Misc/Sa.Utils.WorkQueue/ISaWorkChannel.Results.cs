@@ -13,6 +13,15 @@ public interface ISaWorkChannel<TInput, TResult> : ISaWorkQueueControl, IAsyncDi
     /// <exception cref="SaWorkQueueFullException">The queue refused the request.</exception>
     Task<TResult> ExecuteAsync(TInput input, TimeSpan? startTimeout = null, CancellationToken cancellationToken = default);
 
+    /// <summary>Submit a batch, waiting for buffer space independently of results. Return values in input order.</summary>
+    /// <param name="inputs">Keep the memory valid and unchanged until the call completes.</param>
+    /// <param name="startTimeout">Per-item deadline from submission to start, including admission.</param>
+    /// <param name="cancellationToken">Cancels submission and requests cancellation of active work.</param>
+    /// <remarks>Processor faults do not stop submission. Admission failure cancels unstarted batch items.
+    /// All submitted calls settle before this method returns. A batch is not atomic.</remarks>
+    Task<TResult[]> ExecuteManyAsync(ReadOnlyMemory<TInput> inputs, TimeSpan? startTimeout = null,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Physical work count including pending writes and abandoned entries until read or drained.</summary>
     int QueueTasks { get; }
 
