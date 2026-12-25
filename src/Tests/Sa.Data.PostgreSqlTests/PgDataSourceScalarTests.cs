@@ -6,6 +6,18 @@ namespace Sa.Data.PostgreSqlTests;
 [Collection(nameof(PgDataSourceFixture))]
 public class PgDataSourceScalarTests(PgDataSourceFixture fixture) : IClassFixture<PgDataSourceFixture>
 {
+    [Fact]
+    public async Task MissingScalarPreservesNullableAndValueTypeResults()
+    {
+        const string sql = "SELECT 1 WHERE FALSE";
+        var ct = TestContext.Current.CancellationToken;
+        Assert.Null(await fixture.DataSource.ExecuteScalarAsync<string>(sql, null, ct));
+        Assert.Null(await fixture.DataSource.ExecuteScalarTypedAsync<string>(sql, cancellationToken: ct));
+        Assert.Null(await fixture.DataSource.ExecuteScalarTypedAsync<int?>(sql, cancellationToken: ct));
+        Assert.Equal(0, await fixture.DataSource.ExecuteScalarTypedAsync<int>(sql, cancellationToken: ct));
+        Assert.Null(await fixture.DataSource.ExecuteReaderFirstAsync<string>(sql, ct));
+    }
+
     [Fact()]
     public async Task ExecuteScalar_ReturnsFirstValue()
     {

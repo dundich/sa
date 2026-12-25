@@ -212,7 +212,8 @@ internal sealed class PgDataSource : IPgDataSource
         string sql, Action<NpgsqlCommand>? initCommand, CancellationToken cancellationToken = default)
     {
         var result = await ExecuteScalarAsync(sql, initCommand, cancellationToken).ConfigureAwait(false);
-        return (T)(result!);
+        // A missing row yields null for reference and nullable types. Preserve direct cast semantics for DBNull.
+        return (T)result!;
     }
 
     /// <summary>
@@ -251,6 +252,7 @@ internal sealed class PgDataSource : IPgDataSource
     private static T ConvertScalar<T>(object? result)
     {
         if (result is null || result is DBNull)
+            // Return default(T) for SQL NULL or a missing row.
             return default!;
 
         var targetType = typeof(T);
@@ -275,7 +277,7 @@ internal sealed class PgDataSource : IPgDataSource
         if (result is T directCast)
             return directCast;
 
-        return (T)Convert.ChangeType(result, typeof(T), null)!;
+        return (T)Convert.ChangeType(result, typeof(T), null);
     }
 
     // ExecuteReader
@@ -419,6 +421,7 @@ internal sealed class PgDataSource : IPgDataSource
                 .ConfigureAwait(false);
 
             if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false) || reader.IsDBNull(0))
+                // Return default(T) for SQL NULL or a missing row.
                 return default!;
 
             return ReadCurrent<T>(reader);
@@ -482,7 +485,7 @@ internal sealed class PgDataSource : IPgDataSource
                 TypeCode.Byte => reader => (T)(object)reader.GetByte(0),
                 // Everything else that is IConvertible (uint, ulong, sbyte, ...). A genuinely
                 // unsupported type surfaces as the InvalidCastException Convert.ChangeType throws.
-                _ => reader => (T)Convert.ChangeType(reader.GetValue(0), valueType, null)!,
+                _ => reader => (T)Convert.ChangeType(reader.GetValue(0), valueType, null),
             };
         }
     }
@@ -518,7 +521,7 @@ internal sealed class PgDataSource : IPgDataSource
             TypeCode.Byte => reader.GetByte(0),
             // Everything else that is IConvertible (uint, ulong, sbyte, ...). A genuinely
             // unsupported type surfaces as the InvalidCastException Convert.ChangeType throws.
-            _ => Convert.ChangeType(reader.GetValue(0), valueType, null)!,
+            _ => Convert.ChangeType(reader.GetValue(0), valueType, null),
         };
     }
 
