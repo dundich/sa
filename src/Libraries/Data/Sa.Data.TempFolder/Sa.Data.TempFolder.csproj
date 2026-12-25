@@ -8,7 +8,6 @@
 
 	<ItemGroup>
 		<InternalsVisibleTo Include="Sa.Data.TempFolderTests" />
-		<InternalsVisibleTo Include="Sa.HybridFileStorage.FileSystem" />
 	</ItemGroup>
 
 	<ItemGroup>

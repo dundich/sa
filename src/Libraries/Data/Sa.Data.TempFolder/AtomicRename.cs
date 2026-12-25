@@ -2,7 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace Sa.Data.TempFolder;
 
-internal sealed class DestinationExistsException : IOException;
+/// <summary>Atomic publication was refused because the destination exists.</summary>
+public sealed class DestinationExistsException : IOException;
 
 // File.Move can fall back to copy/delete across volumes. Never permit that on a guarded move.
 internal static class AtomicRename

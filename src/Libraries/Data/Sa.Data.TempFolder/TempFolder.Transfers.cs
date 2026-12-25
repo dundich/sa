@@ -2,7 +2,7 @@ namespace Sa.Data.TempFolder;
 
 internal sealed partial class TempFolder
 {
-    internal async ValueTask<string> TransferWithinAsync(string source, string destination, bool move, CancellationToken ct)
+    public async ValueTask<string> TransferWithinAsync(string source, string destination, bool move, CancellationToken ct)
     {
         ThrowIfDisposed();
         ThrowIfReadOnly(nameof(TransferWithinAsync));
@@ -41,14 +41,25 @@ internal sealed partial class TempFolder
     }
 }
 
-internal readonly record struct FileTransferGuard(long Size, DateTimeOffset Modified, bool Move, bool CreateOnly, Action Check);
+/// <summary>Expected source size and UTC modification time, move and creation policies, and a final publication check.</summary>
+public readonly record struct FileTransferGuard(long Size, DateTimeOffset Modified, bool Move, bool CreateOnly, Action Check);
 
 internal sealed partial class TempFolder
 {
     // Serialize only validation + rename with other publications in this process, never the data copy.
     private static readonly Lock Publication = new();
 
-    internal async Task TransferGuardedAsync(string source, TempFolder target, string destination,
+    public Task TransferGuardedAsync(string source, ITempFolderTransfers destinationFolder, string destination,
+        FileTransferGuard guard, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(destinationFolder);
+        ArgumentNullException.ThrowIfNull(guard.Check);
+        ArgumentOutOfRangeException.ThrowIfNegative(guard.Size);
+        if (destinationFolder is not TempFolder target) throw new NotSupportedException("Incompatible target folder.");
+        return TransferGuardedCoreAsync(source, target, destination, guard, ct);
+    }
+
+    private async Task TransferGuardedCoreAsync(string source, TempFolder target, string destination,
         FileTransferGuard guard, CancellationToken ct)
     {
         ThrowIfDisposed();
@@ -75,6 +86,7 @@ internal sealed partial class TempFolder
             string staging = Path.Combine(parent, $".sa-{Guid.CreateVersion7():N}.tmp");
             try
             {
+                ct.ThrowIfCancellationRequested();
                 guard.Check();
                 File.Copy(from, staging, false);
                 Publish(from, staging);
@@ -96,7 +108,9 @@ internal sealed partial class TempFolder
                 PathGuard.AssertNoSymlinkComponents(target.RootPath, to);
                 if (candidate != original) PathGuard.AssertNoSymlinkComponents(target.RootPath, candidate);
                 if (new FileInfo(candidate).Length != guard.Size) throw new IOException("File size changed.");
+                ct.ThrowIfCancellationRequested();
                 guard.Check();
+                ct.ThrowIfCancellationRequested();
                 AtomicRename.Publish(candidate, to, overwrite);
             }
         }

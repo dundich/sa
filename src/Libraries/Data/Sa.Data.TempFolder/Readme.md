@@ -40,6 +40,14 @@ var removed = await temp.CleanupExpiredAsync(ct);
 
 The `configure` callback receives the `ITempFolderBuilder`: the section comes from `FromConfiguration("…")`, lowest-precedence per-registration defaults from `Defaults(…)`, and the standard `Configure` / `PostConfigure` / `Validate` methods are reached through `Options(...)` — there is no bespoke options overload.
 
+## Atomic file transfers
+
+Check `folder is ITempFolderTransfers transfers` on the keyed `ITempFolder`.
+`CreateNewAsync` preserves an existing destination and leaves the input stream open.
+`TransferWithinAsync` respects the folder overwrite policy. For a transfer between compatible folders,
+pass the expected source size and UTC modification time in `FileTransferGuard`. Its callback can run
+more than once and should throw to veto publication. A guarded move requires an atomic rename.
+
 ## Guides
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Data/Sa.Data.TempFolder)

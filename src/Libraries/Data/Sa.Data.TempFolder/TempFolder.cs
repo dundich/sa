@@ -14,7 +14,7 @@ namespace Sa.Data.TempFolder;
 /// One instance per registration; constructed by <c>AddSaTempFolder</c>'s keyed
 /// factory from the registration's options snapshot and strategies.
 /// </summary>
-internal sealed partial class TempFolder : ITempFolder
+internal sealed partial class TempFolder : ITempFolderTransfers
 {
     private const int CopyBufferSize = 81920;
 
@@ -112,11 +112,13 @@ internal sealed partial class TempFolder : ITempFolder
         return WriteInActivityAsync(source, path, false, cancellationToken);
     }
 
-    internal ValueTask<(string RelativePath, string AbsolutePath)> CreateNewAsync(
+    public ValueTask<(string RelativePath, string AbsolutePath)> CreateNewAsync(
         Stream source, string path, CancellationToken ct)
     {
         ThrowIfDisposed();
         ThrowIfReadOnly(nameof(CreateNewAsync));
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return WriteInActivityAsync(source, path, true, ct);
     }
 

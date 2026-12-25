@@ -40,7 +40,7 @@ internal sealed class FileSystemStorage(
     public string StorageType => _storageType;
     public StorageCapabilities Capabilities => StorageCapabilities.NativeCopy | StorageCapabilities.RangeRead | StorageCapabilities.Read | StorageCapabilities.List | StorageCapabilities.Metadata
         | (IsReadOnly ? StorageCapabilities.None : StorageCapabilities.Write | StorageCapabilities.Delete
-            | (tempFolder is TempFolder ? StorageCapabilities.CreateNew : StorageCapabilities.None));
+            | (tempFolder is ITempFolderTransfers ? StorageCapabilities.CreateNew : StorageCapabilities.None));
 
     public bool IsReadOnly => _isReadOnly;
 
@@ -94,7 +94,7 @@ internal sealed class FileSystemStorage(
         FileMetadata metadata, bool move, CancellationToken ct)
     {
         if (destination is not FileSystemStorage target || input.Mode != FileWriteMode.Overwrite
-            || tempFolder is not Sa.Data.TempFolder.TempFolder folder || !ReferenceEquals(tempFolder, target.Folder))
+            || tempFolder is not ITempFolderTransfers folder || !ReferenceEquals(tempFolder, target.Folder))
         {
             return null;
         }
@@ -108,7 +108,7 @@ internal sealed class FileSystemStorage(
     }
 
     bool IAccessTransfer.SupportsRoute(IFileStorage destination)
-        => tempFolder is TempFolder && destination is FileSystemStorage { Folder: TempFolder };
+        => tempFolder is ITempFolderTransfers && destination is FileSystemStorage { Folder: ITempFolderTransfers };
 
     async Task<StorageResult?> IAccessTransfer.TryTransferAsync(FileId source, IFileStorage destination,
         UploadFileInput input, FileMetadata expected, TransferGuard guard, CancellationToken ct)
@@ -126,7 +126,7 @@ internal sealed class FileSystemStorage(
             guard.Move, input.Mode == FileWriteMode.CreateNew, guard.Check);
         try
         {
-            await ((TempFolder)tempFolder).TransferGuardedAsync(FileIdToPath(source.ToString()), (TempFolder)target.Folder,
+            await ((ITempFolderTransfers)tempFolder).TransferGuardedAsync(FileIdToPath(source.ToString()), (ITempFolderTransfers)target.Folder,
                 relative, check, ct).ConfigureAwait(false);
         }
         catch (DestinationExistsException)
@@ -148,7 +148,7 @@ internal sealed class FileSystemStorage(
         EnsureWritable();
 
         metadata.Validate();
-        if (metadata.Mode == FileWriteMode.CreateNew && tempFolder is not TempFolder)
+        if (metadata.Mode == FileWriteMode.CreateNew && tempFolder is not ITempFolderTransfers)
             throw new NotSupportedException("This provider does not support atomic creation.");
 
         metadata = metadata.Prepare();
@@ -181,7 +181,7 @@ internal sealed class FileSystemStorage(
         try
         {
             (_, absolutePath) = metadata.Mode == FileWriteMode.CreateNew
-                ? await ((TempFolder)tempFolder).CreateNewAsync(fileStream, relativePath, cancellationToken).ConfigureAwait(false)
+                ? await ((ITempFolderTransfers)tempFolder).CreateNewAsync(fileStream, relativePath, cancellationToken).ConfigureAwait(false)
                 : await tempFolder.WriteAsync(fileStream, relativePath, cancellationToken).ConfigureAwait(false);
         }
         catch (DestinationExistsException)
