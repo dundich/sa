@@ -164,22 +164,29 @@ internal sealed class PgOutboxMessageMaintenance(
             var now = _timeProvider.GetUtcNow();
             var groups = await ResolveGroupsAsync(query, bind, token).ConfigureAwait(false);
             if (groups.Count == 0) return default(PgRequeueResult);
-            await partitions.EnsureTaskPartsAsync(groups.Select(g => new OutboxPartInfo(tenantId, g, now)), token).ConfigureAwait(false);
-            await using NpgsqlConnection connection = await dataSource
-                .OpenDbConnectionAsync(token)
-                .ConfigureAwait(false);
+            // A group can settle during partition preparation. The INSERT creates no
+            // successors if its snapshot needs more groups, so retrying cannot duplicate work.
+            var pending = groups.ToArray();
+            while (true)
+            {
+                await partitions.EnsureTaskPartsAsync(pending.Select(g => new OutboxPartInfo(tenantId, g, now)), token).ConfigureAwait(false);
+                await using NpgsqlConnection connection = await dataSource
+                    .OpenDbConnectionAsync(token)
+                    .ConfigureAwait(false);
 
-            await using var command = new NpgsqlCommand(query.Insert, connection);
-            bind(command);
+                await using var command = new NpgsqlCommand(query.Insert, connection);
+                bind(command);
 
-            command.Parameters.AddWithValue("prepared", groups.ToArray());
-            command.Parameters.AddWithValue(SqlParam.NowDate, now.ToUnixTimeSeconds());
-            await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-            // The first result is the shared transaction lock. The INSERT uses a fresh snapshot after it.
-            await reader.NextResultAsync(token).ConfigureAwait(false);
-            await reader.ReadAsync(token).ConfigureAwait(false);
-            int expired = reader.GetInt32(1);
-            return new PgRequeueResult(reader.GetInt32(0), expired);
+                command.Parameters.AddWithValue("prepared", groups.ToArray());
+                command.Parameters.AddWithValue(SqlParam.NowDate, now.ToUnixTimeSeconds());
+                await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+                // The first result is the shared transaction lock. The INSERT uses a fresh snapshot after it.
+                await reader.NextResultAsync(token).ConfigureAwait(false);
+                await reader.ReadAsync(token).ConfigureAwait(false);
+                pending = reader.GetFieldValue<string[]>(2);
+                if (pending.Length == 0) return new PgRequeueResult(reader.GetInt32(0), reader.GetInt32(1));
+                groups.AddRange(pending);
+            }
         }, cancellationToken).ConfigureAwait(false);
     }
 }

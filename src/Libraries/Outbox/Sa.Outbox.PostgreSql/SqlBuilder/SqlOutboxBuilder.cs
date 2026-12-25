@@ -1007,16 +1007,20 @@ WITH eligible AS MATERIALIZED (
         return new(candidates + $" SELECT DISTINCT {task.ConsumerGroup} FROM eligible", $"""
 SELECT pg_advisory_xact_lock_shared(hashtextextended('{QuoteLiteral(settings.GetQualifiedMsgTableName())}',{SqlParam.TenantId}::bigint));
 {candidates}
-, scheduled AS (
+, missing AS MATERIALIZED (
+  SELECT DISTINCT {task.ConsumerGroup} FROM eligible
+  WHERE available AND NOT ({task.ConsumerGroup}=ANY(@prepared))
+), scheduled AS (
 INSERT INTO {settings.GetQualifiedTaskTableName()} (
   {task.TenantId},{task.ConsumerGroup},{task.MsgPart},{task.MsgId},{task.MsgSeq},{task.MsgPayloadType},
   {task.MsgPayloadId},{task.MsgCreatedAt},{task.TaskCreatedAt},{task.TaskId})
 SELECT q.{task.TenantId},q.{task.ConsumerGroup},q.{task.MsgPart},q.{task.MsgId},q.{task.MsgSeq},q.{task.MsgPayloadType},
   q.{task.MsgPayloadId},q.{task.MsgCreatedAt},{SqlParam.NowDate},nextval('{QuoteLiteral(settings.DatabaseSchemaName.EscapeIdentifier())}.__sa_replay_id')
-FROM eligible q WHERE q.available AND q.{task.ConsumerGroup}=ANY(@prepared)
+FROM eligible q WHERE q.available AND NOT EXISTS (SELECT FROM missing)
 RETURNING 1)
 SELECT (SELECT count(*)::int FROM scheduled),
-       count(*) FILTER(WHERE NOT available)::int FROM eligible q;
+       count(*) FILTER(WHERE NOT available)::int,
+       ARRAY(SELECT {task.ConsumerGroup} FROM missing) FROM eligible q;
 """);
     }
 

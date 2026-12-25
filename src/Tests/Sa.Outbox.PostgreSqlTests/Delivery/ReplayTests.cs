@@ -5,6 +5,8 @@ using Sa.Outbox.Delivery;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Services;
+using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.Tracking;
 using Sa.Partitional.PostgreSql;
 using System.Diagnostics;
@@ -70,6 +72,89 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         Assert.Equal(true, await cmd.ExecuteScalarAsync(Ct));
         var maintenance = services.GetRequiredService<IPgOutboxMessageMaintenance>();
         Assert.Equal(new PgRequeueResult(1, 0), await maintenance.RequeueAsync("test-id", 1, cancellationToken: Ct));
+    }
+
+    [Fact]
+    public async Task LateReportRemainsInHistoryWithoutReplacingTheWinner()
+    {
+        var clock = new FixedTimeProvider(new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, "late_report", clock);
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        await services.GetRequiredService<IOutboxBulkWriter>().InsertBulk(Batch(), Ct);
+        clock.Now = clock.Now.AddMinutes(1);
+        var first = TestOutboxHost.Filter("g1", "first", clock.Now);
+        var stale = new IOutboxContextOperations<TestMessage>[1];
+        var current = new IOutboxContextOperations<TestMessage>[1];
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(stale, TimeSpan.FromMinutes(1), first, Ct));
+        clock.Now = clock.Now.AddMinutes(2);
+        var second = TestOutboxHost.Filter("g1", "second", clock.Now);
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(current, TimeSpan.FromMinutes(1), second, Ct));
+        current[0].Ok("winner");
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(current, second, Ct));
+        stale[0].Ok("late");
+        Assert.Equal(0, await manager.ReturnDelivery<TestMessage>(stale, first, Ct));
+        var tracker = services.GetRequiredService<IPgOutboxMessageTracker>();
+        var trace = Assert.Single(await tracker.GetAsync("test-id", 1, cancellationToken: Ct));
+        Assert.Equal("winner", Assert.Single(trace.Deliveries).StatusMessage);
+        var history = await tracker.GetHistoryAsync("test-id", 1, cancellationToken: Ct);
+        Assert.Equal(2, history.Count);
+        Assert.Contains(history, h => h.StatusMessage == "late");
+        Assert.Contains(history, h => h.StatusMessage == "winner");
+    }
+
+    [Fact]
+    public async Task GroupSettlingDuringPreparationIsRequeuedExactlyOnceAlongsideOriginalGroup()
+    {
+        var clock = new FixedTimeProvider(new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, "late_group", clock);
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        await services.GetRequiredService<IOutboxBulkWriter>().InsertBulk(Batch(), Ct);
+        clock.Now = clock.Now.AddMinutes(1);
+        async Task SettleAsync(string group)
+        {
+            var filter = TestOutboxHost.Filter(group, group, clock.Now);
+            var buffer = new IOutboxContextOperations<TestMessage>[1];
+            Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, Ct));
+            buffer[0].Ok("done");
+            Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer, filter, Ct));
+        }
+        await SettleAsync("g1");
+        var key = OutboxScope.DefaultKey;
+        var parts = new DuringPreparation(services.GetRequiredKeyedService<IOutboxPartRepository>(key), () => SettleAsync("g2"));
+        var replay = new PgOutboxMessageMaintenance(fixture.DataSource,
+            services.GetRequiredKeyedService<SqlOutboxBuilder>(key),
+            services.GetRequiredKeyedService<PgOutboxStorageTablesProbe>(key), parts, clock);
+        Assert.Equal(new PgRequeueResult(2, 0), await replay.RequeueAsync("test-id", 1, cancellationToken: Ct));
+        clock.Now = clock.Now.AddMinutes(1);
+        foreach (var group in new[] { "g1", "g2" })
+        {
+            var buffer = new IOutboxContextOperations<TestMessage>[2];
+            Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1),
+                TestOutboxHost.Filter(group, "replay", clock.Now), Ct));
+        }
+    }
+
+    private sealed class DuringPreparation(IOutboxPartRepository inner, Func<Task> settle) : IOutboxPartRepository
+    {
+        private bool _settled;
+
+        public async Task<int> EnsureTaskPartsAsync(IEnumerable<OutboxPartInfo> parts, CancellationToken cancellationToken)
+        {
+            int result = await inner.EnsureTaskPartsAsync(parts, cancellationToken);
+            if (!_settled)
+            {
+                _settled = true;
+                await settle();
+            }
+            return result;
+        }
+
+        public Task<int> EnsureMsgPartsAsync(IEnumerable<OutboxPartInfo> parts, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+        public Task<int> EnsureDeliveryPartsAsync(IEnumerable<OutboxPartInfo> parts, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+        public Task<int> EnsureErrorPartsAsync(IEnumerable<DateTimeOffset> dates, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 
     [Fact]
