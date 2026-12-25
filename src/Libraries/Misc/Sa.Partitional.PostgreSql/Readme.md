@@ -77,6 +77,14 @@ Use an explicit RANGE for time-based partitions. Changing the tree requires a se
 - [Call partition services directly](Services.md)
 - [How the module works](Architecture.md)
 
+## Repository without scheduled jobs
+
+`services.AddSaPartitionRepository("files")` registers a keyed `IPartRepository` with its SQL builder.
+Register logging and a shared PostgreSQL source, or chain `.AddDataSource(...)` to select a dedicated
+source. Use the returned `IPartitionBuilder` for table declarations. This registration starts no
+migration or cleanup jobs.
+The module key must be unique and cannot be `default`. Extend it with `ConfigureSaPartitional`.
+
 ## License
 
 MIT

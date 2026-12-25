@@ -25,7 +25,7 @@ public static class Setup
     internal static bool Registered(IServiceCollection services, string? key)
         => services.Any(d => d.ServiceType == typeof(ModuleMarker) && Equals(d.ServiceKey, key));
 
-    private static void ReserveModuleKey(IServiceCollection services, string? key)
+    internal static void ReserveModuleKey(IServiceCollection services, string? key)
     {
         if (Registered(services, key))
         {
@@ -92,6 +92,13 @@ public static class Setup
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
+        ValidateModuleKey(key);
+
+        return Register(services, key, configure, asBackgroundJob);
+    }
+
+    internal static void ValidateModuleKey(string key)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
         if (key == Sa.Schedule.Setup.DefaultName)
@@ -101,8 +108,6 @@ public static class Setup
                 "partitional module. Use the keyless AddSaPartitional overload or pick a different key.",
                 nameof(key));
         }
-
-        return Register(services, key, configure, asBackgroundJob);
     }
 
     private static IPartitionBuilder Register(IServiceCollection services, string? key,

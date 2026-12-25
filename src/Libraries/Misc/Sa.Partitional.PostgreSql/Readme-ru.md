@@ -76,6 +76,13 @@ await manager.EnsureListAsync("files", [100], ct);
 - [Вызов сервисов партиционирования](Services-ru.md)
 - [Устройство модуля](Architecture-ru.md)
 
+## Репозиторий без фоновых задач
+
+`services.AddSaPartitionRepository("files")` регистрирует именованный `IPartRepository` и построитель SQL.
+Подключите логирование и общий источник PostgreSQL или укажите отдельный источник через `.AddDataSource(...)`.
+Для описания таблиц используйте возвращённый `IPartitionBuilder`. Регистрация не запускает миграции и очистку.
+Ключ модуля должен быть уникальным. Имя `default` зарезервировано. Для расширения используйте `ConfigureSaPartitional`.
+
 ## Лицензия
 
 MIT

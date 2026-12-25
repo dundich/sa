@@ -6,6 +6,15 @@ namespace Sa.Partitional.PostgreSql;
 /// <summary>Registers a partition module once and extends it explicitly.</summary>
 public static class PartitionBuilderExtensions
 {
+    /// <summary>Register a named repository using the keyed or shared data source, without scheduling migration or cleanup.</summary>
+    public static IPartitionBuilder AddSaPartitionRepository(this IServiceCollection services, string key)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Setup.ValidateModuleKey(key);
+        Setup.ReserveModuleKey(services, key);
+        return new PartConfiguration(services, key).AddDataSource().AddPartTables(static (_, _) => { });
+    }
+
     /// <summary>Registers the default module.</summary>
     public static IPartitionBuilder AddSaPartitional(this IServiceCollection services, Action<IPartitionBuilder> configure)
     {

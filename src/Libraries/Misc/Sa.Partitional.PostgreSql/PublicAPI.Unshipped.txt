@@ -575,3 +575,4 @@ Sa.Partitional.PostgreSql.IPartitionCleanupPreparation.BeforeLockAsync(Sa.Partit
 Sa.Partitional.PostgreSql.IPartitionCleanupPreparation.EnsureDependenciesAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 *REMOVED*Sa.Partitional.PostgreSql.ITableBuilder.WithPartTablePostfix(string! postfix) -> Sa.Partitional.PostgreSql.ITableBuilder!
 *REMOVED*Sa.Partitional.PostgreSql.ITableSettings.PartTablePostfix.get -> string!
+static Sa.Partitional.PostgreSql.PartitionBuilderExtensions.AddSaPartitionRepository(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key) -> Sa.Partitional.PostgreSql.IPartitionBuilder!

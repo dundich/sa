@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Sa.Data.PostgreSql;
 using Sa.Partitional.PostgreSql;
-using Sa.Partitional.PostgreSql.Configuration;
 
 namespace Sa.HybridFileStorage.Postgres;
 
@@ -26,6 +25,6 @@ internal static class PostgresFileStorageModuleRegistration
             PgDataSourceResolver.Resolve(sp, moduleKey),
             readOptions(sp) with { SchemaName = sp.GetRequiredKeyedService<PostgresFileStorageSchema>(key).Value },
             sp.GetRequiredService<TimeProvider>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<ExpiryWorker>>()));
-        return new PartConfiguration(services, moduleKey).AddDataSource();
+        return services.AddSaPartitionRepository(moduleKey);
     }
 }

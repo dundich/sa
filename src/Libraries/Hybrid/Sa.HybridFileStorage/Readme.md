@@ -80,6 +80,11 @@ For a custom `IFileStorage`, use `services.AddSaFileStorage<MyStorage>()` or
 Any provider can implement the optional interfaces in `Sa.HybridFileStorage.Providers`.
 FileSystem, S3 and Postgres use Hybrid’s public API. [Provider contracts](Registration.md#provider-contracts).
 
+The built-in providers also use public APIs of the underlying libraries. FileSystem uses
+`ITempFolderTransfers`, S3 uses `IS3ObjectTransfers`, and Postgres checks pool identity with
+`PgDataSourceResolver.SharesPool` and registers partitions with `AddSaPartitionRepository`.
+Only test assemblies receive internal access.
+
 ## Guides
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Hybrid/Sa.HybridFileStorage)

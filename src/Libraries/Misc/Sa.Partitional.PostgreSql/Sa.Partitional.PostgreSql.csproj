@@ -37,7 +37,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<InternalsVisibleTo Include="Sa.HybridFileStorage.Postgres" />
 		<InternalsVisibleTo Include="Sa.Partitional.PostgreSqlTests" />
 	</ItemGroup>
 

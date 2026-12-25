@@ -82,6 +82,11 @@ builder.Services.AddSaHybridFileStorage(h => h.AddSaInMemoryFileStorage());
 Дополнительные интерфейсы из `Sa.HybridFileStorage.Providers` доступны любому провайдеру.
 FileSystem, S3 и Postgres используют публичный API Hybrid. [Контракты провайдера](Registration-ru.md#контракты-провайдера).
 
+Встроенные провайдеры работают через публичные API зависимостей. FileSystem использует
+`ITempFolderTransfers`, S3 использует `IS3ObjectTransfers`, а Postgres проверяет общий пул через
+`PgDataSourceResolver.SharesPool` и подключает репозиторий через `AddSaPartitionRepository`.
+Доступ к внутренним типам открыт только тестовым сборкам.
+
 ## Оглавление
 
 - [Сессии Access, права на папки и статистика](Registration-ru.md#сессии-access)
