@@ -1,7 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Outbox;
 using Sa.Outbox.Delivery;
-using Sa.Outbox.IdGen;
-using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
 using Sa.Outbox.Telemetry;
@@ -43,16 +42,8 @@ internal static class Program
     private static async Task RunPublish()
     {
         var writer = new NullBulkWriter();
-        var metadata = new MetadataConfiguration();
-        metadata.AddMetadata<RefPayload>("root", static _ => string.Empty);
-        ((IOutboxMessageMetadataBuilder)metadata).AddMetadata<PublishableStruct>();
-
-        var publisher = new OutboxMessagePublisher(
-            TimeProvider.System,
-            new OutboxIdGenerator(),
-            writer,
-            new OutboxPublishSettings { MaxBatchSize = 1024 },
-            metadata);
+        using var services = CreateServices(writer, false);
+        var publisher = services.GetRequiredService<IOutboxMessagePublisher>();
 
         var messages = new RefPayload[1024];
         for (var i = 0; i < messages.Length; i++)
@@ -152,23 +143,23 @@ internal static class Program
                 await tenantPublisher.PublishBatchAsync(mixed, None);
         });
 
-        await MeasureWriterAsync("publish/single/disabled", writer, false, metadata);
-        await MeasureWriterAsync("publish/single/listener", writer, true, metadata);
-        await MeasureWriterAsync("publish/single/async", new AsyncWriter(), false, metadata);
+        await MeasureWriterAsync("publish/single/disabled", writer, false);
+        await MeasureWriterAsync("publish/single/listener", writer, true);
+        await MeasureWriterAsync("publish/single/async", new AsyncWriter(), false);
     }
 
     private static async Task MeasureWriterAsync(string name, IOutboxBulkWriter writer,
-        bool enabled, MetadataConfiguration metadata)
+        bool enabled)
     {
-        using var telemetry = new OutboxTelemetry(new OutboxTelemetryOptions { Enabled = enabled });
+        using var services = CreateServices(writer, enabled);
+        var telemetry = services.GetRequiredService<OutboxTelemetry>();
         using var listener = new ActivityListener
         {
             ShouldListenTo = source => source == telemetry.Source,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
         };
         ActivitySource.AddActivityListener(listener);
-        var publisher = new OutboxMessagePublisher(TimeProvider.System, new OutboxIdGenerator(),
-            writer, new OutboxPublishSettings(), metadata, new OutboxPublisherEnvironment(Telemetry: telemetry));
+        var publisher = services.GetRequiredService<IOutboxMessagePublisher>();
         var payload = new RefPayload(1);
         await publisher.PublishAsync(payload, 1, cancellationToken: None);
         const int count = 100_000;
@@ -189,9 +180,20 @@ internal static class Program
         }
     }
 
+    private static ServiceProvider CreateServices(IOutboxBulkWriter writer, bool enabled)
+        => new ServiceCollection()
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton(writer)
+            .AddSaOutbox(b => b.AddMetadata<RefPayload>("root", static _ => string.Empty)
+                .AddMetadata<PublishableStruct>()
+                .WithPublishSettings(static (_, options) => options.WithBatch1024()))
+            .AddOutboxTelemetry(o => o.Enabled = enabled)
+            .BuildServiceProvider();
+
     private static void RunDelivery()
     {
-        var factory = new OutboxContextFactory();
+        using var services = CreateServices(new NullBulkWriter(), false);
+        var factory = services.GetRequiredService<IOutboxContextFactory>();
         var part = new OutboxPartInfo(1, "root", DateTimeOffset.UnixEpoch);
         var info = new OutboxTaskDeliveryInfo(
             TaskId: 1,
@@ -235,7 +237,7 @@ internal static class Program
     }
 
     private static void CreateAndReturn<TMessage>(
-        OutboxContextFactory factory,
+        IOutboxContextFactory factory,
         TMessage payload,
         OutboxPartInfo part,
         OutboxTaskDeliveryInfo info)

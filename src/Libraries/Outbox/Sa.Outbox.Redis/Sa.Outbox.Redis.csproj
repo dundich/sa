@@ -16,6 +16,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<Compile Include="..\..\Sa\Classes\LockRenewer.cs" Link="AsLink\LockRenewer.cs" />
 		<PackageReference Include="StackExchange.Redis" />
 		<!-- IConfiguration is only read for the "Redis" connection string default. -->
 		<PackageReference Include="Microsoft.Extensions.Configuration" />

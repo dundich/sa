@@ -4,8 +4,12 @@ using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.Telemetry;
 
-internal readonly record struct Series(string Name, string? Provider = null, string? Group = null, int? Tenant = null, string? State = null)
+/// <summary>Identifies a sampled outbox gauge by name and optional dimensions.</summary>
+public readonly record struct OutboxMetricSeries(string Name, string? Provider = null, string? Group = null, int? Tenant = null, string? State = null)
 {
+    /// <summary>Meter tag identifying a provider.</summary>
+    public const string ProviderTag = OutboxTelemetryTags.OutboxProvider;
+
     internal KeyValuePair<string, object?>[] Tags()
     {
         List<KeyValuePair<string, object?>> tags = [];
@@ -17,11 +21,16 @@ internal readonly record struct Series(string Name, string? Provider = null, str
     }
 }
 
-internal interface IOutboxSampler
+/// <summary>Optional keyed provider sampler. Publish immutable snapshots for concurrent meter callbacks.</summary>
+public interface IOutboxSampler
 {
-    IReadOnlyDictionary<Series, long> Current { get; }
+    /// <summary>Most recent sampled values without storage I/O.</summary>
+    IReadOnlyDictionary<OutboxMetricSeries, long> Current { get; }
+    /// <summary>Refresh only observed series for the active groups.</summary>
     Task RefreshAsync(Func<string, bool> observed, IReadOnlyCollection<OutboxBacklogTarget> groups, CancellationToken ct);
+    /// <summary>Release leases and discard cached values when collection stops.</summary>
     ValueTask ReleaseAsync();
+    /// <summary>Attach provider instruments to the shared meter without taking ownership.</summary>
     void Bind(Meter meter);
 }
 

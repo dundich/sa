@@ -78,6 +78,18 @@ public sealed record OrderCreated(string Id);
 
 [Подключение через appsettings.json](../Sa.Outbox.PostgreSql/QuickConfig-ru.md) · [Хранение и защита сообщений](../Sa.Outbox.PostgreSql/Retention-ru.md) · [Курсоры и отставание групп](../Sa.Outbox.PostgreSql/Cursors-ru.md) · [Метрики, профили и Sa.Otel](../Sa.Outbox.PostgreSql/Signals-ru.md)
 
+## Провайдеры хранилища
+
+`OutboxProviderContext` возвращает маршруты и действующий механизм автоматического определения тенантов.
+Пустой список маршрутов возможен при неполной регистрации. По нему нельзя делать вывод о безопасности очистки.
+`IOutboxConsumerGroupCatalog` предоставляет настройки по провайдеру и группе. Реализуйте `IBatchLeaseRenewer`,
+если хранилище умеет считать продлённые блокировки конкретной пачки.
+
+При создании провайдера вызовите `OutboxProviderMetrics.Resolve(services, key)`. При отсутствии телеметрии
+метод вернёт null. При необходимости зарегистрируйте `OutboxMetricPolicy` и `IOutboxSampler` как singleton
+под тем же ключом. Не меняйте опубликованный снимок метрик во время сбора. При использовании
+`AddSaOutboxProviderTelemetry` настройки общей телеметрии должны совпадать у всех провайдеров.
+
 ## Лицензия
 
 MIT

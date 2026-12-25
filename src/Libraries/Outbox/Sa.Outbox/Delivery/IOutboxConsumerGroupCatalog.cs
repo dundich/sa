@@ -6,10 +6,9 @@ namespace Sa.Outbox.Delivery;
 /// <remarks>
 /// Separate from <see cref="IOutboxConsumerManager"/> on purpose: the manager's public string
 /// overloads address the default provider and fail when an id is ambiguous, while the metrics need
-/// every (provider, group) pair. Keeping the enumeration internal avoids growing the public
-/// surface for a diagnostics-only need.
+/// every (provider, group) pair for sampling and partition maintenance.
 /// </remarks>
-internal interface IOutboxConsumerGroupCatalog
+public interface IOutboxConsumerGroupCatalog
 {
     /// <summary>Returns every registered provider + group pair.</summary>
     /// <returns>A snapshot of the registry keys.</returns>

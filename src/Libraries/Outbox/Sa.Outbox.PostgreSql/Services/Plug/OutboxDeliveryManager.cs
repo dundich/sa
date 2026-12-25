@@ -30,8 +30,7 @@ internal sealed partial class OutboxDeliveryManager(
         environment.PoisonHandler is NoOpPgOutboxPoisonHandler ? null : new();
     private readonly IPgOutboxPoisonHandler _poisonHandler = environment.PoisonHandler;
     private readonly IFailRentedCommand _failRentedCmd = environment.FailRentedCommand;
-    private readonly OutboxMetrics _metrics = environment.Metrics;
-    private readonly string _providerKey = environment.ProviderKey;
+    private readonly OutboxProviderMetrics _metrics = environment.Metrics;
     private readonly ILogger _logger = environment.Logger ?? NullLogger<OutboxDeliveryManager>.Instance;
     public async Task<int> RentDelivery<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
@@ -39,8 +38,7 @@ internal sealed partial class OutboxDeliveryManager(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
-        var instruments = _metrics.For(_providerKey);
-        using var poll = instruments.Database("poll");
+        using var poll = _metrics.Database("poll");
         var batchSize = writeBuffer.Length;
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -50,16 +48,16 @@ internal sealed partial class OutboxDeliveryManager(
         filter = filter with { NowDate = _clock.GetUtcNow() };
         await EnsurePartsAsync(filter, cancellationToken);
 
-        using (instruments.Database("load"))
+        using (_metrics.Database("load"))
             await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
 
         // новых заданий может и не быть... продолжаем обработку старых
         var state = new RentState(_clock, _originals);
         var started = _clock.GetUtcNow();
         int rented;
-        using (instruments.Database("rent"))
+        using (_metrics.Database("rent"))
             rented = await startCmd.ExecuteFill(writeBuffer, lockDuration, filter, state, cancellationToken);
-        if (rented == 0) instruments.Empty();
+        if (rented == 0) _metrics.Empty();
         var interval = TimeSpan.FromMilliseconds(Math.Clamp(lockDuration.TotalMilliseconds / 3, 1, int.MaxValue));
 
         if (state.Failures is { } failures)
@@ -148,7 +146,7 @@ internal sealed partial class OutboxDeliveryManager(
 
                 // Malformed rows never reach DeliveryTenant. A lost lease updates zero rows.
                 if (confirmed > 0)
-                    _metrics.RecordDelivery(_providerKey, filter.ConsumerGroupId, new DeliveryOutcomeCounts { Dead = confirmed });
+                    _metrics.RecordDead(filter.ConsumerGroupId, confirmed);
             }
             catch (Exception ex)
             {
@@ -166,7 +164,7 @@ internal sealed partial class OutboxDeliveryManager(
         OutboxMessageFilter filter,
         CancellationToken cancellationToken)
     {
-        using var confirm = _metrics.For(_providerKey).Database("confirm");
+        using var confirm = _metrics.Database("confirm");
         // One pass over the batch (M7): error contexts and delivery-part keys are derived here,
         // each deduplicated as it goes. Delivery parts are keyed by day (M6): the partition is
         // daily, so the exact timestamp is noise that used to fan one batch into several EnsureParts
@@ -351,13 +349,11 @@ internal sealed partial class OutboxDeliveryManager(
 /// <param name="FailRentedCommand">Command that finalizes a task whose payload could not be materialized.</param>
 /// <param name="Schema">Provider readiness shared with the publisher.</param>
 /// <param name="Metrics">The shared delivery counters.</param>
-/// <param name="ProviderKey">The registered key of this PostgreSQL provider.</param>
 /// <param name="Logger">Logger of the manager; <see langword="null"/> keeps logging off for this instance.</param>
 internal sealed record OutboxDeliveryEnvironment(
     TimeProvider Clock,
     IPgOutboxPoisonHandler PoisonHandler,
     IFailRentedCommand FailRentedCommand,
     PgOutboxSchema Schema,
-    OutboxMetrics Metrics,
-    string ProviderKey,
+    OutboxProviderMetrics Metrics,
     ILogger<OutboxDeliveryManager>? Logger = null);

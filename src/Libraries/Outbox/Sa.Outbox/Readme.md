@@ -80,6 +80,18 @@ For Native AOT, register a source-generated serializer with `WithMessageSerializ
 
 [Connect via appsettings.json](../Sa.Outbox.PostgreSql/QuickConfig.md) · [Retention and delivery guards](../Sa.Outbox.PostgreSql/Retention.md) · [Cursor lag by group](../Sa.Outbox.PostgreSql/Cursors.md) · [Metric profiles and Sa.Otel](../Sa.Outbox.PostgreSql/Signals.md)
 
+## Storage providers
+
+Use `OutboxProviderContext` for registered routes and the effective automatic tenant detector.
+An empty route list can indicate incomplete registration. Treat it as insufficient evidence for cleanup.
+`IOutboxConsumerGroupCatalog` exposes settings per provider and group. Implement `IBatchLeaseRenewer`
+when the storage can count renewed leases for the exact batch.
+
+Resolve `OutboxProviderMetrics.Resolve(services, key)` when constructing the provider. It returns null
+without telemetry. Register optional `OutboxMetricPolicy` and `IOutboxSampler` singletons under the same key.
+Keep sampler snapshots immutable during collection. Providers using `AddSaOutboxProviderTelemetry`
+must agree on shared telemetry options.
+
 ## License
 
 MIT

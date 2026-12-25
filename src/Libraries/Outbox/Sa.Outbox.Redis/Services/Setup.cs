@@ -48,7 +48,7 @@ internal static class Setup
                 ResolvePoisonHandler(sp, providerKey),
                 sp.GetRequiredService<IOutboxContextFactory>(),
                 sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
-                new RedisRentDiagnostics(providerKey, sp.GetRequiredService<OutboxMetrics>(),
+                new RedisRentDiagnostics(OutboxProviderMetrics.Resolve(sp, providerKey) ?? throw new InvalidOperationException("Missing outbox telemetry."),
                     sp.GetService<ILogger<RentDeliveryCommand>>())));
 
         services.TryAddKeyedSingleton<FinishDeliveryCommand>(providerKey, (sp, _) =>

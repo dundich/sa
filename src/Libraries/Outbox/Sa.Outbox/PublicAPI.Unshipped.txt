@@ -203,3 +203,77 @@ Sa.Outbox.OutboxWriteTarget.OutboxWriteTarget(int TenantId, string! Part) -> voi
 Sa.Outbox.PlugServices.OutboxMessageBatch<TMessage>.OutboxMessageBatch(System.ReadOnlyMemory<Sa.Outbox.PlugServices.OutboxMessageBatchItem<TMessage>> messages, Sa.Outbox.OutboxWriteTarget partInfo) -> void
 Sa.Outbox.PlugServices.OutboxMessageBatch<TMessage>.PartInfo.get -> Sa.Outbox.OutboxWriteTarget
 Sa.Outbox.Delivery.DeliveryStatusCode.MessageExpired = 410 -> Sa.Outbox.Delivery.DeliveryStatusCode
+Sa.Outbox.PlugServices.IBatchLeaseRenewer
+Sa.Outbox.PlugServices.IBatchLeaseRenewer.RenewBatchAsync<TMessage>(System.ReadOnlyMemory<Sa.Outbox.IOutboxContextOperations<TMessage>!> messages, System.TimeSpan duration, Sa.Outbox.OutboxMessageFilter! filter, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Sa.Outbox.Telemetry.IOutboxSampler
+Sa.Outbox.Telemetry.IOutboxSampler.Bind(System.Diagnostics.Metrics.Meter! meter) -> void
+Sa.Outbox.Telemetry.IOutboxSampler.Current.get -> System.Collections.Generic.IReadOnlyDictionary<Sa.Outbox.Telemetry.OutboxMetricSeries, long>!
+Sa.Outbox.Telemetry.IOutboxSampler.RefreshAsync(System.Func<string!, bool>! observed, System.Collections.Generic.IReadOnlyCollection<Sa.Outbox.PlugServices.OutboxBacklogTarget!>! groups, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Sa.Outbox.Telemetry.IOutboxSampler.ReleaseAsync() -> System.Threading.Tasks.ValueTask
+Sa.Outbox.Telemetry.OutboxMetricSeries
+Sa.Outbox.Telemetry.OutboxMetricSeries.Deconstruct(out string! Name, out string? Provider, out string? Group, out int? Tenant, out string? State) -> void
+Sa.Outbox.Telemetry.OutboxMetricSeries.Equals(Sa.Outbox.Telemetry.OutboxMetricSeries other) -> bool
+Sa.Outbox.Telemetry.OutboxMetricSeries.Group.get -> string?
+Sa.Outbox.Telemetry.OutboxMetricSeries.Group.init -> void
+Sa.Outbox.Telemetry.OutboxMetricSeries.Name.get -> string!
+Sa.Outbox.Telemetry.OutboxMetricSeries.Name.init -> void
+Sa.Outbox.Telemetry.OutboxMetricSeries.OutboxMetricSeries() -> void
+Sa.Outbox.Telemetry.OutboxMetricSeries.OutboxMetricSeries(string! Name, string? Provider = null, string? Group = null, int? Tenant = null, string? State = null) -> void
+Sa.Outbox.Telemetry.OutboxMetricSeries.Provider.get -> string?
+Sa.Outbox.Telemetry.OutboxMetricSeries.Provider.init -> void
+Sa.Outbox.Telemetry.OutboxMetricSeries.State.get -> string?
+Sa.Outbox.Telemetry.OutboxMetricSeries.State.init -> void
+Sa.Outbox.Telemetry.OutboxMetricSeries.Tenant.get -> int?
+Sa.Outbox.Telemetry.OutboxMetricSeries.Tenant.init -> void
+Sa.Outbox.Telemetry.OutboxProviderMetrics
+Sa.Outbox.Telemetry.OutboxProviderMetrics.Bytes(long bytes, int tenant) -> void
+Sa.Outbox.Telemetry.OutboxProviderMetrics.Database(string! operation) -> Sa.Outbox.Telemetry.OutboxProviderMetrics.Measurement
+Sa.Outbox.Telemetry.OutboxProviderMetrics.Empty() -> void
+Sa.Outbox.Telemetry.OutboxProviderMetrics.Measurement
+Sa.Outbox.Telemetry.OutboxProviderMetrics.Measurement.Dispose() -> void
+Sa.Outbox.Telemetry.OutboxProviderMetrics.Measurement.Measurement() -> void
+Sa.Outbox.Telemetry.OutboxProviderMetrics.RecordDead(string! consumerGroup, int count) -> void
+Sa.Outbox.Telemetry.OutboxProviderMetrics.Timeout() -> void
+const Sa.Outbox.Telemetry.OutboxMetricSeries.ProviderTag = "outbox.provider" -> string!
+override Sa.Outbox.Telemetry.OutboxMetricSeries.GetHashCode() -> int
+static Sa.Outbox.Telemetry.OutboxMetricSeries.operator !=(Sa.Outbox.Telemetry.OutboxMetricSeries left, Sa.Outbox.Telemetry.OutboxMetricSeries right) -> bool
+static Sa.Outbox.Telemetry.OutboxMetricSeries.operator ==(Sa.Outbox.Telemetry.OutboxMetricSeries left, Sa.Outbox.Telemetry.OutboxMetricSeries right) -> bool
+static Sa.Outbox.Telemetry.OutboxProviderMetrics.Resolve(System.IServiceProvider! services, string! providerKey) -> Sa.Outbox.Telemetry.OutboxProviderMetrics?
+~override Sa.Outbox.Telemetry.OutboxMetricSeries.Equals(object obj) -> bool
+~override Sa.Outbox.Telemetry.OutboxMetricSeries.ToString() -> string
+Sa.Outbox.Delivery.IOutboxConsumerGroupCatalog
+Sa.Outbox.Delivery.IOutboxConsumerGroupCatalog.GetGroupKeys() -> System.Collections.Generic.IReadOnlyCollection<Sa.Outbox.Delivery.OutboxGroupKey>!
+Sa.Outbox.Delivery.IOutboxConsumerGroupCatalog.GetSettings(Sa.Outbox.Delivery.OutboxGroupKey key) -> Sa.Outbox.Delivery.OutboxConsumerSettings?
+Sa.Outbox.PlugServices.OutboxProviderContext
+Sa.Outbox.Telemetry.OutboxMetricPolicy
+Sa.Outbox.Telemetry.OutboxMetricPolicy.<Clone>$() -> Sa.Outbox.Telemetry.OutboxMetricPolicy!
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Backlog.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Backlog.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Database.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Database.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Delivery.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Delivery.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Equals(Sa.Outbox.Telemetry.OutboxMetricPolicy? other) -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Group.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Group.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Operation.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Operation.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.OutboxMetricPolicy() -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Outcome.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Outcome.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Part.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Part.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Provider.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Provider.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Publication.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Publication.init -> void
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Tenant.get -> bool
+Sa.Outbox.Telemetry.OutboxMetricPolicy.Tenant.init -> void
+override Sa.Outbox.Telemetry.OutboxMetricPolicy.Equals(object? obj) -> bool
+override Sa.Outbox.Telemetry.OutboxMetricPolicy.GetHashCode() -> int
+override Sa.Outbox.Telemetry.OutboxMetricPolicy.ToString() -> string!
+static Sa.Outbox.PlugServices.OutboxProviderContext.GetAutomaticTenantDetector(System.IServiceProvider! services, string! providerKey) -> Sa.Outbox.PlugServices.IOutboxTenantDetector?
+static Sa.Outbox.PlugServices.OutboxProviderContext.GetRoutes(System.IServiceProvider! services, string! providerKey) -> System.Collections.Generic.IReadOnlyList<(string! Part, string! MessageType, string! Group)>!
+static Sa.Outbox.Telemetry.OutboxMetricPolicy.operator !=(Sa.Outbox.Telemetry.OutboxMetricPolicy? left, Sa.Outbox.Telemetry.OutboxMetricPolicy? right) -> bool
+static Sa.Outbox.Telemetry.OutboxMetricPolicy.operator ==(Sa.Outbox.Telemetry.OutboxMetricPolicy? left, Sa.Outbox.Telemetry.OutboxMetricPolicy? right) -> bool
+static Sa.Outbox.Telemetry.OutboxTelemetryExtensions.AddSaOutboxProviderTelemetry(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<System.IServiceProvider!, Sa.Outbox.Telemetry.OutboxTelemetryOptions?>! factory) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

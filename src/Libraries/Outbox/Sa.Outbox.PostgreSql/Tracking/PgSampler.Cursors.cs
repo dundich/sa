@@ -9,19 +9,19 @@ internal sealed partial class PgSampler
 {
     private bool Tenant => _options.Cursors.IncludeTenantId ?? _options.Tags.TenantId;
     private bool ReportOffset => Tenant && _options.Tags.ConsumerGroup && _options.Tags.Provider;
-    private Series Key(string name, string group, int? tenant, string? state = null)
+    private OutboxMetricSeries Key(string name, string group, int? tenant, string? state = null)
         => new(name, Provider, _options.Tags.ConsumerGroup ? group : null, tenant, state);
 
-    private static void Merge(Dictionary<Series, long> data, Series key, long? value, bool sum = false)
+    private static void Merge(Dictionary<OutboxMetricSeries, long> data, OutboxMetricSeries key, long? value, bool sum = false)
     {
         if (value is not { } number) return;
         long previous = data.GetValueOrDefault(key);
         data[key] = sum ? previous + number : Math.Max(number, previous);
     }
 
-    private async Task<Dictionary<Series, long>> BacklogAsync(IReadOnlyCollection<OutboxBacklogTarget> groups, CancellationToken ct)
+    private async Task<Dictionary<OutboxMetricSeries, long>> BacklogAsync(IReadOnlyCollection<OutboxBacklogTarget> groups, CancellationToken ct)
     {
-        Dictionary<Series, long> data = [];
+        Dictionary<OutboxMetricSeries, long> data = [];
         var probe = services.GetRequiredKeyedService<IOutboxBacklogProbe>(key);
         if ((_options.Backlog.IncludeTenantId ?? _options.Tags.TenantId) && probe is PgOutboxBacklogProbe pg)
         {
@@ -57,13 +57,13 @@ internal sealed partial class PgSampler
     }
 
 
-    private async Task<Dictionary<Series, long>> CursorsAsync(OutboxCursorQuery query, CancellationToken ct)
+    private async Task<Dictionary<OutboxMetricSeries, long>> CursorsAsync(OutboxCursorQuery query, CancellationToken ct)
     {
         var cursors = services.GetRequiredKeyedService<IOutboxCursorManager>(key);
-        Dictionary<Series, long> data = [];
+        Dictionary<OutboxMetricSeries, long> data = [];
         await foreach (var cursor in cursors.EnumerateAsync(query, ct).ConfigureAwait(false))
         {
-            Series Id(string name) => Key(name, cursor.ConsumerGroup, Tenant ? cursor.TenantId : null);
+            OutboxMetricSeries Id(string name) => Key(name, cursor.ConsumerGroup, Tenant ? cursor.TenantId : null);
             if (ReportOffset) data[Id("cursor.offset")] = cursor.Offset;
             if (cursor.UpdatedAt is { } updated)
                 Merge(data, Id("cursor.idle.duration"), (long)(clock.GetUtcNow() - updated).TotalSeconds);
@@ -74,9 +74,9 @@ internal sealed partial class PgSampler
         return data;
     }
 
-    private async Task<Dictionary<Series, long>> TasksAsync(IReadOnlyCollection<OutboxBacklogTarget> groups, CancellationToken ct)
+    private async Task<Dictionary<OutboxMetricSeries, long>> TasksAsync(IReadOnlyCollection<OutboxBacklogTarget> groups, CancellationToken ct)
     {
-        Dictionary<Series, long> values = [];
+        Dictionary<OutboxMetricSeries, long> values = [];
         var tables = settings.TableSettings;
         var t = tables.TaskQueue.Fields;
         var now = clock.GetUtcNow();

@@ -4,17 +4,33 @@ using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.Telemetry;
 
-internal sealed record MetricPolicy(bool Publication, bool Delivery, bool Database, bool Backlog, TimeSpan Interval, bool Tenant)
+/// <summary>Keyed provider switches for publication, delivery, database and backlog telemetry.</summary>
+public sealed record OutboxMetricPolicy
 {
-    internal bool Provider { get; init; } = true;
-    internal bool Group { get; init; } = true;
-    internal bool Outcome { get; init; } = true;
-    internal bool Part { get; init; } = true;
-    internal bool Operation { get; init; } = true;
-    internal static readonly MetricPolicy Default = new(true, true, true, true, TimeSpan.FromSeconds(30), false);
+    /// <summary>Enable publication metrics.</summary>
+    public bool Publication { get; init; } = true;
+    /// <summary>Enable delivery metrics.</summary>
+    public bool Delivery { get; init; } = true;
+    /// <summary>Enable database metrics.</summary>
+    public bool Database { get; init; } = true;
+    /// <summary>Enable backlog metrics.</summary>
+    public bool Backlog { get; init; } = true;
+    /// <summary>Enable tenant tags.</summary>
+    public bool Tenant { get; init; }
+    /// <summary>Include the provider tag.</summary>
+    public bool Provider { get; init; } = true;
+    /// <summary>Include the group tag.</summary>
+    public bool Group { get; init; } = true;
+    /// <summary>Include the outcome tag.</summary>
+    public bool Outcome { get; init; } = true;
+    /// <summary>Include the part tag.</summary>
+    public bool Part { get; init; } = true;
+    /// <summary>Include the operation tag.</summary>
+    public bool Operation { get; init; } = true;
+    internal static readonly OutboxMetricPolicy Default = new();
 }
 
-internal sealed class OutboxInstruments(Meter meter, MetricPolicy policy, string provider)
+internal sealed class OutboxInstruments(Meter meter, OutboxMetricPolicy policy, string provider)
 {
     private readonly Histogram<double> _publish = meter.CreateHistogram<double>("outbox.publish.duration", "s");
     private readonly Histogram<double> _store = meter.CreateHistogram<double>("outbox.store.duration", "s");
@@ -31,7 +47,7 @@ internal sealed class OutboxInstruments(Meter meter, MetricPolicy policy, string
     private readonly Histogram<double> _database = meter.CreateHistogram<double>("outbox.pg.operation.duration", "s");
     private readonly Counter<long> _timeouts = meter.CreateCounter<long>("outbox.pg.lock.timeouts");
     private readonly Counter<long> _empty = meter.CreateCounter<long>("outbox.pg.poll.empty");
-    internal MetricPolicy Policy => policy;
+    internal OutboxMetricPolicy Policy => policy;
 
     private TagList Tags(int? tenant = null)
     {

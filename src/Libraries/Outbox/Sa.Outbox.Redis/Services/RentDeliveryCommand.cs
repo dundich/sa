@@ -348,8 +348,7 @@ internal sealed partial class RentDeliveryCommand(
             // These rows bypass DeliveryTenant, so report only the transitions confirmed here.
             if (confirmed > 0)
             {
-                diagnostics.Metrics.RecordDelivery(diagnostics.ProviderKey, filter.ConsumerGroupId,
-                    new DeliveryOutcomeCounts { Dead = confirmed });
+                diagnostics.Metrics.RecordDead(filter.ConsumerGroupId, confirmed);
             }
             cancellationToken.ThrowIfCancellationRequested();
         }
@@ -425,6 +424,5 @@ internal sealed partial class RentDeliveryCommand(
 }
 
 internal sealed record RedisRentDiagnostics(
-    string ProviderKey,
-    OutboxMetrics Metrics,
+    OutboxProviderMetrics Metrics,
     ILogger<RentDeliveryCommand>? Logger);

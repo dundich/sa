@@ -23,12 +23,16 @@ internal static class Setup
         // prefers the keyed registration.
         services.TryAddSingleton<IPgOutboxPoisonHandler, NoOpPgOutboxPoisonHandler>();
 
-        services.TryAddKeyedSingleton<MetricPolicy>(providerKey, (sp, _) =>
+        services.TryAddKeyedSingleton<OutboxMetricPolicy>(providerKey, (sp, _) =>
         {
             var m = sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey).Metrics;
-            return new(m.Publication.Enabled, m.Delivery.Enabled, m.Database.Enabled, m.Backlog.Enabled,
-                m.Backlog.RefreshInterval, m.Tags.TenantId)
+            return new()
             {
+                Publication = m.Publication.Enabled,
+                Delivery = m.Delivery.Enabled,
+                Database = m.Database.Enabled,
+                Backlog = m.Backlog.Enabled,
+                Tenant = m.Tags.TenantId,
                 Provider = m.Tags.Provider,
                 Group = m.Tags.ConsumerGroup,
                 Operation = m.Tags.Operation,
@@ -121,8 +125,7 @@ internal static class Setup
                             ?? sp.GetRequiredService<IPgOutboxPoisonHandler>(),
                         sp.GetRequiredKeyedService<IFailRentedCommand>(providerKey),
                         sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey),
-                        sp.GetRequiredService<OutboxMetrics>(),
-                        providerKey,
+                        OutboxProviderMetrics.Resolve(sp, providerKey) ?? throw new InvalidOperationException("Missing outbox telemetry."),
                         sp.GetService<Microsoft.Extensions.Logging.ILogger<OutboxDeliveryManager>>())))
                 .WithTenantDetector(sp => new OutboxTenantDetector(
                     sp.GetRequiredKeyedService<ISelectTenantCommand>(providerKey))));

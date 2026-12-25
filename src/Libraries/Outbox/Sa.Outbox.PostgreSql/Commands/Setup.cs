@@ -26,7 +26,7 @@ internal static class Setup
             sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
             sp.GetRequiredService<IOutboxIdGenerator>(),
             sp.GetRequiredKeyedService<IOutboxTypeResolver>(providerKey),
-            sp.GetService<Telemetry.OutboxMetrics>()?.For(providerKey)));
+            Telemetry.OutboxProviderMetrics.Resolve(sp, providerKey)));
 
         services.TryAddKeyedSingleton<IStartDeliveryCommand>(providerKey, (sp, _) => new StartDeliveryCommand(
             sp.GetRequiredService<IOutboxContextFactory>(),

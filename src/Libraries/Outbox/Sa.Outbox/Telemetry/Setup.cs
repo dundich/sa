@@ -16,6 +16,20 @@ namespace Sa.Outbox.Telemetry;
 /// </remarks>
 public static class OutboxTelemetryExtensions
 {
+    /// <summary>Register optional provider settings. All configured providers must agree on shared telemetry.</summary>
+    public static IServiceCollection AddSaOutboxProviderTelemetry(this IServiceCollection services,
+        Func<IServiceProvider, OutboxTelemetryOptions?> factory)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(factory);
+        return services.AddSingleton(sp =>
+        {
+            var options = factory(sp);
+            options?.Validate();
+            return new TelemetryConfiguration(options);
+        });
+    }
+
     /// <summary>
     /// Registers the outbox activity source and optionally configures the span names.
     /// </summary>

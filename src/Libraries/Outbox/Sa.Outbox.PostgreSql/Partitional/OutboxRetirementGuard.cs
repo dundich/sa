@@ -1,7 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Sa.Outbox.Delivery;
-using Sa.Outbox.Metadata;
+using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Partitional.PostgreSql;
 using System.Diagnostics;
@@ -19,16 +19,9 @@ internal sealed partial class OutboxRetirementGuard(PgOutboxTableSettings settin
 
     internal static OutboxRoute[] Routes(IServiceProvider services, string key)
     {
-        var metadata = services.GetService<IOutboxMessageMetadataProvider>();
-        if (metadata == null) return [];
-        var result = new List<OutboxRoute>();
-        foreach (var registration in services.GetServices<DeliveryGroupSettingsRegistration>())
-        {
-            if (registration.ProviderKey != key) continue;
-            if (registration.MessageType is not { } type) return [];
-            result.Add(new(metadata.GetMetadata(type).PartName, type.Name, registration.ConsumerGroupId, services, key));
-        }
-        return [.. result.Distinct().OrderBy(x => x.Group, StringComparer.Ordinal)];
+        return [.. OutboxProviderContext.GetRoutes(services, key)
+            .Select(route => new OutboxRoute(route.Part, route.MessageType, route.Group, services, key))
+            .Distinct().OrderBy(x => x.Group, StringComparer.Ordinal)];
     }
 
     internal static string Incomplete(PgOutboxTableSettings settings, string alias)

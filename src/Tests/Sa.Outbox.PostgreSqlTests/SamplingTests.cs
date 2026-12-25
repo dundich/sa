@@ -76,7 +76,7 @@ public sealed class SamplingTests(PgDataSourceFixture fixture) : IClassFixture<P
     public void ErrorTagsRespectPolicyAndDoNotContainMessages()
     {
         using var meter = new Meter("PolicyTests");
-        var instruments = new OutboxInstruments(meter, MetricPolicy.Default with { Provider = false }, "one");
+        var instruments = new OutboxInstruments(meter, OutboxMetricPolicy.Default with { Provider = false }, "one");
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, l) =>
         {

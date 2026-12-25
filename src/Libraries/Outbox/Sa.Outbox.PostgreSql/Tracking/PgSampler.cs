@@ -14,14 +14,14 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
 {
     private readonly PgOutboxMetrics _options = settings.Metrics;
     private ProbeLease? _lease;
-    private Dictionary<Series, long> _current = [];
+    private Dictionary<OutboxMetricSeries, long> _current = [];
     private readonly Dictionary<string, Sample> _samples = [];
     private Histogram<double>? _duration;
     private Counter<long>? _errors;
-    private sealed record Sample(DateTimeOffset Timestamp, Dictionary<Series, long> Values);
+    private sealed record Sample(DateTimeOffset Timestamp, Dictionary<OutboxMetricSeries, long> Values);
     private string? Provider => _options.Tags.Provider ? key : null;
     private IPgDataSource Source => PgDataSourceResolver.Resolve(services, key);
-    public IReadOnlyDictionary<Series, long> Current => Volatile.Read(ref _current);
+    public IReadOnlyDictionary<OutboxMetricSeries, long> Current => Volatile.Read(ref _current);
 
     public void Bind(Meter meter)
     {
@@ -54,7 +54,7 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
         try
         {
             if (!await LeaderAsync(ct).ConfigureAwait(false)) return;
-            Dictionary<Series, long> values = [];
+            Dictionary<OutboxMetricSeries, long> values = [];
             foreach (var request in requests)
                 await CollectAsync(request, values, ct).ConfigureAwait(false);
             if (await LeaderAsync(ct).ConfigureAwait(false)) Volatile.Write(ref _current, values);
@@ -66,7 +66,7 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
         }
     }
 
-    private sealed record Request(string Name, TimeSpan Interval, Func<CancellationToken, Task<Dictionary<Series, long>>> Read);
+    private sealed record Request(string Name, TimeSpan Interval, Func<CancellationToken, Task<Dictionary<OutboxMetricSeries, long>>> Read);
 
     private List<Request> Requests(Func<string, bool> observed, IReadOnlyCollection<OutboxBacklogTarget> groups)
     {
@@ -83,7 +83,7 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
     private TagList Tags(string operation)
     {
         TagList tags = default;
-        if (Provider != null) tags.Add(OutboxTelemetryTags.OutboxProvider, Provider);
+        if (Provider != null) tags.Add(OutboxMetricSeries.ProviderTag, Provider);
         if (_options.Tags.Operation) tags.Add("operation", operation);
         return tags;
     }
@@ -96,7 +96,7 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
         catch (Exception) { /* Listener isolation. */ }
     }
 
-    private async Task CollectAsync(Request request, Dictionary<Series, long> values, CancellationToken ct)
+    private async Task CollectAsync(Request request, Dictionary<OutboxMetricSeries, long> values, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         if (!_samples.TryGetValue(request.Name, out var sample) || now - sample.Timestamp >= request.Interval)
@@ -128,11 +128,11 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
     private static readonly string[] PartitionNames = ["partitions.count", "partitions.bytes", "partitions.index.bytes",
         "partitions.index.count", "partitions.largest.bytes", "partitions.oldest.age", "partitions.blocked", "partitions.eligible.bytes", "partitions.coverage"];
 
-    private async Task<Dictionary<Series, long>> PartitionsAsync(CancellationToken ct)
+    private async Task<Dictionary<OutboxMetricSeries, long>> PartitionsAsync(CancellationToken ct)
     {
         var manager = services.GetRequiredKeyedService<IPartitionManager>(key);
         var stats = await manager.GetStatisticsAsync(ct).ConfigureAwait(false);
-        Dictionary<Series, long> values = new()
+        Dictionary<OutboxMetricSeries, long> values = new()
         {
             [new("partitions.count", Provider)] = stats.PartitionCount,
             [new("partitions.bytes", Provider)] = stats.DataBytes + stats.IndexBytes,

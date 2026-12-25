@@ -87,7 +87,7 @@ internal sealed partial class OutboxMetrics : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OutboxInstruments> _instruments = new(StringComparer.Ordinal);
 
     internal OutboxInstruments For(string key) => _instruments.GetOrAdd(key, static (provider, owner) =>
-        new OutboxInstruments(owner._meter, owner._services.GetKeyedService<MetricPolicy>(provider) ?? MetricPolicy.Default, provider), this);
+        new OutboxInstruments(owner._meter, owner._services.GetKeyedService<OutboxMetricPolicy>(provider) ?? OutboxMetricPolicy.Default, provider), this);
 
     public OutboxMetrics(
         IServiceProvider services,

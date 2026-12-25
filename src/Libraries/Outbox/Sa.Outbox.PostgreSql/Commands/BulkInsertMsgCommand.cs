@@ -18,7 +18,7 @@ internal sealed class BulkInsertMsgCommand(
     , IOutboxMessageSerializer serializer
     , IOutboxIdGenerator idGenerator
     , IOutboxTypeResolver hashResolver
-    , Telemetry.OutboxInstruments? instruments = null
+    , Telemetry.OutboxProviderMetrics? instruments = null
 ) : IBulkInsertMsgCommand
 {
     public async ValueTask<ulong> ExecuteAsync<TMessage>(

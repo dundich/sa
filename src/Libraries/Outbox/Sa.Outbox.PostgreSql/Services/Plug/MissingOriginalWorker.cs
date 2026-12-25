@@ -3,8 +3,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Sa.Data.PostgreSql;
-using Sa.Outbox.Delivery;
 using Sa.Outbox.Partitional;
+using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Partitional;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.Tracking;
@@ -50,8 +50,7 @@ internal sealed partial class MissingOriginalWorker(IServiceProvider services, s
 
     private async Task<List<(int Tenant, string Group)>> TargetsAsync(string[] groups, CancellationToken ct)
     {
-        var storage = services.GetRequiredService<IOutboxStorage>();
-        if (!storage.TenantSettings(key).AutoDetect || storage.TenantDetector(key) is not OutboxTenantDetector)
+        if (OutboxProviderContext.GetAutomaticTenantDetector(services, key) is not OutboxTenantDetector)
         {
             var tenants = services.GetRequiredKeyedService<IOutboxPartitionalSupport>(key);
             var ids = await tenants.GetTenantIdsAsync(ct).ConfigureAwait(false);

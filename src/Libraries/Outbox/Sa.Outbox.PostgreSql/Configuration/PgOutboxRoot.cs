@@ -17,14 +17,13 @@ internal static class PgOutboxRoot
 
     internal static void Register(IServiceCollection services, string path)
     {
-        services.AddSingleton(sp =>
+        services.AddSaOutboxProviderTelemetry(sp =>
         {
             var section = sp.GetRequiredService<IConfiguration>().GetRequiredSection(path).GetSection("Telemetry");
-            if (!section.Exists()) return new TelemetryConfiguration(null);
+            if (!section.Exists()) return null;
             OutboxTelemetryOptions options = new();
             section.Bind(options, static b => b.ErrorOnUnknownConfiguration = true);
-            options.Validate();
-            return new TelemetryConfiguration(options);
+            return options;
         });
     }
 
