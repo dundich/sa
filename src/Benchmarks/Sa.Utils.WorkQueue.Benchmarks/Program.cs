@@ -39,6 +39,11 @@ internal static class Program
         var reference = new RefPayload(1);
         var value = new StructPayload(1);
 
+        await CompareResults(reference, callerToken: false, timeout: null);
+        await CompareResults(reference, callerToken: true, timeout: null);
+        await CompareResults(reference, callerToken: true, timeout: TimeSpan.FromSeconds(30));
+        if (args.Contains("--results", StringComparer.Ordinal)) return;
+
         await RunEnqueue("enqueue/sync/ref c1", reference, new SyncProcessor<RefPayload>(),
             opsPerBatch: 100_000, batches: 5, concurrency: 1);
         await RunEnqueue("enqueue/sync/ref c4", reference, new SyncProcessor<RefPayload>(),
@@ -145,6 +150,44 @@ internal static class Program
             Console.WriteLine(FormattableString.Invariant($"Producer only, isolated TryEnqueue: {(double)isolated / count:F1} B/op"));
             Console.WriteLine(FormattableString.Invariant($"Producer only, blocked EnqueueAsync: {(double)blocked / count:F1} B/op"));
         }
+    }
+
+    private static async Task CompareResults(RefPayload input, bool callerToken, TimeSpan? timeout)
+    {
+        const int count = 1024;
+        const int batches = 50;
+        using var caller = callerToken ? new CancellationTokenSource() : null;
+        var token = caller?.Token ?? default;
+        var suffix = timeout.HasValue ? "+token+timeout" : callerToken ? "+token" : "";
+        if (!timeout.HasValue)
+        {
+            await RunEnqueue("enqueue" + suffix, input, new SyncProcessor<RefPayload>(), count, batches, 1,
+                callerToken: callerToken);
+        }
+
+        // Reuse storage and a cached result so neither Task.WhenAll nor the handler
+        // adds an allocation per request. Keep the same batch size as the baseline.
+        var tasks = new Task<int>[count];
+        await using var queue = new SaWorkChannel<RefPayload, int>(static (_, _) => Task.FromResult(1),
+            new() { QueueCapacity = count, MaxConcurrency = 1 });
+
+        async Task BatchAsync()
+        {
+            for (int i = 0; i < count; i++)
+            {
+                tasks[i] = queue.ExecuteAsync(input, timeout, token);
+            }
+            foreach (var task in tasks) await task;
+            await queue.WaitForIdleAsync(cancellationToken: token);
+        }
+
+        await BatchAsync();
+        Collect();
+        long before = GC.GetTotalAllocatedBytes(precise: true);
+        var stopwatch = Stopwatch.StartNew();
+        for (int i = 0; i < batches; i++) await BatchAsync();
+        stopwatch.Stop();
+        Report("result" + suffix, count * batches, stopwatch.Elapsed, GC.GetTotalAllocatedBytes(precise: true) - before);
     }
 
     private static async Task RunEnqueue<T>(

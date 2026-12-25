@@ -101,3 +101,23 @@ its call fails with `TimeoutException`. **The processor itself may still be runn
 Obtain separate confirmation of its exit before reusing its streams or buffers.
 To finish all work normally, stop submitting requests and call
 `WaitForIdleAsync(failIfNoProgress: true)` before shutdown.
+
+### Reader control
+
+Use `ISaWorkQueueControl` to change `ConcurrencyLimit` up to `MaxConcurrency` without
+knowing the input and result types. `PauseProcessing()` sets the limit to zero.
+Admission remains open subject to capacity, and start deadlines keep running.
+With `ReaderCancelMode = SaReaderCancelMode.Soft`, readers finish their current items.
+With `Hard` (the default), they receive a cancellation signal. Pause returns without
+waiting for readers to exit. `ResumeProcessing()` restores the last positive limit,
+or one reader for an initially paused queue. It leaves active and stopped queues unchanged.
+
+`new SaWorkQueueGroup([a, b])` snapshots the queues and ignores duplicate references.
+Pause and resume apply to each queue in turn, preserving each pool's settings.
+`ShutdownAsync()` starts all shutdowns and waits for them together. Concurrent shutdown
+calls on one queue share a task. Each owner remains responsible for `DisposeAsync()`.
+
+Each request holds its input and completion source together. The processor completes
+that request directly without comparing inputs or looking up keys.
+Use [the --results benchmark](../../../Benchmarks/Sa.Utils.WorkQueue.Benchmarks/Readme.md)
+to measure allocations.

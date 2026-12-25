@@ -34,6 +34,45 @@ The two-second budget covers admission and waiting for a reader. Once execution 
 only the caller and the pool can request cancellation. An exception from the processor
 affects that call alone. See [result and shutdown contracts](Reference.md#result-queue).
 
+## Submit several requests before waiting for results
+
+```csharp
+int[] inputs = [7, 3, 7];
+Task<int>[] tasks = inputs
+    .Select(input => queue.ExecuteAsync(input, cancellationToken: caller.Token))
+    .ToArray();
+
+int[] results = await Task.WhenAll(tasks); // [49, 9, 49]
+```
+
+`ToArray()` calls `ExecuteAsync` for each input. A returned task covers both admission
+and execution. It does not guarantee a buffer slot. On success, `Task.WhenAll` preserves
+input order. On failure, inspect individual tasks by index after the group settles.
+With `Wait`, account for `MaxPendingWriters`. For large inputs, bound outstanding requests,
+for example by awaiting one batch at a time with `inputs.Chunk(16)`. If you only need
+the accepted count, use `SaWorkChannel<TInput>.EnqueueManyAsync`.
+
+## Control result queues
+
+Each call has its own task, even when two calls pass the same object. Resize queues
+individually and use `SaWorkQueueGroup` to control queues with different types together.
+This example continues the previous one.
+
+```csharp
+queue.ConcurrencyLimit = 3;
+await using var names = new SaWorkChannel<string, int>(
+    (name, ct) => Task.FromResult(name.Length));
+var group = new SaWorkQueueGroup([queue, names]);
+
+group.PauseProcessing();
+Task<int> first = queue.ExecuteAsync(7, cancellationToken: caller.Token);
+Task<int> second = names.ExecuteAsync("Ada", cancellationToken: caller.Token);
+group.ResumeProcessing();
+Console.WriteLine(await first);  // 49
+Console.WriteLine(await second); // 3
+await group.ShutdownAsync();
+```
+
 ## Process one item
 
 ```csharp

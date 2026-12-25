@@ -34,6 +34,47 @@ Console.WriteLine(square); // 49
 запросить вызывающий код и пул. Ошибка обработчика передаётся только соответствующему
 вызову. Подробнее в [контракте очереди с результатом](Reference-ru.md#очередь-с-результатом).
 
+## Как отправить несколько заданий без ожидания каждого результата
+
+```csharp
+int[] inputs = [7, 3, 7];
+Task<int>[] tasks = inputs
+    .Select(input => queue.ExecuteAsync(input, cancellationToken: caller.Token))
+    .ToArray();
+
+int[] results = await Task.WhenAll(tasks); // [49, 9, 49]
+```
+
+`ToArray()` вызывает `ExecuteAsync` для каждого входа. Возвращённая задача отслеживает
+и приём, и выполнение. Её получение ещё не гарантирует место в буфере.
+При успехе `Task.WhenAll` сохраняет порядок входов. Если один вызов завершился ошибкой,
+после завершения группы можно проверить каждую задачу по индексу.
+При стратегии `Wait` учитывайте `MaxPendingWriters`. Для больших наборов ограничьте
+число отправленных запросов, например через `inputs.Chunk(16)` с ожиданием каждой
+порции. Если достаточно узнать число принятых заданий, используйте
+`SaWorkChannel<TInput>.EnqueueManyAsync`.
+
+## Управление очередями с результатом
+
+Каждый вызов получает собственную задачу, даже если дважды передать один и тот же объект.
+Можно менять число обработчиков у каждой очереди отдельно и управлять несколькими
+очередями через `SaWorkQueueGroup`. Пример продолжает предыдущий.
+
+```csharp
+queue.ConcurrencyLimit = 3;
+await using var names = new SaWorkChannel<string, int>(
+    (name, ct) => Task.FromResult(name.Length));
+var group = new SaWorkQueueGroup([queue, names]);
+
+group.PauseProcessing();
+Task<int> first = queue.ExecuteAsync(7, cancellationToken: caller.Token);
+Task<int> second = names.ExecuteAsync("Ada", cancellationToken: caller.Token);
+group.ResumeProcessing();
+Console.WriteLine(await first);  // 49
+Console.WriteLine(await second); // 3
+await group.ShutdownAsync();
+```
+
 ## Обработка одного задания
 
 ```csharp

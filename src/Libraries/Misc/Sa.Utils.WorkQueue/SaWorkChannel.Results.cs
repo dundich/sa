@@ -8,6 +8,7 @@ public sealed partial class SaWorkChannel<TInput, TResult> : ISaWorkChannel<TInp
     private readonly SaWorkChannel<Request> _pool;
     private readonly Func<TInput, CancellationToken, Task<TResult>> _processor;
     private readonly TimeProvider _clock;
+    private readonly Lazy<Task> _shutdown;
     private bool _stopped;
 
     /// <summary>Create a result queue. Settings are snapshotted. Each request always observes caller cancellation.
@@ -18,6 +19,7 @@ public sealed partial class SaWorkChannel<TInput, TResult> : ISaWorkChannel<TInp
         ArgumentNullException.ThrowIfNull(processor);
         settings ??= new();
         _processor = processor;
+        _shutdown = new(ShutdownCoreAsync);
         _clock = timeProvider ?? TimeProvider.System;
         _pool = new SaWorkChannel<Request>(new SaWorkQueueOptions<Request>
         {
@@ -47,6 +49,15 @@ public sealed partial class SaWorkChannel<TInput, TResult> : ISaWorkChannel<TInp
         get => _pool.ConcurrencyLimit;
         set => _pool.ConcurrencyLimit = value;
     }
+
+    /// <inheritdoc/>
+    public int MaxConcurrency => _pool.MaxConcurrency;
+
+    /// <inheritdoc/>
+    public void PauseProcessing() => ConcurrencyLimit = 0;
+
+    /// <inheritdoc/>
+    public void ResumeProcessing() => _pool.ResumeProcessing();
 
     /// <inheritdoc/>
     public int QueueTasks => _pool.QueueTasks;
@@ -117,7 +128,9 @@ public sealed partial class SaWorkChannel<TInput, TResult> : ISaWorkChannel<TInp
     }
 
     /// <inheritdoc/>
-    public async Task ShutdownAsync()
+    public Task ShutdownAsync() => _shutdown.Value;
+
+    private async Task ShutdownCoreAsync()
     {
         Request[] requests;
         lock (_sync)

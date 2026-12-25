@@ -180,6 +180,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
 
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly int _maxConcurrency;
+    private int _resumeLimit = 1;
     private readonly int _queueCapacity;
     private readonly SaReaderCancellationOrder _cancellationOrder;
     private readonly SaReaderCancelMode _cancelMode;
@@ -393,6 +394,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
         _maxConcurrency = options.MaxConcurrency > 0 ? options.MaxConcurrency.Value : Environment.ProcessorCount;
         _concurrency = Math.Clamp(options.ConcurrencyLimit ?? Environment.ProcessorCount, 0, _maxConcurrency);
         _paused = _concurrency == 0;
+        if (!_paused) _resumeLimit = _concurrency;
         _queueCapacity = options.QueueCapacity ?? _maxConcurrency;
 
         // AllowSynchronousContinuations = false is what lets a reader run to
@@ -492,9 +494,11 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
         }
     }
 
+    internal void ResumeProcessing() => SetConcurrencyLimit(null);
+
     /// <summary>
     /// Applies a new concurrency limit and resizes the pool to match. Called with
-    /// a non-negative value already clamped to <see cref="_maxConcurrency"/>.
+    /// a clamped limit, or null to resume a paused pool.
     /// </summary>
     /// <remarks>
     /// The limit change, the reader bookkeeping, the cancel decisions and the registration
@@ -512,7 +516,7 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
     /// never does so with the pool's lock held.
     /// </para>
     /// </remarks>
-    private void SetConcurrencyLimit(int newLimit)
+    private void SetConcurrencyLimit(int? requestedLimit)
     {
         Reader[]? toStart = null;
         Reader[]? toCancel = null;
@@ -534,6 +538,12 @@ public sealed partial class SaWorkChannel<TInput> : ISaWorkChannel<TInput>
                 // IsEnabled is the answer to "is there a pool to resize" — a caller that
                 // needs one to ask.
                 if (!IsEnabled) return;
+
+                // Choose and remember the limit under the same lock as the resize.
+                // A concurrent Resume must never overwrite a newer explicit limit.
+                if (requestedLimit is null && !_paused) return;
+                int newLimit = requestedLimit ?? _resumeLimit;
+                if (newLimit > 0) _resumeLimit = newLimit;
 
                 // Assigning the limit is also the eager release of the slots the readers
                 // cancelled below are about to give up — the reason their own teardown
