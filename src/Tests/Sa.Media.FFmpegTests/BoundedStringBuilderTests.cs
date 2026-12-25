@@ -46,9 +46,23 @@ public sealed class BoundedStringBuilderTests
         for (var i = 0; i < 5000; i++)
             sb.AppendLine(new string('x', lineLength));
 
-        // Очередь выбрасывает, пока не останется одна строка: в худшем случае превышение
-        // ограничено длиной одной строки. Инвариант — рост ограничен, а не «ровно capacity».
-        Assert.InRange(sb.Length, 0, capacity + lineLength + Environment.NewLine.Length);
+        Assert.Equal(capacity, sb.Length);
+        Assert.Equal(capacity, sb.ToString().Length);
         Assert.Contains(BoundedStringBuilder.TruncationMarker, sb.ToString());
+    }
+
+    [Fact]
+    public void TailIsIndependentOfChunkBoundaries()
+    {
+        const int capacity = 79;
+        string value = string.Concat(Enumerable.Range(0, 1000));
+        var expected = new BoundedStringBuilder(capacity);
+        expected.Append(value);
+        foreach (int length in new[] { 1, 13, 78, 79, 80, 103 })
+        {
+            var tail = new BoundedStringBuilder(capacity);
+            foreach (var chunk in value.Chunk(length)) tail.Append(new string(chunk));
+            Assert.Equal(expected.ToString(), tail.ToString());
+        }
     }
 }

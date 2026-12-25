@@ -226,7 +226,7 @@ public sealed class CommandLineTests : IDisposable
         var probe = CreateProbeExecutor(process);
 
         var (channels, sampleRate) = await probe.GetChannelsAndSampleRateAsync(
-            Input, TestContext.Current.CancellationToken);
+            Input, cancellationToken: TestContext.Current.CancellationToken);
 
         var args = Args(process);
         Assert.Contains("-select_streams", args);

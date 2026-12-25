@@ -26,10 +26,11 @@ Console.WriteLine(codecs);
 // Resolve the fixture relative to the application.
 var dataDir = Path.Combine(AppContext.BaseDirectory, "data");
 
+// The demo MP3 contains damaged frames. Recover playable audio explicitly.
 var result = await ffmpeg.ConvertFileAsync(
     Path.Combine(dataDir, "input.mp3"),
     Path.Combine(dataDir, "output.wav"),
-    new AudioConversionOptions { Channels = 1 });
+    new AudioConversionOptions { Channels = 1, DecodingErrorPolicy = DecodingErrorPolicy.BestEffort });
 Console.WriteLine(result.OutputPath);
 ```
 

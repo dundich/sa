@@ -12,6 +12,10 @@ public sealed class FFMpegProcessorTests : IDisposable
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
+    // The historical MP3 and Ogg fixtures contain damaged frames. Exercise explicit recovery.
+    private static DecodingErrorPolicy PolicyFor(string path) => Path.GetExtension(path) is ".mp3" or ".ogg"
+        ? DecodingErrorPolicy.BestEffort : DecodingErrorPolicy.Strict;
+
     static IFFmpegExecutor Processor => FFmpegClient.Create().Encoder;
 
 
@@ -46,7 +50,8 @@ public sealed class FFMpegProcessorTests : IDisposable
     {
         // Act
         await Processor.ConvertFileAsync(
-            testFilePath, _output.Combine("output.wav"), cancellationToken: CancellationToken);
+            testFilePath, _output.Combine("output.wav"),
+            new AudioConversionOptions { DecodingErrorPolicy = PolicyFor(testFilePath) }, cancellationToken: CancellationToken);
         Assert.True(File.Exists(_output.Combine("output.wav")));
     }
 
@@ -67,7 +72,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         {
             await outStream.CopyToAsync(fileStream, CancellationToken);
             await fileStream.FlushAsync(CancellationToken);
-        }, cancellationToken: CancellationToken);
+        }, new AudioConversionOptions { DecodingErrorPolicy = PolicyFor(testFilePath) }, cancellationToken: CancellationToken);
 
         Assert.True(fileStream.Length > 0);
 
@@ -150,7 +155,7 @@ public sealed class FFMpegProcessorTests : IDisposable
 
     [Theory]
     [InlineData("./data/input.ogg")]
-    [InlineData("./data/input.wav")]
+    [InlineData("./data/12345.wav")]
     public async Task ConvertToMp3_ShouldBeWork(string testFilePath)
     {
         // Команда явно называет энкодер libmp3lame; если его нет в сборке
@@ -160,7 +165,8 @@ public sealed class FFMpegProcessorTests : IDisposable
         var fn = _output.Combine("output.mp3");
         // Act
         await Processor.ConvertFileAsync(
-            testFilePath, fn, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: CancellationToken);
+            testFilePath, fn, options: new AudioConversionOptions(AudioOutputFormat.Mp3)
+            { DecodingErrorPolicy = PolicyFor(testFilePath) }, cancellationToken: CancellationToken);
         Assert.True(File.Exists(fn));
 
         FileInfo fileInfo = new(fn);
@@ -169,7 +175,7 @@ public sealed class FFMpegProcessorTests : IDisposable
 
     [Theory]
     [InlineData("./data/input.mp3")]
-    [InlineData("./data/input.wav")]
+    [InlineData("./data/12345.wav")]
     public async Task ConvertToOgg_ShouldBeWork(string testFilePath)
     {
         // isLibopus: false → команда явно называет энкодер libvorbis. Payload win-x64 старше
@@ -183,14 +189,15 @@ public sealed class FFMpegProcessorTests : IDisposable
         var fn = _output.Combine("output.ogg_");
         // Act
         await Processor.ConvertFileAsync(
-            testFilePath, fn, options: new AudioConversionOptions(AudioOutputFormat.OggVorbis), cancellationToken: CancellationToken);
+            testFilePath, fn, options: new AudioConversionOptions(AudioOutputFormat.OggVorbis)
+            { DecodingErrorPolicy = PolicyFor(testFilePath) }, cancellationToken: CancellationToken);
         Assert.True(File.Exists(fn));
     }
 
 
     [Theory]
     [InlineData("./data/input.ogg")]
-    [InlineData("./data/input.wav")]
+    [InlineData("./data/12345.wav")]
     [InlineData("./data/input.mp3")]
     public async Task ConvertToMono_ShouldProduceValidMonoFile(string inputPath)
     {
@@ -203,7 +210,7 @@ public sealed class FFMpegProcessorTests : IDisposable
         await Processor.ConvertFileAsync(
             inputFileName: inputPath,
             outputFileName: outputPath,
-            options: new AudioConversionOptions { SampleRate = 8000, Channels = 1 }, cancellationToken: CancellationToken
+            options: new AudioConversionOptions { SampleRate = 8000, Channels = 1, DecodingErrorPolicy = PolicyFor(inputPath) }, cancellationToken: CancellationToken
         );
 
         Assert.True(File.Exists(outputPath));
@@ -216,7 +223,7 @@ public sealed class FFMpegProcessorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("./data/input.wav")]
+    [InlineData("./data/12345.wav")]
     public async Task ConvertToPcmS16LePreservingFormat_ShouldPreserveOriginalSettings(string inputPath)
     {
         // Arrange
@@ -227,7 +234,7 @@ public sealed class FFMpegProcessorTests : IDisposable
 
         // Получаем исходные настройки
         _ = await FFmpegClient.Create().Probe.GetFileMetadataAsync(inputPath, CancellationToken);
-        var (origChannels, origSampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(inputPath, CancellationToken);
+        var (origChannels, origSampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(inputPath, cancellationToken: CancellationToken);
 
         // Act
         await Processor.ConvertFileAsync(
@@ -246,7 +253,7 @@ public sealed class FFMpegProcessorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("./data/input.wav")]
+    [InlineData("./data/12345.wav")]
     public async Task ConvertToPcmS32Le_ShouldProduceValidFloat32File(string inputPath)
     {
         // Arrange
@@ -273,7 +280,7 @@ public sealed class FFMpegProcessorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("./data/input.wav")]
+    [InlineData("./data/12345.wav")]
     public async Task ConvertToPcmF32LeRaw_ShouldProduceValidRawFile(string inputPath)
     {
         // Arrange
@@ -314,7 +321,7 @@ public sealed class FFMpegProcessorTests : IDisposable
             {
                 await outStream.CopyToAsync(rawBytes, CancellationToken);
             },
-            options: new AudioConversionOptions(AudioOutputFormat.RawF32Le) { SampleRate = 16000, Channels = 1 }, cancellationToken: CancellationToken);
+            options: new AudioConversionOptions(AudioOutputFormat.RawF32Le) { SampleRate = 16000, Channels = 1, DecodingErrorPolicy = PolicyFor(testFilePath) }, cancellationToken: CancellationToken);
 
         // Assert
         Assert.True(rawBytes.Length > 0, "Raw f32le stream should produce data");

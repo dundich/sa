@@ -13,7 +13,7 @@ var files = await client.Channels.SplitAsync("stereo.wav", "voice.wav",
 if (files.Count == 2)
 {
     string stereo = await client.Channels.JoinAsync(files[0], files[1], "joined.wav",
-        new ChannelOptions { Overwrite = false });
+        new ChannelOptions { Overwrite = false, LengthPolicy = ChannelLengthPolicy.RequireEqual });
     Console.WriteLine(stereo);
 }
 ```
@@ -21,6 +21,41 @@ if (files.Count == 2)
 Mono input returns one path. Stereo returns two absolute paths in channel order.
 More than two channels raises `NotSupportedException`. A null sample rate keeps the input rate.
 The suffix accepts ASCII letters, digits, dot, underscore and hyphen.
+
+### Joining recordings of different lengths
+
+Pass two mono files to `JoinAsync`. The first input becomes the left channel.
+`ChannelOptions.LengthPolicy` applies only to join. Both inputs must contain audio.
+
+| ChannelLengthPolicy | Output |
+|---|---|
+| `PadWithSilence` (default) | Keep the longer recording and fill the missing tail with zeros |
+| `RequireEqual` | Fail with `ProcessExecutionException` before publication if output frame counts differ |
+| `TrimToShortest` | End when the shorter input ends, as in previous versions |
+
+The comparison uses decoded PCM frames at the output rate. For example, 8,000 samples at
+8 kHz and 16,000 samples at 16 kHz both represent one second. Rounding during resampling
+can make slightly different lengths equal. The join runs one FFmpeg process without FFprobe.
+Padding uses a temporary overlap file limited to one audio frame to reject empty inputs.
+`RequireEqual` writes the entire overlap as a second temporary WAV. Budget disk space
+for up to two output files alongside the previous destination.
+
+### Recovering damaged input
+
+```csharp
+var recovery = new AudioConversionOptions
+{
+    DecodingErrorPolicy = DecodingErrorPolicy.BestEffort
+};
+var recovered = await client.Encoder.ConvertFileAsync(
+    "damaged.wav", "recovered.wav", recovery, overwrite: false);
+Console.WriteLine(recovered.StandardError);
+```
+
+The same policy is available on `SplitOptions` and `ChannelOptions`. Strict mode enables
+`-xerror` and rejects nonblank stderr at `-loglevel error` even on exit zero. Recovery allows
+FFmpeg to skip damaged data. A nonzero exit or empty output always fails. For streams, discard
+bytes already received if the call fails. Raw commands keep their own error policy.
 
 ## Stream conversion
 
@@ -68,8 +103,8 @@ format determines the additional checks, regardless of the filename extension.
 | Format | Checks |
 |---|---|
 | WAV | RIFF/WAVE header, declared sizes, format chunk and nonempty audio data |
-| MP3 | MPEG Layer III frame sync after an optional ID3v2 tag |
-| Ogg | First page header, segment table and enough bytes for its payload |
+| MP3 | Layer III frame sync after optional ID3v2, reject Info/Xing with zero audio frames |
+| Ogg | Complete pages through a nonempty page with positive granule position |
 | Raw PCM | Whole samples of 2 bytes for s16le or 4 bytes for f32le |
 
 These checks do not decode the entire recording or verify its duration. A stream callback

@@ -21,6 +21,15 @@ public enum AudioOutputFormat
     OggOpus
 }
 
+/// <summary>Controls how FFmpeg handles decoding errors.</summary>
+public enum DecodingErrorPolicy
+{
+    /// <summary>Stop on decoding errors.</summary>
+    Strict,
+    /// <summary>Allow FFmpeg to recover usable audio. Empty output still fails.</summary>
+    BestEffort
+}
+
 /// <summary>Audio settings shared by file and stream conversions.</summary>
 public sealed record AudioConversionOptions
 {
@@ -39,6 +48,9 @@ public sealed record AudioConversionOptions
 
     /// <summary>Positive output channel count. Null keeps the input layout where supported.</summary>
     public ushort? Channels { get; init; }
+
+    /// <summary>Stop on decoding errors unless recovery is explicitly requested.</summary>
+    public DecodingErrorPolicy DecodingErrorPolicy { get; init; }
 
     /// <summary>Command timeout override. Null uses the configured default.</summary>
     public TimeSpan? Timeout { get; init; }

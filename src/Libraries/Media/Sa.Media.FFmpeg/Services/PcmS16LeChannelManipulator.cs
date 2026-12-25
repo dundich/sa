@@ -25,16 +25,21 @@ internal sealed class PcmS16LeChannelManipulator(
     private async Task<IReadOnlyList<string>> SplitCoreAsync(
         string inputFileName, string outputFileName, SplitOptions options, CancellationToken cancellationToken)
     {
+        // When an override is supplied the outer deadline owns the whole operation, including
+        // probing. Disable both child timers so neither default can cut the budget short.
+        TimeSpan? childTimeout = options.Timeout.HasValue ? Timeout.InfiniteTimeSpan : null;
         var channelSuffix = options.ChannelSuffix;
         var outputSampleRate = options.SampleRate;
         ArgumentNullException.ThrowIfNullOrWhiteSpace(inputFileName);
         ArgumentNullException.ThrowIfNullOrWhiteSpace(outputFileName);
 
+        inputFileName = Path.GetFullPath(inputFileName);
+
         // Суффикс подставляется в имя выходного файла, а значит попадает в командную строку.
         FFmpegArgs.ValidateFileNameToken(channelSuffix, nameof(channelSuffix));
 
         // Получаем количество каналов из метаданных
-        var (channels, _) = await probe().GetChannelsAndSampleRateAsync(inputFileName, cancellationToken)
+        var (channels, _) = await probe().GetChannelsAndSampleRateAsync(inputFileName, childTimeout, cancellationToken)
             .ConfigureAwait(false);
 
         if (!channels.HasValue || channels.Value <= 0)
@@ -62,7 +67,13 @@ internal sealed class PcmS16LeChannelManipulator(
         {
             var file0 = $"{outFilePrefix}{channelSuffix}0{outFileExtension}";
             await ffmpeg.ConvertFileAsync(inputFileName, file0,
-                new AudioConversionOptions { SampleRate = outputSampleRate, Channels = 1, Timeout = options.Timeout },
+                new AudioConversionOptions
+                {
+                    SampleRate = outputSampleRate,
+                    Channels = 1,
+                    Timeout = childTimeout,
+                    DecodingErrorPolicy = options.DecodingErrorPolicy
+                },
                 options.Overwrite, cancellationToken).ConfigureAwait(false);
             return [file0];
         }
@@ -77,8 +88,8 @@ internal sealed class PcmS16LeChannelManipulator(
         FFmpegExecutor.CheckFiles(inputFileName, files[1]);
         var left = new StagedOutput(files[0], options.Overwrite);
         var right = new StagedOutput(files[1], options.Overwrite);
-        var cmd = BuildSplitCommand(inputFileName, left.TemporaryPath, right.TemporaryPath, outputSampleRate);
-        await new FileCommand(cmd, left, right).ExecuteAsync(ffmpeg.Raw, options.Timeout, cancellationToken).ConfigureAwait(false);
+        var cmd = BuildSplitCommand(inputFileName, left.TemporaryPath, right.TemporaryPath, options);
+        await new FileCommand(cmd, left, right).ExecuteAsync(ffmpeg.Raw, options.DecodingErrorPolicy, childTimeout, cancellationToken).ConfigureAwait(false);
 
         return files;
     }
@@ -89,17 +100,20 @@ internal sealed class PcmS16LeChannelManipulator(
     {
         options ??= JoinDefaults;
         options.Validate();
-        var outputSampleRate = options.SampleRate;
         ArgumentNullException.ThrowIfNullOrWhiteSpace(leftFileName);
         ArgumentNullException.ThrowIfNullOrWhiteSpace(rightFileName);
         ArgumentNullException.ThrowIfNullOrWhiteSpace(outputFileName);
 
         string resolvedOutput = ResolveOutput(outputFileName);
-        FFmpegExecutor.CheckFiles(leftFileName, resolvedOutput);
-        FFmpegExecutor.CheckFiles(rightFileName, resolvedOutput);
+        leftFileName = FFmpegExecutor.CheckFiles(leftFileName, resolvedOutput);
+        rightFileName = FFmpegExecutor.CheckFiles(rightFileName, resolvedOutput);
         var output = new StagedOutput(resolvedOutput, options.Overwrite);
-        var cmd = BuildJoinCommand(leftFileName, rightFileName, output.TemporaryPath, outputSampleRate);
-        await new FileCommand(cmd, output).ExecuteAsync(ffmpeg.Raw, options.Timeout, cancellationToken).ConfigureAwait(false);
+        var overlap = options.LengthPolicy == ChannelLengthPolicy.TrimToShortest
+            ? null : new StagedOutput(resolvedOutput, overwrite: true);
+        var cmd = BuildJoinCommand(leftFileName, rightFileName, output.TemporaryPath, overlap?.TemporaryPath, options);
+        var command = new FileCommand(cmd, output, Overlap: overlap,
+            RequireEqual: options.LengthPolicy == ChannelLengthPolicy.RequireEqual);
+        await command.ExecuteAsync(ffmpeg.Raw, options.DecodingErrorPolicy, options.Timeout, cancellationToken).ConfigureAwait(false);
 
         return resolvedOutput;
     }
@@ -110,10 +124,11 @@ internal sealed class PcmS16LeChannelManipulator(
         string inputFileName,
         string left,
         string right,
-        int? outputSampleRate)
+        SplitOptions options)
     {
+        var outputSampleRate = options.SampleRate;
         var b = new ValueStringBuilder(Constants.StringBuilderInitialCapacity);
-        b.Append(Constants.CleanBannerFlags);
+        b.Append(Constants.EncodingFlags(options.DecodingErrorPolicy));
         // Флаг перезаписи — после баннера, иначе он склеивается с ним в «-y-nostdin».
         b.Append(" -y");
         b.Append(" -i ");
@@ -124,25 +139,26 @@ internal sealed class PcmS16LeChannelManipulator(
         return b.ToString();
     }
 
-    private static string BuildJoinCommand(
-        string leftFileName,
-        string rightFileName,
-        string outputFileName,
-        int? outputSampleRate)
+    private static string BuildJoinCommand(string leftFileName, string rightFileName,
+        string outputFileName, string? overlap, ChannelOptions options)
     {
-        var b = new ValueStringBuilder(Constants.StringBuilderInitialCapacity);
-        b.Append(Constants.CleanBannerFlags);
-        b.Append(" -y");
-        b.Append(" -i ");
-        FFmpegArgs.AppendQuoted(ref b, leftFileName);
-        b.Append(" -i ");
-        FFmpegArgs.AppendQuoted(ref b, rightFileName);
-        b.Append(" -filter_complex \"[0:a][1:a]amerge=inputs=2[a]\" -map \"[a]\" -ac 2 ");
-        b.Append($"-acodec pcm_s16le -sample_fmt s16 {SampleRate(outputSampleRate)} -f wav ");
-        b.Append(Constants.CleanWavOutputFlags);
-        b.Append(' ');
-        FFmpegArgs.AppendQuoted(ref b, outputFileName);
-        return b.ToString();
+        const string Merge = "[0:a:0][1:a:0]amerge=inputs=2";
+        // concat pads all but the last segment. A zero-length final segment makes it pad
+        // the actual recording, even on the bundled builds which do not include apad.
+        const string Padded = "[0:a:0]atrim=end_sample=0[l];[1:a:0]atrim=end_sample=0[r];" +
+            "[0:a:0][1:a:0][l][r]concat=n=2:v=0:a=2[L][R];[L][R]amerge=inputs=2";
+        var graph = overlap is null ? Merge + "[a]" : Padded + "[a];" + Merge + "[overlap]";
+        var wav = $"-ac 2 -acodec pcm_s16le -sample_fmt s16 {SampleRate(options.SampleRate)} -f wav {Constants.CleanWavOutputFlags}";
+        var command = $"{Constants.EncodingFlags(options.DecodingErrorPolicy)} -y -i {FFmpegArgs.Quote(leftFileName)} " +
+            $"-i {FFmpegArgs.Quote(rightFileName)} -filter_complex \"{graph}\" ";
+        if (overlap != null)
+        {
+            // Require at least one frame from both inputs. For RequireEqual, encode the full
+            // intersection with identical settings to compare sample counts before publishing.
+            string limit = options.LengthPolicy == ChannelLengthPolicy.RequireEqual ? "" : "-frames:a 1 ";
+            command += $"-map \"[overlap]\" {limit}{wav} {FFmpegArgs.Quote(overlap)} ";
+        }
+        return command + $"-map \"[a]\" {wav} {FFmpegArgs.Quote(outputFileName)}";
     }
 
     /// <summary>

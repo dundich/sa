@@ -19,6 +19,7 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
 
     /// <summary>Код возврата, которым «процесс» ответит.</summary>
     public int ExitCode { get; set; }
+    public TimeSpan? LastTimeout { get; private set; }
 
     public Action<string[]>? WriteOutputs { get; init; }
 
@@ -45,13 +46,14 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
     {
         cancellationToken.ThrowIfCancellationRequested();
         _commands.Add(startInfo.Arguments);
+        LastTimeout = timeout;
 
         if (Path.GetFileNameWithoutExtension(startInfo.FileName).Equals("ffmpeg", StringComparison.OrdinalIgnoreCase))
         {
             var args = FFmpegArgsTests.SplitArguments(startInfo.Arguments).ToArray();
             if (args.Length != 0 && args[^1] != "pipe:1" && args.Contains("-i"))
             {
-                string[] paths = args.Contains("[right]") ? [args[Array.IndexOf(args, "[right]") - 2], args[^1]] : [args[^1]];
+                string[] paths = args.Where(arg => Path.GetFileName(arg).StartsWith(".sa-ffmpeg-", StringComparison.Ordinal)).ToArray();
                 if (WriteOutputs != null)
                 {
                     WriteOutputs(paths);
@@ -70,16 +72,12 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
                 outputDataReceived(line);
         }
 
-        if (errorDataReceived != null)
-        {
-            foreach (var line in StandardError.Split('\n'))
-                errorDataReceived(line);
-        }
+        errorDataReceived?.Invoke(StandardError);
 
         return Task.FromResult(ExitCode);
     }
 
-    public async Task ExecuteStdOutAsync(
+    public async Task<string> ExecuteStdOutAsync(
         ProcessStartInfo startInfo,
         Stream inputStream,
         Func<Stream, CancellationToken, Task> onOutput,
@@ -88,6 +86,7 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
     {
         cancellationToken.ThrowIfCancellationRequested();
         _commands.Add(startInfo.Arguments);
+        LastTimeout = timeout;
 
         // Перекачиваем stdin, как это делает настоящий исполнитель, чтобы поток вызывающего
         // действительно читался — иначе тест на «поток не закрыт» ничего не проверял бы.
@@ -101,5 +100,7 @@ internal sealed class RecordingProcessExecutor : IProcessExecutor
             throw new ProcessExecutionResultException(
                 new ProcessExecutionResult { ExitCode = ExitCode, StandardError = StandardError }, startInfo.Arguments);
         }
+
+        return StandardError;
     }
 }

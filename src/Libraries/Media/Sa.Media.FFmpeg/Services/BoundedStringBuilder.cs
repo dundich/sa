@@ -1,40 +1,52 @@
 namespace Sa.Media.FFmpeg.Services;
 
-/// <summary>
-/// Накопитель строк с верхней границей по размеру: при переполнении выбрасывает самые старые
-/// строки и помечает усечение. Нужен там, где поток вывода процесса не ограничен по объёму —
-/// stderr FFmpeg на битом потоке это сотни мегабайт, а в отчёт об ошибке попадает только хвост.
-/// </summary>
+/// <summary>Grow on demand, then overwrite the oldest characters without shifting the tail.</summary>
 internal sealed class BoundedStringBuilder(int capacity)
 {
     public const string TruncationMarker = "... (truncated)";
+    private static readonly string Prefix = TruncationMarker + Environment.NewLine;
+    private char[] _buffer = [];
+    private int _next;
+    private bool _truncated;
 
-    readonly Queue<string> _lines = new();
-    int _length;
-    bool _truncated;
-
-    /// <summary>Сколько символов сейчас сохранено (без маркера усечения).</summary>
-    public int Length => _length;
+    public int Length { get; private set; }
 
     public void AppendLine(string line)
     {
-        _lines.Enqueue(line);
-        _length += line.Length + Environment.NewLine.Length;
+        Append(line);
+        Append(Environment.NewLine);
+    }
 
-        while (_length > capacity && _lines.Count > 1)
+    public void Append(string chunk)
+    {
+        if (chunk.Length == 0) return;
+        int required = Length + Math.Min(capacity - Length, chunk.Length);
+        if (required > _buffer.Length)
+            Array.Resize(ref _buffer, Math.Min(capacity, Math.Max(required, _buffer.Length * 2)));
+
+        _truncated |= chunk.Length > capacity - Length;
+        Length = required;
+        if (chunk.Length >= capacity)
         {
-            _length -= _lines.Dequeue().Length + Environment.NewLine.Length;
-            _truncated = true;
+            chunk.AsSpan(chunk.Length - capacity).CopyTo(_buffer);
+            _next = 0;
+            return;
         }
+
+        int first = Math.Min(capacity - _next, chunk.Length);
+        chunk.AsSpan(0, first).CopyTo(_buffer.AsSpan(_next));
+        chunk.AsSpan(first).CopyTo(_buffer);
+        _next = (_next + chunk.Length) % capacity;
     }
 
     public override string ToString()
     {
-        if (!_truncated) return string.Concat(_lines.Select(l => l + Environment.NewLine));
-
-        var sb = new System.Text.StringBuilder(capacity + TruncationMarker.Length + Environment.NewLine.Length);
-        sb.AppendLine(TruncationMarker);
-        foreach (var line in _lines) sb.AppendLine(line);
-        return sb.ToString();
+        if (!_truncated) return new string(_buffer, 0, Length);
+        return string.Create(Length, this, static (text, tail) =>
+        {
+            tail._buffer.AsSpan(tail._next).CopyTo(text);
+            tail._buffer.AsSpan(0, tail._next).CopyTo(text[(tail.Length - tail._next)..]);
+            if (Prefix.Length < text.Length) Prefix.CopyTo(text);
+        });
     }
 }

@@ -108,6 +108,7 @@ public sealed class DependencyInjectionTests
             IReadOnlyList<string> files = await manipulator.SplitAsync(
                 Path.GetFullPath("./data/input.mp3"),
                 "bare.wav",
+                new SplitOptions { DecodingErrorPolicy = DecodingErrorPolicy.BestEffort },
                 cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(2, files.Count);

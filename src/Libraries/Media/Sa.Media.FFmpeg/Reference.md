@@ -90,9 +90,18 @@ public record ProcessExecutionResult
 
 ## Cancellation and timeouts
 
-A positive `SplitOptions.Timeout` on `SplitAsync` covers probing and conversion together. With `Timeout = null`
-each executor uses its own default. On individual commands, `TimeSpan.Zero` and
-`Timeout.InfiniteTimeSpan` disable the command timer. Invalid durations fail before process startup.
+A positive `SplitOptions.Timeout` replaces both executors’ defaults and sets a single
+deadline for probing and encoding. Zero or `Timeout.InfiniteTimeSpan` disables both timers.
+Null retains each executor’s own default. The caller’s cancellation token always applies.
+
+`GetChannelsAndSampleRateAsync` now takes an optional `TimeSpan? timeout` before the token.
+Use `GetChannelsAndSampleRateAsync(path, cancellationToken: ct)` for the default timeout.
+Built-in file operations resolve local inputs to absolute paths, including names starting with
+a dash. Raw commands pass the arguments you provide.
+
+Captured stderr keeps the last 65,536 UTF-16 code units at most, including a truncation marker.
+This limit also applies to a single line without a newline. Stream stdout is delivered directly
+to the callback.
 
 Caller cancellation preserves the supplied token on `OperationCanceledException`. An expired timer
 raises `ProcessTimeoutException`. Independent cancellation inside `onOutput` retains its own token.
@@ -102,7 +111,7 @@ See [Stream ownership and cancellation](Conversion.md#stream-ownership-and-cance
 
 | Exception | Namespace | When thrown |
 |-----------|-----------|------------|
-| `ProcessExecutionException` | `Sa.Media.FFmpeg.Services` | Common base. Zero exit code indicates invalid file output, invalid metadata JSON, missing format or missing channel count during split |
+| `ProcessExecutionException` | `Sa.Media.FFmpeg.Services` | Common base. Zero exit code indicates invalid output, strict decoding diagnostics, unequal channels under `RequireEqual`, invalid metadata JSON, missing format or missing channel count during split |
 | `ProcessExecutionResultException` | `Sa.Media.FFmpeg.Services` | Non-zero exit for file or stream. Includes `ExitCode`, `CommandLine` and `Result.StandardError` |
 | `ProcessStartException` | `Sa.Media.FFmpeg.Services` | Process could not start |
 | `ProcessTimeoutException` | `Sa.Media.FFmpeg.Services` | Deadline expired |

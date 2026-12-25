@@ -16,7 +16,7 @@ public sealed class FfmpegProcessTests : IDisposable
 {
     static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    const string SourceWav = "./data/stereo_join.wav";
+    const string SourceWav = "./data/12345.wav";
 
     /// <summary>
     /// Каталог, куда пишут тесты. Раньше это был общий <c>sa-ffmpeg-tests</c> в temp,
@@ -239,11 +239,11 @@ public sealed class FfmpegProcessTests : IDisposable
         var mpeg = FFmpegClient.Create().Encoder;
         var output = _work.Combine("check.mp3");
 
-        await mpeg.ConvertFileAsync(SourceWav, output, options: new AudioConversionOptions(AudioOutputFormat.Mp3), cancellationToken: CancellationToken);
+        await mpeg.ConvertFileAsync(SourceWav, output, options: new AudioConversionOptions(AudioOutputFormat.Mp3) { Channels = 2 }, cancellationToken: CancellationToken);
 
         Assert.True(new FileInfo(output).Length > 1024);
 
-        var (channels, sampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(output, CancellationToken);
+        var (channels, sampleRate) = await FFmpegClient.Create().Probe.GetChannelsAndSampleRateAsync(output, cancellationToken: CancellationToken);
         Assert.Equal(2, channels);
         Assert.Equal(sampleRate, 16000);
     }

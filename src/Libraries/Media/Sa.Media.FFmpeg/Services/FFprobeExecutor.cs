@@ -9,10 +9,11 @@ internal sealed partial class FFprobeExecutor(
 {
     public IFFRawExecutor Raw => executor;
 
-    public async Task<(int? channels, int? sampleRate)> GetChannelsAndSampleRateAsync(string filePath, CancellationToken cancellationToken = default)
+    public async Task<(int? channels, int? sampleRate)> GetChannelsAndSampleRateAsync(string filePath, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
+        filePath = Path.GetFullPath(filePath);
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"File not found: '{filePath}'.", filePath);
 
@@ -20,6 +21,7 @@ internal sealed partial class FFprobeExecutor(
         // подряд, и наш парсер заканчивал на последнем — то есть на дорожке с чужом языке.
         var result = await executor.ExecuteCommandAsync(
             $"-v error -select_streams a:0 -show_entries stream=channels,sample_rate -of default=nw=1 {FFmpegArgs.Quote(filePath)}",
+            timeout: timeout,
             throwOnError: true,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
@@ -35,6 +37,7 @@ internal sealed partial class FFprobeExecutor(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
+        filePath = Path.GetFullPath(filePath);
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"File not found: '{filePath}'.", filePath);
 

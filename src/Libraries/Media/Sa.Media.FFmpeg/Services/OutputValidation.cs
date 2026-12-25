@@ -5,6 +5,14 @@ namespace Sa.Media.FFmpeg.Services;
 /// <summary>Cheap structural checks on the requested muxer, independent of the destination extension.</summary>
 internal static class OutputValidation
 {
+    // Only built-in encoding commands use this check. They run with -loglevel error.
+    // Demuxers can report a damaged packet (e.g. an Ogg CRC mismatch) and still exit zero.
+    internal static void CheckDiagnostics(DecodingErrorPolicy policy, string diagnostics)
+    {
+        if (policy == DecodingErrorPolicy.Strict && !string.IsNullOrWhiteSpace(diagnostics))
+            throw new ProcessExecutionException(0, $"FFmpeg reported errors during conversion.{Environment.NewLine}{diagnostics}");
+    }
+
     internal static bool IsValid(FileInfo file, string format)
     {
         long size = file.Length;
@@ -41,19 +49,47 @@ internal static class OutputValidation
             stream.ReadExactly(header);
         }
 
-        return header[0] == 0xff && (header[1] & 0xe6) == 0xe2 && (header[2] & 0xf0) != 0xf0;
+        if (header[0] != 0xff || (header[1] & 0xe6) != 0xe2 || (header[2] & 0xf0) == 0xf0)
+            return false;
+
+        return HasAudioFrames(stream, header);
+    }
+
+    private static bool HasAudioFrames(FileStream stream, Span<byte> header)
+    {
+        // A seekable MP3 may consist of just the muxer's Info/Xing frame with zero audio frames.
+        bool mono = (header[3] & 0xc0) == 0xc0;
+        bool mpeg1 = (header[1] & 0x18) == 0x18;
+        int sideInfo = mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17);
+        stream.Position += 4 + sideInfo - header.Length;
+        if (stream.Length - stream.Position < header.Length) return false;
+        stream.ReadExactly(header);
+        if (!header.StartsWith("Info"u8) && !header.StartsWith("Xing"u8)) return true;
+        return (header[7] & 1) == 0 || BinaryPrimitives.ReadUInt32BigEndian(header[8..]) != 0;
     }
 
     private static bool HasOggPage(FileStream stream)
     {
-        stream.Position = 26;
-        int count = stream.ReadByte();
-        if (count <= 0 || stream.Length - stream.Position < count) return false;
-        Span<byte> segments = stackalloc byte[count];
-        stream.ReadExactly(segments);
-        int size = 0;
-        foreach (byte segment in segments) size += segment;
-        return size > 0 && size <= stream.Length - stream.Position;
+        // A complete first page may contain only identification headers. Require a page
+        // with a positive granule position (decoded audio) and a complete nonempty payload.
+        stream.Position = 0;
+        Span<byte> page = stackalloc byte[27];
+        Span<byte> segments = stackalloc byte[255];
+        while (stream.Length - stream.Position >= page.Length)
+        {
+            stream.ReadExactly(page);
+            if (!page.StartsWith("OggS"u8) || page[4] != 0) return false;
+            int count = page[26];
+            if (stream.Length - stream.Position < count) return false;
+            var table = segments[..count];
+            stream.ReadExactly(table);
+            int size = 0;
+            foreach (byte segment in table) size += segment;
+            if (size > stream.Length - stream.Position) return false;
+            if (size > 0 && BinaryPrimitives.ReadInt64LittleEndian(page[6..]) > 0) return true;
+            stream.Position += size;
+        }
+        return false;
     }
 
     private static bool HasWaveData(FileStream stream, uint riffSize)

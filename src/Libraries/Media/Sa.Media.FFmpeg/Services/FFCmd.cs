@@ -19,31 +19,32 @@ internal ref struct FFCmd : IDisposable
     string? _format;
     bool _consumed;
 
-    public FFCmd()
+    private FFCmd(DecodingErrorPolicy policy)
     {
+        string flags = Constants.EncodingFlags(policy);
         _b = new ValueStringBuilder(Constants.StringBuilderInitialCapacity);
-        _b.Append(Constants.CleanBannerFlags);
+        _b.Append(flags);
     }
 
     /// <summary>Читает <paramref name="inputFileName"/>, пишет <paramref name="outputFileName"/>.</summary>
-    public static FFCmd File(string inputFileName, string outputFileName, string codec, bool isOverwrite)
+    public static FFCmd File(string inputFileName, string outputFileName, string codec, bool isOverwrite, DecodingErrorPolicy policy)
     {
-        FFmpegExecutor.CheckFiles(inputFileName, outputFileName);
+        string input = FFmpegExecutor.CheckFiles(inputFileName, outputFileName);
 
-        var cmd = new FFCmd { _outputFileName = outputFileName, _isOverwrite = isOverwrite };
+        var cmd = new FFCmd(policy) { _outputFileName = outputFileName, _isOverwrite = isOverwrite };
         cmd._b.Append(" -y");
-        cmd.Input(inputFileName);
+        cmd.Input(input);
         cmd.MapFirstAudioStream();
         cmd.Codec(codec);
         return cmd;
     }
 
     /// <summary>Читает stdin как <paramref name="inputFormat"/>, пишет stdout.</summary>
-    public static FFCmd Pipe(string inputFormat, string codec)
+    public static FFCmd Pipe(string inputFormat, string codec, DecodingErrorPolicy policy)
     {
         FFmpegArgs.ValidateFormatName(inputFormat, nameof(inputFormat));
 
-        var cmd = new FFCmd();
+        var cmd = new FFCmd(policy);
         cmd._b.Append(" -f ");
         cmd._b.Append(inputFormat);
         cmd._b.Append(" -i pipe:0 ");

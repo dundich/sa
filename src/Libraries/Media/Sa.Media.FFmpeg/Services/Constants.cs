@@ -33,7 +33,14 @@ static class Constants
     /// «ответа» не будет — процесс зависает до таймаута.</item>
     /// </list>
     /// </summary>
-    public const string CleanBannerFlags = "-nostdin -hide_banner -loglevel error";
+    private const string CleanBannerFlags = "-nostdin -hide_banner -loglevel error -abort_on empty_output+empty_output_stream";
+
+    internal static string EncodingFlags(DecodingErrorPolicy policy) => policy switch
+    {
+        DecodingErrorPolicy.Strict => CleanBannerFlags + " -xerror",
+        DecodingErrorPolicy.BestEffort => CleanBannerFlags,
+        _ => throw new ArgumentOutOfRangeException(nameof(policy))
+    };
 
     /// <summary>Флаги, делающие WAV побайтово воспроизводимым (без LIST/INFO и с известным data-размером).</summary>
     public const string CleanWavOutputFlags = "-map_metadata -1 -write_bext 0 -bitexact -fflags +bitexact";

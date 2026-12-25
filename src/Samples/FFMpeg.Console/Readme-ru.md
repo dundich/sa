@@ -46,10 +46,11 @@ Console.WriteLine(codecs);
 // `dotnet run --project Samples/FFMpeg.Console` из src\ иначе искал бы src\data\input.mp3.
 var dataDir = Path.Combine(AppContext.BaseDirectory, "data");
 
+// У демонстрационного MP3 повреждены кадры. Явно включаем восстановление звука.
 var result = await ffmpeg.ConvertFileAsync(
     Path.Combine(dataDir, "input.mp3"),
     Path.Combine(dataDir, "output.wav"),
-    new AudioConversionOptions { Channels = 1 });
+    new AudioConversionOptions { Channels = 1, DecodingErrorPolicy = DecodingErrorPolicy.BestEffort });
 Console.WriteLine(result.OutputPath);
 ```
 

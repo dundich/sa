@@ -46,6 +46,18 @@ services.AddSaFFmpeg(b => b.Configure(o =>
 Inject `IFFmpegExecutor`, `IFFprobeExecutor`, `IPcmS16LeChannelManipulator` or `FFmpegClient`.
 The client shares those singletons. Register once. The configuration callback is optional.
 
+## Recording integrity
+
+File and stream conversions, split and join default to `DecodingErrorPolicy.Strict`.
+They reject empty output and FFmpeg errors, even when the process exits successfully.
+To recover playable audio from a damaged recording, explicitly set
+`DecodingErrorPolicy = DecodingErrorPolicy.BestEffort`. The result may be incomplete.
+Use this mode with a separate destination. It still rejects empty output.
+
+`JoinAsync` now pads the shorter channel with silence. Set `ChannelOptions.LengthPolicy` to
+`ChannelLengthPolicy.RequireEqual` to reject a mismatch or `ChannelLengthPolicy.TrimToShortest`
+to keep only the overlap.
+
 ## Cancellation and timeouts
 
 Pass `cancellationToken` to cancel a command and `AudioConversionOptions.Timeout` to override the five-minute default.

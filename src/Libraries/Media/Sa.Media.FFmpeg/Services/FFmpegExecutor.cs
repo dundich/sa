@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace Sa.Media.FFmpeg.Services;
 
-internal sealed class FFmpegExecutor(IFFRawExecutor executor, string? writableDirectory = null) : IFFmpegExecutor
+internal sealed class FFmpegExecutor(FFRawExecutor executor, string? writableDirectory = null) : IFFmpegExecutor
 {
     // Если задан FFmpegOptions.WritableDirectory, выходной файл без каталога кладём в него:
     // текущий рабочий каталог у службы, в контейнера с read-only rootfs и в процессах
@@ -49,14 +49,14 @@ internal sealed class FFmpegExecutor(IFFRawExecutor executor, string? writableDi
         options ??= Defaults;
         var (codec, muxer) = options.GetEncoding();
         string path = Path.GetFullPath(ResolveOutput(outputFileName));
-        var command = FFCmd.File(inputFileName, path, codec, overwrite).Audio(options, muxer).BuildFile();
-        return ConvertFileCoreAsync(command, path, options.Timeout, cancellationToken);
+        var command = FFCmd.File(inputFileName, path, codec, overwrite, options.DecodingErrorPolicy).Audio(options, muxer).BuildFile();
+        return ConvertFileCoreAsync(command, path, options, cancellationToken);
     }
 
     private async Task<FileConversionResult> ConvertFileCoreAsync(FileCommand command, string path,
-        TimeSpan? timeout, CancellationToken cancellationToken)
+        AudioConversionOptions options, CancellationToken cancellationToken)
     {
-        string diagnostics = await command.ExecuteAsync(executor, timeout, cancellationToken).ConfigureAwait(false);
+        string diagnostics = await command.ExecuteAsync(executor, options.DecodingErrorPolicy, options.Timeout, cancellationToken).ConfigureAwait(false);
         return new FileConversionResult(path, diagnostics);
     }
 
@@ -71,13 +71,12 @@ internal sealed class FFmpegExecutor(IFFRawExecutor executor, string? writableDi
         ArgumentNullException.ThrowIfNull(onOutput);
         options ??= Defaults;
         var (codec, muxer) = options.GetEncoding();
-        var command = FFCmd.Pipe(inputFormat, codec).Audio(options, muxer).ToString();
-        return executor.ExecuteStreamCommandAsync(command, inputStream, onOutput,
-            timeout: options.Timeout, cancellationToken: cancellationToken);
+        var command = FFCmd.Pipe(inputFormat, codec, options.DecodingErrorPolicy).Audio(options, muxer).ToString();
+        return executor.ConvertStreamAsync(command, inputStream, onOutput, options, cancellationToken);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void CheckFiles(string inputFileName, string outputFileName)
+    internal static string CheckFiles(string inputFileName, string outputFileName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inputFileName);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputFileName);
@@ -104,5 +103,6 @@ internal sealed class FFmpegExecutor(IFFRawExecutor executor, string? writableDi
         // молча проглатывал ошибку. Проверяем здесь — с понятным сообщением.
         if (!File.Exists(input))
             throw new FileNotFoundException($"Input file not found: '{input}'.", input);
+        return input;
     }
 }

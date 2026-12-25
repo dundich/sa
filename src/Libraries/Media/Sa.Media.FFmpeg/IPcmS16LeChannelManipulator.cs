@@ -1,5 +1,16 @@
 namespace Sa.Media.FFmpeg;
 
+/// <summary>How to handle different channel lengths when joining audio.</summary>
+public enum ChannelLengthPolicy
+{
+    /// <summary>Keep the longer input and pad the shorter one with silence.</summary>
+    PadWithSilence,
+    /// <summary>Reject different output frame counts.</summary>
+    RequireEqual,
+    /// <summary>Stop at the end of the shorter channel.</summary>
+    TrimToShortest
+}
+
 /// <summary>Options for PCM S16 LE channel operations. A null sample rate preserves the source rate.</summary>
 public record ChannelOptions
 {
@@ -9,11 +20,19 @@ public record ChannelOptions
     /// <summary>Replace existing files after validation.</summary>
     public bool Overwrite { get; init; } = true;
 
+    /// <summary>Stop on decoding errors unless recovery is explicitly requested.</summary>
+    public DecodingErrorPolicy DecodingErrorPolicy { get; init; }
+
+    /// <summary>Join only. Preserve the longer channel by default.</summary>
+    public ChannelLengthPolicy LengthPolicy { get; init; }
+
     /// <summary>A positive split timeout covers both probing and conversion.</summary>
     public TimeSpan? Timeout { get; init; }
 
     internal void Validate()
     {
+        if (!Enum.IsDefined(DecodingErrorPolicy)) throw new ArgumentOutOfRangeException(nameof(DecodingErrorPolicy));
+        if (!Enum.IsDefined(LengthPolicy)) throw new ArgumentOutOfRangeException(nameof(LengthPolicy));
         if (SampleRate is <= 0) throw new ArgumentOutOfRangeException(nameof(SampleRate));
     }
 }

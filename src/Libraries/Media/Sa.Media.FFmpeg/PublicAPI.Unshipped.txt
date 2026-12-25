@@ -125,7 +125,7 @@ Sa.Media.FFmpeg.IFFmpegLocator
 Sa.Media.FFmpeg.IFFmpegLocator.FindFFmpegExecutablePath() -> string!
 Sa.Media.FFmpeg.IFFmpegLocator.FindFFprobeExecutablePath(string! ffmpegExecutablePath) -> string!
 Sa.Media.FFmpeg.IFFprobeExecutor
-Sa.Media.FFmpeg.IFFprobeExecutor.GetChannelsAndSampleRateAsync(string! filePath, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(int? channels, int? sampleRate)>!
+Sa.Media.FFmpeg.IFFprobeExecutor.GetChannelsAndSampleRateAsync(string! filePath, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(int? channels, int? sampleRate)>!
 Sa.Media.FFmpeg.IFFprobeExecutor.Raw.get -> Sa.Media.FFmpeg.IFFRawExecutor!
 Sa.Media.FFmpeg.IPcmS16LeChannelManipulator.JoinAsync(string! leftFileName, string! rightFileName, string! outputFileName, Sa.Media.FFmpeg.ChannelOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 Sa.Media.FFmpeg.IPcmS16LeChannelManipulator.SplitAsync(string! inputFileName, string! outputFileName, Sa.Media.FFmpeg.SplitOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
@@ -172,3 +172,16 @@ Sa.Media.FFmpeg.IFFRawExecutor.ExecuteStdOutAsync(System.Collections.Generic.IEn
 Sa.Media.FFmpeg.IFFRawExecutor.ExecuteStreamCommandAsync(string! commandArguments, System.IO.Stream! inputStream, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! onOutput, System.TimeSpan? timeout = null, System.Action<System.Diagnostics.ProcessStartInfo!>? configure = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Sa.Media.FFmpeg.IFFprobeExecutor.GetFileMetadataAsync(string! filePath, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.MediaMetadata!>!
 Sa.Media.FFmpeg.IFFprobeExecutor.GetStreamMetadataAsync(System.IO.Stream! audioStream, string! inputFormat, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Media.FFmpeg.MediaMetadata!>!
+Sa.Media.FFmpeg.AudioConversionOptions.DecodingErrorPolicy.get -> Sa.Media.FFmpeg.DecodingErrorPolicy
+Sa.Media.FFmpeg.AudioConversionOptions.DecodingErrorPolicy.init -> void
+Sa.Media.FFmpeg.ChannelLengthPolicy
+Sa.Media.FFmpeg.ChannelLengthPolicy.PadWithSilence = 0 -> Sa.Media.FFmpeg.ChannelLengthPolicy
+Sa.Media.FFmpeg.ChannelLengthPolicy.RequireEqual = 1 -> Sa.Media.FFmpeg.ChannelLengthPolicy
+Sa.Media.FFmpeg.ChannelLengthPolicy.TrimToShortest = 2 -> Sa.Media.FFmpeg.ChannelLengthPolicy
+Sa.Media.FFmpeg.ChannelOptions.DecodingErrorPolicy.get -> Sa.Media.FFmpeg.DecodingErrorPolicy
+Sa.Media.FFmpeg.ChannelOptions.DecodingErrorPolicy.init -> void
+Sa.Media.FFmpeg.ChannelOptions.LengthPolicy.get -> Sa.Media.FFmpeg.ChannelLengthPolicy
+Sa.Media.FFmpeg.ChannelOptions.LengthPolicy.init -> void
+Sa.Media.FFmpeg.DecodingErrorPolicy
+Sa.Media.FFmpeg.DecodingErrorPolicy.BestEffort = 1 -> Sa.Media.FFmpeg.DecodingErrorPolicy
+Sa.Media.FFmpeg.DecodingErrorPolicy.Strict = 0 -> Sa.Media.FFmpeg.DecodingErrorPolicy

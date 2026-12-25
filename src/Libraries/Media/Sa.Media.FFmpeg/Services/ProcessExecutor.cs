@@ -17,11 +17,11 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
             if (outputDataReceived != null)
                 tasks.Add(ReadLinesAsync(process.StandardOutput, outputDataReceived, token));
             if (errorDataReceived != null)
-                tasks.Add(ReadLinesAsync(process.StandardError, errorDataReceived, token));
+                tasks.Add(ReadErrorAsync(process.StandardError, errorDataReceived, token));
         }, null, ct), () => Describe(startInfo), cancellationToken);
     }
 
-    public Task ExecuteStdOutAsync(ProcessStartInfo startInfo, Stream inputStream,
+    public Task<string> ExecuteStdOutAsync(ProcessStartInfo startInfo, Stream inputStream,
         Func<Stream, CancellationToken, Task> onOutput, TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
     {
@@ -37,7 +37,7 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
         {
             int code = await RunAsync(startInfo, (process, tasks, token) =>
             {
-                tasks.Add(ReadErrorAsync(process.StandardError, error, token));
+                tasks.Add(ReadErrorAsync(process.StandardError, error.Append, token));
                 tasks.Add(ConsumeAsync(process.StandardOutput.BaseStream, onOutput, token));
             }, inputStream, ct).ConfigureAwait(false);
             if (code != 0)
@@ -45,7 +45,7 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
                 throw new ProcessExecutionResultException(
                     new ProcessExecutionResult { ExitCode = code, StandardError = error.ToString() }, Describe(startInfo));
             }
-            return code;
+            return error.ToString();
         }, DescribeFailure, cancellationToken);
     }
 
@@ -117,16 +117,13 @@ internal sealed partial class ProcessExecutor(ILogger<ProcessExecutor>? logger =
             receive(line);
     }
 
-    private static async Task ReadErrorAsync(StreamReader reader, BoundedStringBuilder error, CancellationToken ct)
+    private static async Task ReadErrorAsync(StreamReader reader, Action<string> receive, CancellationToken ct)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var buffer = new char[4096];
         int read;
         while ((read = await reader.ReadAsync(buffer, ct).ConfigureAwait(false)) != 0)
-        {
-            foreach (var chunk in new string(buffer, 0, read).Split('\n'))
-                if (chunk.Length > 0) error.AppendLine(chunk.TrimEnd('\r'));
-        }
+            receive(new string(buffer, 0, read));
     }
 
     private static async Task ConsumeAsync(Stream output, Func<Stream, CancellationToken, Task> consume, CancellationToken ct)

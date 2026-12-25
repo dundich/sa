@@ -21,9 +21,11 @@ public interface IFFprobeExecutor
     /// </summary>
     /// <param name="filePath">Path to the media file.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <param name="timeout">Override the command deadline. Zero or infinite disables it.</param>
     /// <returns>A tuple containing the number of channels and the sample rate (both may be null).</returns>
     Task<(int? channels, int? sampleRate)> GetChannelsAndSampleRateAsync(
         string filePath,
+        TimeSpan? timeout = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

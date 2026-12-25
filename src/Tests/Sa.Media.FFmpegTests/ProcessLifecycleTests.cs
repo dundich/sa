@@ -66,7 +66,7 @@ public sealed class ProcessLifecycleTests
     [Fact]
     public async Task InputFailure_IsNotTreatedAsEndOfFile()
     {
-        using var input = new FailingSource(File.ReadAllBytes("./data/input.wav"));
+        using var input = new FailingSource(File.ReadAllBytes("./data/12345.wav"));
         var error = await Assert.ThrowsAsync<IOException>(() =>
             FFmpegClient.Create().Encoder.ConvertStreamAsync(input, "wav",
                 (output, ct) => output.CopyToAsync(Stream.Null, ct), options: new AudioConversionOptions(AudioOutputFormat.RawS16Le), cancellationToken: TestToken));
@@ -208,7 +208,7 @@ public sealed class ProcessLifecycleTests
         public IFFRawExecutor Raw => throw new NotSupportedException();
 
         public async Task<(int? channels, int? sampleRate)> GetChannelsAndSampleRateAsync(string filePath,
-            CancellationToken cancellationToken = default)
+            TimeSpan? timeout = null, CancellationToken cancellationToken = default)
         {
             await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
             throw new InvalidOperationException("The probe missed the deadline.");

@@ -13,7 +13,7 @@ internal interface IProcessExecutor
     /// </summary>
     /// <param name="startInfo">Process start configuration.</param>
     /// <param name="outputDataReceived">Callback for stdout lines. If <c>null</c>, stdout is not redirected.</param>
-    /// <param name="errorDataReceived">Callback for stderr lines. If <c>null</c>, stderr is not redirected.</param>
+    /// <param name="errorDataReceived">Callback for stderr chunks. If <c>null</c>, stderr is not redirected.</param>
     /// <param name="timeout">Operation timeout. Use <c>null</c> or <see cref="TimeSpan.Zero"/> for no timeout.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The process exit code.</returns>
@@ -50,7 +50,7 @@ internal interface IProcessExecutor
             exitcode = await ExecuteAsync(
                 startInfo
                 , s => output.AppendLine(s)
-                , e => error.AppendLine(e)
+                , error.Append
                 , timeout
                 , cancellationToken
             ).ConfigureAwait(false);
@@ -88,7 +88,7 @@ internal interface IProcessExecutor
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <exception cref="ProcessExecutionResultException">Thrown when the process returns a non-zero exit code.</exception>
     /// <exception cref="ProcessTimeoutException">Thrown on our own timeout. Never thrown for caller cancellation.</exception>
-    Task ExecuteStdOutAsync(
+    Task<string> ExecuteStdOutAsync(
         ProcessStartInfo startInfo
         , Stream inputStream
         , Func<Stream, CancellationToken, Task> onOutput
