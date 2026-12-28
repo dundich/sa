@@ -267,11 +267,11 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         Assert.Null(state.ErrorMessage);
 
         // The same message is addressable by its persistent id.
-        PgOutboxMessageTrace? byId = await Tracker.GetByMessageIdAsync(trace.MessageId, TenantId, cancellationToken: Ct);
+        PgOutboxMessageTrace? byId = await Tracker.GetBySequenceAsync(trace.MsgSeq, TenantId, cancellationToken: Ct);
 
         Assert.NotNull(byId);
-        Assert.Equal(trace.MessageId, byId.MessageId);
         Assert.Equal(trace.MsgSeq, byId.MsgSeq);
+        Assert.Null(await Tracker.GetBySequenceAsync(trace.MsgSeq, TenantId + 1, cancellationToken: Ct));
         Assert.Equal(payloadId, byId.PayloadId);
     }
 
@@ -547,9 +547,9 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
     }
 
     [Fact]
-    public async Task RequeueByMessageId_CreatesASuccessor()
+    public async Task RequeueBySequence_CreatesASuccessor()
     {
-        string payloadId = PayloadId(nameof(RequeueByMessageId_CreatesASuccessor));
+        string payloadId = PayloadId(nameof(RequeueBySequence_CreatesASuccessor));
 
         await DrainAsync();
         Plans.Set(payloadId, new Plan(PlanKind.Ok, TimeSpan.Zero));
@@ -561,8 +561,8 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
 
         Assert.Equal(
             1,
-            (await Maintenance.RequeueByMessageIdAsync(
-                trace.MessageId, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct)).Created);
+            (await Maintenance.RequeueBySequenceAsync(
+                trace.MsgSeq, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct)).Created);
 
         PgOutboxDeliveryState state = (await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct))
             .Single().Deliveries.Single(d => d.TaskId < 0);
@@ -576,7 +576,6 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
     {
         var trace = new PgOutboxMessageTrace
         {
-            MessageId = Guid.NewGuid(),
             MsgSeq = 1,
             PayloadId = "payload",
             TraceId = Guid.NewGuid(),
@@ -670,16 +669,16 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
             await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct));
 
         PgOutboxMessagePayload? payload = await Tracker.GetPayloadAsync(
-            trace.MessageId, TenantId, cancellationToken: Ct);
+            trace.MsgSeq, TenantId, cancellationToken: Ct);
 
         Assert.NotNull(payload);
-        Assert.Equal(trace.MessageId, payload.MessageId);
+        Assert.Equal(trace.MsgSeq, payload.MsgSeq);
         Assert.Equal(nameof(TestMessage), payload.PayloadType);
         Assert.True(payload.PayloadTypeId != 0);
         Assert.True(payload.Size > 0);
         Assert.Equal(payload.Size, payload.Payload.Length);
 
-        Assert.Null(await Tracker.GetPayloadAsync(Guid.NewGuid(), TenantId, cancellationToken: Ct));
+        Assert.Null(await Tracker.GetPayloadAsync(long.MaxValue, TenantId, cancellationToken: Ct));
     }
 
     [Fact]

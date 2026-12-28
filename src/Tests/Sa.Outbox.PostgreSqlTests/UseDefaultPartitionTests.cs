@@ -111,8 +111,8 @@ public sealed class UseDefaultPartitionTests(UseDefaultPartitionTests.Fixture fi
         await DataSource.ExecuteNonQueryAsync(
             $"""
             INSERT INTO {msg}
-              (msg_id, tenant_id, msg_part, msg_payload, msg_created_at)
-            VALUES (gen_random_uuid(), {tenantId}, {Literal(part)}, '\x00'::bytea, {createdAtSeconds});
+              (tenant_id, msg_part, msg_payload, msg_created_at)
+            VALUES ({tenantId}, {Literal(part)}, '\x00'::bytea, {createdAtSeconds});
             """,
             Token);
     }
@@ -265,8 +265,8 @@ public sealed class NoDefaultPartitionTests(NoDefaultPartitionTests.Fixture fixt
             async () => await DataSource.ExecuteNonQueryAsync(
                 $"""
                 INSERT INTO {msg}
-                  (msg_id, tenant_id, msg_part, msg_payload, msg_created_at)
-                VALUES (gen_random_uuid(), 999, 'ghost', '\x00'::bytea,
+                  (tenant_id, msg_part, msg_payload, msg_created_at)
+                VALUES (999, 'ghost', '\x00'::bytea,
                         {new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero).ToUnixTimeSeconds()});
                 """,
                 Token));

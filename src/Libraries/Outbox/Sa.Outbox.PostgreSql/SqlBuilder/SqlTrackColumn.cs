@@ -4,14 +4,13 @@ namespace Sa.Outbox.PostgreSql.SqlBuilder;
 /// Column aliases of the tracking projection in <see cref="SqlOutboxBuilder.SqlTrackMessagesByPayload"/>.
 /// </summary>
 /// <remarks>
-/// The aliases exist because <c>msg_id</c>, <c>tenant_id</c>, <c>msg_part</c> and <c>msg_created_at</c>
+/// The aliases exist because <c>msg_seq</c>, <c>tenant_id</c>, <c>msg_part</c> and <c>msg_created_at</c>
 /// are named the same in the message and task tables: an unaliased join produces duplicate column
 /// names, which makes name-based access ambiguous. The reader also relies on the projection order,
 /// which these constants document.
 /// </remarks>
 internal static class SqlTrackColumn
 {
-    public const string MessageId = "m_id";
     public const string MsgSeq = "m_seq";
     public const string PayloadId = "m_payload_id";
     public const string TenantId = "m_tenant";

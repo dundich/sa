@@ -3,78 +3,13 @@ using Npgsql;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox;
 using Sa.Outbox.PlugServices;
+using Sa.Outbox.PostgreSql.Commands;
 using Sa.Outbox.PostgreSql.Configuration;
-using Sa.Outbox.PostgreSql.SqlBuilder;
 
 namespace Sa.Outbox.PostgreSqlTests.Delivery;
 
 public sealed class DeliveryConcurrentFloorTests(PgDataSourceFixture fixture) : IClassFixture<PgDataSourceFixture>
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task LegacyTranslation_SeesEarlierUncommittedPublication(bool otherQualifies)
-    {
-        var ct = TestContext.Current.CancellationToken;
-        const string group = "orders";
-        DateTimeOffset now = new(2026, 5, 6, 12, 0, 0, TimeSpan.Zero);
-        string schema = otherQualifies ? "legacy_concurrent_min" : "legacy_concurrent_max";
-        await using var provider = TestOutboxHost.Build(fixture.ConnectionString, schema, new FixedTimeProvider(now));
-        var sql = provider.GetRequiredKeyedService<SqlOutboxBuilder>(OutboxScope.DefaultKey);
-        var writer = provider.GetRequiredService<IOutboxBulkWriter>();
-        var clock = (FixedTimeProvider)provider.GetRequiredService<TimeProvider>();
-        await Publish(clock, writer, "audit", now.AddMinutes(-11), null, ct);
-        await using var migration = new NpgsqlConnection(fixture.ConnectionString);
-        await migration.OpenAsync(ct);
-        await using var create = new NpgsqlCommand(sql.SqlCreateOffsetTable, migration);
-        await create.ExecuteNonQueryAsync(ct);
-        var fields = sql.TableSettings.Offset.Fields;
-        await using var seed = new NpgsqlCommand($"""
-            INSERT INTO {sql.TableSettings.GetQualifiedOffsetTableName()}
-                ({fields.ConsumerGroup}, {fields.TenantId}, {fields.GroupOffset})
-            VALUES ('orders', 1, @legacy)
-            """, migration);
-        seed.Parameters.AddWithValue("legacy", Guid.CreateVersion7(now.AddMinutes(-5)));
-        await seed.ExecuteNonQueryAsync(ct);
-
-        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
-        await connection.OpenAsync(ct);
-        await using var tx = await connection.BeginTransactionAsync(ct);
-        await Publish(clock, writer, "orders", now.AddMinutes(-1), tx, ct);
-        await Publish(clock, writer, "audit", otherQualifies ? now.AddMinutes(-2) : now.AddMinutes(-10), null, ct);
-
-        await using var translate = new NpgsqlCommand(sql.SqlTranslateLegacyCursors, migration);
-        var running = translate.ExecuteNonQueryAsync(ct);
-        // Wait until PostgreSQL has either read the old snapshot or blocked on the publisher.
-        await using var blocked = new NpgsqlCommand(
-            "SELECT pg_backend_pid() = ANY(pg_blocking_pids(@migration))", connection, tx);
-        blocked.Parameters.AddWithValue("migration", migration.ProcessID);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        while (!running.IsCompleted && !Equals(true, await blocked.ExecuteScalarAsync(timeout.Token)))
-            await Task.Delay(10, timeout.Token);
-        await tx.CommitAsync(ct);
-        await running;
-
-        // Once translated, migrations must not take the table lock again.
-        await using var repeat = await migration.BeginTransactionAsync(ct);
-        translate.Transaction = repeat;
-        await translate.ExecuteNonQueryAsync(ct);
-        await using var locks = new NpgsqlCommand("""
-            SELECT EXISTS (SELECT 1 FROM pg_locks
-                WHERE pid = pg_backend_pid() AND relation = @table::regclass AND mode = 'ShareLock')
-            """, migration, repeat);
-        locks.Parameters.AddWithValue("table", sql.TableSettings.GetQualifiedMsgTableName());
-        Assert.False(Assert.IsType<bool>(await locks.ExecuteScalarAsync(ct)));
-        await repeat.CommitAsync(ct);
-
-        var buffer = new IOutboxContextOperations<TestMessage>[1];
-        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
-        var filter = TestOutboxHost.Filter(group, "after", now, part: "orders");
-        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, ct));
-        Assert.Equal("orders", buffer[0].PayloadId);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -110,6 +45,12 @@ public sealed class DeliveryConcurrentFloorTests(PgDataSourceFixture fixture) : 
         Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30),
             filter with { TransactId = "after" }, ct));
         Assert.Equal("orders", buffer[0].PayloadId);
+        // The audit seed took sequence 1. Both groups must receive the same identity for order 2.
+        Guid id = buffer[0].OutboxId;
+        Assert.Equal(2, PgMessageIdentity.Sequence(id));
+        var second = TestOutboxHost.Filter("another", "again", now, part: "orders");
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), second, ct));
+        Assert.Equal(id, buffer[0].OutboxId);
     }
 
     private static async Task Publish(FixedTimeProvider clock, IOutboxBulkWriter writer, string part, DateTimeOffset timestamp,

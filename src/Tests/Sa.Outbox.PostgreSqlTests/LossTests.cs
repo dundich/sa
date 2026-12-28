@@ -106,11 +106,10 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
         await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
         await using var cmd = new NpgsqlCommand($"""
             INSERT INTO {tables.GetQualifiedTypeTableName()} VALUES(42,'TestMessage');
-            INSERT INTO {tables.GetQualifiedMsgTableName()}(msg_id,tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
-                VALUES(@id,1,'root',42,@created,'');
+            INSERT INTO {tables.GetQualifiedMsgTableName()}(tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
+                VALUES(1,'root',42,@created,'');
             INSERT INTO {tables.GetQualifiedOffsetTableName()}(tenant_id,consumer_group,group_offset_seq) VALUES(1,'g1',0);
             """, db);
-        cmd.Parameters.AddWithValue("id", Guid.CreateVersion7(old));
         cmd.Parameters.AddWithValue("created", old.ToUnixTimeSeconds());
         await cmd.ExecuteNonQueryAsync(Ct);
 
@@ -185,12 +184,12 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
         await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
         await using var seed = new NpgsqlCommand($"""
             INSERT INTO {tables.GetQualifiedTypeTableName()} VALUES(42,'TestMessage');
-            INSERT INTO {tables.GetQualifiedMsgTableName()}(msg_id,tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
-                VALUES(gen_random_uuid(),1,'root',42,1704067200,'');
+            INSERT INTO {tables.GetQualifiedMsgTableName()}(tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
+                VALUES(1,'root',42,1704067200,'');
             INSERT INTO {tables.GetQualifiedOffsetTableName()}(tenant_id,consumer_group,group_offset_seq) VALUES(1,'g1',1);
-            INSERT INTO {tables.GetQualifiedTaskTableName()}(tenant_id,consumer_group,msg_id,msg_seq,msg_part,msg_payload_type,
+            INSERT INTO {tables.GetQualifiedTaskTableName()}(tenant_id,consumer_group,msg_seq,msg_part,msg_payload_type,
                 msg_created_at,task_created_at,delivery_status_code,delivery_id)
-                SELECT 1,'g1',msg_id,msg_seq,msg_part,msg_payload_type,msg_created_at,1704067200,200,1
+                SELECT 1,'g1',msg_seq,msg_part,msg_payload_type,msg_created_at,1704067200,200,1
                 FROM {tables.GetQualifiedMsgTableName()};
             """, db);
         await seed.ExecuteNonQueryAsync(Ct);
@@ -232,12 +231,12 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
         await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
         await using var cmd = new NpgsqlCommand($"""
             INSERT INTO {tables.GetQualifiedTypeTableName()} VALUES(42,'TestMessage');
-            INSERT INTO {tables.GetQualifiedMsgTableName()}(msg_id,tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
-                SELECT gen_random_uuid(),1,'root',42,1704067200,'' FROM generate_series(1,5);
+            INSERT INTO {tables.GetQualifiedMsgTableName()}(tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
+                SELECT 1,'root',42,1704067200,'' FROM generate_series(1,5);
             INSERT INTO {tables.GetQualifiedOffsetTableName()}(tenant_id,consumer_group,group_offset_seq) VALUES(1,'g1',3);
-            INSERT INTO {tables.GetQualifiedTaskTableName()}(tenant_id,consumer_group,msg_id,msg_seq,msg_part,msg_payload_type,
+            INSERT INTO {tables.GetQualifiedTaskTableName()}(tenant_id,consumer_group,msg_seq,msg_part,msg_payload_type,
                 msg_created_at,task_created_at,delivery_status_code,delivery_id)
-                SELECT 1,'g1',msg_id,msg_seq,msg_part,msg_payload_type,msg_created_at,msg_created_at,
+                SELECT 1,'g1',msg_seq,msg_part,msg_payload_type,msg_created_at,msg_created_at,
                     CASE msg_seq WHEN 1 THEN 200 WHEN 2 THEN 104 ELSE 0 END,1
                 FROM {tables.GetQualifiedMsgTableName()} WHERE msg_seq<=3
             """, db);

@@ -8,7 +8,6 @@ Static-класс с именами колонок по умолчанию, ко
 
 | Группа | Константа | Значение по умолчанию |
 |---|---|---|
-| Общие (сообщение) | `MsgId` | `msg_id` |
 | Общие (сообщение) | `TenantId` | `tenant_id` |
 | Общие (сообщение) | `MsgPart` | `msg_part` |
 | Общие (сообщение) | `MsgPayloadId` | `msg_payload_id` |
@@ -37,11 +36,10 @@ Static-класс с именами колонок по умолчанию, ко
 | Error (`__error$`) | `ErrorCreatedAt` | `error_created_at` |
 | Type (`__type$`) | `TypeId` | `type_id` |
 | Type (`__type$`) | `TypeName` | `type_name` |
-| Offset (`__offset$`) | `GroupOffset` | `group_offset` |
 | Offset (`__offset$`) | `GroupOffsetSeq` | `group_offset_seq` |
 | Offset (`__offset$`) | `GroupUpdatedAt` | `group_updated_at` |
 
-Константы «Общие (сообщение)» разделяют несколько таблиц (одна и та же колонка `msg_id` есть в таблицах сообщений, очереди задач и доставки); `MsgSeq` есть и в таблице сообщений, и в таблице очереди задач; `ConsumerGroup`, `TenantId`, `TaskId`, `TaskLockExpiresOn`, `TaskTransactId`, `TaskCreatedAt` и `ErrorId` разделяются между таблицами очереди задач / доставки / offsets, как показано выше.
+`MsgSeq` используется в таблицах сообщений и задач.
 
 ## Сериализация
 

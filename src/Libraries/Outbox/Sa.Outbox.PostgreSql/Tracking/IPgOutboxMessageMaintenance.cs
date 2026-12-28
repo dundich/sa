@@ -63,10 +63,10 @@ public interface IPgOutboxMessageMaintenance
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Schedules new deliveries of the message with the given <c>msg_id</c> to <c>Pending</c>.
+    /// Schedules new deliveries of the message with the given <c>msg_seq</c> to <c>Pending</c>.
     /// </summary>
     /// <remarks>Same semantics and limits as <see cref="RequeueAsync"/>; the id is the one the provider persists.</remarks>
-    /// <param name="messageId">The message id (<c>msg_id</c>, a v7 UUID).</param>
+    /// <param name="msgSeq">The message id (<c>msg_seq</c>).</param>
     /// <param name="tenantId">The tenant the message belongs to; required for partition pruning.</param>
     /// <param name="consumerGroup">The group to replay, or <see langword="null"/> for every group of the tenant.</param>
     /// <param name="fromDate">Start of the data window (inclusive). Defaults to seven days before <paramref name="toDate"/>.</param>
@@ -78,8 +78,8 @@ public interface IPgOutboxMessageMaintenance
     /// (or the default seven-day lookback from <paramref name="toDate"/>) is not earlier than
     /// <paramref name="toDate"/> (or the current time). The parameter named in the exception is the
     /// one the caller supplied.</exception>
-    ValueTask<PgRequeueResult> RequeueByMessageIdAsync(
-        Guid messageId,
+    ValueTask<PgRequeueResult> RequeueBySequenceAsync(
+        long msgSeq,
         int tenantId,
         string? consumerGroup = null,
         DateTimeOffset? fromDate = null,

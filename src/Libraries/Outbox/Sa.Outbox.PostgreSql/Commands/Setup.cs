@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Sa.Data.PostgreSql;
 using Sa.Outbox.Delivery;
-using Sa.Outbox.IdGen;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.TypeResolve;
@@ -24,7 +23,6 @@ internal static class Setup
             PgDataSourceResolver.Resolve(sp, providerKey),
             sp.GetRequiredKeyedService<SqlOutboxBuilder>(providerKey),
             sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
-            sp.GetRequiredService<IOutboxIdGenerator>(),
             sp.GetRequiredKeyedService<IOutboxTypeResolver>(providerKey),
             Telemetry.OutboxProviderMetrics.Resolve(sp, providerKey)));
 
@@ -34,7 +32,7 @@ internal static class Setup
             sp.GetRequiredKeyedService<SqlOutboxBuilder>(providerKey),
             sp.GetRequiredKeyedService<IOutboxMessageSerializer>(providerKey),
             sp.GetRequiredKeyedService<IOutboxTypeResolver>(providerKey),
-            sp.GetRequiredKeyedService<NpgsqlOutboxReader>(providerKey)));
+            sp.GetRequiredKeyedService<NpgsqlOutboxReader>(providerKey), providerKey));
 
         services.TryAddKeyedSingleton<IErrorDeliveryCommand>(providerKey, (sp, _) => new ErrorDeliveryCommand(
             PgDataSourceResolver.Resolve(sp, providerKey),

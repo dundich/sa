@@ -70,8 +70,8 @@ internal sealed class PgOutboxMessageMaintenance(
             cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<PgRequeueResult> RequeueByMessageIdAsync(
-        Guid messageId,
+    public async ValueTask<PgRequeueResult> RequeueBySequenceAsync(
+        long msgSeq,
         int tenantId,
         string? consumerGroup = null,
         DateTimeOffset? fromDate = null,
@@ -84,14 +84,14 @@ internal sealed class PgOutboxMessageMaintenance(
             TrackingWindow.Resolve(_timeProvider, fromDate, toDate);
 
         return await ExecuteAsync(tenantId,
-            sql.SqlRequeueByMessageId,
+            sql.SqlRequeueBySequence,
             command =>
             {
                 AddCommon(command, tenantId, windowFrom, windowTo);
-                command.Parameters.Add(new NpgsqlParameter<Guid>(SqlParam.MsgId, messageId));
+                command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.MsgSeq, msgSeq));
                 TrackingParameters.AddOptionalText(command, SqlParam.ConsumerGroupId, consumerGroup);
 
-                // The template also carries the optional part filter; bind it as NULL. A v7 id is
+                // The template also carries the optional part filter; bind it as NULL. A sequence is
                 // unique across parts, so the filter would only add a predicate.
                 TrackingParameters.AddOptionalText(command, SqlParam.MsgPart, null);
             },

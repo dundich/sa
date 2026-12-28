@@ -4,7 +4,13 @@
 
 ## Migrating to 0.23
 
-Upgrades to 0.23 require a database originally created with 0.22. The migration assumes that TaskQueue already contains the original message sequences and leaves existing task rows unchanged.
+**0.23 requires a fresh PostgreSQL Outbox schema.** Existing UUID-based tables cannot be upgraded in place by this provider.
+
+The only message index is the primary key `(msg_seq, tenant_id, msg_part, msg_created_at)`. It supports cursor scans and joins to the task queue. PostgreSQL generates `msg_seq` during COPY. Keep the sequence at CACHE 1 and do not reset it.
+
+Use `long MsgSeq` on tracking and poison records. Pass it to `GetBySequenceAsync`, `GetPayloadAsync` and `RequeueBySequenceAsync` with the tenant ID. `TraceId` remains a separate Guid.
+
+The shared `IOutboxContext.OutboxId` remains a Guid. Its first eight bytes identify the provider key and qualified message table, and the last eight encode the sequence in big-endian order. Keep the key and table name stable. Separate databases using identical keys and table names can produce the same IDs.
 
 **No manual SQL is needed by default.** With `MigrationSettings.AsBackgroundJob = true`,
 publishing and delivery wait for the first successful migration of their provider. The first
@@ -13,14 +19,6 @@ If migration fails, the operation fails before writing or renting messages. The 
 can retry. Subsequent partition migrations run on schedule.
 
 With `AsBackgroundJob = false`, the application must prepare the schema before use.
-For a manual upgrade from 0.22, substitute the partitioned message table and configured column
-names below. Existing rows default to zero and retain trace-level correlation.
-
-```sql
-ALTER TABLE <message_table>
-  ADD COLUMN IF NOT EXISTS msg_span_id BIGINT NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS msg_trace_flags SMALLINT NOT NULL DEFAULT 0;
-```
 
 Use `IOutboxMessagePublisher.PublishAsync` for one message and `PublishBatchAsync` for a collection.
 Both accept `OutboxPublishOptions` and return `ValueTask<ulong>` with the accepted count.
@@ -43,57 +41,7 @@ Trace resolution follows call options, metadata, the active W3C Activity, then a
 telemetry is disabled. A trace id can correlate multiple messages. An explicit message trace id
 does not change the HTTP request Activity.
 
-## Migrating to 0.22
-
-### Schema addition: `msg_trace_id`
-
-0.22 adds the `msg_trace_id` column to the message table. An existing database receives it from the
-Partitional post-hook (`SqlAddTraceIdColumnToMsgTable`), which runs on a migration pass. The column
-deliberately gets no index — the trace lookup is bounded by tenant + day window and scans the
-pruned leaves like the unindexed payload-id lookups (see the `__msg$` index rule in
-[Bulk/Readme.md](Bulk/Readme.md)).
-
-Since 0.23, publishing and delivery wait for the schema upgrade in automatic mode.
-For trace lookups before the first operation, wait for the migration with
-`IPartitionMigrationService.WaitMigrationAsync` and check its result. When automatic
-migration is disabled, run `MigrateAsync` before serving traffic.
-
-Old (0.21) binaries against the upgraded schema are safe: the `COPY` column list does not name the
-new column and rows they write keep the `'{Guid.Empty}'` default — which is why `GetByTraceIdAsync`
-rejects an empty `Guid`.
-
-### Automatic cursor translation (pre-`msg_seq` deployments)
-
-A database created before the `msg_seq` cursor has `__offset$.group_offset_seq = 0` for every group
-while the legacy UUID `group_offset` still holds the real position. The migration post-hook
-(`SqlTranslateLegacyCursors`) translates it in the same pass that adds the column: the live cursor
-becomes `min(msg_seq among the messages above the legacy id) - 1`; when nothing sorts above the
-legacy id (the group was at the head) it becomes the tenant's `max(msg_seq)`. Nothing has to be run
-by hand.
-
-The data step is guarded by `group_offset_seq = 0 AND group_offset <> empty`, so a schema-only pass
-on a fresh or already-upgraded database matches no rows. A group whose translation is legitimately
-`0` — its legacy cursor sorts below the first message ever inserted, which an unstarted group
-initialized with a floor has — keeps matching, so the statement runs again on each migration pass
-until that group advances its cursor. That re-run scans the tenant's message partitions: bounded by
-retention, but not free.
-
-The translation is conservative — a message with a higher `msg_id` but a lower `msg_seq` stays above
-the boundary and is delivered, so the price is possible duplicates, never a skip (at-least-once). If
-exact historical ordering matters, renumber `msg_seq` by `msg_id` as a separate one-off operation;
-the cursor translation does not require it.
-
-Two operational notes:
-
-- `group_offset` is only read by this version. Setting `group_offset_seq = 0` by hand to replay a
-  group is therefore undone by the next migration pass while the legacy column still holds the old
-  position.
-- On a large legacy tenant the step is one scan of that tenant's message partitions per
-  `(group, tenant)` row, inside the migration run's deadline (`RunTimeout`, 10 s for the whole run
-  by default). If it does not fit, the run is cancelled and retried; until it completes, a group
-  that starts consuming begins at `0` and replays its history — the pre-0.22 behaviour this step
-  exists to avoid. For such a database, run the migration pass with delivery disabled
-  (`MigrationSettings.AsBackgroundJob = false`) before the new binaries serve traffic.
+## Historical API changes in 0.22
 
 ### Code changes
 

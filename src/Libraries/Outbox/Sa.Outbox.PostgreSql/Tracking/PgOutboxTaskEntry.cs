@@ -10,9 +10,6 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// </remarks>
 public sealed record PgOutboxTaskEntry
 {
-    /// <summary>The stored message id (<c>msg_id</c>, a v7 UUID).</summary>
-    public required Guid MessageId { get; init; }
-
     /// <summary>The database-assigned message order (<c>msg_seq</c>); the first half of the cursor.</summary>
     public required long MsgSeq { get; init; }
 

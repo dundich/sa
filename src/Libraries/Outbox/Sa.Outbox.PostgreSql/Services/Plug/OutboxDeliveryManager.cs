@@ -101,7 +101,7 @@ internal sealed partial class OutboxDeliveryManager(
             }
             var message = new PgOutboxPoisonMessage
             {
-                OutboxId = failure.OutboxId,
+                MsgSeq = PgMessageIdentity.Sequence(failure.OutboxId),
                 TaskId = failure.TaskId,
                 PayloadId = failure.PayloadId,
                 TraceId = failure.TraceId,
@@ -248,7 +248,7 @@ internal sealed partial class OutboxDeliveryManager(
 
             var message = new PgOutboxPoisonMessage
             {
-                OutboxId = context.OutboxId,
+                MsgSeq = PgMessageIdentity.Sequence(context.OutboxId),
                 TaskId = context.DeliveryInfo.TaskId,
                 PayloadId = context.PayloadId,
                 TraceId = context.TraceId,

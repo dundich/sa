@@ -98,15 +98,15 @@ public interface IPgOutboxMessageTracker
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns the message with the given <c>msg_id</c>, or <see langword="null"/> when it is not in
+    /// Returns the message with the given <c>msg_seq</c>, or <see langword="null"/> when it is not in
     /// the window.
     /// </summary>
     /// <remarks>
     /// The id is the one the provider persists and reports through
-    /// <see cref="Poison.PgOutboxPoisonMessage.OutboxId"/> or the logs; it is unique, so at most one
+    /// <see cref="Poison.PgOutboxPoisonMessage.MsgSeq"/> or the logs; it is unique, so at most one
     /// message matches.
     /// </remarks>
-    /// <param name="messageId">The message id (<c>msg_id</c>, a v7 UUID).</param>
+    /// <param name="msgSeq">The message id (<c>msg_seq</c>).</param>
     /// <param name="tenantId">The tenant the message belongs to; required for partition pruning.</param>
     /// <param name="fromDate">Start of the data window (inclusive). Defaults to seven days before <paramref name="toDate"/>.</param>
     /// <param name="toDate">End of the data window (inclusive). Defaults to the current time.</param>
@@ -118,8 +118,8 @@ public interface IPgOutboxMessageTracker
     /// (or the default seven-day lookback from <paramref name="toDate"/>) is not earlier than
     /// <paramref name="toDate"/> (or the current time). The parameter named in the exception is the
     /// one the caller supplied.</exception>
-    ValueTask<PgOutboxMessageTrace?> GetByMessageIdAsync(
-        Guid messageId,
+    ValueTask<PgOutboxMessageTrace?> GetBySequenceAsync(
+        long msgSeq,
         int tenantId,
         DateTimeOffset? fromDate = null,
         DateTimeOffset? toDate = null,
@@ -133,7 +133,7 @@ public interface IPgOutboxMessageTracker
     /// <para>
     /// The trace id is the one the publisher supplied through the message metadata (or
     /// <see cref="IOutboxPublishable.GetTraceId"/>) at publish time. A caller that supplied the id
-    /// therefore knows it without having to retain <c>msg_id</c>, and can call this method after a
+    /// therefore knows it without having to retain <c>msg_seq</c>, and can call this method after a
     /// publish to collect the delivery states.
     /// </para>
     /// <para>
@@ -231,7 +231,7 @@ public interface IPgOutboxMessageTracker
     /// Returns the stored payload of one message: the bytes exactly as the serializer wrote them, the
     /// payload type name and the recorded size.
     /// </summary>
-    /// <param name="messageId">The message id (<c>msg_id</c>, a v7 UUID).</param>
+    /// <param name="msgSeq">The message id (<c>msg_seq</c>).</param>
     /// <param name="tenantId">The tenant the message belongs to; required for partition pruning.</param>
     /// <param name="fromDate">Start of the data window (inclusive). Defaults to seven days before <paramref name="toDate"/>.</param>
     /// <param name="toDate">End of the data window (inclusive). Defaults to the current time.</param>
@@ -242,7 +242,7 @@ public interface IPgOutboxMessageTracker
     /// <paramref name="toDate"/> (or the current time). The parameter named in the exception is the
     /// one the caller supplied.</exception>
     ValueTask<PgOutboxMessagePayload?> GetPayloadAsync(
-        Guid messageId,
+        long msgSeq,
         int tenantId,
         DateTimeOffset? fromDate = null,
         DateTimeOffset? toDate = null,

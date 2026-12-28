@@ -27,13 +27,7 @@ declarations work on top of either package. Only storage and delivery mechanics 
   and registers them through `AddOutboxProvider` with a descriptor (name + capabilities).
 - One serialization strategy: `IOutboxMessageSerializer` and the JSON fallback live in the core, so
   the same serializer is used by every provider (see *Serialization* above).
-- One id generator: `Sa.Outbox.IdGen.IOutboxIdGenerator` (UUID v7 by default; 0.22 moved it here from
-  `Sa.Outbox.PostgreSql.IdGen`) is registered by the core and used twice — the publisher calls it to
-  stamp a trace id when the caller supplies `Guid.Empty`, and a provider calls it for its
-  storage-side message identity (PostgreSQL's `msg_id`). Two separate calls, so the two values
-  differ; register your own generator anywhere in the container (the default is added only when none
-  is registered, and a later registration still wins) to change both, but keep it unique and
-  time-ordered.
+- The publisher uses `IOutboxIdGenerator` for fallback trace IDs. PostgreSQL assigns the message sequence during COPY.
 - Permanent outcomes have a terminal path and a pluggable handler
   (`IPgOutboxPoisonHandler` / `IRedisOutboxPoisonHandler`).
 

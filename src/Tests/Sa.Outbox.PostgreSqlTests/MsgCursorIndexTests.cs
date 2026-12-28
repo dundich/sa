@@ -8,24 +8,6 @@ using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSqlTests;
 
-/// <summary>
-/// The msg-table cursor index (<c>ix_&lt;msg table&gt;_cursor</c> on <c>(msg_seq)</c>) is what keeps
-/// <c>SqlLoadConsumerGroup</c> from scanning every daily leaf of the lookback window on every poll —
-/// measured on 7 × 40k rows: 56.8 ms and 10 377 shared buffers without it, 0.166 ms and 14 buffers
-/// with it. <c>tenant_id</c> / <c>msg_part</c> are deliberately absent: they are the LIST partition
-/// keys, constant inside a leaf, so they would only widen the key.
-/// </summary>
-/// <remarks>
-/// These tests pin the two properties that make that true in a live database, neither of which the
-/// generated-SQL test can see:
-/// <list type="number">
-/// <item>the index lands on the <b>root</b> on <c>msg_seq</c>, which is what turns the loader's
-/// cursor predicate into an <c>Index Cond</c> rather than a filter;</item>
-/// <item>every relation of the msg hierarchy carries it, <b>including a partition created after the
-/// index existed</b> — that is what stops a daily rollover from silently reintroducing the scan.</item>
-/// </list>
-/// No scheduler is started and nothing is published: the test drives the migration explicitly.
-/// </remarks>
 public sealed class MsgCursorIndexTests(MsgCursorIndexTests.Fixture fixture)
     : IClassFixture<MsgCursorIndexTests.Fixture>
 {
@@ -68,9 +50,6 @@ public sealed class MsgCursorIndexTests(MsgCursorIndexTests.Fixture fixture)
 
     PgOutboxTableSettings TableSettings => fixture.ServiceProvider.GetRequiredService<PgOutboxTableSettings>();
 
-    /// <summary>The index name the builder derives: <c>ix_{msg table}_cursor</c>.</summary>
-    string IndexName => $"ix_{TableSettings.Message.TableName}_cursor";
-
     async Task MigrateAsync(DateTimeOffset day)
     {
         IPartitionMigrationService migration = fixture.ServiceProvider
@@ -80,27 +59,16 @@ public sealed class MsgCursorIndexTests(MsgCursorIndexTests.Fixture fixture)
         Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
     }
 
-    /// <summary>
-    /// The msg table's partition tree (<c>pg_partition_tree</c>: root plus every descendant) and how
-    /// many of those relations carry an index on <c>(msg_seq)</c>. Equal counts
-    /// mean the index reached every partition. The tree is taken from the catalog rather than from a
-    /// name prefix, which would also match the library's internal <c>__part$</c> cache table.
-    /// </summary>
-    /// <remarks>
-    /// Matched by the index <b>definition</b>, not by name: PostgreSQL gives a child index its own
-    /// auto-generated name (<c>{partition}_tenant_id_msg_part_msg_seq_idx</c>), so only the root
-    /// keeps the name the builder derives.
-    /// </remarks>
     async Task<(int Relations, int Indexed)> CountMsgRelationsAndIndexesAsync()
     {
         string sql = $"""
             SELECT
               count(*)::int,
-              count(*) FILTER (WHERE EXISTS (
-                SELECT 1
+              count(*) FILTER (WHERE (
+                SELECT count(*) = 1 AND bool_and(i.indisprimary AND i.indisvalid
+                       AND pg_get_indexdef(i.indexrelid) LIKE '%(msg_seq, tenant_id, msg_part, msg_created_at)')
                   FROM pg_index i
-                 WHERE i.indrelid = c.oid
-                   AND pg_get_indexdef(i.indexrelid) LIKE '%(msg_seq)'))::int
+                 WHERE i.indrelid = c.oid))::int
               FROM pg_partition_tree('{TableSettings.GetQualifiedMsgTableName()}'::regclass) t
               JOIN pg_class c ON c.oid = t.relid;
             """;
@@ -128,24 +96,19 @@ public sealed class MsgCursorIndexTests(MsgCursorIndexTests.Fixture fixture)
     }
 
     [Fact]
-    public async Task Migration_CreatesCursorIndex_OnTheRootAndOnEveryPartition()
+    public async Task Migration_CreatesOnlySequencePrimaryKey_OnTheRootAndOnEveryPartition()
     {
         await MigrateAsync(Day);
 
-        // 1) Root: the exact column list, in the order SqlLoadConsumerGroup predicates on it.
-        string rootDefinition = await DataSource.ExecuteReaderFirstAsync<string>(
-            $"""
-            SELECT pg_get_indexdef(i.indexrelid)
-              FROM pg_index i
-              JOIN pg_class ix ON ix.oid = i.indexrelid
-             WHERE ix.relname = '{IndexName}'
-               AND i.indrelid = '{TableSettings.GetQualifiedMsgTableName()}'::regclass;
-            """,
-            Token);
+        long legacyColumns = await DataSource.ExecuteReaderFirstAsync<long>($"""
+            SELECT count(*) FROM pg_attribute
+            WHERE attrelid IN ('{TableSettings.GetQualifiedMsgTableName()}'::regclass,
+                               '{TableSettings.GetQualifiedTaskTableName()}'::regclass)
+              AND attname = 'msg_id' AND NOT attisdropped
+            """, Token);
+        Assert.Equal(0, legacyColumns);
 
-        Assert.Contains("(msg_seq)", rootDefinition, StringComparison.Ordinal);
-
-        // 2) Every relation of the hierarchy, leaves included, carries it. The migration for `Day`
+        // The migration for `Day`
         //    builds root → tenant → part → day leaf, so there is more than the root to check.
         var (relations, indexed) = await CountMsgRelationsAndIndexesAsync();
         Assert.True(relations >= 4, $"expected root + tenant + part + day leaf, got {relations}");

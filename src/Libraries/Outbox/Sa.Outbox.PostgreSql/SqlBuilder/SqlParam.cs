@@ -46,7 +46,7 @@ internal static class SqlParam
     public const string TaskCreatedAt = "@tsk_at";
     public const string ErrorId = "@err_id";
     public const string ErrorCreatedAt = "@err_at";
-    public const string MsgId = "@msg_id";
+    public const string MsgSeq = "@msg_seq";
     public const string FloorDate = "@flr_date";
 
     // Tracking (IPgOutboxMessageTracker). Read-only projections do not share a parameter collection

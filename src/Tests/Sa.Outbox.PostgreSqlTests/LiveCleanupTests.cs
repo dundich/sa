@@ -64,15 +64,15 @@ public sealed class LiveCleanupTests(LiveCleanupTests.Fixture fixture) : IClassF
             """);
         var sw = Stopwatch.StartNew();
         await ExecuteAsync($"""
-            INSERT INTO {Messages}(msg_id,tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
-                SELECT gen_random_uuid(),1,'root',42,{start}+i%86400,convert_to(repeat('x',64),'UTF8')
+            INSERT INTO {Messages}(tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
+                SELECT 1,'root',42,{start}+i%86400,convert_to(repeat('x',64),'UTF8')
                 FROM generate_series(1,{Size}) i
             """);
         double publication = sw.Elapsed.TotalMilliseconds;
         sw.Restart();
         await ExecuteAsync($"""
-            INSERT INTO {Tasks}(tenant_id,consumer_group,msg_id,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at)
-                SELECT 1,'g1',msg_id,msg_seq,msg_part,msg_payload_type,msg_created_at,{start + 86400}
+            INSERT INTO {Tasks}(tenant_id,consumer_group,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at)
+                SELECT 1,'g1',msg_seq,msg_part,msg_payload_type,msg_created_at,{start + 86400}
                 FROM {Messages} WHERE tenant_id=1 AND msg_part='root' AND msg_created_at>={start} AND msg_created_at<{start + 86400}
             """);
         double formation = sw.Elapsed.TotalMilliseconds;
@@ -81,8 +81,8 @@ public sealed class LiveCleanupTests(LiveCleanupTests.Fixture fixture) : IClassF
         Print($"SEED {start} {scenario} publish={publication:F3} form={formation:F3} finish={sw.Elapsed.TotalMilliseconds:F3}");
         await ExecuteAsync($"""
             UPDATE {Tables.GetQualifiedOffsetTableName()} SET group_offset_seq=(SELECT max(msg_seq) FROM {Messages}) WHERE tenant_id=1;
-            INSERT INTO {Tasks}(task_id,tenant_id,consumer_group,msg_id,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at)
-            SELECT 1000000000::bigint*t-i,t,'g1',gen_random_uuid(),i,'root',42,{Hot},{Hot}
+            INSERT INTO {Tasks}(task_id,tenant_id,consumer_group,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at)
+            SELECT 1000000000::bigint*t-i,t,'g1',i,'root',42,{Hot},{Hot}
             FROM generate_series(1,100000) i CROSS JOIN (VALUES(1),(2)) tenants(t);
             ANALYZE {Tasks}; ANALYZE {Messages};
             """);
@@ -100,8 +100,8 @@ public sealed class LiveCleanupTests(LiveCleanupTests.Fixture fixture) : IClassF
     {
         await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
         string sql = w.Publish ? $"""
-            INSERT INTO {Messages}(msg_id,tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
-            VALUES(gen_random_uuid(),{w.Tenant},'root',42,{Hot},convert_to(repeat('x',64),'UTF8'))
+            INSERT INTO {Messages}(tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
+            VALUES({w.Tenant},'root',42,{Hot},convert_to(repeat('x',64),'UTF8'))
             """ : $"""
             WITH delivery AS (
                 INSERT INTO {Tables.GetQualifiedDeliveryTableName()}(tenant_id,consumer_group,delivery_created_at,delivery_status_code,task_id,task_created_at)

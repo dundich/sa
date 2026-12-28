@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Intentional 0.23 API break against 0.22. Remove caller-controlled batch time and global retention, and report manual replay outcomes and add ExpireMissingAsync for out-of-window tasks. Earlier consumer, publication and provider breaks remain intentional. -->
 <!-- 0.23 removes the UUID floor. Use the publication date because UUID order can differ from publication order. -->
+<!-- 0.23 uses a fresh sequence-keyed schema. Tracking, replay and poison records use MsgSeq instead of UUID message IDs. -->
 <!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
@@ -41,6 +42,20 @@
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
     <Target>T:Sa.Outbox.PostgreSql.SqlBuilder.Setup</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>F:Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.GroupOffset</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>F:Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.MsgId</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
@@ -187,6 +202,62 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.get_MsgId</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.set_MsgId(System.String)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.OffsetTable.TableFields.get_GroupOffset</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.OffsetTable.TableFields.set_GroupOffset(System.String)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.TableFields.get_MsgId</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.TableFields.set_MsgId(System.String)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.get_OutboxId</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.set_OutboxId(System.Guid)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.Outbox.PostgreSql.Setup.AddSaOutboxUsingPostgreSql(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration},System.Action{Sa.Outbox.IOutboxBuilder},System.String)</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
@@ -221,6 +292,62 @@
     <IsBaselineSuppression>true</IsBaselineSuppression>
   </Suppression>
   <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetByMessageIdAsync(System.Guid,System.Int32,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetPayloadAsync(System.Guid,System.Int32,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload.get_MessageId</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload.set_MessageId(System.Guid)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace.get_MessageId</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace.set_MessageId(System.Guid)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.get_MessageId</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.set_MessageId(System.Guid)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
     <DiagnosticId>CP0006</DiagnosticId>
     <Target>M:Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration.FromConfiguration(System.String)</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
@@ -243,7 +370,7 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0006</DiagnosticId>
-    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueByMessageIdAsync(System.Guid,System.Int32,System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueBySequenceAsync(System.Int64,System.Int32,System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
@@ -251,6 +378,20 @@
   <Suppression>
     <DiagnosticId>CP0006</DiagnosticId>
     <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueTaskAsync(System.Int64,System.Int32,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetBySequenceAsync(System.Int64,System.Int32,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
+    <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetPayloadAsync(System.Int64,System.Int32,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.Outbox.PostgreSql.dll</Left>
     <Right>lib/net10.0/Sa.Outbox.PostgreSql.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

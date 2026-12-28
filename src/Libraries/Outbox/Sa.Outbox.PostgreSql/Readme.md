@@ -6,6 +6,8 @@
 
 Store outgoing messages in PostgreSQL. To commit an order and its event together, pass the same transaction to both writes. The example below tests delivery independently.
 
+**0.23 requires a fresh PostgreSQL Outbox schema.** Existing UUID-based tables cannot be upgraded in place by this provider.
+
 ## Short guides
 
 - [Connect via appsettings.json](QuickConfig.md)

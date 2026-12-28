@@ -230,7 +230,6 @@ Sa.Outbox.PostgreSql.Configuration.IPgOutboxConfiguration.FromConfiguration(stri
 *REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.ArchiveSchemaName.set -> void
 *REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxCleanupOptions.CleanupMode.set -> void
 *REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueAsync(string! payloadId, int tenantId, string? consumerGroup = null, string? part = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
-*REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueByMessageIdAsync(System.Guid messageId, int tenantId, string? consumerGroup = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 *REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueTaskAsync(long taskId, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Created.get -> int
 Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Created.init -> void
@@ -247,7 +246,7 @@ Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Equals(Sa.Outbox.PostgreSql.Tracki
 Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.Deconstruct(out int Created, out int MessageExpired) -> void
 Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueAsync(string! payloadId, int tenantId, string? consumerGroup = null, string? part = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgRequeueResult>
 Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueTaskAsync(long taskId, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgRequeueResult>
-Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueByMessageIdAsync(System.Guid messageId, int tenantId, string? consumerGroup = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgRequeueResult>
+Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueBySequenceAsync(long msgSeq, int tenantId, string? consumerGroup = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgRequeueResult>
 Sa.Outbox.PostgreSql.Tracking.PgRequeueResult.PgRequeueResult(int Created, int MessageExpired) -> void
 Sa.Outbox.PostgreSql.OutboxLoss
 override Sa.Outbox.PostgreSql.OutboxLoss.ToString() -> string!
@@ -311,3 +310,28 @@ Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.LostTableName.set -> void
 Sa.Outbox.PostgreSql.Configuration.PgOutboxPartitions.LostTableName.get -> string?
 Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition.TrackLosses(bool enabled = true) -> Sa.Outbox.PostgreSql.Configuration.PgOutboxPartition!
 Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.ExpireMissingAsync(int tenantId, string! consumerGroup, int limit, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*const Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.MsgId = "msg_id" -> string!
+*REMOVED*const Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.GroupOffset = "group_offset" -> string!
+*REMOVED*Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.OutboxId.get -> System.Guid
+Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.MsgSeq.get -> long
+*REMOVED*Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.OutboxId.init -> void
+Sa.Outbox.PostgreSql.Poison.PgOutboxPoisonMessage.MsgSeq.init -> void
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.OffsetTable.TableFields.GroupOffset.get -> string!
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.OffsetTable.TableFields.GroupOffset.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.TableFields.MsgId.get -> string!
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.TableFields.MsgId.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgId.get -> string!
+*REMOVED*Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.MessageTable.TableFields.MsgId.set -> void
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetByMessageIdAsync(System.Guid messageId, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace?>
+Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetBySequenceAsync(long msgSeq, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace?>
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace.MessageId.get -> System.Guid
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.PgOutboxMessageTrace.MessageId.init -> void
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageMaintenance.RequeueByMessageIdAsync(System.Guid messageId, int tenantId, string? consumerGroup = null, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetPayloadAsync(System.Guid messageId, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload?>
+Sa.Outbox.PostgreSql.Tracking.IPgOutboxMessageTracker.GetPayloadAsync(long msgSeq, int tenantId, System.DateTimeOffset? fromDate = null, System.DateTimeOffset? toDate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload?>
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload.MessageId.get -> System.Guid
+Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload.MsgSeq.get -> long
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload.MessageId.init -> void
+Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload.MsgSeq.init -> void
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.MessageId.get -> System.Guid
+*REMOVED*Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.MessageId.init -> void

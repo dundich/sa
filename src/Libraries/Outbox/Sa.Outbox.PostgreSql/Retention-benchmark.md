@@ -1,6 +1,6 @@
 # PostgreSQL retirement benchmark
 
-Reproduce in the repository root with .NET 10, Docker and restored packages. Explicit tests create disposable PostgreSQL databases.
+The recorded plans below predate the sequence-only message identity. To measure the current schema, run in the repository root with .NET 10, Docker and restored packages. Explicit tests create disposable PostgreSQL databases.
 
 ```bash
 export DOTNET_PROCESSOR_COUNT=3

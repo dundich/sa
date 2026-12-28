@@ -20,7 +20,7 @@ IReadOnlyList<PgOutboxMessageTrace> traces = await tracker.GetAsync(
 
 foreach (PgOutboxMessageTrace trace in traces)
 {
-    Console.WriteLine($"{trace.MessageId} seq={trace.MsgSeq} loaded={trace.IsLoaded}");
+    Console.WriteLine($"seq={trace.MsgSeq} loaded={trace.IsLoaded}");
 
     foreach (PgOutboxDeliveryState delivery in trace.Deliveries)   // one per consumer group
     {
@@ -66,10 +66,15 @@ What the result means:
 For a page of messages, queue health and support:
 
 ```csharp
-IReadOnlyList<PgOutboxMessageTrace> page = await tracker.GetManyAsync(orderIds, tenantId: 1, ct);
+IReadOnlyList<PgOutboxMessageTrace> page = await tracker.GetManyAsync(orderIds, tenantId: 1, cancellationToken: ct);
 IReadOnlyList<PgOutboxStatusCount> counts = await tracker.CountAsync(
-    tenantId: 1, consumerGroup: "orders_group", ct);
-PgOutboxMessagePayload? stored = await tracker.GetPayloadAsync(trace.MessageId, tenantId: 1, ct);
+    tenantId: 1, consumerGroup: "orders_group", cancellationToken: ct);
+if (page.Count > 0)
+{
+    long msgSeq = page[0].MsgSeq;
+    PgOutboxMessageTrace? current = await tracker.GetBySequenceAsync(msgSeq, tenantId: 1, cancellationToken: ct);
+    PgOutboxMessagePayload? stored = await tracker.GetPayloadAsync(msgSeq, tenantId: 1, cancellationToken: ct);
+}
 ```
 
 `GetManyAsync` is the same projection with `msg_payload_id = ANY(@ids)`, blank ids dropped and

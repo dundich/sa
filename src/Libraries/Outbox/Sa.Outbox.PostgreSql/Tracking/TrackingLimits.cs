@@ -7,7 +7,7 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// <para>
 /// The read paths are diagnostic, but they are not free: <see cref="IPgOutboxMessageTracker.GetAsync"/>,
 /// <see cref="IPgOutboxMessageTracker.GetManyAsync"/> and
-/// <see cref="IPgOutboxMessageTracker.GetByMessageIdAsync"/> fan out to one row per (message, consumer
+/// <see cref="IPgOutboxMessageTracker.GetBySequenceAsync"/> fan out to one row per (message, consumer
 /// group) and nothing else bounds them — <see cref="IPgOutboxMessageTracker.SearchAsync"/> has
 /// <see cref="PgOutboxTaskQuery.MaxLimit"/>, the trace reads had no cap at all. The cap is enforced
 /// twice on purpose: as a <c>LIMIT</c> in the statement, so the row set never grows past it, and as a

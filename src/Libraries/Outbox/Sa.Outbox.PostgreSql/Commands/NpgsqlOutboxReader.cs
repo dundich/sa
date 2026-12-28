@@ -25,7 +25,7 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
         /// by index afterwards (M3).
         /// </summary>
         public readonly record struct Ordinals(
-            int MsgId,
+            int MsgSeq,
             int MsgPayloadId,
             int TenantId,
             int MsgPart,
@@ -44,7 +44,7 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
             {
                 var f = table.Fields;
                 return new Ordinals(
-                    reader.GetOrdinal(f.MsgId),
+                    reader.GetOrdinal(f.MsgSeq),
                     reader.GetOrdinal(f.MsgPayloadId),
                     reader.GetOrdinal(f.TenantId),
                     reader.GetOrdinal(f.MsgPart),
@@ -63,8 +63,8 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
 
         public Ordinals GetOrdinals(NpgsqlDataReader reader) => Ordinals.Capture(reader, settings.TaskQueue);
 
-        public static Guid GetMgsId(NpgsqlDataReader reader, in Ordinals o)
-            => reader.GetGuid(o.MsgId);
+        public static long GetMsgSeq(NpgsqlDataReader reader, in Ordinals o)
+            => reader.GetInt64(o.MsgSeq);
 
         public static string GetMgsPayloadId(NpgsqlDataReader reader, in Ordinals o)
             => reader.GetString(o.MsgPayloadId);

@@ -139,7 +139,7 @@ public class DeliveryPermanentErrorTests(DeliveryPermanentErrorTests.Fixture fix
             Assert.Equal("permanent", message.Part);
             Assert.Equal(DeliveryStatusCode.Error, message.StatusCode);
             Assert.Equal(1, message.Attempt);
-            Assert.NotEqual(Guid.Empty, message.OutboxId);
+            Assert.True(message.MsgSeq > 0);
             Assert.True(message.TaskId > 0);
         });
 

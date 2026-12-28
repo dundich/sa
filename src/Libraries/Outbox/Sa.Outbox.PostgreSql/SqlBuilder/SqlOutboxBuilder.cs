@@ -30,7 +30,6 @@ internal sealed class SqlOutboxBuilder(
     public readonly string SqlBulkMsgCopy =
 $"""
 COPY {settings.GetQualifiedMsgTableName()} (
-  {settings.Message.Fields.MsgId},
   {settings.Message.Fields.TenantId},
   {settings.Message.Fields.MsgPart},
   {settings.Message.Fields.MsgPayloadId},
@@ -45,11 +44,6 @@ COPY {settings.GetQualifiedMsgTableName()} (
 FROM STDIN (FORMAT BINARY)
 ;
 """;
-    // NB: msg_seq is deliberately NOT in the COPY column list. It is BIGSERIAL — the database
-    // assigns insertion order via the column DEFAULT (nextval) for every unlisted column, so
-    // the sequence is what orders the cursor. The app must never supply msg_seq: a v7 id can
-    // sort "in the past" relative to an already-advanced cursor (skewed clocks, backdating),
-    // which is exactly the C2 message-loss the column exists to make impossible.
 
 
 
@@ -79,8 +73,7 @@ WITH locked_tasks AS (
     t.{settings.TaskQueue.Fields.TaskId},
     t.{settings.TaskQueue.Fields.TenantId},
     t.{settings.TaskQueue.Fields.ConsumerGroup},
-    t.{settings.TaskQueue.Fields.TaskCreatedAt},
-    t.{settings.TaskQueue.Fields.MsgId}
+    t.{settings.TaskQueue.Fields.TaskCreatedAt}
   FROM {settings.GetQualifiedTaskTableName()} t
   WHERE
     t.{settings.TaskQueue.Fields.TenantId} = {SqlParam.TenantId}
@@ -113,7 +106,6 @@ updated_tasks AS (
     t.{settings.TaskQueue.Fields.TaskId},
     t.{settings.TaskQueue.Fields.TenantId},
     t.{settings.TaskQueue.Fields.ConsumerGroup},
-    t.{settings.TaskQueue.Fields.MsgId},
     t.{settings.TaskQueue.Fields.MsgSeq},
     t.{settings.TaskQueue.Fields.MsgPart},
     t.{settings.TaskQueue.Fields.MsgPayloadId},
@@ -129,14 +121,14 @@ updated_tasks AS (
 )
 SELECT
   ut.*,
-  m.{settings.Message.Fields.MsgId} IS NULL AS missing_original,
+  m.{settings.Message.Fields.MsgSeq} IS NULL AS missing_original,
   m.{settings.Message.Fields.MsgPayload},
   m.{settings.Message.Fields.MsgTraceId},
   m.{settings.Message.Fields.MsgSpanId},
   m.{settings.Message.Fields.MsgTraceFlags}
 FROM updated_tasks ut
 LEFT JOIN {settings.GetQualifiedMsgTableName()} m
-  ON ut.{settings.TaskQueue.Fields.MsgId} = m.{settings.Message.Fields.MsgId}
+  ON ut.{settings.TaskQueue.Fields.MsgSeq} = m.{settings.Message.Fields.MsgSeq}
   AND m.{settings.Message.Fields.TenantId} = {SqlParam.TenantId}
   AND m.{settings.Message.Fields.MsgPart} = {SqlParam.MsgPart}
   AND m.{settings.Message.Fields.MsgCreatedAt}=ut.{settings.TaskQueue.Fields.MsgCreatedAt}
@@ -228,7 +220,6 @@ CREATE TABLE IF NOT EXISTS {settings.GetQualifiedOffsetTableName()}
 (
   {settings.Offset.Fields.ConsumerGroup} TEXT,
   {settings.Offset.Fields.TenantId} INT NOT NULL DEFAULT 0,
-  {settings.Offset.Fields.GroupOffset} UUID NOT NULL DEFAULT '{Guid.Empty}', -- legacy cursor, kept for rolling upgrades; dropped by a later contract version
   {settings.Offset.Fields.GroupOffsetSeq} BIGINT NOT NULL DEFAULT 0, -- live cursor: msg_seq (C2)
   {settings.Offset.Fields.GroupUpdatedAt} TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   CONSTRAINT {$"pk_{settings.Offset.TableName}".QuoteDerivedIdentifier()} PRIMARY KEY ({settings.Offset.Fields.ConsumerGroup},{settings.Offset.Fields.TenantId})
@@ -246,63 +237,6 @@ WHERE
   AND {settings.Offset.Fields.TenantId}={SqlParam.TenantId}
 ;
 """;
-
-
-    // Automatic, conservative translation of a pre-C2 UUID cursor into msg_seq space, run from the
-    // migration post-hook. The live cursor becomes (min msg_seq among the messages the old binaries
-    // had NOT yet materialized) - 1: every message with msg_id > group_offset therefore stays at or
-    // above the boundary, so none can be skipped even when the historical msg_id order differs from
-    // the database-assigned msg_seq order (skewed/backdated application clocks). The price is
-    // duplicates, never loss — messages the old cursor had already passed but that were written
-    // physically later are delivered again, which is allowed by the at-least-once contract. When the
-    // two orders agree, the result is the exact boundary the old cursor had (sequence gaps from
-    // rolled-back transactions are skipped).
-    //
-    // "Only when necessary": the WHERE clause matches a row only while the live cursor is still at
-    // its DEFAULT 0 and the legacy UUID cursor is non-empty. The first successful pass moves the
-    // cursor above 0 and later passes match nothing. A group whose translation is legitimately 0 —
-    // its legacy cursor sorts below the first message ever inserted, e.g. an unstarted group
-    // initialized with a floor — keeps matching, so the statement runs again on every migration
-    // pass until that group advances its cursor. That re-run is a scan of the tenant's message
-    // partitions, not a point lookup: bounded, but not free. The legacy column is left untouched:
-    // old binaries may still be running during a rolling upgrade.
-    public readonly string SqlTranslateLegacyCursors =
-$"""
-DO $outbox_cursor_upgrade$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM information_schema.columns
-    WHERE table_schema = '{QuoteLiteral(settings.DatabaseSchemaName)}'
-      AND table_name = '{QuoteLiteral(settings.Message.TableName)}'
-      AND column_name = '{QuoteLiteral(settings.Message.Fields.MsgSeq)}')
-  AND EXISTS (
-    SELECT 1 FROM {settings.GetQualifiedOffsetTableName()}
-    WHERE {settings.Offset.Fields.GroupOffsetSeq}=0
-      AND {settings.Offset.Fields.GroupOffset}<>'{Guid.Empty}')
-  THEN
-    -- COPY targets the parent. Drain writers before UPDATE takes its READ COMMITTED snapshot:
-    -- sequence numbers are allocated before commit, and different parts commit independently.
-    LOCK TABLE ONLY {settings.GetQualifiedMsgTableName()} IN SHARE MODE;
-    UPDATE {settings.GetQualifiedOffsetTableName()} o
-    SET {settings.Offset.Fields.GroupOffsetSeq} = COALESCE((
-      SELECT COALESCE(
-        MIN(m.{settings.Message.Fields.MsgSeq})
-          FILTER (WHERE m.{settings.Message.Fields.MsgId}>o.{settings.Offset.Fields.GroupOffset}) - 1,
-        MAX(m.{settings.Message.Fields.MsgSeq}),
-        0)
-      FROM {settings.GetQualifiedMsgTableName()} m
-      WHERE m.{settings.Message.Fields.TenantId}=o.{settings.Offset.Fields.TenantId}),
-    0)
-    WHERE {settings.Offset.Fields.GroupOffsetSeq}=0
-      AND {settings.Offset.Fields.GroupOffset}<>'{Guid.Empty}'
-    ;
-  END IF;
-END
-$outbox_cursor_upgrade$;
-""";
-
-
     public readonly string SqlUpdateOffset = $"""
 UPDATE {settings.GetQualifiedOffsetTableName()}
 SET
@@ -377,81 +311,6 @@ SELECT COALESCE(
 """;
 
 
-    // C14-style idempotent schema upgrade, run from the add-post-sql hook on every migration pass.
-    // A database created by an older version has no msg_seq at all; the columns are added in place
-    // and stay no-ops on every later pass. Root tables only — the parent declaration propagates to
-    // partitions created later automatically, and this library creates partitions itself, so no
-    // per-partition ALTER is needed here.
-    //
-    // The msg/task upgrades make the *schema* of an existing deployment match the new binaries;
-    // the offset upgrade adds the live BIGINT cursor next to the legacy UUID one (expand), so
-    // the UUID column can keep serving old binaries during a rolling upgrade and is dropped by
-    // a later contract version.
-    //
-    // Cursor translation is the one data step, and it runs from the same post-hook right after the
-    // column is added: SqlTranslateLegacyCursors turns a pre-C2 UUID cursor into its msg_seq
-    // boundary. It is guarded (`WHERE group_offset_seq = 0 AND group_offset <> empty`), so it does
-    // work only while a group still has an untranslated legacy cursor — a schema-only pass on a
-    // fresh or already-upgraded database matches no rows. Translation is conservative (no message
-    // can be skipped; duplicates are possible when the historical msg_id order differs from the
-    // DB-assigned msg_seq order), which is what an at-least-once consumer tolerates.
-    //
-    // ALTER ... BIGSERIAL fills msg_seq on pre-existing rows in physical order. That is enough for
-    // the cursor; renumber those rows by msg_id (an optional one-off operator step) only if exact
-    // historical ordering matters. A clean 0.22 installation already copied msg_seq into tasks.
-    public readonly string SqlAddMsgSeqColumnToMsgTable =
-$"""
-ALTER TABLE {settings.GetQualifiedMsgTableName()}
-ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgSeq} BIGSERIAL NOT NULL
-;
-""";
-
-    public readonly string SqlAddMsgSeqColumnToTaskTable =
-$"""
-ALTER TABLE {settings.GetQualifiedTaskTableName()}
-ADD COLUMN IF NOT EXISTS {settings.TaskQueue.Fields.MsgSeq} BIGINT NOT NULL DEFAULT 0;
-""";
-
-    public readonly string SqlAddGroupOffsetSeqColumnToOffsetTable =
-$"""
-ALTER TABLE {settings.GetQualifiedOffsetTableName()}
-ADD COLUMN IF NOT EXISTS {settings.Offset.Fields.GroupOffsetSeq} BIGINT NOT NULL DEFAULT 0
-;
-""";
-
-
-    // The cursor query (`SqlLoadConsumerGroup`) filters on (tenant_id, msg_part, msg_seq) and orders
-    // by msg_seq, but the table's primary key is (msg_id, tenant_id, msg_part, msg_created_at) — its
-    // leading column is the message id, so nothing in the key can serve that predicate. Without this
-    // index the plan is a Seq Scan of *every daily leaf inside the window* plus a Sort of all matching
-    // rows — including on a poll that finds the queue empty. LookbackInterval defaults to 7 days, so
-    // that is seven leaves per poll per group per tenant: measured on 7 × 40k rows, 56.8 ms and
-    // 10 377 shared buffers, against 0.166 ms and 14 buffers with this index.
-    //
-    // Only msg_seq is indexed, although the query also filters on tenant_id and msg_part. Those two
-    // are the LIST partition keys: every row of a leaf already satisfies them by construction, so
-    // inside the leaf their selectivity is zero and prefixing the key with them would only widen it.
-    // Measured on the same 7 × 40k rows, (tenant_id, msg_part, msg_seq) cost 11 MB of index and 21
-    // buffers per poll against 6.1 MB and 14 for (msg_seq) — same plan, smaller key.
-    //
-    // Declared on the ROOT: PostgreSQL propagates a partitioned table's index to every existing leaf
-    // and to every partition created later, so no per-partition DDL is needed and future daily
-    // partitions cannot silently miss it. `CONCURRENTLY` is not supported on a partitioned table, so
-    // this is a regular (locking) DDL — it runs from the same add-post-sql hook, and on an existing
-    // deployment that is what turns an unbounded table scan into an index range scan.
-    //
-    // Order matters in the hook: this must come *after* SqlAddMsgSeqColumnToMsgTable, because a
-    // database upgraded from an older version gains msg_seq in that same pass. IF NOT EXISTS keeps
-    // every later pass a no-op.
-    public readonly string SqlCreateMsgCursorIndex =
-$"""
-CREATE INDEX IF NOT EXISTS {$"ix_{settings.Message.TableName}_cursor".QuoteDerivedIdentifier()}
-ON {settings.GetQualifiedMsgTableName()} (
-  {settings.Message.Fields.MsgSeq}
-)
-;
-""";
-
     // Partial index for the rent query. Terminal task rows stay until retention drops their
     // partition, so an unindexed rent poll scans every finished row in the lookback window.
     // The predicate mirrors LockAndSelectStatusCodes; the key (task_id) matches ORDER BY
@@ -467,7 +326,7 @@ WHERE {settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCod
 """;
 
 
-    // Trace-id schema upgrade, run from the same add-post-sql hook as the msg_seq one. The column is
+    // Trace-id schema upgrade, run from the message post-SQL hook. The column is
     // part of the CREATE TABLE definition for new deployments; an existing deployment gains it here.
     // Rows written before the upgrade keep the zero GUID, which is exactly the "no trace id" value —
     // a lookup by a generated id therefore never matches them.
@@ -494,7 +353,7 @@ ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceFlags} SMALLINT NOT NU
     //
     // The task side is LEFT-JOINed on purpose: a message exists before any consumer group loads it,
     // and "no task row" is meaningful ("not loaded"), not an error. The projection is aliased
-    // because msg_id/tenant_id/msg_part/msg_created_at are named the same in both tables — see
+    // because msg_seq/tenant_id/msg_part/msg_created_at are named the same in both tables — see
     // SqlTrackColumn. The reader depends on the projection ORDER, not on the aliases.
     public readonly string SqlTrackMessagesByPayload = BuildTrackMessages(
         settings,
@@ -508,9 +367,9 @@ ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceFlags} SMALLINT NOT NU
         $"m.{settings.Message.Fields.MsgPart}={SqlParam.MsgPart}",
         joinTask: true);
 
-    public readonly string SqlTrackMessageById = BuildTrackMessages(
+    public readonly string SqlTrackMessageBySequence = BuildTrackMessages(
         settings,
-        $"m.{settings.Message.Fields.MsgId}={SqlParam.MsgId}",
+        $"m.{settings.Message.Fields.MsgSeq}={SqlParam.MsgSeq}",
         partFilter: null,
         joinTask: true);
 
@@ -546,9 +405,9 @@ ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceFlags} SMALLINT NOT NU
         $"m.{settings.Message.Fields.MsgPart}={SqlParam.MsgPart}",
         joinTask: false);
 
-    public readonly string SqlTrackMessageByIdNoTask = BuildTrackMessages(
+    public readonly string SqlTrackMessageBySequenceNoTask = BuildTrackMessages(
         settings,
-        $"m.{settings.Message.Fields.MsgId}={SqlParam.MsgId}",
+        $"m.{settings.Message.Fields.MsgSeq}={SqlParam.MsgSeq}",
         partFilter: null,
         joinTask: false);
 
@@ -671,7 +530,6 @@ GROUP BY t.{settings.TaskQueue.Fields.ConsumerGroup}
 SELECT
   t.{settings.TaskQueue.Fields.TaskId},
   t.{settings.TaskQueue.Fields.ConsumerGroup},
-  t.{settings.TaskQueue.Fields.MsgId},
   t.{settings.TaskQueue.Fields.MsgSeq},
   t.{settings.TaskQueue.Fields.MsgPayloadId},
   t.{settings.TaskQueue.Fields.MsgPart},
@@ -699,14 +557,13 @@ LIMIT {SqlParam.Limit}
 
 
     // The trace filter lives on the message table, so this variant joins it. The join keys are the
-    // message identity denormalised onto the task (msg_id, tenant, part, created_at), i.e. the message
+    // message identity denormalised onto the task (msg_seq, tenant, part, created_at), i.e. the message
     // primary key, so the join does not become a scan by trace. Used only when
     // PgOutboxTaskQuery.TraceId is set; the no-trace path keeps the task-only query above.
     public readonly string SqlTrackSearchByTrace = $"""
 SELECT
   t.{settings.TaskQueue.Fields.TaskId},
   t.{settings.TaskQueue.Fields.ConsumerGroup},
-  t.{settings.TaskQueue.Fields.MsgId},
   t.{settings.TaskQueue.Fields.MsgSeq},
   t.{settings.TaskQueue.Fields.MsgPayloadId},
   t.{settings.TaskQueue.Fields.MsgPart},
@@ -720,7 +577,7 @@ SELECT
   t.{settings.TaskQueue.Fields.ErrorId}
 FROM {settings.GetQualifiedTaskTableName()} t
 INNER JOIN {settings.GetQualifiedMsgTableName()} m
-  ON m.{settings.Message.Fields.MsgId}=t.{settings.TaskQueue.Fields.MsgId}
+  ON m.{settings.Message.Fields.MsgSeq}=t.{settings.TaskQueue.Fields.MsgSeq}
  AND m.{settings.Message.Fields.TenantId}=t.{settings.TaskQueue.Fields.TenantId}
  AND m.{settings.Message.Fields.MsgPart}=t.{settings.TaskQueue.Fields.MsgPart}
  AND m.{settings.Message.Fields.MsgCreatedAt}=t.{settings.TaskQueue.Fields.MsgCreatedAt}
@@ -744,7 +601,7 @@ LIMIT {SqlParam.Limit}
     // because the table is created lazily with the rest of the schema.
     public readonly string SqlTrackPayload = $"""
 SELECT
-  m.{settings.Message.Fields.MsgId},
+  m.{settings.Message.Fields.MsgSeq},
   m.{settings.Message.Fields.MsgPayloadType},
   t.{settings.Type.Fields.TypeName},
   m.{settings.Message.Fields.MsgPayloadSize},
@@ -754,7 +611,7 @@ LEFT JOIN {settings.GetQualifiedTypeTableName()} t
   ON t.{settings.Type.Fields.TypeId}=m.{settings.Message.Fields.MsgPayloadType}
 WHERE
   m.{settings.Message.Fields.TenantId}={SqlParam.TenantId}
-  AND m.{settings.Message.Fields.MsgId}={SqlParam.MsgId}
+  AND m.{settings.Message.Fields.MsgSeq}={SqlParam.MsgSeq}
   AND m.{settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
   AND m.{settings.Message.Fields.MsgCreatedAt}<={SqlParam.WindowTo}
 ;
@@ -762,7 +619,7 @@ WHERE
 
     public readonly string SqlTrackPayloadNoType = $"""
 SELECT
-  m.{settings.Message.Fields.MsgId},
+  m.{settings.Message.Fields.MsgSeq},
   m.{settings.Message.Fields.MsgPayloadType},
   NULL::text,
   m.{settings.Message.Fields.MsgPayloadSize},
@@ -770,7 +627,7 @@ SELECT
 FROM {settings.GetQualifiedMsgTableName()} m
 WHERE
   m.{settings.Message.Fields.TenantId}={SqlParam.TenantId}
-  AND m.{settings.Message.Fields.MsgId}={SqlParam.MsgId}
+  AND m.{settings.Message.Fields.MsgSeq}={SqlParam.MsgSeq}
   AND m.{settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
   AND m.{settings.Message.Fields.MsgCreatedAt}<={SqlParam.WindowTo}
 ;
@@ -819,9 +676,9 @@ ORDER BY {settings.Offset.Fields.ConsumerGroup}
         settings,
         $"{settings.TaskQueue.Fields.MsgPayloadId}={SqlParam.PayloadId} AND q.{settings.TaskQueue.Fields.TaskId}>0");
 
-    public readonly RequeueTemplate SqlRequeueByMessageId = BuildRequeue(
+    public readonly RequeueTemplate SqlRequeueBySequence = BuildRequeue(
         settings,
-        $"{settings.TaskQueue.Fields.MsgId}={SqlParam.MsgId} AND q.{settings.TaskQueue.Fields.TaskId}>0");
+        $"{settings.TaskQueue.Fields.MsgSeq}={SqlParam.MsgSeq} AND q.{settings.TaskQueue.Fields.TaskId}>0");
 
     // The task id is what PgOutboxPoisonMessage hands the handler, and the task table's primary key
     // starts with it, so this is the cheapest requeue of all — no payload-id scan.
@@ -849,13 +706,6 @@ WHERE n.nspname={SqlParam.TrackSchema}
     /// <summary>
     /// Escapes a value for a single-quoted SQL literal.
     /// </summary>
-    /// <remarks>
-    /// Used only by <see cref="SqlTranslateLegacyCursors"/>, the one place a configured name is
-    /// embedded as text instead of as an identifier. Everywhere else a name goes through
-    /// <c>EscapeIdentifier</c>, which quotes with double quotes and does not help inside a string
-    /// literal. <c>ValidateName</c> rejects statement separators and line breaks but deliberately
-    /// allows an apostrophe (a legal character in a PostgreSQL name), so it has to be doubled here.
-    /// </remarks>
     private static string QuoteLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
 
 
@@ -901,8 +751,10 @@ WHERE n.nspname={SqlParam.TrackSchema}
             ? $"""
 FROM {settings.GetQualifiedMsgTableName()} m
 LEFT JOIN {settings.GetQualifiedTaskTableName()} t
-  ON t.{task.MsgId} = m.{msg.MsgId}
+  ON t.{task.MsgSeq} = m.{msg.MsgSeq}
  AND t.{task.TenantId} = m.{msg.TenantId}
+ AND t.{task.MsgPart} = m.{msg.MsgPart}
+ AND t.{task.MsgCreatedAt} = m.{msg.MsgCreatedAt}
  AND t.{task.TaskCreatedAt}>={SqlParam.WindowFrom}
  AND t.{task.TaskCreatedAt}<={SqlParam.WindowTo}
 """
@@ -919,7 +771,6 @@ LEFT JOIN {settings.GetQualifiedTaskTableName()} t
 
         return $"""
 SELECT
-  m.{msg.MsgId} AS "{SqlTrackColumn.MessageId}",
   m.{msg.MsgSeq} AS "{SqlTrackColumn.MsgSeq}",
   m.{msg.MsgPayloadId} AS "{SqlTrackColumn.PayloadId}",
   m.{msg.TenantId} AS "{SqlTrackColumn.TenantId}",
@@ -958,7 +809,7 @@ WITH eligible AS MATERIALIZED (
   SELECT q.*, EXISTS (
       SELECT FROM {settings.GetQualifiedMsgTableName()} m
       WHERE m.{msg.TenantId}=q.{task.TenantId} AND m.{msg.MsgPart}=q.{task.MsgPart}
-        AND m.{msg.MsgId}=q.{task.MsgId} AND m.{msg.MsgSeq}=q.{task.MsgSeq}
+        AND m.{msg.MsgSeq}=q.{task.MsgSeq}
         AND m.{msg.MsgCreatedAt}=q.{task.MsgCreatedAt}
         AND m.{msg.MsgPayloadType}=q.{task.MsgPayloadType}) AS available FROM {settings.GetQualifiedTaskTableName()} q
   WHERE q.{task.TenantId}={SqlParam.TenantId}
@@ -978,9 +829,9 @@ SELECT pg_advisory_xact_lock_shared(hashtextextended('{QuoteLiteral(settings.Get
   WHERE available AND NOT ({task.ConsumerGroup}=ANY(@prepared))
 ), scheduled AS (
 INSERT INTO {settings.GetQualifiedTaskTableName()} (
-  {task.TenantId},{task.ConsumerGroup},{task.MsgPart},{task.MsgId},{task.MsgSeq},{task.MsgPayloadType},
+  {task.TenantId},{task.ConsumerGroup},{task.MsgPart},{task.MsgSeq},{task.MsgPayloadType},
   {task.MsgPayloadId},{task.MsgCreatedAt},{task.TaskCreatedAt},{task.TaskId})
-SELECT q.{task.TenantId},q.{task.ConsumerGroup},q.{task.MsgPart},q.{task.MsgId},q.{task.MsgSeq},q.{task.MsgPayloadType},
+SELECT q.{task.TenantId},q.{task.ConsumerGroup},q.{task.MsgPart},q.{task.MsgSeq},q.{task.MsgPayloadType},
   q.{task.MsgPayloadId},q.{task.MsgCreatedAt},{SqlParam.NowDate},-nextval((
     SELECT pg_get_serial_sequence('{QuoteLiteral(settings.GetQualifiedTaskTableName())}', (parse_ident('{QuoteLiteral(task.TaskId)}'))[1])::regclass
   ))
@@ -1025,21 +876,14 @@ ORDER BY 1
 """;
 
 
-    // NB: the cursor is `msg_seq`, the database-assigned insertion order, not `msg_id` (v7 UUID).
-    // A v7 id is minted by application clocks, so a message inserted after the cursor advanced can
-    // sort *below* it (skewed clocks between app instances, backdating) and would be skipped by
-    // `msg_id > @offset` forever. `msg_seq` is assigned by the DB sequence at COPY time, so
-    // "newer row" and "larger seq" are the same thing by construction. The ORDER BY seq + LIMIT
-    // then walks a strict prefix of the message table, and the cursor (= max seq of the RETURNING
-    // rows, which come from that same single data-modifying CTE) can never pass a not-yet-inserted
-    // row. `task_created_at` is @now for an ordinary message; for a future-dated one it is the
+    // The leading msg_seq in the primary key supports both cursor scans and message lookups.
+    // `task_created_at` is @now for an ordinary message; for a future-dated one it is the
     // message's availability instant, so the task stays inside the lookback window and its task
     // partition survives until rent time.
     public readonly string SqlLoadConsumerGroup = $"""
 WITH inserted_rows AS(
   INSERT INTO {settings.GetQualifiedTaskTableName()}
     ({settings.TaskQueue.Fields.ConsumerGroup},
-    {settings.TaskQueue.Fields.MsgId},
     {settings.TaskQueue.Fields.MsgSeq},
     {settings.TaskQueue.Fields.MsgPart},
     {settings.TaskQueue.Fields.TenantId},
@@ -1049,7 +893,6 @@ WITH inserted_rows AS(
     {settings.TaskQueue.Fields.TaskCreatedAt})
   SELECT
     {SqlParam.ConsumerGroupId}
-    ,{settings.Message.Fields.MsgId}
     ,{settings.Message.Fields.MsgSeq}
     ,{SqlParam.MsgPart}
     ,{SqlParam.TenantId}
@@ -1100,7 +943,7 @@ FROM inserted_rows
             t.{t.DeliveryStatusCode} IN ({LockAndSelectStatusCodes}) AND t.{t.TaskLockExpiresOn}<{SqlParam.CreatedAt}
             AND NOT EXISTS (SELECT FROM {settings.GetQualifiedMsgTableName()} m
                 WHERE m.{m.TenantId}=t.{t.TenantId} AND m.{m.MsgPart}=t.{t.MsgPart}
-                  AND m.{m.MsgId}=t.{t.MsgId} AND m.{m.MsgPayloadType}=t.{t.MsgPayloadType}
+                  AND m.{m.MsgSeq}=t.{t.MsgSeq} AND m.{m.MsgPayloadType}=t.{t.MsgPayloadType}
                   AND m.{m.MsgCreatedAt}=t.{t.MsgCreatedAt})
             ORDER BY t.{t.TaskId} LIMIT {SqlParam.Limit} FOR UPDATE OF t SKIP LOCKED
             """;

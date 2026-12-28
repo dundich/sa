@@ -122,12 +122,12 @@ public class PgOutboxStorageTablesProbeTests(PgOutboxStorageTablesProbeTests.Fix
         Assert.False(trace.IsLoaded);
         Assert.Equal(new[] { Group }, trace.GetMissingGroups([Group]));
 
-        Assert.NotNull(await Tracker.GetByMessageIdAsync(trace.MessageId, TenantId, cancellationToken: Ct));
+        Assert.NotNull(await Tracker.GetBySequenceAsync(trace.MsgSeq, TenantId, cancellationToken: Ct));
 
         // The payload reader needs the type table, which this database does not have either.
-        PgOutboxMessagePayload? payload = await Tracker.GetPayloadAsync(trace.MessageId, TenantId, cancellationToken: Ct);
+        PgOutboxMessagePayload? payload = await Tracker.GetPayloadAsync(trace.MsgSeq, TenantId, cancellationToken: Ct);
         Assert.NotNull(payload);
-        Assert.Equal(trace.MessageId, payload.MessageId);
+        Assert.Equal(trace.MsgSeq, payload.MsgSeq);
 
         // The half of the surface that queries the missing tables directly.
         Assert.Empty(await Tracker.CountAsync(TenantId, cancellationToken: Ct));

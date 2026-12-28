@@ -185,23 +185,17 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void SqlCreateOffsetTable_HasLegacyUuidAndLiveSeqCursor()
+    public void SqlCreateOffsetTable_HasOnlySequenceCursor()
     {
-        // C2 expand: the old group_offset (UUID v7) stays for rolling upgrades and is dropped by
-        // a later contract version; the live cursor is group_offset_seq (BIGINT, a msg_seq).
-        // Any regression that returns the loader to reading the UUID column must fail here.
         var sql = ExecutableSql(Create().SqlCreateOffsetTable);
 
-        Assert.Contains("group_offset UUID NOT NULL DEFAULT", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("group_offset UUID NOT NULL DEFAULT", sql, StringComparison.Ordinal);
         Assert.Contains("group_offset_seq BIGINT NOT NULL DEFAULT 0", sql, StringComparison.Ordinal);
     }
 
     [Fact]
     public void OffsetTemplates_ReadAndWriteTheSeqColumn()
     {
-        // SqlSelectOffset/SqlUpdateOffset/SqlInitOffset must touch the BIGINT cursor column. The
-        // legacy UUID column is never read or written by this version: the migration translates it
-        // into group_offset_seq and leaves the old value for binaries still running a rollout.
         var builder = Create();
 
         Assert.Contains("SELECT group_offset_seq\nFROM", ExecutableSql(builder.SqlSelectOffset), StringComparison.Ordinal);
@@ -210,45 +204,6 @@ public class SqlOutboxBuilderTests
 
         Assert.DoesNotContain("SELECT group_offset\nFROM", ExecutableSql(builder.SqlSelectOffset), StringComparison.Ordinal);
         Assert.DoesNotContain("group_offset=", ExecutableSql(builder.SqlUpdateOffset), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void LegacyCursorTranslation_IsGuardedAndConservative()
-    {
-        // The automatic translation must never skip a message the old binaries had not yet
-        // materialized. It therefore takes the MIN seq among messages above the legacy UUID cursor
-        // and steps one below it: when the historical msg_id order and the DB-assigned msg_seq order
-        // disagree, the result can replay already-processed messages (at-least-once) but cannot lose
-        // an unprocessed one. MAX(...) below the floor would be the opposite trade-off.
-        var sql = ExecutableSql(Create().SqlTranslateLegacyCursors);
-
-        Assert.Contains("MIN(m.msg_seq)", sql, StringComparison.Ordinal);
-        Assert.Contains("FILTER (WHERE m.msg_id>o.group_offset)", sql, StringComparison.Ordinal);
-        Assert.Contains("MAX(m.msg_seq)", sql, StringComparison.Ordinal);
-        Assert.Contains("COALESCE(", sql, StringComparison.Ordinal);
-
-        // "Only when necessary": an untranslated live cursor with a non-empty legacy one.
-        Assert.Contains("WHERE group_offset_seq=0", sql, StringComparison.Ordinal);
-        Assert.Contains("AND group_offset<>'00000000-0000-0000-0000-000000000000'", sql, StringComparison.Ordinal);
-
-        // The message table (or its msg_seq column) may not be there yet when this table's
-        // post-hook runs; the guard keeps the statement from referencing a missing column.
-        Assert.Contains("information_schema.columns", sql, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void LegacyCursorTranslation_EscapesApostrophesInConfiguredNames()
-    {
-        // The guard is the only template that embeds schema/table/column names as single-quoted
-        // literals. ValidateName rejects separators and line breaks but deliberately allows an
-        // apostrophe (a legal character in a PostgreSQL name), so the literal has to double it.
-        var settings = new PgOutboxTableSettings { DatabaseSchemaName = "o'brien" };
-        settings.Message.TableName = "msg'$";
-
-        var sql = new SqlOutboxBuilder(settings).SqlTranslateLegacyCursors;
-
-        Assert.Contains("table_schema = 'o''brien'", sql, StringComparison.Ordinal);
-        Assert.Contains("table_name = 'msg''$'", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -320,30 +275,7 @@ public class SqlOutboxBuilderTests
     {
         var sql = ExecutableSql(string.Join('\n', new PgOutboxTableSettings().TaskQueue.Fields.All()));
 
-        Assert.Contains("msg_seq BIGINT NOT NULL DEFAULT 0", sql, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void UpgradeBlocks_AddMsqSeqAndOffsetSeqIdempotently()
-    {
-        // C14-style upgrade hook: ADD COLUMN IF NOT EXISTS on msg/task/offset tables, so an
-        // existing deployment's schema catches up on the next migration pass and fresh databases
-        // treat the statement as a no-op. Must stay idempotent — a re-run may never error.
-        var builder = Create();
-
-        Assert.Contains("ADD COLUMN IF NOT EXISTS msg_seq BIGSERIAL NOT NULL", builder.SqlAddMsgSeqColumnToMsgTable, StringComparison.Ordinal);
-        Assert.Contains("ADD COLUMN IF NOT EXISTS msg_seq BIGINT NOT NULL DEFAULT 0", builder.SqlAddMsgSeqColumnToTaskTable, StringComparison.Ordinal);
-        Assert.Contains("ADD COLUMN IF NOT EXISTS group_offset_seq BIGINT NOT NULL DEFAULT 0", builder.SqlAddGroupOffsetSeqColumnToOffsetTable, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TaskQueueUpgrade_FromClean022_DoesNotRewriteTasksOrCreateMarkerTables()
-    {
-        var sql = ExecutableSql(Create().SqlAddMsgSeqColumnToTaskTable);
-
-        Assert.DoesNotContain("CREATE TABLE", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("UPDATE ", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("CREATE SEQUENCE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("msg_seq BIGINT NOT NULL", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -383,8 +315,7 @@ public class SqlOutboxBuilderTests
 
         // The trailing-comma SELECT list references it as its own column (",msg_seq")…
         Assert.Contains(",msg_seq", sql, StringComparison.Ordinal);
-        // …while the INSERT column list carries it immediately after msg_id.
-        Assert.Contains("msg_id,\n    msg_seq", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("msg_id", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -449,33 +380,6 @@ public class SqlOutboxBuilderTests
         Assert.Equal("@win_from", SqlParam.WindowFrom);
         Assert.Equal("@win_to", SqlParam.WindowTo);
         Assert.Equal("@rty_at", SqlParam.RetryAfter);
-    }
-
-    [Fact]
-    public void SqlCreateMsgCursorIndex_IsARootLevelIndexOnMsgSeqOnly()
-    {
-        // The cursor read used to Seq Scan every daily leaf inside the window on every poll —
-        // including the ones that find the queue empty (measured on 7 × 40k rows: 56.8 ms and
-        // 10 377 shared buffers, against 0.166 ms and 14 buffers with this index).
-        //
-        // Only msg_seq: tenant_id and msg_part are the LIST partition keys, so every row of a leaf
-        // already satisfies them and their selectivity inside the leaf is zero. Prefixing the key
-        // with them widened the index from 6.1 MB to 11 MB and cost 21 buffers per poll against 14,
-        // without changing the plan — hence the narrower key is pinned here.
-        var sql = ExecutableSql(Create().SqlCreateMsgCursorIndex);
-
-        Assert.Contains("CREATE INDEX IF NOT EXISTS \"ix_outbox__msg$_cursor\"", sql, StringComparison.Ordinal);
-        Assert.Contains("ON \"public\".\"outbox__msg$\"", sql, StringComparison.Ordinal);
-        Assert.Contains("msg_seq", sql, StringComparison.Ordinal);
-
-        // Exactly one column: the statement contains no comma at all, and neither partition key
-        // appears in it.
-        Assert.DoesNotContain(",", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("tenant_id", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("msg_part", sql, StringComparison.Ordinal);
-
-        // CONCURRENTLY is not supported on a partitioned table; the hook runs under the migration job.
-        Assert.DoesNotContain("CONCURRENTLY", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -548,13 +452,13 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlTrackMessagesByPayloadAndPart), b.SqlTrackMessagesByPayloadAndPart),
         (nameof(b.SqlTrackMessagesByPayloads), b.SqlTrackMessagesByPayloads),
         (nameof(b.SqlTrackMessagesByPayloadsAndPart), b.SqlTrackMessagesByPayloadsAndPart),
-        (nameof(b.SqlTrackMessageById), b.SqlTrackMessageById),
+        (nameof(b.SqlTrackMessageBySequence), b.SqlTrackMessageBySequence),
         (nameof(b.SqlTrackMessagesByTraceId), b.SqlTrackMessagesByTraceId),
         (nameof(b.SqlTrackMessagesByPayloadNoTask), b.SqlTrackMessagesByPayloadNoTask),
         (nameof(b.SqlTrackMessagesByPayloadAndPartNoTask), b.SqlTrackMessagesByPayloadAndPartNoTask),
         (nameof(b.SqlTrackMessagesByPayloadsNoTask), b.SqlTrackMessagesByPayloadsNoTask),
         (nameof(b.SqlTrackMessagesByPayloadsAndPartNoTask), b.SqlTrackMessagesByPayloadsAndPartNoTask),
-        (nameof(b.SqlTrackMessageByIdNoTask), b.SqlTrackMessageByIdNoTask),
+        (nameof(b.SqlTrackMessageBySequenceNoTask), b.SqlTrackMessageBySequenceNoTask),
         (nameof(b.SqlTrackMessagesByTraceIdNoTask), b.SqlTrackMessagesByTraceIdNoTask),
         (nameof(b.SqlTrackHistory), b.SqlTrackHistory),
         (nameof(b.SqlTrackCounts), b.SqlTrackCounts),
@@ -563,7 +467,7 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlTrackPayload), b.SqlTrackPayload),
         (nameof(b.SqlTrackPayloadNoType), b.SqlTrackPayloadNoType),
         (nameof(b.SqlRequeueByPayload), b.SqlRequeueByPayload.Insert),
-        (nameof(b.SqlRequeueByMessageId), b.SqlRequeueByMessageId.Insert),
+        (nameof(b.SqlRequeueBySequence), b.SqlRequeueBySequence.Insert),
         (nameof(b.SqlRequeueByTaskId), b.SqlRequeueByTaskId.Insert),
     };
 
@@ -594,12 +498,7 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlLockPublishParts), b.SqlLockPublishParts),
         (nameof(b.SqlLoadConsumerGroup), b.SqlLoadConsumerGroup),
         (nameof(b.SqlResolveDateFloor), b.SqlResolveDateFloor),
-        (nameof(b.SqlAddMsgSeqColumnToMsgTable), b.SqlAddMsgSeqColumnToMsgTable),
-        (nameof(b.SqlAddMsgSeqColumnToTaskTable), b.SqlAddMsgSeqColumnToTaskTable),
-        (nameof(b.SqlAddGroupOffsetSeqColumnToOffsetTable), b.SqlAddGroupOffsetSeqColumnToOffsetTable),
-        (nameof(b.SqlTranslateLegacyCursors), b.SqlTranslateLegacyCursors),
         (nameof(b.SqlAddTraceIdColumnToMsgTable), b.SqlAddTraceIdColumnToMsgTable),
-        (nameof(b.SqlCreateMsgCursorIndex), b.SqlCreateMsgCursorIndex),
         (nameof(b.SqlSelectFutureLoadDays), b.SqlSelectFutureLoadDays),
         (nameof(b.SqlFailRentedTask), b.SqlFailRentedTask),
         (nameof(b.SqlFailRentedTaskHandled), b.SqlFailRentedTaskHandled),

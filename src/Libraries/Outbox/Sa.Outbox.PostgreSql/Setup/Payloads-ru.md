@@ -65,7 +65,7 @@ object storage или поднять алерт — зарегистрируйт
 )
 ```
 
-Обработчик получает `PgOutboxPoisonMessage`: `OutboxId`, `TaskId`, `PayloadId`, `TraceId`,
+Обработчик получает `PgOutboxPoisonMessage`: `MsgSeq`, `TaskId`, `PayloadId`, `TraceId`,
 `PayloadType`, `ConsumerGroup`, `TenantId`, `Part`, `Attempt`, `StatusCode`, `StatusMessage`,
 `Exception` и исходные байты сообщения из PostgreSQL.
 
@@ -98,7 +98,7 @@ object storage или поднять алерт — зарегистрируйт
 | повторная доставка | нет — `Error` не входит в набор статусов аренды |
 
 То есть payload физически не теряется: его ещё можно найти через `task$`/`__log$` по `msg_payload_id`, а
-затем через `msg$` по `msg_id`, пока cleanup не удалит партицию. Теряется именно запись об ошибке: в
+затем через `msg$` по `msg_seq`, пока cleanup не удалит партицию. Теряется именно запись об ошибке: в
 `__error$` нет ни типа исключения, ни стека, а `status_message` содержит только текст, переданный
 consumer-ом в `Error(...)`.
 

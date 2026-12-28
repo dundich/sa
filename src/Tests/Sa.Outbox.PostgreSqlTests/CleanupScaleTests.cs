@@ -90,9 +90,9 @@ public sealed class CleanupScaleTests(PgDataSourceFixture fixture) : IClassFixtu
         await RunSqlAsync($"""
             SELECT version()||' work_mem='||current_setting('work_mem')||' shared_buffers='||current_setting('shared_buffers');
             CREATE TABLE {message} (tenant_id int, msg_part text, msg_created_at bigint, msg_seq bigint,
-                msg_id uuid, msg_payload_type bigint, payload bytea) PARTITION BY RANGE(msg_created_at);
+                msg_payload_type bigint, payload bytea) PARTITION BY RANGE(msg_created_at);
             CREATE TABLE {Leaf.Id} PARTITION OF {message} FOR VALUES FROM (1704067200) TO (1704153600);
-            CREATE TABLE {tasks} (tenant_id int, msg_part text, msg_created_at bigint, msg_seq bigint, msg_id uuid,
+            CREATE TABLE {tasks} (tenant_id int, msg_part text, msg_created_at bigint, msg_seq bigint,
                 msg_payload_type bigint, consumer_group text, delivery_status_code int, delivery_id bigint, task_created_at bigint, task_id bigint)
                 PARTITION BY RANGE(task_created_at);
             CREATE TABLE task_later PARTITION OF {tasks} FOR VALUES FROM (1704153600) TO (1704240000);
@@ -103,7 +103,7 @@ public sealed class CleanupScaleTests(PgDataSourceFixture fixture) : IClassFixtu
             {guard.SupportSql}
             """, "environment");
         await RunSqlAsync($"""
-            INSERT INTO {message} SELECT 1,'events',1704067200+i%86400,i,gen_random_uuid(),42,
+            INSERT INTO {message} SELECT 1,'events',1704067200+i%86400,i,42,
                 convert_to(repeat('x',64),'UTF8') FROM generate_series(1,1000000) i
             """, "publish");
         for (int repeat = 0; repeat < 3; repeat++)
@@ -113,7 +113,7 @@ public sealed class CleanupScaleTests(PgDataSourceFixture fixture) : IClassFixtu
                 await RunSqlAsync($"TRUNCATE {tasks}; DROP INDEX IF EXISTS \"ix_{_settings.TaskQueue.TableName}_unfinished\";");
                 if (indexed) await RunSqlAsync(LegacyIndex(_settings));
                 await RunSqlAsync($"""
-                    INSERT INTO {tasks} SELECT tenant_id,msg_part,msg_created_at,msg_seq,msg_id,msg_payload_type,
+                    INSERT INTO {tasks} SELECT tenant_id,msg_part,msg_created_at,msg_seq,msg_payload_type,
                       grp,0,0,1704153600,msg_seq FROM {message} CROSS JOIN (VALUES ('g1'),('g2')) v(grp)
                     """, $"insert-{indexed}");
                 await RunSqlAsync($"UPDATE {tasks} SET delivery_status_code=200,delivery_id=msg_seq", $"finish-{indexed}");

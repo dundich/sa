@@ -39,15 +39,13 @@ All templates are built at construction time using column/table names resolved f
 | `SqlCreateTypeTable` | Creates the type lookup table if missing |
 | `SqlSelectType` | Selects all rows from the type table |
 | `SqlInsertType` | Inserts a new type row with `ON CONFLICT DO NOTHING` |
-| `SqlCreateOffsetTable` | Creates the offset tracking table if missing — carries both the legacy `group_offset` (UUID v7, kept for rolling upgrades, dropped by a later contract version) and the live `group_offset_seq` (BIGINT `msg_seq` cursor) |
-| `SqlSelectOffset` / `SqlUpdateOffset` / `SqlInitOffset` | Read / advance / lazily create the consumer-group offset. All three operate on `group_offset_seq` — the legacy UUID column is never read by this version. Offset creation is `INSERT ... ON CONFLICT DO NOTHING`, so `SqlInitOffset` covers both insert and no-op — a separate `SqlInsertOffset` existed once and was removed as dead code (it was also syntactically broken: a stray second `;`, which Npgsql would reject as `42601`) |
+| `SqlCreateOffsetTable` | Creates the table with the BIGINT cursor `group_offset_seq`. |
+| `SqlSelectOffset` / `SqlUpdateOffset` / `SqlInitOffset` | Read, advance and initialize the cursor. |
 | `SqlLockOffset` | Advisory lock (`pg_advisory_xact_lock`) for serialising offset writes |
 | `SqlLockAndSelect` | CTE-based lock-and-fetch: selects pending/recoverable tasks, marks them `Processing`, joins with the message table, and returns payloads. Uses `FOR UPDATE SKIP LOCKED` for safe concurrent consumption |
 | `SqlExtendDelivery` | Extends the lock TTL on a currently-processing task |
-| `SqlLoadConsumerGroup` | Bulk-inserts tasks from the message table into the task queue, returning copied-row count plus the max `msg_seq` of the inserted rows — the new consumption cursor (C2). ORDER BY / WHERE / RETURNING all live on `msg_seq`, never on the v7 id |
+| `SqlLoadConsumerGroup` | Copies `msg_seq` into tasks and returns the count and maximum sequence. |
 | `SqlResolveDateFloor` | Resolve `WithMinOffset` within one tenant and part. Use the first qualifying `msg_seq` minus one, falling back to the local maximum or 0. |
-| `SqlAddMsgSeqColumnToMsgTable` / `SqlAddMsgSeqColumnToTaskTable` / `SqlAddGroupOffsetSeqColumnToOffsetTable` | Idempotent C14-style upgrade hooks (`ADD COLUMN IF NOT EXISTS`, run from the Partitional post-hook on every migration pass): bring an existing deployment's schema up to the C2 shape. They only add columns — cursor *values* are translated by `SqlTranslateLegacyCursors` |
-| `SqlTranslateLegacyCursors` | When a legacy cursor needs translation, migration waits for active publications to finish and blocks new COPY operations until the transaction ends. The one data step, run from the offset table's post-hook after `SqlAddGroupOffsetSeqColumnToOffsetTable`: turns a pre-C2 UUID cursor into `msg_seq` space — `min(msg_seq)` of the messages above `group_offset`, minus one, or the tenant's `max(msg_seq)` when nothing sorts above it. Guarded by `group_offset_seq = 0 AND group_offset <> empty`, so it is a no-op on a fresh or already-translated database and re-runs only while a group's live cursor is still `0`. Conservative: duplicates possible, never a skip. The legacy column is only read |
 | `SqlAddTraceIdColumnToMsgTable` | Idempotent upgrade for `msg_trace_id`, `msg_span_id`, `msg_trace_flags` — adds the columns to an existing message table (no index — the trace lookup is bounded by tenant + window, see the `__msg$` index rule in Bulk/Readme). Publishing and delivery wait for the Partitional migration in automatic mode |
 
 ### Dynamic templates (generated per-call)
@@ -97,7 +95,7 @@ count (`count * 48` / `count * 96`), which measured cheaper than pool rent/retur
 
 - **Right-sized StringBuilder** — Dynamic multi-row value lists (errors, deliveries) allocate a `StringBuilder` sized from the row count instead of renting one from a pool.
 - **Advisory locking** — Offset writes are serialised via `pg_advisory_xact_lock` to prevent race conditions without heavy table-level locks.
-- **Cursor on `msg_seq`, not on the v7 id (C2)** — `msg_id` is minted by application clocks, so a skewed or backdated clock can make a new message sort *below* an already-advanced cursor; `msg_id > @offset` would skip it forever. `msg_seq` (BIGSERIAL) is assigned by the database at COPY time, so "newer row" and "larger seq" are the same thing by construction and the cursor can never pass a not-yet-inserted row. The legacy UUID `group_offset` stays in the offset table for rolling upgrades and is dropped by a later contract version.
+- The only message index is the primary key `(msg_seq, tenant_id, msg_part, msg_created_at)`. It supports cursor scans and joins to the task queue. PostgreSQL generates `msg_seq` during COPY. Keep the sequence at CACHE 1 and do not reset it.
 - **SKIP LOCKED** — Task selection uses PostgreSQL's `FOR UPDATE SKIP LOCKED` to allow multiple consumers to safely compete for work.
 - **ON CONFLICT DO NOTHING** — Idempotent inserts protect against duplicate processing on retries.
 - **Schema-aware templates** — Every template resolves table/column names from `PgOutboxTableSettings` at construction time, so no string concatenation happens at runtime.

@@ -35,12 +35,11 @@
 
 Каждая таблица содержит get-only объект `Fields` с одним string-свойством на колонку; каждое свойство по умолчанию равно соответствующей константе `OutboxFieldDefaults`. Метод `Fields.All()` возвращает точные определения колонок PostgreSQL, используемые при создании таблицы.
 
-#### Таблица сообщений (`__msg$`) — 10 колонок
+#### Таблица сообщений (`__msg$`)
 
 | Свойство | Имя по умолчанию | Определение колонки | Описание |
 |---|---|---|---|
-| `MsgSeq` | `msg_seq` | `BIGSERIAL NOT NULL` | Порядок вставки, назначаемый базой (C2) — курсор потребления живёт на этой колонке, никогда на v7-идентификаторе |
-| `MsgId` | `msg_id` | `UUID NOT NULL` | Id сообщения — UUID v7, генерируется приложением; sort-ключ партиционирования |
+| `MsgSeq` | `msg_seq` | `BIGSERIAL NOT NULL` | Номер сообщения и порядок чтения |
 | `TenantId` | `tenant_id` | `INT NOT NULL DEFAULT 0` | Id тенанта; первый ключ партиционирования |
 | `MsgPart` | `msg_part` | `TEXT NOT NULL` | Часть (part) сообщения; второй ключ партиционирования |
 | `MsgPayloadId` | `msg_payload_id` | `TEXT NOT NULL DEFAULT ''` | Опциональный payload id, передаваемый публикатором |
@@ -52,13 +51,9 @@
 | `MsgTraceFlags` | `msg_trace_flags` | `SMALLINT NOT NULL DEFAULT 0` | Флаги W3C |
 | `MsgCreatedAt` | `msg_created_at` | `BIGINT NOT NULL DEFAULT 0` | Время создания (unix-секунды); timestamp-колонка партиционирования |
 
-И `msg_id`, и сгенерированный `msg_trace_id` берутся из `Sa.Outbox.IdGen.IOutboxIdGenerator`
-(по умолчанию UUID v7; замените его DI-регистрацией в любом месте контейнера — дефолтный
-добавляется только если регистрации нет). Публикатор вызывает его один раз на сообщение для
-trace id, затем провайдер вызывает его ещё раз при записи строки, поэтому два `UUID` — **разные**
-значения с одинаковым префиксом времени.
+Единственный индекс сообщений создаёт первичный ключ `(msg_seq, tenant_id, msg_part, msg_created_at)`. Он обслуживает выборку по курсору и соединение с очередью задач. PostgreSQL присваивает `msg_seq` при COPY. Сохраняйте CACHE 1 и не сбрасывайте последовательность.
 
-#### Таблица очереди задач (`outbox`) — 18 колонок
+#### Очередь задач (`outbox`)
 
 | Свойство | Имя по умолчанию | Определение колонки | Описание |
 |---|---|---|---|
@@ -66,8 +61,7 @@ trace id, затем провайдер вызывает его ещё раз п
 | `ConsumerGroup` | `consumer_group` | `TEXT NOT NULL` | Группа консьюмеров; второй ключ партиционирования |
 | `TaskLockExpiresOn` | `task_lock_expires_on` | `BIGINT NOT NULL DEFAULT 0` | TTL блокировки (unix-секунды) — конкуренты на `SKIP LOCKED` пропускают строки, у которых лок ещё действует |
 | `TaskTransactId` | `task_transact_id` | `TEXT NOT NULL DEFAULT ''` | Id транзакции / корреляции воркера, обрабатывающего задачу |
-| `MsgSeq` | `msg_seq` | `BIGINT NOT NULL DEFAULT 0` | Исходный `msg_seq` (денормализован) — загружается вместе с задачей и возвращается `SqlLoadConsumerGroup` как новый курсор |
-| `MsgId` | `msg_id` | `UUID NOT NULL` | Ссылка на исходное сообщение (v7 UUID) |
+| `MsgSeq` | `msg_seq` | `BIGINT NOT NULL` | Номер исходного сообщения |
 | `MsgPart` | `msg_part` | `TEXT NOT NULL` | Часть сообщения (денормализована) |
 | `TenantId` | `tenant_id` | `INT NOT NULL DEFAULT 0` | Id тенанта; первый ключ партиционирования |
 | `MsgPayloadId` | `msg_payload_id` | `TEXT NOT NULL DEFAULT ''` | Payload id (денормализован) |
@@ -114,13 +108,12 @@ trace id, затем провайдер вызывает его ещё раз п
 | `TypeId` | `type_id` | `BIGINT NOT NULL` | Хэш типа (murmurHash3) — первичный ключ |
 | `TypeName` | `type_name` | `TEXT NOT NULL` | Полное имя типа |
 
-#### Таблица offsets (`__offset$`) — 5 колонок
+#### Смещения (`__offset$`)
 
 | Свойство | Имя по умолчанию | Определение колонки | Описание |
 |---|---|---|---|
 | `ConsumerGroup` | `consumer_group` | `TEXT` (nullable) | Id группы консьюмеров — часть первичного ключа |
 | `TenantId` | `tenant_id` | `INT NOT NULL DEFAULT 0` | Тенант — часть первичного ключа |
-| `GroupOffset` | `group_offset` | `UUID NOT NULL DEFAULT '{Guid.Empty}'` | Легаси-курсор (UUID v7) — остаётся для бесшовной раскатки, этой версией не читается, удаляется отдельным версией-контрактом |
 | `GroupOffsetSeq` | `group_offset_seq` | `BIGINT NOT NULL DEFAULT 0` | Живой курсор (C2) — последний потреблённый `msg_seq`; читается и продвигается только через эту колонку |
 | `GroupUpdatedAt` | `group_updated_at` | `TIMESTAMP WITH TIME ZONE DEFAULT NOW()` | Время последнего обновления offset |
 
@@ -152,11 +145,8 @@ settings.TableSettings.TaskQueue.FillFactor = 65;   // read-write — остав
 settings.TableSettings.Message.FillFactor = 100;    // append-only
 
 // переименование отдельных колонок
-settings.TableSettings.Message.Fields =
-{
-    MsgId = "id",
-    MsgPayload = "payload_bytes"
-};
+settings.TableSettings.Message.Fields.MsgSeq = "seq";
+settings.TableSettings.Message.Fields.MsgPayload = "payload_bytes";
 ```
 
 ## Миграция повторной доставки

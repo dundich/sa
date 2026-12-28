@@ -22,8 +22,8 @@ namespace Sa.Outbox.PostgreSql.Poison;
 /// </remarks>
 public sealed record PgOutboxPoisonMessage
 {
-    /// <summary>OutboxId.</summary>
-    public Guid OutboxId { get; init; }
+    /// <summary>Sequence of the source message.</summary>
+    public long MsgSeq { get; init; }
     /// <summary>TaskId.</summary>
     public long TaskId { get; init; }
     /// <summary>PayloadId.</summary>

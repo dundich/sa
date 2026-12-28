@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Outbox.Delivery;
-using Sa.Outbox.IdGen;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.Publication;
@@ -8,18 +7,6 @@ using Sa.Schedule;
 
 namespace Sa.Outbox.PostgreSqlTests.Delivery;
 
-/// <summary>
-/// C2 regression: the consumption cursor is <c>msg_seq</c> (BIGSERIAL — database-assigned
-/// insertion order), not the application-minted v7 <c>msg_id</c>.
-/// </summary>
-/// <remarks>
-/// Here the id generator is steered so the second batch's ids sort *below* the cursor the first
-/// batch left behind (a skewed/backdated application clock). Under the old <c>msg_id &gt; @offset</c>
-/// cursor those messages were skipped forever; under <c>msg_seq &gt; @offset</c> they must be
-/// delivered, because the database assigns insertion order independently of writer clocks.
-/// The SQL asserts prove the mechanism: msg_seq is filled by COPY (BIGSERIAL default) and is
-/// strictly increasing even though msg_id order is the reverse of insertion order.
-/// </remarks>
 public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture)
     : IClassFixture<DeliveryCursorMsgSeqTests.Fixture>
 {
@@ -40,31 +27,16 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
         }
     }
 
-    /// <summary>
-    /// Returns ids whose timestamp component has nothing to do with the write moment — exactly
-    /// what a skewed or backdated clock does in production.
-    /// </summary>
-    internal sealed class SteerableIdGenerator : IOutboxIdGenerator
-    {
-        public DateTimeOffset IdTime { get; set; } = DateTimeOffset.UtcNow;
-
-        public Guid GenId(DateTimeOffset timestamp) => Guid.CreateVersion7(IdTime);
-    }
-
     public class Fixture : OutboxPostgreSqlFixture<IOutboxDeliveryManager>
     {
         internal const string GroupId = "c2_msg_seq";
         internal const int TenantId = 1;
 
-        internal SteerableIdGenerator IdGen { get; } = new();
+        internal FixedTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
 
         public Fixture() : base()
         {
-            // The core registers the default generator with TryAdd in the base ctor; a plain
-            // AddSingleton afterwards wins at resolution time and steers both the trace id and the
-            // provider's msg_id.
-            Services.AddSingleton<IOutboxIdGenerator>(IdGen);
-
+            Services.AddSingleton<TimeProvider>(Clock);
             Services.AddSaOutbox(builder => builder
                 .WithMetadata((_, b) => b.AddMetadata<TestMessage>("root_1", m => m.PayloadId))
                 .WithTenants((_, s) => s.WithTenantIds(TenantId))
@@ -88,7 +60,7 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
 
 
     [Fact]
-    public async Task SecondPublish_WithIdsBelowCursor_IsStillDelivered()
+    public async Task SecondPublish_WithEarlierTimestamp_IsStillDelivered()
     {
         C2Consumer.Reset();
         var ct = TestContext.Current.CancellationToken;
@@ -98,9 +70,7 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
 
         var publisher = fixture.Publisher;
 
-        // Batch A: ids minted by a clock two hours in the future.
-        var skew = DateTimeOffset.UtcNow.AddHours(2);
-        fixture.IdGen.IdTime = skew;
+        var skew = fixture.Clock.Now;
 
         var batchA = new[]
         {
@@ -113,9 +83,7 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
 
         await WaitForAsync(() => C2Consumer.Counter >= batchA.Length, ct);
 
-        // Batch B: ids minted by a clock set *before* batch A — every id sorts below the cursor
-        // the first batch advanced to. A backdated publisher behaves exactly like this.
-        fixture.IdGen.IdTime = skew.AddHours(-3);
+        fixture.Clock.Now = skew.AddMinutes(-1);
 
         var batchB = new[]
         {
@@ -128,41 +96,28 @@ public class DeliveryCursorMsgSeqTests(DeliveryCursorMsgSeqTests.Fixture fixture
         await WaitForAsync(() => C2Consumer.Counter >= batchA.Length + batchB.Length, ct);
         await scheduler.StopAsync(TestContext.Current.CancellationToken);
 
-        // The regression itself: with the old msg_id cursor batch B would never be seen.
         Assert.Equal(batchA.Length + batchB.Length, C2Consumer.Counter);
 
         await AssertMsgSeqIsDbAssignedOrder(ct);
     }
 
-    /// <summary>
-    /// The mechanism the fix relies on, pinned at the data level: COPY fills msg_seq via the
-    /// BIGSERIAL default (contiguous 1..N in insertion order), while msg_id order is the
-    /// *reverse* of insertion order — which is exactly why the id cursor lost messages.
-    /// </summary>
     private async Task AssertMsgSeqIsDbAssignedOrder(CancellationToken ct)
     {
         var tableSettings = fixture.TableSettings;
         var fields = tableSettings.Message.Fields;
 
-        var seqBySeq = await fixture.DataSource.ExecuteReaderListAsync<long>(
-            $"SELECT {fields.MsgSeq} FROM {tableSettings.GetQualifiedMsgTableName()} WHERE {fields.TenantId} = {Fixture.TenantId} ORDER BY {fields.MsgSeq}",
+        var sequencesByPayload = await fixture.DataSource.ExecuteReaderListAsync<long>(
+            $"SELECT {fields.MsgSeq} FROM {tableSettings.GetQualifiedMsgTableName()} WHERE {fields.TenantId} = {Fixture.TenantId} ORDER BY {fields.MsgPayloadId}",
             r => r.GetInt64(0), ct);
 
-        var seqById = await fixture.DataSource.ExecuteReaderListAsync<long>(
-            $"SELECT {fields.MsgSeq} FROM {tableSettings.GetQualifiedMsgTableName()} WHERE {fields.TenantId} = {Fixture.TenantId} ORDER BY {fields.MsgId}",
-            r => r.GetInt64(0), ct);
-
-        Assert.Equal(5, seqBySeq.Count);
+        Assert.Equal(5, sequencesByPayload.Count);
         // BIGSERIAL filled by COPY, strictly increasing in insertion order.
-        Assert.Equal(new long[] { 1, 2, 3, 4, 5 }, seqBySeq);
-        // Insertion order != id order — the ordering the msg_seq cursor is built on.
-        Assert.NotEqual(seqBySeq, seqById);
+        Assert.Equal(new long[] { 1, 2, 3, 4, 5 }, sequencesByPayload);
 
         long groupOffset = await fixture.DataSource.ExecuteReaderFirstAsync<long>(
             $"SELECT {tableSettings.Offset.Fields.GroupOffsetSeq} FROM {tableSettings.GetQualifiedOffsetTableName()} WHERE {tableSettings.Offset.Fields.ConsumerGroup} = '{Fixture.GroupId}'",
             ct);
 
-        // The whole batch was consumed: cursor is at the last seq, not at the "newest" id.
         Assert.Equal(5, groupOffset);
     }
 

@@ -2,7 +2,6 @@ using Npgsql;
 using NpgsqlTypes;
 using Sa.Classes;
 using Sa.Data.PostgreSql;
-using Sa.Outbox.IdGen;
 using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.TypeResolve;
@@ -16,7 +15,6 @@ internal sealed class BulkInsertMsgCommand(
     IPgDataSource dataSource
     , SqlOutboxBuilder sql
     , IOutboxMessageSerializer serializer
-    , IOutboxIdGenerator idGenerator
     , IOutboxTypeResolver hashResolver
     , Telemetry.OutboxProviderMetrics? instruments = null
 ) : IBulkInsertMsgCommand
@@ -170,21 +168,6 @@ internal sealed class BulkInsertMsgCommand(
         return connection;
     }
 
-    /// <summary>
-    ///     <code>
-    ///     msg_id
-    ///     ,tenant_id
-    ///     ,msg_part
-    ///     ,msg_payload_id
-    ///     ,msg_trace_id
-    ///     ,msg_span_id
-    ///     ,msg_trace_flags
-    ///     ,msg_payload_type
-    ///     ,msg_payload
-    ///     ,msg_payload_size
-    ///     ,msg_created_at
-    ///     </code>
-    /// </summary>
     private async ValueTask WriteRowsAsync<TMessage>(
         NpgsqlBinaryImporter writer,
         long payloadTypeCode,
@@ -201,7 +184,6 @@ internal sealed class BulkInsertMsgCommand(
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = batch.Messages.Span[i];
-            Guid id = idGenerator.GenId(part.CreatedAt);
             if (batch.Progress is { } preparing) preparing.SerializationIndex = i;
             int length = WritePayload(stream, row.Payload);
             if (batch.Progress is { } prepared) prepared.SerializationIndex = null;
@@ -210,7 +192,6 @@ internal sealed class BulkInsertMsgCommand(
 
             if (batch.Progress is { } progress) progress.CopyStarted = true;
             await writer.StartRowAsync(cancellationToken).ConfigureAwait(false);
-            await writer.WriteAsync(id, NpgsqlDbType.Uuid, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(part.TenantId, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(part.Part, NpgsqlDbType.Text, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(row.PayloadId, NpgsqlDbType.Text, cancellationToken).ConfigureAwait(false);

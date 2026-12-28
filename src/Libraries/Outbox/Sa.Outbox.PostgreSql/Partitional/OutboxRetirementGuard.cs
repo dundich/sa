@@ -137,7 +137,7 @@ internal sealed partial class OutboxRetirementGuard(PgOutboxTableSettings settin
         var m = settings.Message.Fields;
         return $"""
             {task}.{t.TenantId}={message}.{m.TenantId} AND {task}.{t.MsgPart}={message}.{m.MsgPart}
-            AND {task}.{t.MsgSeq}={message}.{m.MsgSeq} AND {task}.{t.MsgId}={message}.{m.MsgId}
+            AND {task}.{t.MsgSeq}={message}.{m.MsgSeq}
             AND {task}.{t.MsgCreatedAt}={message}.{m.MsgCreatedAt} AND {task}.{t.MsgPayloadType}={message}.{m.MsgPayloadType}
             """;
     }

@@ -4,8 +4,6 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 public static class OutboxFieldDefaults
 {
     // Common fields
-    /// <summary>Message id column.</summary>
-    public const string MsgId = "msg_id";
     /// <summary>Database-assigned insertion order of a message. The consumption cursor.</summary>
     public const string MsgSeq = "msg_seq";
     /// <summary>Tenant id column.</summary>
@@ -70,10 +68,7 @@ public static class OutboxFieldDefaults
     public const string TypeName = "type_name";
 
     // Offset  __offset
-    /// <summary>Consumer group offset column.</summary>
-    public const string GroupOffset = "group_offset";
-    /// <summary>Msg-seq cursor column. Sits next to the legacy <see cref="GroupOffset"/> (UUID),
-    /// which stays for rolling upgrades and is dropped by a later contract version.</summary>
+    /// <summary>Last materialized message sequence.</summary>
     public const string GroupOffsetSeq = "group_offset_seq";
     /// <summary>Consumer group timestamp column.</summary>
     public const string GroupUpdatedAt = "group_updated_at";

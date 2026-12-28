@@ -73,8 +73,8 @@ public sealed class CursorTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         Assert.Equal(3, await manager.EnumerateAsync(Ct).CountAsync(Ct));
         var guard = new OutboxRetirementGuard(tables, routes, true);
         await Execute($"""
-            CREATE TABLE {messages}(tenant_id int,msg_part text,msg_created_at bigint,msg_seq bigint,msg_id uuid,msg_payload_type bigint);
-            INSERT INTO {messages} SELECT 1,'events',1704067200,i,gen_random_uuid(),42 FROM (VALUES(3),(99)) a(i);
+            CREATE TABLE {messages}(tenant_id int,msg_part text,msg_created_at bigint,msg_seq bigint,msg_payload_type bigint);
+            INSERT INTO {messages} SELECT 1,'events',1704067200,i,42 FROM (VALUES(3),(99)) a(i);
             CREATE TABLE {types}(type_id bigint,type_name text);
             INSERT INTO {types} VALUES(42,'Event');
             {guard.SupportSql}
@@ -86,7 +86,7 @@ public sealed class CursorTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         Assert.Equal(99, first.LastAvailableSequence);
         Assert.Null(first.PendingTaskCount);
         await Execute($"""
-            CREATE TABLE {tasks}(tenant_id int,msg_part text,msg_created_at bigint,msg_seq bigint,msg_id uuid,msg_payload_type bigint,
+            CREATE TABLE {tasks}(tenant_id int,msg_part text,msg_created_at bigint,msg_seq bigint,msg_payload_type bigint,
                 consumer_group text, delivery_status_code int,delivery_id bigint,task_created_at bigint,task_id bigserial);
             INSERT INTO {tasks} SELECT m.*,grp,200,1,1704153600 FROM {messages} m CROSS JOIN (VALUES('g1'),('g2')) v(grp);
             UPDATE {tasks} SET delivery_status_code=103,task_created_at=1704067220 WHERE msg_seq=3 AND consumer_group='g1';

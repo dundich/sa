@@ -59,11 +59,11 @@ public sealed class ProtectedCleanupTests(ProtectedCleanupTests.Fixture fixture)
         }
         await Execute($"""
             INSERT INTO {tables.GetQualifiedTypeTableName()} VALUES(42,'TestMessage');
-            INSERT INTO {msg}(msg_id,tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
-                VALUES(gen_random_uuid(),1,'root',42,1704067200,'');
+            INSERT INTO {msg}(tenant_id,msg_part,msg_payload_type,msg_created_at,msg_payload)
+                VALUES(1,'root',42,1704067200,'');
             INSERT INTO {tables.GetQualifiedOffsetTableName()}(tenant_id,consumer_group,group_offset_seq) VALUES(1,'g1',1);
-            INSERT INTO {tasks}(tenant_id,consumer_group,msg_id,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at)
-                SELECT 1,'g1',msg_id,msg_seq,msg_part,msg_payload_type,msg_created_at,1704153600 FROM {msg};
+            INSERT INTO {tasks}(tenant_id,consumer_group,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at)
+                SELECT 1,'g1',msg_seq,msg_part,msg_payload_type,msg_created_at,1704153600 FROM {msg};
             """);
         var plan = await manager.PlanCleanupAsync(tables.Message.TableName, Ct).ToListAsync(Ct);
         Assert.Contains(plan, item => item.Reason == "unfinished_task");
@@ -133,8 +133,8 @@ public sealed class ProtectedCleanupTests(ProtectedCleanupTests.Fixture fixture)
 
         await manager.EnsureRangeAsync(tables.TaskQueue.TableName, day.AddDays(1), [1, "g1"], Ct);
         await Execute($"""
-            INSERT INTO {tasks}(tenant_id,consumer_group,msg_id,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at,delivery_status_code,msg_payload_id,delivery_id)
-            VALUES(1,'g1',gen_random_uuid(),1,'root',42,1704067200,1704153600,200,'missing',1)
+            INSERT INTO {tasks}(tenant_id,consumer_group,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at,delivery_status_code,msg_payload_id,delivery_id)
+            VALUES(1,'g1',1,'root',42,1704067200,1704153600,200,'missing',1)
             """);
         Assert.Equal(0, (await maintenance.RequeueAsync("missing", 1, fromDate: day, toDate: day.AddDays(2), cancellationToken: Ct)).Created);
     }

@@ -12,11 +12,8 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// </remarks>
 public sealed record PgOutboxMessageTrace
 {
-    /// <summary>The stored message id (<c>msg_id</c>, a v7 UUID).</summary>
-    public required Guid MessageId { get; init; }
-
     /// <summary>
-    /// The database-assigned insertion order (<c>msg_seq</c>). This — not the v7 id — is the order the
+    /// The database-assigned insertion order (<c>msg_seq</c>). This is the order the
     /// provider delivers in, so it is also the right key to compare two messages by.
     /// </summary>
     public required long MsgSeq { get; init; }

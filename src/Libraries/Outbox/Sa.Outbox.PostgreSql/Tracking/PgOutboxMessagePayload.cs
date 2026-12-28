@@ -11,8 +11,8 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// </remarks>
 public sealed record PgOutboxMessagePayload
 {
-    /// <summary>The message id (<c>msg_id</c>, a v7 UUID).</summary>
-    public required Guid MessageId { get; init; }
+    /// <summary>The message id (<c>msg_seq</c>).</summary>
+    public required long MsgSeq { get; init; }
 
     /// <summary>The hash stored in <c>msg_payload_type</c>.</summary>
     public required long PayloadTypeId { get; init; }

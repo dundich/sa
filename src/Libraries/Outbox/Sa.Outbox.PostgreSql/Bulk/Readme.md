@@ -26,9 +26,7 @@ Rules for high-volume publishing and what to measure in production: COPY batches
 4. **Keep transactions short.** Publishing inside a business transaction holds the part lock for its
    whole duration. Atomicity requires the same transaction context — which means the business
    transaction must be short, not "5 seconds with an external HTTP call inside".
-5. **Do not add indexes to `__msg$`.** Each one costs ~140–200 B of WAL per row and 30–50 % of
-   throughput. Exactly one is needed — the cursor index `(msg_seq)`. The PK is the most expensive;
-   drop it only deliberately (you lose the duplicate-`msg_id` protection).
+5. The only message index is the primary key `(msg_seq, tenant_id, msg_part, msg_created_at)`. It supports cursor scans and joins to the task queue. PostgreSQL generates `msg_seq` during COPY. Keep the sequence at CACHE 1 and do not reset it.
 6. **Do not `COPY` directly into a leaf** — measured: not faster (72–78k against 87k), routing is not
    the bottleneck.
 7. **Leave `msg_seq` alone.** The sequence costs ~4 B of WAL per row and contributes nothing to the
@@ -42,6 +40,8 @@ Rules for high-volume publishing and what to measure in production: COPY batches
     is free (indexes go away with the leaf).
 
 ## Measurements
+
+Historical measurements below used the previous two-index schema.
 
 Stand: PostgreSQL 15 in Docker, `__msg$` = `LIST(tenant) → LIST(part) → RANGE(day)`, 256 leaves,
 PK `(msg_id, tenant_id, msg_part, msg_created_at)` plus the cursor index `(msg_seq)`, 200 B payload,

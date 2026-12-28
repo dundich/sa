@@ -1,6 +1,7 @@
 using Npgsql;
 using Sa.Data.PostgreSql;
 using Sa.Outbox.Delivery;
+using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.TypeResolve;
 using Sa.Outbox.Serialization;
@@ -14,8 +15,11 @@ internal sealed class StartDeliveryCommand(
     , SqlOutboxBuilder sql
     , IOutboxMessageSerializer serializer
     , IOutboxTypeResolver hashResolver
-    , NpgsqlOutboxReader outboxReader) : IStartDeliveryCommand
+    , NpgsqlOutboxReader outboxReader,
+    string providerKey) : IStartDeliveryCommand
 {
+
+    private readonly PgMessageIdentity _identity = new(providerKey, sql.TableSettings.GetQualifiedMsgTableName());
 
     public Task<int> ExecuteFill<TMessage>(
         Memory<IOutboxContextOperations<TMessage>> writeBuffer,
@@ -61,7 +65,8 @@ internal sealed class StartDeliveryCommand(
 
                 // Only data-format errors belong to a row. Configuration, I/O and lifetime
                 // failures must abort rent so a deployment issue cannot park the whole queue.
-                Guid outboxId = NpgsqlOutboxReader.TaskQueueReader.GetMgsId(reader, in ordinals);
+                long sequence = NpgsqlOutboxReader.TaskQueueReader.GetMsgSeq(reader, in ordinals);
+                Guid outboxId = _identity.ToOutboxId(sequence);
                 long taskId = NpgsqlOutboxReader.TaskQueueReader.GetTaskId(reader, in ordinals);
                 string payloadId = NpgsqlOutboxReader.TaskQueueReader.GetMgsPayloadId(reader, in ordinals);
                 int tenantId = NpgsqlOutboxReader.TaskQueueReader.GetTenantId(reader, in ordinals);

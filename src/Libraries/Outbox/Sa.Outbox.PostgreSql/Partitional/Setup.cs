@@ -73,9 +73,7 @@ internal static class Setup
                     .AddPostSql(() => $"""
                         {sql.SqlCreateTypeTable}
                         {support}
-                        {sql.SqlAddMsgSeqColumnToMsgTable}
                         {sql.SqlAddTraceIdColumnToMsgTable}
-                        {sql.SqlCreateMsgCursorIndex}
                         """)
                 ;
 
@@ -88,9 +86,6 @@ internal static class Setup
                     .WithDefaultPartitionIf(tableSettings.UseDefaultPartition)
                     .AddPostSql(() => $"""
                         {sql.SqlCreateOffsetTable}
-                        {sql.SqlAddMsgSeqColumnToTaskTable}
-                        {sql.SqlAddGroupOffsetSeqColumnToOffsetTable}
-                        {sql.SqlTranslateLegacyCursors}
                         {messages.RemoveGateSql}
                         {(tableSettings.TaskQueue.CreateRentIndex ? sql.SqlCreateTaskRentIndex : string.Empty)}
                         """)

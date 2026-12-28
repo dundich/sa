@@ -8,7 +8,6 @@ Static class with the default column names used by every `Fields` property. Grou
 
 | Group | Constant | Default value |
 |---|---|---|
-| Common (message) | `MsgId` | `msg_id` |
 | Common (message) | `TenantId` | `tenant_id` |
 | Common (message) | `MsgPart` | `msg_part` |
 | Common (message) | `MsgPayloadId` | `msg_payload_id` |
@@ -37,11 +36,10 @@ Static class with the default column names used by every `Fields` property. Grou
 | Error (`__error$`) | `ErrorCreatedAt` | `error_created_at` |
 | Type (`__type$`) | `TypeId` | `type_id` |
 | Type (`__type$`) | `TypeName` | `type_name` |
-| Offset (`__offset$`) | `GroupOffset` | `group_offset` |
 | Offset (`__offset$`) | `GroupOffsetSeq` | `group_offset_seq` |
 | Offset (`__offset$`) | `GroupUpdatedAt` | `group_updated_at` |
 
-"Common (message)" constants are shared by several tables (the same `msg_id` column exists in the message, task queue, and delivery tables); `MsgSeq` exists on both the message and task queue tables; `ConsumerGroup`, `TenantId`, `TaskId`, `TaskLockExpiresOn`, `TaskTransactId`, `TaskCreatedAt`, and `ErrorId` are shared between the task queue / delivery / offset tables as listed above.
+`MsgSeq` is shared by the message and task tables.
 
 ## Serialization
 

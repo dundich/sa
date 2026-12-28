@@ -156,8 +156,8 @@ internal sealed class PgOutboxMessageTracker(
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<PgOutboxMessageTrace?> GetByMessageIdAsync(
-        Guid messageId,
+    public async ValueTask<PgOutboxMessageTrace?> GetBySequenceAsync(
+        long msgSeq,
         int tenantId,
         DateTimeOffset? fromDate = null,
         DateTimeOffset? toDate = null,
@@ -175,11 +175,11 @@ internal sealed class PgOutboxMessageTracker(
             bool hasTask = await storage.ExistsAsync(PgOutboxStorageTable.Task, token).ConfigureAwait(false);
 
             List<TraceRow> rows = await ReadTracesAsync(
-                hasTask ? sql.SqlTrackMessageById : sql.SqlTrackMessageByIdNoTask,
+                hasTask ? sql.SqlTrackMessageBySequence : sql.SqlTrackMessageBySequenceNoTask,
                 command =>
                 {
                     command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
-                    command.Parameters.Add(new NpgsqlParameter<Guid>(SqlParam.MsgId, messageId));
+                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.MsgSeq, msgSeq));
                     command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
                     command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
                 },
@@ -339,7 +339,7 @@ internal sealed class PgOutboxMessageTracker(
     }
 
     public async ValueTask<PgOutboxMessagePayload?> GetPayloadAsync(
-        Guid messageId,
+        long msgSeq,
         int tenantId,
         DateTimeOffset? fromDate = null,
         DateTimeOffset? toDate = null,
@@ -366,7 +366,7 @@ internal sealed class PgOutboxMessageTracker(
                 connection);
 
             command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
-            command.Parameters.Add(new NpgsqlParameter<Guid>(SqlParam.MsgId, messageId));
+            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.MsgSeq, msgSeq));
             command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
             command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
 
@@ -378,7 +378,7 @@ internal sealed class PgOutboxMessageTracker(
 
             return new PgOutboxMessagePayload
             {
-                MessageId = reader.GetGuid(0),
+                MsgSeq = reader.GetInt64(0),
                 PayloadTypeId = reader.GetInt64(1),
                 PayloadType = reader.IsDBNull(2) ? null : reader.GetString(2),
                 Size = reader.GetInt32(3),
@@ -500,25 +500,24 @@ internal sealed class PgOutboxMessageTracker(
 
     private static PgOutboxTaskEntry ReadTaskEntry(NpgsqlDataReader reader, int tenantId, long nowUnix)
     {
-        var status = (DeliveryStatusCode)reader.GetInt32(8);
-        long lockExpiresOn = reader.IsDBNull(12) ? 0 : reader.GetInt64(12);
-        long errorId = reader.IsDBNull(13) ? 0 : reader.GetInt64(13);
+        var status = (DeliveryStatusCode)reader.GetInt32(7);
+        long lockExpiresOn = reader.IsDBNull(11) ? 0 : reader.GetInt64(11);
+        long errorId = reader.IsDBNull(12) ? 0 : reader.GetInt64(12);
 
         return new PgOutboxTaskEntry
         {
             TaskId = reader.GetInt64(0),
             ConsumerGroup = reader.GetString(1),
-            MessageId = reader.GetGuid(2),
-            MsgSeq = reader.GetInt64(3),
-            PayloadId = reader.GetString(4),
+            MsgSeq = reader.GetInt64(2),
+            PayloadId = reader.GetString(3),
             TenantId = tenantId,
-            Part = reader.GetString(5),
-            MessageCreatedAt = reader.GetInt64(6).ToDateTimeOffsetFromUnixTimestamp(),
-            TaskCreatedAt = reader.GetInt64(7).ToDateTimeOffsetFromUnixTimestamp(),
+            Part = reader.GetString(4),
+            MessageCreatedAt = reader.GetInt64(5).ToDateTimeOffsetFromUnixTimestamp(),
+            TaskCreatedAt = reader.GetInt64(6).ToDateTimeOffsetFromUnixTimestamp(),
             StatusCode = status,
-            StatusMessage = reader.GetString(9),
-            Attempt = reader.GetInt32(10),
-            DeliveredAt = ReadOptionalTimestamp(reader, 11),
+            StatusMessage = reader.GetString(8),
+            Attempt = reader.GetInt32(9),
+            DeliveredAt = ReadOptionalTimestamp(reader, 10),
             LockExpiresOn = lockExpiresOn > 0
                 ? lockExpiresOn.ToDateTimeOffsetFromUnixTimestamp()
                 : null,
@@ -715,28 +714,27 @@ internal sealed class PgOutboxMessageTracker(
     /// </summary>
     private static TraceRow ReadTraceRow(NpgsqlDataReader reader)
         => new(
-            MessageId: reader.GetGuid(0),
-            MsgSeq: reader.GetInt64(1),
-            PayloadId: reader.GetString(2),
-            TenantId: reader.GetInt32(3),
-            Part: reader.GetString(4),
-            CreatedAt: reader.GetInt64(5).ToDateTimeOffsetFromUnixTimestamp(),
-            ConsumerGroup: reader.IsDBNull(6) ? null : reader.GetString(6),
-            TaskId: reader.IsDBNull(7) ? null : reader.GetInt64(7),
-            StatusCode: reader.IsDBNull(8) ? null : reader.GetInt32(8),
-            StatusMessage: reader.IsDBNull(9) ? null : reader.GetString(9),
-            Attempt: reader.IsDBNull(10) ? 0 : reader.GetInt32(10),
-            TaskCreatedAt: reader.IsDBNull(11)
+            MsgSeq: reader.GetInt64(0),
+            PayloadId: reader.GetString(1),
+            TenantId: reader.GetInt32(2),
+            Part: reader.GetString(3),
+            CreatedAt: reader.GetInt64(4).ToDateTimeOffsetFromUnixTimestamp(),
+            ConsumerGroup: reader.IsDBNull(5) ? null : reader.GetString(5),
+            TaskId: reader.IsDBNull(6) ? null : reader.GetInt64(6),
+            StatusCode: reader.IsDBNull(7) ? null : reader.GetInt32(7),
+            StatusMessage: reader.IsDBNull(8) ? null : reader.GetString(8),
+            Attempt: reader.IsDBNull(9) ? 0 : reader.GetInt32(9),
+            TaskCreatedAt: reader.IsDBNull(10)
                 ? null
-                : reader.GetInt64(11).ToDateTimeOffsetFromUnixTimestamp(),
-            DeliveredAt: ReadOptionalTimestamp(reader, 12),
+                : reader.GetInt64(10).ToDateTimeOffsetFromUnixTimestamp(),
+            DeliveredAt: ReadOptionalTimestamp(reader, 11),
 
             // Raw, unlike the delivery timestamp: 0 means "no lease recorded", but for a task
             // that is still Processing it is also an already-expired lease, so IsStuck needs
             // the number rather than a null.
-            LockExpiresOn: reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
-            ErrorId: reader.IsDBNull(14) ? 0 : reader.GetInt64(14),
-            TraceId: reader.GetGuid(15));
+            LockExpiresOn: reader.IsDBNull(12) ? 0 : reader.GetInt64(12),
+            ErrorId: reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
+            TraceId: reader.GetGuid(14));
 
     /// <summary>
     /// The task columns are <c>NOT NULL DEFAULT 0</c>, and 0 means "never" for both the delivery
@@ -771,14 +769,14 @@ internal sealed class PgOutboxMessageTracker(
         long nowUnix = _timeProvider.GetUtcNow().ToUnixTimeSeconds();
 
         List<TraceBucket> buckets = [];
-        Dictionary<Guid, TraceBucket> byMessageId = [];
+        Dictionary<long, TraceBucket> byMsgSeq = [];
 
         foreach (TraceRow row in rows)
         {
-            if (!byMessageId.TryGetValue(row.MessageId, out TraceBucket? bucket))
+            if (!byMsgSeq.TryGetValue(row.MsgSeq, out TraceBucket? bucket))
             {
                 bucket = new TraceBucket(row);
-                byMessageId.Add(row.MessageId, bucket);
+                byMsgSeq.Add(row.MsgSeq, bucket);
                 buckets.Add(bucket);
             }
 
@@ -817,7 +815,6 @@ internal sealed class PgOutboxMessageTracker(
 
             traces[i] = new PgOutboxMessageTrace
             {
-                MessageId = bucket.First.MessageId,
                 MsgSeq = bucket.First.MsgSeq,
                 PayloadId = bucket.First.PayloadId,
                 TraceId = bucket.First.TraceId,
@@ -916,7 +913,6 @@ internal sealed class PgOutboxMessageTracker(
     private sealed record ErrorDetail(string Type, string Message);
 
     private readonly record struct TraceRow(
-        Guid MessageId,
         long MsgSeq,
         string PayloadId,
         int TenantId,

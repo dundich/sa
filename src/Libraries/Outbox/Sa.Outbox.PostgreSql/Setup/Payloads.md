@@ -65,7 +65,7 @@ object storage, or raise an alert — register `IPgOutboxPoisonHandler`:
 )
 ```
 
-The handler receives `PgOutboxPoisonMessage`: `OutboxId`, `TaskId`, `PayloadId`, `TraceId`,
+The handler receives `PgOutboxPoisonMessage`: `MsgSeq`, `TaskId`, `PayloadId`, `TraceId`,
 `PayloadType`, `ConsumerGroup`, `TenantId`, `Part`, `Attempt`, `StatusCode`, `StatusMessage`,
 `Exception`, and the original payload bytes read from PostgreSQL.
 
@@ -97,7 +97,7 @@ Returning `Handled` and doing nothing is a **drop that leaves only the skeleton 
 | re-delivery | none — `Error` is not in the rent status set |
 
 The payload is therefore not lost physically: it can still be found through `task$`/`__log$` by
-`msg_payload_id` and then through `msg$` by `msg_id`, until cleanup drops the partition. What is lost
+`msg_payload_id` and then through `msg$` by `msg_seq`, until cleanup drops the partition. What is lost
 is the error record: no exception type or stack in `__error$`, and `status_message` holds only the text
 the consumer passed to `Error(...)`.
 
