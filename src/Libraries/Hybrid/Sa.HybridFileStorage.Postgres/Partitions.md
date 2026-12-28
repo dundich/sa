@@ -220,3 +220,65 @@ over 20 transactions. It checks PostgreSQL counter deltas in each transaction.
 With a UTC day index and fillfactor 80, all 20,000 same-day updates were HOT and indexes
 stayed at 520 KiB. At fillfactor 100, 14.67% were HOT. Crossing the UTC day boundary or
 indexing the changing exact timestamp yielded zero HOT updates.
+
+## Ten million files in Indexed mode
+
+Local PostgreSQL 15.19 in Testcontainers, .NET 10 Debug, eight logical CPUs, 16 GiB RAM and an HDD.
+The server used `shared_buffers = 128MB` and `max_wal_size = 1GB`. The test container disables
+`fsync`, `synchronous_commit` and `full_page_writes`. Write rates do not predict durable production throughput.
+
+Each run provisions a fresh provider schema with `IndexModifiedAt = false` and folder indexing on.
+SQL loads ten million rows per table across 100 tenants with 100,000 paths each. Bulk keys are
+ascending UUIDs. Overwrites use provider-generated UUIDs. Four bytes encode the file number.
+Setup time measures bulk SQL, followed by `ANALYZE` and `CHECKPOINT`.
+
+After 100 warm-up pairs a single Hybrid client reads 2,000 random live files both ways and checks
+the bytes. The order alternates within pairs to balance the cache benefit of the second read.
+Timings include the client round trip and stream read. Percentiles use individual requests.
+
+| HASH | FileId p50 / p95 / p99, ms | With Locator p50 / p95 / p99, ms |
+|---:|---:|---:|
+| 0 | 6.65 / 60.85 / 163.01 | 3.13 / 57.23 / 156.54 |
+| 16 | 6.23 / 44.16 / 62.50 | 3.15 / 41.44 / 58.58 |
+| 64 | 4.90 / 8.08 / 9.60 | 2.59 / 4.11 / 4.92 |
+
+Eight clients each overwrite the same 16 live paths 500 times in total per client using the provider.
+The second round starts alongside a loop of `ExpiryWorker.SweepAsync` calls with batches of 1,000.
+Sweep timing includes dropping two expired leaves and deleting catalog entries.
+Of 100,000 expired paths in the first tenant, 100 are renewed before cleanup. Concurrent writes
+during the sweep target other paths. Every round checks unique returned keys and verifies the
+winning bytes against the current catalog locator.
+
+| HASH | Writes/s | p50 / p95 / p99, ms | Writes/s during sweep | p50 / p95 / p99, ms |
+|---:|---:|---:|---:|---:|
+| 0 | 2242.0 | 2.48 / 8.04 / 14.53 | 1819.8 | 3.12 / 10.26 / 16.66 |
+| 16 | 2099.0 | 2.83 / 7.28 / 14.80 | 1667.9 | 3.00 / 9.06 / 27.20 |
+| 64 | 2335.5 | 2.49 / 6.86 / 14.36 | 1687.7 | 3.85 / 10.08 / 15.80 |
+
+| HASH | Catalog heap, MiB | Catalog indexes, MiB | Database, MiB | Sweep, s | Rows/s | Batch p50 / p95 / p99, ms |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 1698.9 | 1223.9 | 5008.6 | 3.136 | 31860.3 | 21.98 / 53.18 / 78.20 |
+| 16 | 1699.4 | 1224.9 | 5011.8 | 36.239 | 2756.7 | 354.28 / 555.90 / 612.53 |
+| 64 | 1701.1 | 1228.7 | 5020.0 | 269.360 | 370.9 | 2676.65 / 2931.01 / 3077.69 |
+
+All three runs removed 99,900 keys in 100 batches. Each table retained 9,900,100 rows,
+including all 100 renewed keys. For a sample path,
+[IndexedLoadPlans.sql](../../../Tests/Sa.HybridFileStorage.PostgresTests/IndexedLoadPlans.sql)
+showed one catalog index and one data leaf accessed. Without a hint, `Append` skipped the other
+data leaves at execution. A hint restricted the plan to one data leaf. For HASH the candidate
+selection plan used `Merge Append` over the daily cleanup indexes on all leaves.
+
+Start with `IndexPartitions = 0` for this workload and pass `Locator` when available.
+The 64-leaf layout had the lowest median read latency but sweeping through the root took 86 times
+as long as on the plain catalog. One run per layout in order 0, 16, 64 with uncontrolled OS cache
+state cannot establish a consistent HASH advantage or sustained throughput of ten million uploads
+per day. Per-leaf cleanup merits a separate comparison for HASH.
+
+Explicit run only. Point the variable at the local Docker data mount. The test requires 32 GiB free
+to start, checks once a second and requests cancellation if free space decreases by more than 14 GiB.
+This software check does not impose a disk quota. Peak observed decrease was 5.89 GiB.
+Each schema is dropped before the next layout.
+
+```bash
+SA_PG_LOAD_VOLUME=/mount/with/docker-data dotnet run --project src/Tests/Sa.HybridFileStorage.PostgresTests -f net10.0 -- -class '*IndexedLoadTests' -explicit only -showLiveOutput
+```
