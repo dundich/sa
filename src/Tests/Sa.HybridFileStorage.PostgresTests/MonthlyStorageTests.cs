@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Sa.Data.PostgreSql;
 using Sa.HybridFileStorage.Domain;
 using Sa.HybridFileStorage.Postgres;
+using Sa.HybridFileStorage.Providers;
 using static Sa.HybridFileStorage.StoragePermissions;
 
 namespace Sa.HybridFileStorage.PostgresTests;
@@ -24,6 +25,63 @@ public sealed class MonthlyStorageTests(MonthlyStorageTests.Fixture fixture) : I
         public ValueTask<bool> AuthorizeAsync(StorageAccessRule rule, StorageAccessLimits limits, CancellationToken cancellationToken)
             => ValueTask.FromResult(true);
         public void Record(StorageAuditEvent entry) { }
+    }
+
+    [Theory]
+    [InlineData(FilePartitionMode.TenantOnly)]
+    [InlineData(FilePartitionMode.TenantByWriteTime)]
+    [InlineData(FilePartitionMode.TenantByExpiration)]
+    public async Task LocatorMustMatchCurrentPayloadAndCopyDestination(FilePartitionMode mode)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new Clock();
+        var options = new PostgresFileStorageOptions
+        {
+            TableName = $"locator_{(int)mode}",
+            PartitionMode = mode,
+            ExpireDays = 1
+        };
+        var pg = new PostgresFileStorage(fixture.DataSource, options, clock);
+        await using var root = new ServiceCollection().AddSingleton<IFileStorage>(pg)
+            .AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = root.GetRequiredService<IHybridFileStorage>();
+        var basket = storage.GetBasket("share").ForTenant(42);
+        var file = basket.File("old");
+        using var data = new MemoryStream([1]);
+        var write = await file.UploadAsync(data, ct);
+        var info = await file.GetInfoAsync(ct);
+        Assert.Equal(clock.Now.AddDays(1), write.ExpiresAt);
+        Assert.Equal(write.ExpiresAt, info.MetadataExpiresAt);
+        Assert.Equal(write.Locator, info.Locator);
+        var copy = await file.CopyToAsync(basket.File("copy"), ct);
+        clock.Now = clock.Now.AddMonths(1);
+        var move = await file.MoveToAsync(basket.File("renamed"), ct);
+        Assert.Equal(write.Locator, move.Destination.Locator);
+        Assert.Equal(write.ExpiresAt, move.Destination.ExpiresAt);
+        Assert.Equal(copy.Locator, (await storage.GetInfoAsync(copy.Id, ct)).Locator);
+        if (mode == FilePartitionMode.TenantOnly)
+        {
+            Assert.Null(write.Locator);
+            Assert.Null(copy.Locator);
+            return;
+        }
+        var hint = Assert.IsType<FileLocator>(write.Locator);
+        Assert.Equal(mode == FilePartitionMode.TenantByWriteTime ? "202612" : "202701", hint.DataPartition);
+        Assert.NotEqual(hint.Key, Assert.IsType<FileLocator>(copy.Locator).Key);
+        var provider = (IFileLocatorSource)pg;
+        using var output = new MemoryStream();
+        Task Consume(Stream source, CancellationToken token) => source.CopyToAsync(output, token);
+        Assert.False(await provider.TryDownloadAsync(copy.Id, hint, Consume, ct));
+        Assert.False(await provider.TryDownloadAsync(write.Id, hint, Consume, ct));
+        Assert.True(await provider.TryDownloadAsync(move.Destination.Id, hint, Consume, ct));
+        using var next = new MemoryStream([2]);
+        var replaced = await basket.File("renamed").UploadAsync(next, new UploadOptions { NeverExpire = true }, ct);
+        Assert.Null(replaced.ExpiresAt);
+        Assert.False(await provider.TryDownloadAsync(replaced.Id, hint, Consume, ct));
+        Assert.True(await provider.TryDownloadAsync(replaced.Id, Assert.IsType<FileLocator>(replaced.Locator), Consume, ct));
+        await storage.DownloadAsync(replaced.Id, new DownloadOptions { Locator = hint }, Consume, ct);
+        await storage.DownloadAsync(replaced.Id, new DownloadOptions { Locator = hint with { DataPartition = "invalid" } }, Consume, ct);
+        Assert.Equal(new byte[] { 1, 2, 2, 2 }, output.ToArray());
     }
 
     [Theory]

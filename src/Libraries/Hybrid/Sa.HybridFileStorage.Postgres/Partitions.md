@@ -51,6 +51,14 @@ It verifies leaf identity and rechecks under lock before dropping a closed month
 and no payloads. Age alone never deletes files. Empty leaves remain if cleanup is disabled. Detach
 and drop cover both branches in one transaction.
 
+## Location hints
+
+Monthly layouts return a [FileLocator](../Sa.HybridFileStorage/Operations.md) containing the payload
+UUID and data period. The catalog has no metadata period. A hinted download checks tenant, path,
+current UUID and period in one query. A native rename preserves the locator. A copy receives its own.
+`TenantOnly` leaves the locator null. Existing layouts report a common cleanup deadline for content
+and metadata. Cleanup removes both, so subsequent reads report a missing file.
+
 ## Time filters and conditional operations
 
 ```csharp

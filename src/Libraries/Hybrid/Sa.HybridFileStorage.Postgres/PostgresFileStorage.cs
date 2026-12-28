@@ -37,7 +37,7 @@ internal sealed partial class PostgresFileStorage(
         """;
     private readonly string _deleteSql = $"DELETE FROM {Qualify(options)} WHERE {Key} AND (@expected IS NULL OR version=@expected)";
     private readonly string _selectSql = $"SELECT {Payload(options)} FROM {Qualify(options)} f WHERE {Key}";
-    private readonly string _selectMetadataSql = $"SELECT {Fields} FROM {Qualify(options)} WHERE {Key}";
+    private readonly string _selectMetadataSql = $"SELECT {Fields}{LocatorFields(options)} FROM {Qualify(options)} WHERE {Key}";
 
     private readonly string _schemePrefix
         = $"{options.StorageType}{FileIdParser.SchemeSeparator}{options.Basket}/";
@@ -170,6 +170,7 @@ internal sealed partial class PostgresFileStorage(
         Guid? expected = plan.IfMatch == null ? null : Guid.Parse(plan.IfMatch);
         var now = _timeProvider.GetUtcNow();
         var expires = plan.NeverExpire ? null : plan.ExpiresAt?.ToUniversalTime() ?? DefaultExpiry(now);
+        var version = Guid.NewGuid();
         var period = await _table.EnsureWriteAsync(plan.TenantId, now, expires, cancellationToken).ConfigureAwait(false);
         Stream ms = fileStream;
         bool ownsMs = false;
@@ -194,7 +195,7 @@ internal sealed partial class PostgresFileStorage(
                 new NpgsqlParameter<long>("size", uploadSize),
                 new NpgsqlParameter<int>("tenant_id", plan.TenantId),
                 new NpgsqlParameter<DateTimeOffset>("now", now),
-                new NpgsqlParameter<Guid>("version", Guid.NewGuid()),
+                new NpgsqlParameter<Guid>("version", version),
                 Optional("type", NpgsqlDbType.Text, plan.ContentType),
                 Optional("json", NpgsqlDbType.Jsonb, plan.MetadataJson),
                 Optional("expected", NpgsqlDbType.Uuid, expected),
@@ -214,11 +215,7 @@ internal sealed partial class PostgresFileStorage(
             }
         }
 
-        return new StorageResult
-        {
-            Id = id,
-            UploadedAt = _timeProvider.GetUtcNow(),
-        };
+        return Committed(id, _timeProvider.GetUtcNow(), version, period, expires);
     }
 
     public Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
@@ -264,10 +261,10 @@ internal sealed partial class PostgresFileStorage(
             return Task.FromResult(false);
 
         return FileId.TryParse(fileId, out var id)
-            ? DownloadCoreAsync(id, loadStream, cancellationToken) : Task.FromResult(false);
+            ? DownloadCoreAsync(id, null, loadStream, cancellationToken) : Task.FromResult(false);
     }
 
-    private async Task<bool> DownloadCoreAsync(FileId id,
+    private async Task<bool> DownloadCoreAsync(FileId id, PayloadHint? hint,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
     {
@@ -279,9 +276,10 @@ internal sealed partial class PostgresFileStorage(
         await using NpgsqlConnection connection = await dataSource
             .OpenDbConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-        await using NpgsqlCommand cmd = new(_selectSql, connection);
+        await using NpgsqlCommand cmd = new(hint.HasValue ? _locatedSql : _selectSql, connection);
 
         cmd.Parameters.AddRange(Keys(id));
+        if (hint is { } location) BindHint(cmd, location);
 
         NpgsqlDataReader reader;
 
@@ -337,7 +335,9 @@ internal sealed partial class PostgresFileStorage(
         ETag = row.GetGuid(4).ToString("D"),
         ContentType = row.IsDBNull(5) ? null : row.GetString(5),
         ExpiresAt = row.IsDBNull(6) ? null : row.GetDateTime(6),
-        MetadataJson = row.IsDBNull(7) ? null : row.GetString(7)
+        MetadataExpiresAt = row.IsDBNull(6) ? null : row.GetDateTime(6),
+        MetadataJson = row.IsDBNull(7) ? null : row.GetString(7),
+        Locator = options.Split ? Location(row.GetGuid(8), row.IsDBNull(9) ? null : row.GetFieldValue<DateOnly>(9)) : null
     };
 
     private async Task<FileMetadata?> GetMetadataCoreAsync(FileId id, CancellationToken ct)

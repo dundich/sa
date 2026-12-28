@@ -17,9 +17,9 @@ internal sealed partial class PostgresFileStorage
         """;
 
     // Match ASCII masks in SQL. Keep Unicode candidates for the exact .NET comparison.
-    private readonly string _browseSql = BrowseSql(options, Fields);
+    private readonly string _browseSql = BrowseSql(options, Fields + LocatorFields(options));
     private readonly string _keysSql = BrowseSql(options, "path");
-    private readonly string _basicSql = BrowseSql(options, "path,size,created_at,modified_at,version,content_type,expires_at,NULL::jsonb");
+    private readonly string _basicSql = BrowseSql(options, "path,size,created_at,modified_at,version,content_type,expires_at,NULL::jsonb" + LocatorFields(options));
 
     private static string BrowseSql(PostgresFileStorageOptions settings, string projection) => $"""
         SELECT {projection} FROM {Qualify(settings)}

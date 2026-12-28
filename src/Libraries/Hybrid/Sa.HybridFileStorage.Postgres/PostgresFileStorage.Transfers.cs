@@ -89,14 +89,15 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         cmd.Parameters.AddWithValue("name", fileName);
         cmd.Parameters.AddWithValue("ext", extension);
         cmd.Parameters.AddWithValue("now", now);
-        cmd.Parameters.AddWithValue("version", Guid.NewGuid());
+        var version = Guid.NewGuid();
+        cmd.Parameters.AddWithValue("version", version);
         cmd.Parameters.AddWithValue("maximum", target.MaxBytes);
         cmd.Parameters.AddWithValue("length", metadata.Length ?? -1);
         cmd.Parameters.Add(Optional("expected", NpgsqlTypes.NpgsqlDbType.Uuid, metadata.ETag == null ? null : Guid.Parse(metadata.ETag)));
         cmd.Parameters.Add(Optional("expires", NpgsqlTypes.NpgsqlDbType.TimestampTz, expires));
         cmd.Parameters.Add(Optional("period", NpgsqlTypes.NpgsqlDbType.Date, period));
         await ExecuteTransferAsync(cmd, target, (rename, move, overwrite), beforeCommit, ct).ConfigureAwait(false);
-        return new StorageResult { Id = id, UploadedAt = now };
+        return target.Committed(id, now, version, period, expires, rename, metadata);
     }
 
     private async Task ExecuteTransferAsync(NpgsqlCommand cmd, PostgresFileStorage target,
