@@ -39,6 +39,10 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
                     schema.AddTable("repair_rename", "id INT NOT NULL")
                         .PartitionByRange("created_at", PgPartBy.Day).ArchiveAfter(TimeSpan.Zero).ToSchema(ArchiveSchema);
 
+                    schema.AddTable("auto_prune", "id int", "tenant int")
+                        .PartitionByList("tenant").ThenByRange("ts", PgPartBy.Day)
+                        .DropAfter(TimeSpan.Zero).WithBranches([1]);
+
                     schema.AddTable("repair_prune", "id INT NOT NULL", "tenant TEXT NOT NULL")
                         .PartitionByList("tenant").ThenByRange("created_at", PgPartBy.Day).ArchiveAfter(TimeSpan.Zero).ToSchema(ArchiveSchema)
                         .WithBranches(["kept"]);
@@ -151,6 +155,45 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         // The canonical name now holds the new data; the older copy was preserved under a derived name.
         Assert.Equal(2, await ScalarLong($"SELECT id FROM {canonical};"));
         Assert.Equal(1, await ScalarLong($"SELECT id FROM {previous};"));
+    }
+
+    [Fact]
+    public async Task CleanupPrunesOnlyWhenEnabledAndPreservesDeclaredTenants()
+    {
+        var settings = fixture.ServiceProvider.GetRequiredService<PartitionCleanupSettings>();
+        Assert.False(settings.PruneEmptyListParts);
+        await Manager.EnsureRangeAsync("auto_prune", Day, [1], Ct);
+        await Manager.EnsureRangeAsync("auto_prune", Day, [2], Ct);
+        await Manager.CleanAsync("auto_prune", Ct);
+        Assert.True(await Exists("public.auto_prune__2"));
+
+        settings.PruneEmptyListParts = true;
+        try
+        {
+            await Manager.EnsureRangeAsync("auto_prune", Day, [3], Ct);
+            await Manager.EnsureRangeAsync("auto_prune", DateTimeOffset.UtcNow.AddDays(1), [4], Ct);
+            await fixture.DataSource.ExecuteNonQueryAsync($"INSERT INTO auto_prune VALUES (1,3,{Day.ToUnixTimeSeconds()})", Ct);
+            await Manager.PlanCleanupAsync("auto_prune", Ct).ToListAsync(Ct);
+            Assert.True(await Exists("public.auto_prune__2"));
+            await using var connection = await fixture.DataSource.OpenDbConnectionAsync(Ct);
+            await using var tx = await connection.BeginTransactionAsync(Ct);
+            await using var cmd = new NpgsqlCommand("LOCK TABLE public.auto_prune__2 IN ACCESS SHARE MODE", connection, tx);
+            await cmd.ExecuteNonQueryAsync(Ct);
+            settings.MaxPartitionsPerRun = 2;
+            Assert.Equal(2, (await Manager.CleanAsync("auto_prune", Ct)).Dropped);
+            Assert.True(await Exists("public.auto_prune__2"));
+            await tx.RollbackAsync(Ct);
+            Assert.Equal(1, (await Manager.CleanAsync("auto_prune", Ct)).Dropped);
+            Assert.True(await Exists("public.auto_prune__1"));
+            Assert.True(await Exists("public.auto_prune__4"));
+            Assert.False(await Exists("public.auto_prune__2"));
+            Assert.False(await Exists("public.auto_prune__3"));
+        }
+        finally
+        {
+            settings.MaxPartitionsPerRun = null;
+            settings.PruneEmptyListParts = false;
+        }
     }
 
     [Fact]

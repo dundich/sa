@@ -1,5 +1,6 @@
 using Npgsql;
 using Sa.Data.PostgreSql;
+using Sa.Partitional.PostgreSql.Cleaning;
 using Sa.Partitional.PostgreSql.SqlBuilder;
 
 namespace Sa.Partitional.PostgreSql.Repositories;
@@ -18,7 +19,10 @@ internal sealed partial class PartRepository
     /// Drops list-level partitions of <paramref name="tableName"/> whose whole subtree is empty.
     /// </summary>
     /// <remarks>Read typed paths from ownership comments and recheck the complete path under lock.</remarks>
-    public async Task<int> PruneEmptyListPartsAsync(string tableName, CancellationToken cancellationToken = default)
+    public Task<int> PruneEmptyListPartsAsync(string tableName, CancellationToken cancellationToken = default)
+        => PruneBranchesAsync(tableName, null, cancellationToken);
+
+    public async Task<int> PruneBranchesAsync(string tableName, CleanupRun? run, CancellationToken cancellationToken)
     {
         ITableSettings? settings = sqlBuilder[tableName]?.Settings;
 
@@ -50,6 +54,7 @@ internal sealed partial class PartRepository
 
         foreach (ListPartition part in parts)
         {
+            if (run?.Finished == true) break;
             if (part.Path.Length != part.Depth || part.Depth > settings.Layout.ListColumns.Count
                 || IsDeclared(part.Path.Select(v => v.ToString()).ToArray(), declared)
                 || part.SchemaName != settings.DatabaseSchemaName || part.BareName != settings.GetResolvedPartTableName(part.Path.AsSpan()))
@@ -57,7 +62,11 @@ internal sealed partial class PartRepository
                 continue;
             }
 
-            if (await TryDropEmptyPartAsync(settings, part, cancellationToken).ConfigureAwait(false)) pruned++;
+            if (await TryDropEmptyPartAsync(settings, part, run != null, cancellationToken).ConfigureAwait(false))
+            {
+                pruned++;
+                run?.Record(new(settings.FullName, part.BareName, 0, PartitionCleanupAction.Drop, "empty_branch"));
+            }
         }
 
         if (pruned > 0)
@@ -72,7 +81,7 @@ internal sealed partial class PartRepository
     /// Drops <paramref name="part"/> when its subtree holds no rows.
     /// </summary>
     /// <returns><see langword="true"/> when the partition was dropped by this call.</returns>
-    private async Task<bool> TryDropEmptyPartAsync(ITableSettings settings, ListPartition part, CancellationToken cancellationToken)
+    private async Task<bool> TryDropEmptyPartAsync(ITableSettings settings, ListPartition part, bool onlyChildless, CancellationToken cancellationToken)
     {
         string qualified = SqlTemplate.QualifiedName(part.SchemaName, part.BareName);
 
@@ -85,7 +94,7 @@ internal sealed partial class PartRepository
             // A fresh transaction per attempt: a retry after a transport failure must not reuse the
             // lock or the snapshot of the failed attempt.
             return await PgRetryStrategy.ExecuteWithRetry(
-                async t => await TryDropEmptyPartCoreAsync(settings, qualified, part, t).ConfigureAwait(false),
+                async t => await TryDropEmptyPartCoreAsync(settings, qualified, part, onlyChildless, t).ConfigureAwait(false),
                 next: CanRetryByError,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
@@ -106,19 +115,23 @@ internal sealed partial class PartRepository
     /// granted) and deleted together with the table. Without it, a row that arrived in that window
     /// was silently lost.
     /// </remarks>
-    private async Task<bool> TryDropEmptyPartCoreAsync(ITableSettings settings, string qualifiedName, ListPartition part, CancellationToken cancellationToken)
+    private async Task<bool> TryDropEmptyPartCoreAsync(ITableSettings settings, string qualifiedName, ListPartition part, bool onlyChildless, CancellationToken cancellationToken)
     {
         try
         {
             await using PgTransaction tx = await dataSource.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-            await ExecuteInTransactionAsync(
-                tx, $"LOCK TABLE {qualifiedName} IN ACCESS EXCLUSIVE MODE;", cancellationToken).ConfigureAwait(false);
+            string lockSql = onlyChildless
+                ? $"LOCK TABLE ONLY {qualifiedName} IN ACCESS EXCLUSIVE MODE NOWAIT;"
+                : $"LOCK TABLE {qualifiedName} IN ACCESS EXCLUSIVE MODE;";
+            await ExecuteInTransactionAsync(tx, lockSql, cancellationToken).ConfigureAwait(false);
 
-            // Runs under the lock, so an insert either committed before it (and is seen here) or is
-            // still waiting for the lock (and therefore waits for the DROP as well).
-            if (await ScalarBoolInTransactionAsync(
-                tx, SqlTemplate.TableHasRowsSql(qualifiedName), cancellationToken).ConfigureAwait(false))
+            // Automatic cleanup must never drop an unexpired, blocked or over-budget range via its parent.
+            // A partitioned parent stores no rows of its own. Manual pruning also accepts empty subtrees.
+            string occupied = onlyChildless
+                ? $"SELECT EXISTS (SELECT FROM pg_inherits WHERE inhparent={part.Oid}::oid)"
+                : SqlTemplate.TableHasRowsSql(qualifiedName);
+            if (await ScalarBoolInTransactionAsync(tx, occupied, cancellationToken).ConfigureAwait(false))
             {
                 // Disposing the transaction rolls back the no-op unit of work and releases the lock.
                 return false;
@@ -147,6 +160,11 @@ internal sealed partial class PartRepository
             Invalidate(settings.FullName);
 
             return true;
+        }
+        catch (PostgresException ex) when (onlyChildless && ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            // Automatic pruning can revisit a busy tenant on the next pass.
+            return false;
         }
         catch (PostgresException pgErr) when (UndefinedTable(pgErr))
         {

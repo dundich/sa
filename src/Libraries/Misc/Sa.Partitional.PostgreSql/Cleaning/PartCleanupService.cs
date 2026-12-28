@@ -42,6 +42,8 @@ internal sealed partial class PartCleanupService(
                 {
                     var error = await CleanTableAsync(table, cutoff, run, ct).ConfigureAwait(false);
                     firstError ??= error;
+                    if (error == null && settings.PruneEmptyListParts && table.Settings.Layout.ListColumns.Count > 0 && !run.Finished)
+                        await Store.PruneBranchesAsync(table.FullName, run, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {

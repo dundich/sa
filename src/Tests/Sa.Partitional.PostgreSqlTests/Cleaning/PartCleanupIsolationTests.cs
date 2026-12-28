@@ -106,6 +106,9 @@ public class PartCleanupIsolationTests
         public Task<int> ArchivePartsToDateAsync(string tableName, DateTimeOffset toDate, string archiveSchemaName, ArchiveCollisionMode collisionMode, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
+        public Task<int> PruneBranchesAsync(string tableName, CleanupRun run, CancellationToken ct)
+            => throw new NotSupportedException();
+
         public Task<int> PruneEmptyListPartsAsync(string tableName, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
