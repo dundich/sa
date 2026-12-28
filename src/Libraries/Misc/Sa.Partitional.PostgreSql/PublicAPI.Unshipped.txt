@@ -579,3 +579,9 @@ static Sa.Partitional.PostgreSql.PartitionBuilderExtensions.AddSaPartitionReposi
 Sa.Partitional.PostgreSql.ITableBuilder.PartitionByHash(int modulus, params string![]! columns) -> Sa.Partitional.PostgreSql.ITableBuilder!
 Sa.Partitional.PostgreSql.PartitionLayout.HashColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Sa.Partitional.PostgreSql.PartitionLayout.HashModulus.get -> int
+Sa.Partitional.PostgreSql.PartitionDdl
+Sa.Partitional.PostgreSql.PartitionDdl.CompletedRangesSql() -> string!
+Sa.Partitional.PostgreSql.PartitionDdl.CreateRangeSql(System.DateTimeOffset date) -> string!
+Sa.Partitional.PostgreSql.PartitionDdl.CreateRootSql() -> string!
+Sa.Partitional.PostgreSql.PartitionDdl.DropRangeSql(System.DateTimeOffset date, System.DateTimeOffset cutoff) -> string!
+Sa.Partitional.PostgreSql.PartitionDdl.PartitionDdl(string! schema, string! table, System.Action<Sa.Partitional.PostgreSql.ITableBuilder!>! configure) -> void

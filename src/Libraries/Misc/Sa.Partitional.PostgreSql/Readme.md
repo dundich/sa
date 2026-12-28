@@ -107,3 +107,11 @@ The module key must be unique and cannot be `default`. Extend it with `Configure
 MIT
 
 [Shared partition registry and PostgreSQL catalogs / Общий реестр и каталоги PostgreSQL](Catalog.md)
+
+## DDL in an application transaction
+
+`PartitionDdl` generates SQL for one RANGE or HASH root. Supply trusted field definitions through
+`ITableBuilder`. Execute `CreateRootSql()` and then `CreateRangeSql(date)` for RANGE.
+Bind Unix seconds as `@cutoff` and an integer `@limit` to `CompletedRangesSql()`.
+The application selects a safe cutoff for `DropRangeSql(date, cutoff)`. It checks the period
+boundary and verifies ownership under a lock before dropping the leaf.

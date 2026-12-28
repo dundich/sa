@@ -106,3 +106,11 @@ await manager.EnsureListAsync("files", [100], ct);
 MIT
 
 [PostgreSQL catalogs and migration / Переход на каталоги PostgreSQL](Catalog.md)
+
+## DDL в транзакции приложения
+
+`PartitionDdl` генерирует SQL для одного корня RANGE или HASH. Передавайте доверенные определения
+полей через `ITableBuilder`. Выполните `CreateRootSql()`, затем для RANGE вызывайте
+`CreateRangeSql(date)`. Запрос `CompletedRangesSql()` принимает `@cutoff` в секундах Unix
+и `@limit`. Перед выполнением `DropRangeSql(date, cutoff)` приложение определяет безопасный
+срок очистки. Удаление проверяет границу периода и принадлежность партиции под блокировкой.
