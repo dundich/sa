@@ -6,6 +6,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="IndexedPrototype.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Update="data\12345.wav">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
