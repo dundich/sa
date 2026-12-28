@@ -70,12 +70,15 @@ internal sealed class PostgresFileStorageTableRegistry
                        "pick a distinct TableName for this registration.";
             }
 
-            if (mode != FilePartitionMode.TenantOnly)
+            string[] names = mode switch
             {
-                string payload = tableName + "__data";
-                if (_registrationByTable.ContainsKey(payload)) return $"TableName {payload} is already in use.";
-                _registrationByTable[payload] = registrationName;
-            }
+                FilePartitionMode.Indexed => [tableName + "_index", tableName + "_meta", tableName + "_data"],
+                FilePartitionMode.TenantOnly => [],
+                _ => [tableName + "__data"]
+            };
+            var conflict = names.FirstOrDefault(_registrationByTable.ContainsKey);
+            if (conflict != null) return $"TableName {conflict} is already in use.";
+            foreach (string name in names) _registrationByTable[name] = registrationName;
             _tableByRegistration[registrationName] = (tableName, mode);
             _registrationByTable[tableName] = registrationName;
             return null;

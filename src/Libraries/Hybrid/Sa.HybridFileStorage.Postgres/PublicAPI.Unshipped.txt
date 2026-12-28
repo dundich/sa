@@ -28,3 +28,31 @@ static Sa.HybridFileStorage.Postgres.HybridStorageExtensions.AddSaPostgreSqlFile
 static Sa.HybridFileStorage.Postgres.HybridStorageExtensions.AddSaPostgreSqlFileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, string! key, Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions! options) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
 static Sa.HybridFileStorage.Postgres.HybridStorageExtensions.AddSaPostgreSqlFileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, string! key, System.Action<Sa.HybridFileStorage.Postgres.IPostgresFileStorageBuilder!>? configure) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
 static Sa.HybridFileStorage.Postgres.HybridStorageExtensions.AddSaPostgreSqlFileStorage(this Sa.HybridFileStorage.IHybridFileStorageConfiguration! configuration, string! key) -> Sa.HybridFileStorage.IHybridFileStorageConfiguration!
+Sa.HybridFileStorage.Postgres.FilePartitionMode.Indexed = 3 -> Sa.HybridFileStorage.Postgres.FilePartitionMode
+Sa.HybridFileStorage.Postgres.FilePartitionPeriod
+Sa.HybridFileStorage.Postgres.FilePartitionPeriod.Day = 1 -> Sa.HybridFileStorage.Postgres.FilePartitionPeriod
+Sa.HybridFileStorage.Postgres.FilePartitionPeriod.Month = 2 -> Sa.HybridFileStorage.Postgres.FilePartitionPeriod
+Sa.HybridFileStorage.Postgres.FilePartitionPeriod.None = 0 -> Sa.HybridFileStorage.Postgres.FilePartitionPeriod
+Sa.HybridFileStorage.Postgres.FileRetention
+Sa.HybridFileStorage.Postgres.FileRetention.<Clone>$() -> Sa.HybridFileStorage.Postgres.FileRetention!
+Sa.HybridFileStorage.Postgres.FileRetention.Days.get -> int
+Sa.HybridFileStorage.Postgres.FileRetention.Days.set -> void
+Sa.HybridFileStorage.Postgres.FileRetention.Equals(Sa.HybridFileStorage.Postgres.FileRetention? other) -> bool
+Sa.HybridFileStorage.Postgres.FileRetention.FileRetention() -> void
+Sa.HybridFileStorage.Postgres.FileRetention.Months.get -> int
+Sa.HybridFileStorage.Postgres.FileRetention.Months.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.DataPartition.get -> Sa.HybridFileStorage.Postgres.FilePartitionPeriod
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.DataPartition.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.DataRetention.get -> Sa.HybridFileStorage.Postgres.FileRetention?
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.DataRetention.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexPartitions.get -> int
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.IndexPartitions.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.MetadataPartition.get -> Sa.HybridFileStorage.Postgres.FilePartitionPeriod
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.MetadataPartition.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.MetadataRetention.get -> Sa.HybridFileStorage.Postgres.FileRetention?
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.MetadataRetention.set -> void
+override Sa.HybridFileStorage.Postgres.FileRetention.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.Postgres.FileRetention.GetHashCode() -> int
+override Sa.HybridFileStorage.Postgres.FileRetention.ToString() -> string!
+static Sa.HybridFileStorage.Postgres.FileRetention.operator !=(Sa.HybridFileStorage.Postgres.FileRetention? left, Sa.HybridFileStorage.Postgres.FileRetention? right) -> bool
+static Sa.HybridFileStorage.Postgres.FileRetention.operator ==(Sa.HybridFileStorage.Postgres.FileRetention? left, Sa.HybridFileStorage.Postgres.FileRetention? right) -> bool

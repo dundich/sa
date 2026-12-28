@@ -2,7 +2,7 @@
 
 [Русский](Readme-ru.md)
 
-PostgreSQL provider for `Sa.HybridFileStorage`. Stores metadata and bytes together per tenant by default. See [partition modes](Partitions.md) for monthly payload storage.
+PostgreSQL provider for `Sa.HybridFileStorage`. Stores metadata and bytes together per tenant by default. See [partition modes](Partitions.md) for monthly payload storage and independent content and metadata lifetimes with `FilePartitionMode.Indexed`.
 
 Use a test database where the application can create tables. Verify one upload and download before scheduling cleanup.
 

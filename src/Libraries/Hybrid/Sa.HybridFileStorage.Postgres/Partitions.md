@@ -11,6 +11,52 @@ content type, optional JSONB metadata, UUID version and creation, modification a
 Overwrites preserve creation time, refresh ETag and reset metadata and expiry. Native same-tenant
 renames retain expiry. Native copies use destination retention. No version history is retained.
 
+## Independent retention with Indexed
+
+Use a distinct table prefix and settings for each new basket. Existing tables are not migrated.
+
+```csharp
+services.AddSaPostgreSqlFileStorage("reports", new PostgresFileStorageOptions
+{
+    TableName = "files",
+    Basket = "reports",
+    PartitionMode = FilePartitionMode.Indexed,
+    IndexPartitions = 0,
+    IndexModifiedAt = false,
+    DataRetention = new FileRetention { Days = 30 },
+    MetadataRetention = new FileRetention { Months = 36 },
+    DataPartition = FilePartitionPeriod.Day,
+    MetadataPartition = FilePartitionPeriod.Month,
+    CleanupInterval = TimeSpan.FromMinutes(5),
+    CleanupBatchSize = 1000
+});
+```
+
+- `files_index` maps each unique `(tenant_id, path)` to the current ETag, content UUID, periods
+  and deadlines. Zero creates a plain catalog. Positive `IndexPartitions` up to 1024 creates a fixed
+  HASH layout on both columns. Disable `IndexModifiedAt` when frequent overwrites need HOT and
+  modification time filters are uncommon.
+- `files_meta` contains size, content type and JSON. `files_data` contains bytes. The `files` view
+  joins the catalog to current metadata. Downloads by FileId read the catalog and payload in one
+  query. `DownloadOptions.Locator` is optional and a stale hint falls back to the file address.
+- All tenants share partitions. Indexed ignores `PartitionByTenant` and rejects tenant detach and drop.
+  Choose `Day`, `Month` or `None` separately for each table. UTC expiration determines placement.
+  `Sa.Partitional` provisions ranges on write and checks ownership before retirement.
+  Changing granularity or HASH count requires new tables.
+
+Use days or calendar months for each lifetime. Zero means permanent. Omitted `DataRetention`
+uses `ExpireDays`. Omitted `MetadataRetention` follows the content deadline. Metadata always lasts
+at least as long as content. Overwrites restart both lifetimes. `UploadOptions.ExpiresAt` sets the
+content deadline and `NeverExpire` keeps both indefinitely. Copies use destination retention.
+A native rename within a tenant and basket preserves both deadlines and the content UUID.
+
+Content expiry raises `FileExpiredException` while metadata remains. Metadata expiry makes the file
+invisible even without cleanup. Run a Generic Host with `CleanupInterval` for physical removal.
+Completed days or months are dropped as units, permanent rows have separate leaves and `None`
+uses row batches. After each UTC day the worker sweeps expired catalog entries in batches with
+`FOR UPDATE SKIP LOCKED` and checks version and deadline again. Dropping a leaf briefly takes an
+exclusive lock. A timeout defers work to the next run.
+
 ## Payload placement
 
 
@@ -56,7 +102,7 @@ and drop cover both branches in one transaction.
 Monthly layouts return a [FileLocator](../Sa.HybridFileStorage/Operations.md) containing the payload
 UUID and data period. The catalog has no metadata period. A hinted download checks tenant, path,
 current UUID and period in one query. A native rename preserves the locator. A copy receives its own.
-`TenantOnly` leaves the locator null. Existing layouts report a common cleanup deadline for content
+`TenantOnly` leaves the locator null. TenantOnly, TenantByWriteTime and TenantByExpiration report a common cleanup deadline for content
 and metadata. Cleanup removes both, so subsequent reads report a missing file.
 
 ## Time filters and conditional operations
@@ -90,7 +136,7 @@ and upper bounds exclusive. PostgreSQL applies time filters before pagination. U
 and JSON require a single compatible provider. Creation time and non-null expiry are indexed.
 Folder and modification indexes default on, extension off. Disabling creation keeps existing indexes.
 
-## Retention and management
+## Retention in TenantOnly, TenantByWriteTime and TenantByExpiration
 
 Zero `ExpireDays` keeps files indefinitely. Set positive days for default retention, or use
 `UploadOptions.ExpiresAt` or `NeverExpire` per write. A Generic Host and a positive

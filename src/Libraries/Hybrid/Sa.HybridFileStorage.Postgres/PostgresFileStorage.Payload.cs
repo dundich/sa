@@ -3,7 +3,7 @@ namespace Sa.HybridFileStorage.Postgres;
 internal sealed partial class PostgresFileStorage
 {
     internal static string DataName(PostgresFileStorageOptions options)
-        => $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\".\"{options.TableName}__data\"";
+        => options.Indexed ? IndexedLayout.Name(options, "_data") : $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\".\"{options.TableName}__data\"";
 
     private readonly string _payload = Payload(options);
     private readonly string? _destinationData = options.Split ? DataName(options) : null;
@@ -34,6 +34,7 @@ internal sealed partial class PostgresFileStorage
 
     private static string UploadPayload(PostgresFileStorageOptions options, bool conditional)
     {
+        if (options.Indexed) return IndexedUpload(options, conditional);
         string write = conditional ? $"""
             UPDATE {Qualify(options)} SET size=@size,file_key=@version,data_period={Period},content_type=@type,metadata=@json,
               version=@version,modified_at=@now,expires_at=@expires WHERE {Key} AND version=@expected

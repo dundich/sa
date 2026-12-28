@@ -18,7 +18,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         return info == null ? null : new StorageCandidate(id, info);
     }
 
-    private readonly string _rangeSql = $"""
+    private readonly string _rangeSql = options.Indexed ? IndexedRead(options, false, true) : $"""
         SELECT size, substring({Payload(options)} from @start for @length) FROM {Qualify(options)} f
         WHERE {Key}
         """;
@@ -28,12 +28,13 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         await using var connection = await dataSource.OpenDbConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(_rangeSql, connection);
         cmd.Parameters.AddRange(Keys(id));
+        cmd.Parameters.AddRange(ReadTime());
         cmd.Parameters.AddWithValue("start", (int)Math.Min(int.MaxValue - 1, offset) + 1);
         cmd.Parameters.AddWithValue("length", (int)Math.Min(length, 1L << 30));
         await using var reader = await cmd.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false)) throw new FileNotFoundException();
         long size = reader.GetInt64(0);
-        await using var stream = await reader.GetStreamAsync(1, ct).ConfigureAwait(false);
+        await using var stream = await reader.GetStreamAsync(ContentOrdinal(reader, 1, id), ct).ConfigureAwait(false);
         await consume(stream, size, ct).ConfigureAwait(false);
     }
 
@@ -85,6 +86,8 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         }
         await using var cmd = new NpgsqlCommand(null, connection, tx);
         cmd.Parameters.AddRange(Keys(source));
+        cmd.Parameters.AddRange(ReadTime());
+        cmd.Parameters.AddRange(target.MetadataParameters(now, expires));
         cmd.Parameters.AddWithValue("dest", input.TenantId);
         cmd.Parameters.AddWithValue("name", fileName);
         cmd.Parameters.AddWithValue("ext", extension);
@@ -106,14 +109,21 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         var (rename, move, overwrite) = mode;
         try
         {
-            if (rename && overwrite)
+            if (rename && overwrite || target.Indexed && !overwrite)
             {
-                cmd.CommandText = $"DELETE FROM {_qualifiedTableName} WHERE tenant_id=@dest AND path=@name";
+                string filter = overwrite ? "" : " AND metadata_expires_at<=@now";
+                cmd.CommandText = target.DeleteDestination(filter);
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
             cmd.CommandText = TransferSql(target, rename, move, overwrite);
             if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
                 throw new IOException("Missing, oversized or changed source.");
+            if (Indexed && move && !rename)
+            {
+                cmd.CommandText = _deleteSql;
+                if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
+                    throw new IOException("Missing or changed source.");
+            }
             beforeCommit?.Invoke();
             ct.ThrowIfCancellationRequested();
             await (cmd.Transaction ?? throw new InvalidOperationException("Missing transfer transaction.")).CommitAsync(ct).ConfigureAwait(false);
@@ -124,9 +134,19 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         }
     }
 
+    private string DeleteDestination(string filter) => DeleteSql(options, "tenant_id=@dest AND path=@name" + filter);
+
     private string TransferSql(PostgresFileStorage target, bool rename, bool move, bool overwrite)
     {
         const string condition = Key + " AND (@maximum <= 0 OR size <= @maximum) AND (@length < 0 OR size=@length) AND (@expected IS NULL OR version=@expected)";
+        if (rename && Indexed)
+        {
+            return $"""
+                UPDATE {_catalog} i SET path=@name,extension=@ext,version=@version,modified_at=@now
+                WHERE {Key} AND version=(SELECT version FROM {_qualifiedTableName}
+                    WHERE {condition} AND (expires_at IS NULL OR expires_at>@read_at))
+                """;
+        }
         if (rename)
             return $"UPDATE {_qualifiedTableName} SET path=@name,extension=@ext,version=@version,modified_at=@now WHERE {condition}";
         const string fields = "data,size,metadata,content_type";
@@ -134,6 +154,14 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         string select = move ? "DELETE FROM" : $"SELECT {projection} FROM";
         string returning = move ? $"RETURNING {projection}" : "";
         string original = $"WITH original AS ({select} {_qualifiedTableName} f WHERE {condition} {returning})";
+        if (Indexed)
+        {
+            original = $"""
+                WITH original AS (SELECT {projection} FROM {_qualifiedTableName} f
+                    WHERE {condition} AND (expires_at IS NULL OR expires_at>@read_at) {(move ? "FOR UPDATE" : "")})
+                """;
+        }
+        if (target.Indexed) return target.IndexedTransfer(original, overwrite);
         if (target._destinationData != null) return target.TransferPayload(original, overwrite);
         string conflict = overwrite ? $"ON CONFLICT (tenant_id,path) DO UPDATE SET {Changes}" : "";
         return $"""

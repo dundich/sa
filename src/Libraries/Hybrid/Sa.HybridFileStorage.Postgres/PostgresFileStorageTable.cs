@@ -14,7 +14,7 @@ internal sealed partial class PostgresFileStorageTable(IPgDataSource database, P
     private readonly SemaphoreSlim _gate = new(1);
     private readonly string _name = PostgresFileStorage.Qualify(options);
     private readonly string _schema = $"\"{options.SchemaName ?? PostgresFileStorageSchema.FallbackSchema}\"";
-    private readonly string _layout = options.PartitionMode == FilePartitionMode.TenantOnly ? "root" : options.PartitionMode.ToString();
+    private readonly string _layout = options.Indexed ? IndexedLayout.Identity(options) : options.PartitionMode == FilePartitionMode.TenantOnly ? "root" : options.PartitionMode.ToString();
     private uint? _root;
     private volatile bool _verified;
 
@@ -25,7 +25,7 @@ internal sealed partial class PostgresFileStorageTable(IPgDataSource database, P
         try
         {
             var owners = await database.ExecuteReaderListAsync(
-                $"SELECT basket,status FROM {_schema}.__sa_file_tenants WHERE root=@root AND tenant=-1",
+                $"SELECT basket,status FROM {_schema}.__sa_file_tenants WHERE root=@root AND tenant=-1 AND (leaf IS NULL OR leaf=to_regclass(@root))",
                 static row => (Basket: row.GetString(0), Layout: row.GetString(1)), [new NpgsqlParameter<string>("root", _name)], ct).ConfigureAwait(false);
             if (owners.Count == 0) return false;
             if (owners[0].Basket != options.Basket || owners[0].Layout != _layout) throw new InvalidOperationException("Table belongs to another basket.");
@@ -43,6 +43,12 @@ internal sealed partial class PostgresFileStorageTable(IPgDataSource database, P
 
     internal async Task ChangeAsync(int tenant, TenantStorageOperation action, CancellationToken ct)
     {
+        if (options.Indexed)
+        {
+            if (action != TenantStorageOperation.Ensure) throw new NotSupportedException("Indexed partitions are shared.");
+            await EnsureIndexedAsync(default, DateTimeOffset.MinValue, ct).ConfigureAwait(false);
+            return;
+        }
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {

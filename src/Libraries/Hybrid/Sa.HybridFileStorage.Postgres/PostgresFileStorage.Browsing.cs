@@ -23,25 +23,25 @@ internal sealed partial class PostgresFileStorage
 
     private static string BrowseSql(PostgresFileStorageOptions settings, string projection) => $"""
         SELECT {projection} FROM {Qualify(settings)}
-        WHERE {ScopeSql} {FileFilter}
+        WHERE {ScopeSql} {FileFilter}{Visible(settings)}
           AND path COLLATE "C" > @after
           AND (@mask = '%' OR octet_length(path) <> char_length(path)
                OR file_name COLLATE "C" ILIKE @mask ESCAPE '!')
         ORDER BY path COLLATE "C" LIMIT @batch_size
         """;
 
-    private readonly string _countSql = $"SELECT count(*) FROM {Qualify(options)} WHERE {ScopeSql} {FileFilter}";
+    private readonly string _countSql = $"SELECT count(*) FROM {Qualify(options)} WHERE {ScopeSql} {FileFilter}{Visible(options)}";
 
     // One representative per folder. Each recursive step seeks beyond the previous child.
     private readonly string _childSql = $"""
         WITH RECURSIVE children AS (
-            (SELECT path FROM {Qualify(options)} WHERE {ScopeSql}
+            (SELECT path FROM {Qualify(options)} WHERE {ScopeSql}{Visible(options)}
              AND path COLLATE "C" >= @lower
              AND strpos(substr(path, char_length(@prefix) + 1), '/') > 0
              ORDER BY path COLLATE "C" LIMIT 1)
             UNION ALL
             SELECT next_child.* FROM children c CROSS JOIN LATERAL (
-                SELECT f.path FROM {Qualify(options)} f WHERE {ScopeSql}
+                SELECT f.path FROM {Qualify(options)} f WHERE {ScopeSql}{Visible(options)}
                 AND f.path COLLATE "C" >= (@prefix || split_part(substr(c.path, char_length(@prefix) + 1), '/', 1) || '0')
                 AND strpos(substr(f.path, char_length(@prefix) + 1), '/') > 0
                 ORDER BY f.path COLLATE "C" LIMIT 1
@@ -63,8 +63,9 @@ internal sealed partial class PostgresFileStorage
         }
     }
 
-    private static NpgsqlParameter[] ScopeParameters(StorageScan scan) =>
+    private NpgsqlParameter[] ScopeParameters(StorageScan scan) =>
     [
+        .. ReadTime(),
         new NpgsqlParameter<int>("tenant_id", scan.TenantId),
         new NpgsqlParameter<string>("prefix", scan.Prefix)
     ];
@@ -78,7 +79,7 @@ internal sealed partial class PostgresFileStorage
         return new DateTime(Math.Min(rounded, DateTime.MaxValue.Ticks), DateTimeKind.Utc);
     }
 
-    private static NpgsqlParameter[] FileParameters(StorageScan scan) =>
+    private NpgsqlParameter[] FileParameters(StorageScan scan) =>
     [
         .. ScopeParameters(scan),
         new NpgsqlParameter<string>("parent", scan.Prefix.TrimEnd('/')),

@@ -8,7 +8,9 @@ public enum FilePartitionMode
     /// <summary>Store bytes by tenant and UTC month of the last content write.</summary>
     TenantByWriteTime,
     /// <summary>Store bytes by tenant and UTC expiry month, with a separate permanent leaf.</summary>
-    TenantByExpiration
+    TenantByExpiration,
+    /// <summary>Shared catalog and independent metadata and content expiry tables.</summary>
+    Indexed
 }
 
 /// <summary>
@@ -18,6 +20,18 @@ public sealed record PostgresFileStorageOptions
 {
     /// <summary>Defaults to TenantOnly. A change to an existing table requires migration.</summary>
     public FilePartitionMode PartitionMode { get; set; }
+    /// <summary>Indexed content lifetime. Defaults to ExpireDays.</summary>
+    public FileRetention? DataRetention { get; set; }
+    /// <summary>Indexed metadata lifetime. Defaults to content lifetime and cannot shorten it.</summary>
+    public FileRetention? MetadataRetention { get; set; }
+    /// <summary>Indexed payload partition granularity.</summary>
+    public FilePartitionPeriod DataPartition { get; set; } = FilePartitionPeriod.Day;
+    /// <summary>Indexed metadata partition granularity.</summary>
+    public FilePartitionPeriod MetadataPartition { get; set; } = FilePartitionPeriod.Month;
+    /// <summary>Fixed HASH leaf count for the indexed catalog. Zero keeps a plain catalog.</summary>
+    public int IndexPartitions { get; set; }
+
+    internal bool Indexed => PartitionMode == FilePartitionMode.Indexed;
     internal bool Split => PartitionMode != FilePartitionMode.TenantOnly;
 
     /// <summary>
@@ -57,7 +71,7 @@ public sealed record PostgresFileStorageOptions
     public string Basket { get; set; } = StorageNaming.DefaultBasket;
     /// <summary>Lifetime in days from writing. Zero keeps files indefinitely.</summary>
     public int ExpireDays { get; set; }
-    /// <summary>Create one LIST partition per tenant. Set before provisioning.</summary>
+    /// <summary>Create one LIST partition per tenant outside Indexed mode. Set before provisioning.</summary>
     public bool PartitionByTenant { get; set; } = true;
     /// <summary>Create an index for direct folder listings.</summary>
     public bool IndexFolders { get; set; } = true;
@@ -77,8 +91,9 @@ public sealed record PostgresFileStorageOptions
     {
         ValidateIdentifier(TableName, nameof(TableName));
         if (!Enum.IsDefined(PartitionMode)) throw new ArgumentOutOfRangeException(nameof(PartitionMode));
-        if (Split && !PartitionByTenant) throw new ArgumentException("Monthly storage requires tenant partitions.");
-        if (Split) ValidateIdentifier(TableName + "__data", nameof(TableName));
+        ValidateLayout();
+        if (!Indexed && Split && !PartitionByTenant) throw new ArgumentException("Monthly storage requires tenant partitions.");
+        if (!Indexed && Split) ValidateIdentifier(TableName + "__data", nameof(TableName));
         StorageNaming.RequireStorageType(StorageType, nameof(StorageType));
         StorageNaming.ValidateBasket(Basket, nameof(Basket));
 
@@ -96,6 +111,25 @@ public sealed record PostgresFileStorageOptions
             throw new ArgumentOutOfRangeException(nameof(CleanupInterval));
     }
 
+    private void ValidateLayout()
+    {
+        if (!Indexed)
+        {
+            if (IndexPartitions != 0 || MetadataRetention != null || DataRetention != null)
+                throw new ArgumentException("Independent retention and HASH require Indexed mode.");
+            return;
+        }
+        if (!Enum.IsDefined(DataPartition)) throw new ArgumentOutOfRangeException(nameof(DataPartition));
+        if (!Enum.IsDefined(MetadataPartition)) throw new ArgumentOutOfRangeException(nameof(MetadataPartition));
+        ArgumentOutOfRangeException.ThrowIfNegative(IndexPartitions);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(IndexPartitions, 1024);
+        ValidateIdentifier(TableName + "_data__y9999m12d31", nameof(TableName));
+        DataRetention?.Validate();
+        MetadataRetention?.Validate();
+        if (DataRetention != null && ExpireDays != 0)
+            throw new ArgumentException("Choose DataRetention or ExpireDays.");
+    }
+
     private static void ValidateIdentifier(string name, string parameter)
     {
         StorageNaming.RequireIdentifier(name, parameter);
@@ -103,7 +137,11 @@ public sealed record PostgresFileStorageOptions
             throw new ArgumentException("PostgreSQL identifiers must fit in 63 UTF-8 bytes.", parameter);
     }
 
-    internal PostgresFileStorageOptions Copy() => this with { };
+    internal PostgresFileStorageOptions Copy() => this with
+    {
+        DataRetention = DataRetention is null ? null : DataRetention with { },
+        MetadataRetention = MetadataRetention is null ? null : MetadataRetention with { }
+    };
 
     internal void CopyTo(PostgresFileStorageOptions target)
     {
@@ -114,6 +152,11 @@ public sealed record PostgresFileStorageOptions
         target.IsReadOnly = IsReadOnly;
         target.Basket = Basket;
         target.ExpireDays = ExpireDays;
+        target.DataRetention = DataRetention is null ? null : DataRetention with { };
+        target.MetadataRetention = MetadataRetention is null ? null : MetadataRetention with { };
+        target.DataPartition = DataPartition;
+        target.MetadataPartition = MetadataPartition;
+        target.IndexPartitions = IndexPartitions;
         target.PartitionMode = PartitionMode;
         target.PartitionByTenant = PartitionByTenant;
         target.IndexFolders = IndexFolders;

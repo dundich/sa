@@ -83,6 +83,12 @@ internal sealed partial class PostgresFileStorageTable
 
     internal async Task<DateOnly?> EnsureWriteAsync(int tenant, DateTimeOffset now, DateTimeOffset? expires, CancellationToken ct)
     {
+        if (options.Indexed)
+        {
+            var placement = FilePlacement.For(options, now, expires);
+            await EnsureIndexedAsync(placement, now, ct).ConfigureAwait(false);
+            return placement.Data;
+        }
         await EnsureAsync(tenant, ct).ConfigureAwait(false);
         if (!options.Split) return null;
         var date = options.PartitionMode == FilePartitionMode.TenantByWriteTime ? now : expires;

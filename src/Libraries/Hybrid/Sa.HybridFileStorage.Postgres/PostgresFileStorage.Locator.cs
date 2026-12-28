@@ -9,30 +9,39 @@ namespace Sa.HybridFileStorage.Postgres;
 internal sealed partial class PostgresFileStorage : IFileLocatorSource
 {
     // Match the catalog and payload in the same snapshot. The hint never becomes a SQL identifier.
-    private readonly string? _locatedSql = options.Split ? $"""
+    private readonly string? _locatedSql = options.Indexed ? IndexedRead(options, true, false) : options.Split ? $"""
         SELECT d.data FROM {Qualify(options)} f
         JOIN {DataName(options)} d ON d.tenant_id=f.tenant_id AND d.file_key=f.file_key AND d.data_period=f.data_period
         WHERE f.tenant_id=@tenant_id AND f.path=@path AND d.file_key=@file_key AND d.data_period={Period}
         """ : null;
 
     private static string LocatorFields(PostgresFileStorageOptions settings)
-        => settings.Split ? ",file_key,nullif(data_period,'infinity'::date)" : "";
+        => settings.Indexed ? ",file_key,nullif(data_period,'infinity'::date),metadata_expires_at,nullif(meta_period,'infinity'::date)"
+            : settings.Split ? ",file_key,nullif(data_period,'infinity'::date)" : "";
 
     private StorageResult Committed(FileId id, DateTimeOffset now, Guid version, DateOnly? period,
         DateTimeOffset? expires, bool rename = false, FileMetadata? source = null)
-        => new()
+    {
+        var placement = FilePlacement.For(options, now, expires);
+        return new StorageResult
         {
             Id = id,
             UploadedAt = now,
-            Locator = rename ? source?.Locator : options.Split ? Location(version, period) : null,
+            Locator = rename ? source?.Locator : options.Split ? Location(version, period, placement.Meta) : null,
             ExpiresAt = rename ? source?.ExpiresAt : expires,
-            MetadataExpiresAt = rename ? source?.MetadataExpiresAt : expires
+            MetadataExpiresAt = rename ? source?.MetadataExpiresAt : placement.MetadataExpiresAt
         };
+    }
 
-    private static FileLocator Location(Guid key, DateOnly? period) => new()
+    private FileLocator ReadLocation(System.Data.Common.DbDataReader row)
+        => Location(row.GetGuid(8), row.IsDBNull(9) ? null : row.GetFieldValue<DateOnly>(9),
+            !Indexed || row.IsDBNull(11) ? null : row.GetFieldValue<DateOnly>(11));
+
+    private FileLocator Location(Guid key, DateOnly? period, DateOnly? meta) => new()
     {
         Key = key.ToString("D"),
-        DataPartition = period?.ToString("yyyyMM", CultureInfo.InvariantCulture) ?? "infinity"
+        DataPartition = FilePlacement.Token(Indexed ? options.DataPartition : FilePartitionPeriod.Month, period),
+        MetadataPartition = Indexed ? FilePlacement.Token(options.MetadataPartition, meta) : null
     };
 
     private readonly record struct PayloadHint(Guid Key, DateOnly? Period);
@@ -46,17 +55,37 @@ internal sealed partial class PostgresFileStorage : IFileLocatorSource
         {
             return Task.FromResult(false);
         }
-        DateOnly? period = null;
-        if (locator.DataPartition != "infinity")
+        var unit = Indexed ? options.DataPartition : FilePartitionPeriod.Month;
+        return ParsePeriod(locator.DataPartition, unit, out var period)
+            ? DownloadCoreAsync(id, new PayloadHint(key, period), consume, ct)
+            : Task.FromResult(false);
+    }
+
+    private readonly string? _locatedMetadataSql = options.Indexed
+        ? $"SELECT {Fields}{LocatorFields(options)} FROM {Qualify(options)} WHERE {Key}{Visible(options)} AND file_key=@file_key AND meta_period={Period}"
+        : null;
+
+    Task<FileMetadata?> IFileLocatorSource.TryGetMetadataAsync(FileId id, FileLocator locator, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!Indexed || id.Timestamp != null || !CanProcess(id.ToString())
+            || !Guid.TryParseExact(locator.Key, "D", out var key)
+            || !ParsePeriod(locator.MetadataPartition, options.MetadataPartition, out var period))
         {
-            if (!DateOnly.TryParseExact(locator.DataPartition, "yyyyMM", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var date))
-            {
-                return Task.FromResult(false);
-            }
-            period = date;
+            return Task.FromResult<FileMetadata?>(null);
         }
-        return DownloadCoreAsync(id, new PayloadHint(key, period), consume, ct);
+        return ReadMetadataAsync(id, new PayloadHint(key, period), ct);
+    }
+
+    private static bool ParsePeriod(string? token, FilePartitionPeriod unit, out DateOnly? period)
+    {
+        period = null;
+        if (unit == FilePartitionPeriod.None) return token == null;
+        if (token == "infinity") return true;
+        string format = unit == FilePartitionPeriod.Day ? "yyyyMMdd" : "yyyyMM";
+        if (!DateOnly.TryParseExact(token, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return false;
+        period = date;
+        return true;
     }
 
     private static void BindHint(NpgsqlCommand cmd, PayloadHint hint)
