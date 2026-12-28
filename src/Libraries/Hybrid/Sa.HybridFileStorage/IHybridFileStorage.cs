@@ -12,10 +12,10 @@ public interface IHybridFileStorage : IFileReader, IFileWriter, IFileInfoProvide
 /// <summary>Streaming reads. The stream is borrowed only for the duration of the callback.</summary>
 public interface IFileReader
 {
-    /// <summary>Calls the consumer once or throws FileNotFoundException on a miss.</summary>
+    /// <summary>Calls the consumer once. Throws FileExpiredException for confirmed expiry or FileNotFoundException on a miss.</summary>
     Task DownloadAsync(FileId fileId, Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns false on a miss. Consumer failures propagate without replay.</summary>
+    /// <summary>Returns false on a miss or confirmed expiry. Consumer failures propagate without replay.</summary>
     Task<bool> TryDownloadAsync(FileId fileId, Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken = default);
 }
 

@@ -7,6 +7,23 @@ public sealed class FileMetadata
 {
     /// <summary>Optional UTC expiration, eligible for scheduled cleanup.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
+
+    /// <summary>Optional location hint for subsequent reads.</summary>
+    public FileLocator? Locator { get; init; }
+
+    /// <summary>Metadata expiration when reported by the provider.</summary>
+    public DateTimeOffset? MetadataExpiresAt { get; init; }
+
+    /// <summary>True when the provider confirms the content expired. Set ExpiresAt in this case.
+    /// A cleanup deadline by itself does not imply the content is unavailable.</summary>
+    public bool IsExpired { get; init; }
+
+    internal void EnsureAvailable(FileId id)
+    {
+        if (IsExpired)
+            throw new FileExpiredException(id, ExpiresAt ?? throw new InvalidDataException("Missing content expiration."));
+    }
+
     /// <summary>Optional JSON metadata. Provider must support the requested write.</summary>
     public string? MetadataJson { get; init; }
 

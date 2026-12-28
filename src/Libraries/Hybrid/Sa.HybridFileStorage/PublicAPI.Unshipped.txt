@@ -730,3 +730,60 @@ static Sa.HybridFileStorage.Providers.TransferGuard.operator ==(Sa.HybridFileSto
 ~override Sa.HybridFileStorage.Providers.TransferGuard.Equals(object obj) -> bool
 ~override Sa.HybridFileStorage.Providers.TransferGuard.ToString() -> string
 Sa.HybridFileStorage.Domain.UploadFileInput.ResolveContentType() -> string!
+Sa.HybridFileStorage.BasketDownloads
+Sa.HybridFileStorage.Domain.StorageResult.ExpiresAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.Domain.StorageResult.ExpiresAt.init -> void
+Sa.HybridFileStorage.Domain.StorageResult.Locator.get -> Sa.HybridFileStorage.FileLocator?
+Sa.HybridFileStorage.Domain.StorageResult.Locator.init -> void
+Sa.HybridFileStorage.Domain.StorageResult.MetadataExpiresAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.Domain.StorageResult.MetadataExpiresAt.init -> void
+Sa.HybridFileStorage.DownloadOptions
+Sa.HybridFileStorage.DownloadOptions.<Clone>$() -> Sa.HybridFileStorage.DownloadOptions!
+Sa.HybridFileStorage.DownloadOptions.DownloadOptions() -> void
+Sa.HybridFileStorage.DownloadOptions.Equals(Sa.HybridFileStorage.DownloadOptions? other) -> bool
+Sa.HybridFileStorage.DownloadOptions.Locator.get -> Sa.HybridFileStorage.FileLocator?
+Sa.HybridFileStorage.DownloadOptions.Locator.init -> void
+Sa.HybridFileStorage.FileDownloads
+Sa.HybridFileStorage.FileExpiredException
+Sa.HybridFileStorage.FileExpiredException.ExpiresAt.get -> System.DateTimeOffset
+Sa.HybridFileStorage.FileExpiredException.FileExpiredException(Sa.HybridFileStorage.FileId! fileId, System.DateTimeOffset expiresAt) -> void
+Sa.HybridFileStorage.FileLocator
+Sa.HybridFileStorage.FileLocator.<Clone>$() -> Sa.HybridFileStorage.FileLocator!
+Sa.HybridFileStorage.FileLocator.DataPartition.get -> string?
+Sa.HybridFileStorage.FileLocator.DataPartition.init -> void
+Sa.HybridFileStorage.FileLocator.Equals(Sa.HybridFileStorage.FileLocator? other) -> bool
+Sa.HybridFileStorage.FileLocator.FileLocator() -> void
+Sa.HybridFileStorage.FileLocator.Key.get -> string!
+Sa.HybridFileStorage.FileLocator.Key.init -> void
+Sa.HybridFileStorage.FileLocator.MetadataPartition.get -> string?
+Sa.HybridFileStorage.FileLocator.MetadataPartition.init -> void
+Sa.HybridFileStorage.FileMetadata.IsExpired.get -> bool
+Sa.HybridFileStorage.FileMetadata.IsExpired.init -> void
+Sa.HybridFileStorage.FileMetadata.Locator.get -> Sa.HybridFileStorage.FileLocator?
+Sa.HybridFileStorage.FileMetadata.Locator.init -> void
+Sa.HybridFileStorage.FileMetadata.MetadataExpiresAt.get -> System.DateTimeOffset?
+Sa.HybridFileStorage.FileMetadata.MetadataExpiresAt.init -> void
+Sa.HybridFileStorage.FileReferenceDownloads
+Sa.HybridFileStorage.Providers.IFileLocatorSource
+Sa.HybridFileStorage.Providers.IFileLocatorSource.TryDownloadAsync(Sa.HybridFileStorage.FileId! id, Sa.HybridFileStorage.FileLocator! locator, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! consume, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!
+Sa.HybridFileStorage.Providers.IFileLocatorSource.TryGetMetadataAsync(Sa.HybridFileStorage.FileId! id, Sa.HybridFileStorage.FileLocator! locator, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata?>!
+override Sa.HybridFileStorage.DownloadOptions.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.DownloadOptions.GetHashCode() -> int
+override Sa.HybridFileStorage.DownloadOptions.ToString() -> string!
+override Sa.HybridFileStorage.FileLocator.Equals(object? obj) -> bool
+override Sa.HybridFileStorage.FileLocator.GetHashCode() -> int
+override Sa.HybridFileStorage.FileLocator.ToString() -> string!
+static Sa.HybridFileStorage.BasketDownloads.DownloadAsync(this Sa.HybridFileStorage.FileBasket! basket, string! path, System.IO.Stream! destination, Sa.HybridFileStorage.DownloadOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.BasketDownloads.GetInfoAsync(this Sa.HybridFileStorage.FileBasket! basket, string! path, Sa.HybridFileStorage.DownloadOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata!>!
+static Sa.HybridFileStorage.DownloadOptions.operator !=(Sa.HybridFileStorage.DownloadOptions? left, Sa.HybridFileStorage.DownloadOptions? right) -> bool
+static Sa.HybridFileStorage.DownloadOptions.operator ==(Sa.HybridFileStorage.DownloadOptions? left, Sa.HybridFileStorage.DownloadOptions? right) -> bool
+static Sa.HybridFileStorage.FileDownloads.DownloadAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, Sa.HybridFileStorage.DownloadOptions! options, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! loadStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.FileDownloads.DownloadToAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, Sa.HybridFileStorage.DownloadOptions! options, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.FileDownloads.GetInfoAsync(this Sa.HybridFileStorage.IFileInfoProvider! storage, Sa.HybridFileStorage.FileId! fileId, Sa.HybridFileStorage.DownloadOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata!>!
+static Sa.HybridFileStorage.FileDownloads.TryDownloadAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, Sa.HybridFileStorage.DownloadOptions! options, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! loadStream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+static Sa.HybridFileStorage.FileDownloads.TryDownloadToAsync(this Sa.HybridFileStorage.IFileReader! storage, Sa.HybridFileStorage.FileId! fileId, Sa.HybridFileStorage.DownloadOptions! options, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+static Sa.HybridFileStorage.FileDownloads.TryGetInfoAsync(this Sa.HybridFileStorage.IFileInfoProvider! storage, Sa.HybridFileStorage.FileId! fileId, Sa.HybridFileStorage.DownloadOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata?>!
+static Sa.HybridFileStorage.FileLocator.operator !=(Sa.HybridFileStorage.FileLocator? left, Sa.HybridFileStorage.FileLocator? right) -> bool
+static Sa.HybridFileStorage.FileLocator.operator ==(Sa.HybridFileStorage.FileLocator? left, Sa.HybridFileStorage.FileLocator? right) -> bool
+static Sa.HybridFileStorage.FileReferenceDownloads.DownloadAsync(this Sa.HybridFileStorage.FileReference! file, System.IO.Stream! destination, Sa.HybridFileStorage.DownloadOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Sa.HybridFileStorage.FileReferenceDownloads.GetInfoAsync(this Sa.HybridFileStorage.FileReference! file, Sa.HybridFileStorage.DownloadOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata!>!

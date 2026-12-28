@@ -246,9 +246,13 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
     public Task<FileMoveResult> MoveAsync(FileId fileId, string basket, CancellationToken cancellationToken = default)
         => FileOperations.MoveAsync(this, fileId, basket, null, null, cancellationToken);
 
-    public async Task DownloadAsync(FileId fileId, Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken = default)
+    public Task DownloadAsync(FileId fileId, Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken = default)
+        => DownloadRequiredAsync(fileId, null, loadStream, cancellationToken);
+
+    internal async Task DownloadRequiredAsync(FileId fileId, FileLocator? locator,
+        Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken)
     {
-        if (!await TryDownloadAsync(fileId, loadStream, cancellationToken).ConfigureAwait(false))
+        if (!await DownloadWithLocatorAsync(fileId, locator, loadStream, false, cancellationToken).ConfigureAwait(false))
             throw Missing(fileId);
     }
 
@@ -258,11 +262,14 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
             throw Missing(fileId);
     }
 
-    public async Task<FileMetadata> GetInfoAsync(FileId fileId, CancellationToken cancellationToken = default)
-        => await TryGetInfoAsync(fileId, cancellationToken).ConfigureAwait(false) ?? throw Missing(fileId);
+    public Task<FileMetadata> GetInfoAsync(FileId fileId, CancellationToken cancellationToken = default)
+        => GetRequiredInfoAsync(fileId, null, cancellationToken);
+
+    internal async Task<FileMetadata> GetRequiredInfoAsync(FileId fileId, FileLocator? locator, CancellationToken ct)
+        => await GetInfoWithLocatorAsync(fileId, locator, ct).ConfigureAwait(false) ?? throw Missing(fileId);
 
     public async Task<bool> ExistsAsync(FileId fileId, CancellationToken cancellationToken = default)
-        => await TryGetInfoAsync(fileId, cancellationToken).ConfigureAwait(false) is not null;
+        => await TryGetInfoAsync(fileId, cancellationToken).ConfigureAwait(false) is { IsExpired: false };
 
     private static FileNotFoundException Missing(FileId id) => new("File not found.", id.ToString());
 
@@ -270,19 +277,23 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         FileId fileId,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken = default)
+        => DownloadWithLocatorAsync(fileId, null, loadStream, true, cancellationToken);
+
+    internal Task<bool> DownloadWithLocatorAsync(FileId fileId, FileLocator? locator,
+        Func<Stream, CancellationToken, Task> loadStream, bool returnFalseOnExpiry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileId);
         CheckKey(fileId);
         ArgumentNullException.ThrowIfNull(loadStream);
 
-        return Access is null ? DownloadCoreAsync(fileId, loadStream, cancellationToken)
+        return Access is null ? DownloadCoreAsync(fileId, locator, loadStream, returnFalseOnExpiry, cancellationToken)
             : Access.RunAsync(Action("download"), fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
-                token => DownloadCoreAsync(fileId, loadStream, token), cancellationToken);
+                token => DownloadCoreAsync(fileId, locator, loadStream, returnFalseOnExpiry, token), cancellationToken);
     }
 
     private async Task<bool> DownloadCoreAsync(
-        FileId fileId,
-        Func<Stream, CancellationToken, Task> loadStream,
+        FileId fileId, FileLocator? locator,
+        Func<Stream, CancellationToken, Task> loadStream, bool returnFalseOnExpiry,
         CancellationToken cancellationToken)
     {
         bool started = false;
@@ -301,24 +312,63 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
             else await Access.Budget.ConsumeAsync(fileId, observed ?? stream, loadStream, ct).ConfigureAwait(false);
         }
 
-        return await ExecuteStorageOperationAsync(
-            ReadCandidates(fileId).Where(static s => Supports(s, StorageCapabilities.Read)),
-            async (storage, ct) =>
+        FileExpiredException? confirmedExpiry = null;
+        async Task<bool> ProbeAsync(IFileStorage storage, CancellationToken ct)
+        {
+            try
             {
-                provider = storage.StorageType;
-                return await runtime.Interceptors.ExecuteBeforeDownloadAsync(storage, fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
-            },
-            async (storage, ct) => await storage.DownloadAsync(fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false),
-            async (storage, result, ct) => await runtime.Interceptors.ExecuteAfterDownloadAsync(storage, fileId.ToString(), result, ct).ConfigureAwait(false),
-            async (storage, e, ct) => await runtime.Interceptors.ExecuteOnDownloadErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
-            // `false` means "this storage has no such file" — the probing continues.
-            new StorageMissPolicy<bool>(
-                "download",
-                static result => !result,
-                static () => throw new HybridFileStorageNoAvailableException(),
-                _ => !started),
-            cancellationToken
-        ).ConfigureAwait(false);
+                return locator is not null && storage is IFileLocatorSource source
+                    ? await ProbeLocatedAsync(storage, source, locator, ct).ConfigureAwait(false)
+                    : await storage.DownloadAsync(fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
+            }
+            catch (FileExpiredException error) when (!started)
+            {
+                // Only a provider can confirm expiration. Interceptor and consumer failures propagate.
+                confirmedExpiry = error;
+                throw;
+            }
+        }
+
+        async Task<bool> ProbeLocatedAsync(IFileStorage storage, IFileLocatorSource source, FileLocator hint, CancellationToken ct)
+        {
+            bool found = await source.TryDownloadAsync(fileId, hint, ConsumeAsync, ct).ConfigureAwait(false);
+            ValidateDelivery(found, started);
+            if (found) return true;
+            ct.ThrowIfCancellationRequested();
+            return await storage.DownloadAsync(fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await ExecuteStorageOperationAsync(
+                ReadCandidates(fileId).Where(static s => Supports(s, StorageCapabilities.Read)),
+                async (storage, ct) =>
+                {
+                    provider = storage.StorageType;
+                    return await runtime.Interceptors.ExecuteBeforeDownloadAsync(storage, fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
+                },
+                ProbeAsync,
+                async (storage, result, ct) => await runtime.Interceptors.ExecuteAfterDownloadAsync(storage, fileId.ToString(), result, ct).ConfigureAwait(false),
+                async (storage, e, ct) => await runtime.Interceptors.ExecuteOnDownloadErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
+                // `false` means "this storage has no such file" — the probing continues.
+                new StorageMissPolicy<bool>(
+                    "download",
+                    static result => !result,
+                    static () => throw new HybridFileStorageNoAvailableException(),
+                    error => !started && error is not FileExpiredException),
+                cancellationToken
+            ).ConfigureAwait(false);
+        }
+        catch (FileExpiredException error) when (returnFalseOnExpiry && error == confirmedExpiry)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return false;
+        }
+    }
+
+    private static void ValidateDelivery(bool found, bool started)
+    {
+        if (found != started) throw new InvalidOperationException("Locator result does not match stream delivery.");
     }
 
     public Task<bool> TryDeleteAsync(
@@ -384,25 +434,39 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
     public Task<FileMetadata?> TryGetInfoAsync(
         FileId fileId,
         CancellationToken cancellationToken = default)
+        => GetInfoWithLocatorAsync(fileId, null, cancellationToken);
+
+    internal Task<FileMetadata?> GetInfoWithLocatorAsync(FileId fileId, FileLocator? locator, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileId);
         CheckKey(fileId);
 
-        return Access is null ? GetMetadataCoreAsync(fileId, cancellationToken)
+        return Access is null ? GetMetadataCoreAsync(fileId, locator, cancellationToken)
             : Access.RunAsync(Action("metadata"), fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
-                token => GetMetadataCoreAsync(fileId, token), cancellationToken);
+                token => GetMetadataCoreAsync(fileId, locator, token), cancellationToken);
     }
 
     private async Task<FileMetadata?> GetMetadataCoreAsync(
-        FileId fileId,
+        FileId fileId, FileLocator? locator,
         CancellationToken cancellationToken)
     {
+        async Task<FileMetadata?> ProbeAsync(IFileStorage storage, CancellationToken ct)
+        {
+            if (locator is not null && storage is IFileLocatorSource source)
+            {
+                var info = await source.TryGetMetadataAsync(fileId, locator, ct).ConfigureAwait(false);
+                if (info != null) return info;
+                ct.ThrowIfCancellationRequested();
+            }
+            return await storage.GetMetadataAsync(fileId.ToString(), ct).ConfigureAwait(false);
+        }
+
         // The same probing as download: `null` means "not here" and the chain keeps going
         // inside the storage type. No provider is a routing error, not a confirmed miss.
         var result = await ExecuteStorageOperationAsync(
             ReadCandidates(fileId).Where(static s => Supports(s, StorageCapabilities.Metadata)),
             static (_, _) => Task.FromResult(true),
-            (storage, ct) => storage.GetMetadataAsync(fileId.ToString(), ct),
+            ProbeAsync,
             static (_, _, _) => Task.CompletedTask,
             static (_, _, _) => Task.CompletedTask,
             new StorageMissPolicy<FileMetadata?>(

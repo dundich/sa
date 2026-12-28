@@ -38,6 +38,7 @@ internal sealed class TransferOperation(HybridFileStorage storage, FileId id, Tr
         if (target.Move && (provider == null || provider.IsReadOnly || !provider.Capabilities.HasFlag(StorageCapabilities.Delete)))
             throw new InvalidOperationException("Moving requires one deletable source.");
         var info = resolved ?? await storage.Nested.GetInfoAsync(id, ct).ConfigureAwait(false);
+        info.EnsureAvailable(id);
         meter.Start(id, info.Length);
         input = input with { ContentType = info.ContentType };
         if (options.ConflictPolicy != ConflictPolicy.Overwrite) input = input with { Mode = FileWriteMode.CreateNew };

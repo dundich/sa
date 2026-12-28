@@ -42,6 +42,30 @@ result.ThrowIfHasErrors();
 одному экземпляру хранилища. Методы папки сохраняют структуру вложенных путей.
 Для одного файла передавайте `IProgress<int>` перед `ct`, для папки — `BatchOptions`.
 
+## Подсказка для поиска и срок хранения
+
+Сохраните адрес файла `StorageResult.Id`. При загрузке, копировании и перемещении провайдер
+может также вернуть `Locator`, `ExpiresAt` и `MetadataExpiresAt` для файла назначения.
+Все три поля необязательны. Передавайте подсказку обратно без изменений.
+
+```csharp
+var copy = await storage.CopyAsync(id, "archive", ct);
+var hints = new DownloadOptions { Locator = copy.Locator };
+await storage.DownloadToAsync(copy.Id, hints, destination, ct);
+var current = await storage.GetInfoAsync(copy.Id, hints, ct);
+```
+
+Формат `FileLocator.Key`, `DataPartition` и `MetadataPartition` определяет провайдер.
+При поддержке `IFileLocatorSource` он проверяет принадлежность файла и актуальность версии.
+Если подсказка устарела или не поддерживается, поиск продолжится по тому же `FileId`.
+Для условных операций используйте ETag.
+
+Если провайдер подтвердил истечение срока данных и сохранил метаданные, `GetInfoAsync` вернёт
+`IsExpired = true`, а `ExistsAsync` и `TryDownloadAsync` вернут false. Строгое чтение и копирование
+выбросят `FileExpiredException`, наследника `FileNotFoundException` со сроком `ExpiresAt` в UTC.
+После удаления метаданных действуют обычные правила для отсутствующего файла.
+Само наступление даты плановой очистки не означает, что данные уже недоступны.
+
 ## Потоковый перенос и копирование
 
 Применяйте `CopyStreamAsync` и `MoveStreamAsync` для больших папок. Первый результат

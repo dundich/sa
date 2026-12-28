@@ -52,7 +52,8 @@ public interface IFileStorage
     /// <param name="fileId">pg://share/1/1773210911/test.txt</param>
     /// <param name="loadStream">Receives the downloaded content; awaited before the call returns.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The file stream.</returns>
+    /// <returns>True after delivery, false on a miss.</returns>
+    /// <exception cref="FileExpiredException">Content expired and the provider retains its metadata.</exception>
     Task<bool> DownloadAsync(
         string fileId,
         Func<Stream, CancellationToken, Task> loadStream,

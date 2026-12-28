@@ -53,24 +53,30 @@ public sealed partial class FileBasket
     public Task DownloadAsync(string path, Stream destination, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        return DownloadCoreAsync(Normalize(path), destination, cancellationToken);
+        return DownloadCoreAsync(Normalize(path), destination, null, cancellationToken);
     }
 
-    private async Task DownloadCoreAsync(string path, Stream destination, CancellationToken ct)
+    internal async Task DownloadCoreAsync(string path, Stream destination, DownloadOptions? options, CancellationToken ct)
     {
         var id = await ResolveAsync(path, ct).ConfigureAwait(false);
-        await _storage.Nested.DownloadToAsync(id, destination, ct).ConfigureAwait(false);
+        await _storage.Nested.DownloadRequiredAsync(id, options?.Locator, (source, token) => source.CopyToAsync(destination, token), ct).ConfigureAwait(false);
     }
 
-    /// <summary>Returns false for a missing file. Ambiguous paths and provider errors propagate.</summary>
+    /// <summary>Returns false for missing files and confirmed expiry. Ambiguous paths and provider errors propagate.</summary>
     public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
-        => await TryResolveAsync(Normalize(path), StoragePermissions.Read, cancellationToken).ConfigureAwait(false) is not null;
+    {
+        var candidate = await ResolveCandidateAsync(Normalize(path), StoragePermissions.Read, cancellationToken).ConfigureAwait(false);
+        return candidate is { } file && file.Metadata?.IsExpired != true;
+    }
 
     /// <summary>Gets metadata for one unambiguous file.</summary>
-    public async Task<FileMetadata> GetInfoAsync(string path, CancellationToken cancellationToken = default)
+    public Task<FileMetadata> GetInfoAsync(string path, CancellationToken cancellationToken = default)
+        => GetInfoCoreAsync(path, null, cancellationToken);
+
+    internal async Task<FileMetadata> GetInfoCoreAsync(string path, FileLocator? locator, CancellationToken cancellationToken)
     {
         var resolved = await ResolveWithInfoAsync(Normalize(path), cancellationToken).ConfigureAwait(false);
-        return resolved.Metadata ?? await _storage.Nested.GetInfoAsync(resolved.Id, cancellationToken).ConfigureAwait(false);
+        return resolved.Metadata ?? await _storage.Nested.GetRequiredInfoAsync(resolved.Id, locator, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Deletes one unambiguous file. A missing path throws FileNotFoundException.</summary>

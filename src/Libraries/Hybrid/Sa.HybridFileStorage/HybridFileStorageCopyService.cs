@@ -92,6 +92,7 @@ internal static class HybridFileStorageCopyService
             ThrowSourceFileNotFound(fileId);
         }
 
+        metadata.EnsureAvailable(fileId);
         UploadFileInput uploadInput = configure?.Invoke(metadata) ?? new UploadFileInput
         {
             TenantId = metadata.TenantId,
@@ -116,7 +117,7 @@ internal static class HybridFileStorageCopyService
         }
 
         StorageResult? result = null;
-        bool downloaded = await storage.TryDownloadAsync(
+        await storage.DownloadAsync(
             fileId,
             async (sourceStream, downloadCt) =>
             {
@@ -130,11 +131,6 @@ internal static class HybridFileStorageCopyService
             },
             ct)
             .ConfigureAwait(false);
-
-        if (!downloaded)
-        {
-            ThrowSourceFileNotFound(fileId);
-        }
 
         // A provider that reports success without ever streaming is broken, but the answer is a
         // contract violation at that point — not a null result from a non-nullable method.

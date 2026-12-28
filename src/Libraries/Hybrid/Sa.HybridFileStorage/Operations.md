@@ -41,6 +41,27 @@ Pass a target file reference to rename it. Both scopes must come from the same s
 instance. Folder transfers preserve nested paths. Supply `IProgress<int>` for one file
 or `BatchOptions` for a folder before the cancellation token.
 
+## Location hints and expiry
+
+Keep `StorageResult.Id` as the file address. Upload, copy and move may also return the destination's
+`Locator`, `ExpiresAt` and `MetadataExpiresAt`. All three are optional. Pass the locator back unchanged.
+
+```csharp
+var copy = await storage.CopyAsync(id, "archive", ct);
+var hints = new DownloadOptions { Locator = copy.Locator };
+await storage.DownloadToAsync(copy.Id, hints, destination, ct);
+var current = await storage.GetInfoAsync(copy.Id, hints, ct);
+```
+
+`FileLocator.Key`, `DataPartition` and `MetadataPartition` are opaque. A provider implementing
+`IFileLocatorSource` must check ownership and the current version. A stale or unsupported hint falls
+back to the same FileId. Use the ETag for conditional operations.
+
+While expired metadata is retained, `GetInfoAsync` returns `IsExpired = true`. `ExistsAsync` and
+`TryDownloadAsync` return false. Strict downloads and copies throw `FileExpiredException`, a
+`FileNotFoundException` with a UTC `ExpiresAt`. After metadata cleanup the usual missing-file rules
+apply. A past cleanup deadline alone does not establish expiry.
+
 ## Streaming transfers
 
 Use `CopyStreamAsync` or `MoveStreamAsync` for large folders. To transfer selected IDs use

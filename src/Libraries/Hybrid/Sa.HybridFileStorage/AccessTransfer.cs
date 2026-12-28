@@ -36,6 +36,7 @@ internal sealed class AccessTransfer(HybridFileStorage storage, AccessSession se
         IProgress<int>? progress, CancellationToken ct)
     {
         var info = await storage.Nested.GetInfoAsync(id, ct).ConfigureAwait(false);
+        info.EnsureAvailable(id);
         var input = configure?.Invoke(info) ?? new UploadFileInput
         {
             TenantId = id.TenantId,

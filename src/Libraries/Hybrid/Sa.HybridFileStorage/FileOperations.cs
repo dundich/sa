@@ -15,10 +15,11 @@ public static class FileOperations
     }
 
     /// <summary>Copies into a caller-owned stream. Throws FileNotFoundException on a miss.</summary>
-    public static async Task DownloadToAsync(this IFileReader storage, FileId fileId, Stream destination, CancellationToken cancellationToken = default)
+    public static Task DownloadToAsync(this IFileReader storage, FileId fileId, Stream destination, CancellationToken cancellationToken = default)
     {
-        if (!await storage.TryDownloadToAsync(fileId, destination, cancellationToken).ConfigureAwait(false))
-            throw Missing(fileId);
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentNullException.ThrowIfNull(destination);
+        return storage.DownloadAsync(fileId, (source, ct) => source.CopyToAsync(destination, ct), cancellationToken);
     }
 
     /// <summary>Writes a new file without overwriting an existing path. A failed transfer can leave a partial file.</summary>
@@ -46,11 +47,10 @@ public static class FileOperations
         Func<Stream, CancellationToken, ValueTask<T>> reader, CancellationToken cancellationToken)
     {
         ValueTuple<T>? result = null;
-        bool found = await storage.TryDownloadAsync(fileId, async (stream, ct) =>
+        await storage.DownloadAsync(fileId, async (stream, ct) =>
         {
             result = ValueTuple.Create(await reader(stream, ct).ConfigureAwait(false));
         }, cancellationToken).ConfigureAwait(false);
-        if (!found) throw Missing(fileId);
         return result is { } read ? read.Item1 : throw new InvalidOperationException("Provider did not deliver the file.");
     }
 
@@ -128,6 +128,4 @@ public static class FileOperations
             throw;
         }
     }
-
-    private static FileNotFoundException Missing(FileId fileId) => new("File not found.", fileId.ToString());
 }
