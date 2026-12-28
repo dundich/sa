@@ -11,7 +11,7 @@ namespace Sa.Partitional.PostgreSql;
 /// </param>
 /// <param name="RangeSuffix">
 /// The range suffix (<c>y2026m10d29</c>) or the default-partition token (<c>def$</c>); <c>null</c>
-/// for a list level without a range leaf.
+/// for a list level without a range leaf. Nested HASH appends h and the remainder to this suffix, separated by the configured separator when a date is present.
 /// </param>
 /// <param name="IsDefaultPartition">Whether this name belongs to a <c>DEFAULT</c> partition.</param>
 /// <param name="IdealName">The regular name the library would have used.</param>

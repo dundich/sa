@@ -29,6 +29,19 @@ hostBuilder.Services
         })
         .WithTables((_, tables) => tables.AddSchema("public", schema =>
         {
+            schema.AddTable("readings", "id bigint", "device_id int", "day date")
+                .PartitionByDay("day").DropAfter(TimeSpan.FromDays(30))
+                .ThenByHash(4, "device_id");
+
+            schema.AddTable("catalog", "tenant_id int", "path text")
+                .PartitionByList("tenant_id")
+                .ThenByHash(4, "path").WithBranches([42], [57]);
+
+            schema.AddTable("events", "id bigint", "tenant_id int", "day date")
+                .PartitionByList("tenant_id").ThenByRange("day", PgPartBy.Day)
+                .PreCreate(1).DropAfter(TimeSpan.FromDays(7))
+                .ThenByHash(4, "id").WithBranches([42], [57]);
+
             // Configure the 'customer' table
             schema.AddTable("customer",
                 "id INT NOT NULL",

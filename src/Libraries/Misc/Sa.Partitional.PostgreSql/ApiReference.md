@@ -46,7 +46,15 @@
 `HashColumns` preserves key order. All key columns must be declared once.
 Use `MigrateAsync` to create every remainder, including on an empty table. The migration
 counts one batch per HASH table. The normal leaf statistics include HASH partitions.
-Neither `EnsureListAsync` nor `EnsureRangeAsync` applies to a HASH table.
+Neither `EnsureListAsync` nor `EnsureRangeAsync` applies to a standalone HASH root.
+
+`ITableBuilder.ThenByHash(int modulus, params string[] columns)` finishes LIST, RANGE or LIST → RANGE.
+Set RANGE options before this call. Each LIST branch without RANGE or each RANGE period gets
+all remainders in one batch. Use the same Ensure method as for its parent layout. The registry,
+cleanup guards and retention operate on whole periods. Statistics count physical leaves.
+Nested HASH names append the separator and `h{remainder}`. Unless overridden by
+`WithLongPartitionName`, overlong generated names use a UTF-8 safe prefix, 96 bits of SHA-256
+of the full ideal name and the suffix when it fits (up to 30 bytes).
 
 ## LIST-only tables
 

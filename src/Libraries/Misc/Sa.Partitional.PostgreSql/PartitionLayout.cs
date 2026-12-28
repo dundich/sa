@@ -1,13 +1,17 @@
 namespace Sa.Partitional.PostgreSql;
 
-/// <summary>A fixed HASH key or ordered LIST levels with an optional final time dimension.</summary>
+/// <summary>Ordered LIST levels, optional RANGE and optional terminal HASH.</summary>
 public sealed record PartitionLayout(IReadOnlyList<string> ListColumns, RangePartitionOptions? Range)
 {
-    /// <summary>Ordered HASH key columns, empty for LIST and RANGE.</summary>
+    /// <summary>Ordered HASH key columns, empty when HASH is absent.</summary>
     public IReadOnlyList<string> HashColumns { get; internal init; } = [];
 
-    /// <summary>Number of HASH leaves, zero for LIST and RANGE.</summary>
+    /// <summary>Number of HASH leaves per parent, zero when HASH is absent.</summary>
     public int HashModulus { get; internal init; }
+
+    internal int HashLevel => ListColumns.Count + (Range == null ? 0 : 1);
+    internal bool RootHash => HashModulus > 0 && HashLevel == 0;
+    internal bool NestedHash => HashModulus > 0 && HashLevel > 0;
 
     internal RangePartitionOptions RequireRange() => Range ?? throw new InvalidOperationException("This operation requires RANGE.");
 }

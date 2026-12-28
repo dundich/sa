@@ -23,8 +23,43 @@ schema.AddTable("files_index", "tenant_id int", "path text", "version uuid")
 В примере это `(tenant_id, path)`. Повторный запуск проверяет ключ и число партиций.
 Для изменения этих параметров нужно перенести данные в новую таблицу.
 
-HASH применяется к корню новой таблицы. Ветки LIST, RANGE, DEFAULT и AdoptTable с ним несовместимы.
-Очистка по времени пропускает такие таблицы. Для обычной таблицы создайте её отдельно без вызова PartitionByHash.
+## HASH после LIST и RANGE
+
+Внутри `AddSchema` вызовите `ThenByHash` последним уровнем. Настройки периода задайте до него.
+
+```csharp
+schema.AddTable("readings", "id bigint", "device_id int", "day date")
+    .PartitionByDay("day").DropAfter(TimeSpan.FromDays(30))
+    .ThenByHash(4, "device_id");
+
+schema.AddTable("catalog", "tenant_id int", "path text")
+    .PartitionByList("tenant_id")
+    .ThenByHash(4, "path").WithBranches([42], [57]);
+
+schema.AddTable("events", "id bigint", "tenant_id int", "day date")
+    .PartitionByList("tenant_id").ThenByRange("day", PgPartBy.Day)
+    .PreCreate(1).DropAfter(TimeSpan.FromDays(7))
+    .ThenByHash(4, "id").WithBranches([42], [57]);
+```
+
+Для `readings` каждый день делится на четыре части по устройству. В `catalog` у каждого тенанта
+четыре части по пути. В `events` два тенанта, два дня (сегодня и завтра) и четыре части на день
+дают 16 физических листьев при первой миграции. Первичный ключ — `(id, tenant_id, day)`.
+Одинаковый ключ HASH всегда направляется в один лист внутри родителя. Выбирайте колонку,
+значения которой различаются внутри ветки, например `id` вместо фиксированного `tenant_id`.
+
+`MigrateAsync(ct)` создаёт все остатки для каждой ветки или периода. Для новой ветки используйте
+`EnsureListAsync("catalog", [73], ct)` или `EnsureRangeAsync("events", date, [73], ct)`.
+Очистка и архивация обрабатывают период со всеми его листьями в одной транзакции.
+Без RANGE очистка по времени пропускает таблицу.
+
+Пример имени — `events__42__y2026m12d28__h3`. Если имя дочерней таблицы со вложенным HASH
+длиннее 63 байт UTF-8, библиотека сокращает префикс по границе символа, добавляет 24 шестнадцатеричные
+цифры SHA-256 полного имени и сохраняет стандартный суффикс даты и остатка. Это правило действует
+и для промежуточных веток. `WithLongPartitionName` имеет приоритет. Имя корня должно уложиться в лимит.
+
+HASH доступен для новых таблиц без DEFAULT и AdoptTable. Для изменения существующей структуры,
+числа партиций или порядка ключей перенесите данные в новую таблицу.
 
 ## Установка
 

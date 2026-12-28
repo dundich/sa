@@ -28,7 +28,9 @@ public sealed class PartitionDdl
     public string CreateRootSql() => _sql.PartBy == null ? _sql.CreateSql(null) : _sql.CreateRootSql();
 
     /// <summary>Create or verify one UTC range under an existing root.</summary>
-    public string CreateRangeSql(DateTimeOffset date) => _sql.CreatePartSql(date, []);
+    public string CreateRangeSql(DateTimeOffset date)
+        => (_settings.Layout.NestedHash ? PartitionCatalog.Create(_settings, [], null, "RAISE EXCEPTION 'Missing range root';") : "")
+            + _sql.CreatePartSql(date, []);
 
     /// <summary>Query start times in Unix seconds of completed ranges. Bind bigint @cutoff and integer @limit.</summary>
     public string CompletedRangesSql()

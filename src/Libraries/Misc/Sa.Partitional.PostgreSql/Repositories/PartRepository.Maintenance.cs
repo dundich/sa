@@ -114,10 +114,10 @@ internal sealed partial class PartRepository : IMaintenanceStore
         string? schema = table.Retention?.ArchiveSchema;
         var item = Item(schema == null ? PartitionCleanupAction.Drop : PartitionCleanupAction.Archive, decision.Reason);
         if (run.Planning) return item;
-        if (schema != null && !await ResolveCollisionAsync(cmd, table, part.Id, run.Collision, ct).ConfigureAwait(false))
+        if (schema != null && !await ResolveCollisionAsync(cmd, table, part, run.Collision, ct).ConfigureAwait(false))
             return Item(PartitionCleanupAction.Blocked, "archive_collision");
         string sql = schema == null ? table.DropPartSql(part.Id)
-            : table.EnsureArchiveSql(schema) + table.DetachPartSql([.. part.PartValues], part.Id, true) + table.ArchivePartSql(part.Id, schema);
+            : table.EnsureArchiveSql(schema) + table.DetachPartSql([.. part.PartValues], part.Id, true) + ArchiveTreeSql(table, part, schema);
         sql += $"\nDELETE FROM {table.Registry()} WHERE root={SqlTemplate.QuoteLiteral(table.FullName)} AND id={SqlTemplate.QuoteLiteral(part.Id)} AND leaf_oid={part.LeafOid}::oid;";
         await ExecuteInTransactionAsync(tx, sql, ct).ConfigureAwait(false);
         long executed = Stopwatch.GetTimestamp();

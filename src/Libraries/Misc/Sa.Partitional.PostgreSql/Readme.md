@@ -22,8 +22,42 @@ On `MigrateAsync(ct)` the library creates all 16 leaves in one batch independent
 The primary key includes the first declared field and every HASH column once, here `(tenant_id, path)`.
 Subsequent runs verify the key and modulus. Changing either requires moving the rows to a new table.
 
-HASH is a standalone root strategy for new tables. Combining it with LIST, RANGE, DEFAULT or AdoptTable is unsupported.
-Time-based cleanup skips HASH. Create a plain table separately when no partitioning is needed.
+## HASH under LIST and RANGE
+
+Inside `AddSchema`, use `ThenByHash` as the final level. Configure the time window before that call.
+
+```csharp
+schema.AddTable("readings", "id bigint", "device_id int", "day date")
+    .PartitionByDay("day").DropAfter(TimeSpan.FromDays(30))
+    .ThenByHash(4, "device_id");
+
+schema.AddTable("catalog", "tenant_id int", "path text")
+    .PartitionByList("tenant_id")
+    .ThenByHash(4, "path").WithBranches([42], [57]);
+
+schema.AddTable("events", "id bigint", "tenant_id int", "day date")
+    .PartitionByList("tenant_id").ThenByRange("day", PgPartBy.Day)
+    .PreCreate(1).DropAfter(TimeSpan.FromDays(7))
+    .ThenByHash(4, "id").WithBranches([42], [57]);
+```
+
+Each day of `readings` has four leaves by device. Each tenant in `catalog` has four leaves by path.
+For `events` the initial migration creates 2 tenants × 2 days (today and tomorrow) × 4 buckets = 16 leaves.
+The primary key is `(id, tenant_id, day)`. Choose a HASH key that varies within a branch, such as
+`id` inside a tenant. A constant key routes every row to the same bucket.
+
+`MigrateAsync(ct)` creates all remainders for each branch or period. For another tenant use
+`EnsureListAsync("catalog", [73], ct)` or `EnsureRangeAsync("events", date, [73], ct)`.
+Cleanup drops or archives a period together with all its leaves in one transaction.
+Time-based cleanup skips tables without RANGE.
+
+A typical name is `events__42__y2026m12d28__h3`. For nested HASH, generated names exceeding 63 UTF-8
+bytes use a prefix trimmed at a character boundary, 24 hex digits of the full name’s SHA-256 digest
+and the standard date and remainder suffix. This includes intermediate branches.
+`WithLongPartitionName` takes precedence. The root must fit the limit.
+
+HASH requires new tables without DEFAULT or AdoptTable. Changing the layout, modulus or key order
+requires migrating data to a new table.
 
 ## Installation
 

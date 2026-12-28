@@ -47,11 +47,14 @@ internal sealed partial class PartRepository
         string end = table.RangeBoundSql(range.End);
         var bounds = new List<string> { $"FOR VALUES FROM ({start}) TO ({end})" };
         if (layout.KeyType == RangeKeyType.UnixSeconds) bounds.Add($"FOR VALUES FROM ('{start}') TO ('{end}')");
+        string size = table.Layout.NestedHash
+            ? "(SELECT sum(pg_total_relation_size(relid))::bigint FROM pg_partition_tree(c.oid) WHERE isleaf)"
+            : "pg_total_relation_size(c.oid)";
         cmd.CommandText = $"""
-            SELECT pg_total_relation_size(c.oid)
+            SELECT {size}
             FROM pg_inherits i JOIN pg_class c ON c.oid=i.inhrelid
             WHERE c.oid=@oid AND c.oid=to_regclass(@leaf) AND i.inhparent=to_regclass(@parent)
-              AND NOT i.inhdetachpending AND c.relispartition AND c.relkind='r'
+              AND NOT i.inhdetachpending AND c.relispartition AND c.relkind='{(table.Layout.NestedHash ? 'p' : 'r')}'
               AND pg_get_expr(c.relpartbound,c.oid)=ANY(@bounds)
               AND {PartitionCatalog.Lookup(table, [.. part.PartValues], part.FromDate)}
             """;

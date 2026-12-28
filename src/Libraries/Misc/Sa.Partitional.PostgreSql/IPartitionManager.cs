@@ -21,7 +21,7 @@ public interface IPartitionManager
     /// <summary>Apply retention to one table. No action without a policy.</summary>
     Task<PartitionCleanupResult> CleanAsync(string tableName, CancellationToken cancellationToken);
 
-    /// <summary>Ensure one branch of a LIST-only table without a timestamp.</summary>
+    /// <summary>Ensure one LIST branch, including any HASH children, without a timestamp.</summary>
     Task EnsureListAsync(string tableName, StrOrNum[] partValues, CancellationToken cancellationToken = default);
 
     /// <summary>Ensures the configured window. Returns Busy if the lock wait expires.
@@ -54,7 +54,7 @@ public interface IPartitionManager
     /// <summary>Apply a cutoff to tables with retention policies.</summary>
     Task<PartitionCleanupResult> CleanAsync(DateTimeOffset toDate) => CleanAsync(toDate, CancellationToken.None);
 
-    /// <summary>Ensure a RANGE leaf on a table without LIST levels.</summary>
+    /// <summary>Ensure a RANGE period and any HASH children on a table without LIST levels.</summary>
     Task EnsureRangeAsync(string tableName, DateTimeOffset periodStart, CancellationToken cancellationToken);
 
     /// <summary>

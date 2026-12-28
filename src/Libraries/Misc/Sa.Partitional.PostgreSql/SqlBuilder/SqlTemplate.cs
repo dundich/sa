@@ -274,7 +274,6 @@ internal static class SqlTemplate
     {
         bool partByRangeExists = settings.Layout.Range == null || HasColumn(settings, settings.Layout.RequireRange().Column);
         string pkColumns = GetPrimaryKeyColumns(settings);
-        if (settings.Layout.Range != null) pkColumns += "," + QuoteIdentifier(settings.Layout.RequireRange().Column);
 
         var rangeFieldDefinition = partByRangeExists
             ? string.Empty
@@ -445,12 +444,12 @@ SELECT * FROM {QuoteIdentifier(tempTableName)};
 
     private static string GetPrimaryKeyColumns(ITableSettings settings)
     {
-        var keys = settings.Layout.HashModulus > 0 ? settings.Layout.HashColumns : settings.Layout.ListColumns;
-        return keys.Contains(settings.IdFieldName)
-            ? keys.JoinByString(QuoteIdentifier, ",")
-            : new string[] { settings.IdFieldName }
-                .Concat(keys)
-                .JoinByString(QuoteIdentifier, ",");
+        var layout = settings.Layout;
+        IEnumerable<string> keys = layout.RootHash ? layout.HashColumns : layout.ListColumns;
+        if (!keys.Contains(settings.IdFieldName)) keys = keys.Prepend(settings.IdFieldName);
+        if (layout.Range != null) keys = keys.Append(layout.Range.Column);
+        if (layout.NestedHash) keys = keys.Union(layout.HashColumns, StringComparer.Ordinal);
+        return keys.JoinByString(QuoteIdentifier, ",");
     }
 
     /// <summary>
@@ -489,20 +488,28 @@ FOR VALUES IN ({QuoteValue(values[^1])})
 
 
     // Remainders use the normal naming, ownership and attachment checks.
-    internal static string CreateHashLeaves(this ITableSettings settings)
+    internal static string CreateHashLeaves(this ITableSettings settings, DateTimeOffset? date, StrOrNum[] values)
     {
         var sql = new StringBuilder();
         for (int i = 0; i < settings.Layout.HashModulus; i++)
         {
-            StrOrNum[] path = [i];
+            string leaf = settings.HashLeafName(values, date, i);
             string ddl = FormattableString.Invariant($"""
-                CREATE TABLE {settings.GetQualifiedTableName(path.AsSpan())}
-                PARTITION OF {settings.GetQualifiedTableName()}
+                CREATE TABLE {leaf}
+                PARTITION OF {settings.GetQualifiedTableName(date, values)}
                 FOR VALUES WITH (MODULUS {settings.Layout.HashModulus}, REMAINDER {i}){settings.GetFillFactorClause()};
                 """);
-            sql.Append(PartitionCatalog.Create(settings, path, null, ddl));
+            sql.Append(PartitionCatalog.Create(settings, values, date, ddl, i));
         }
         return sql.ToString();
+    }
+
+    internal static string HashLeafName(this ITableSettings settings, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date, int remainder)
+    {
+        if (settings.Layout.RootHash) return settings.GetQualifiedTableName([remainder]);
+        string bucket = FormattableString.Invariant($"h{remainder}");
+        string suffix = date.HasValue ? settings.Layout.RequireRange().Period.Fmt(date.Value) + settings.SqlPartSeparator + bucket : bucket;
+        return settings.GetQualifiedTableNameCore(settings.GetPartTableName(values, suffix), values, suffix);
     }
 
     private static string GetFillFactorClause(this ITableSettings settings)
@@ -534,7 +541,7 @@ FOR VALUES IN ({QuoteValue(values[^1])})
 CREATE TABLE IF NOT EXISTS {timeRangeTablename}
 PARTITION OF {settings.GetQualifiedTableName(values.AsSpan())}
 FOR VALUES FROM ({settings.RangeBoundSql(range.Start)}) TO ({settings.RangeBoundSql(range.End)})
-{settings.GetFillFactorClause()}
+{settings.GetPartitionalSql(values.Length + 1)}
 ;
 
 """);
@@ -877,6 +884,15 @@ ALTER TABLE {RequoteStoredQualifiedName(qualifiedPartName)} SET SCHEMA {QuoteIde
             bytes = Encoding.UTF8.GetByteCount(tableName);
         }
 
+        if (bytes > MaxIdentifierBytes && settings.Layout.NestedHash && (!values.IsEmpty || suffix != null))
+        {
+            // Hash the unabridged name, including every LIST value, before trimming on a rune boundary.
+            byte[] digest = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(tableName));
+            string tail = "__" + Convert.ToHexStringLower(digest.AsSpan(0, 12));
+            if (suffix != null && Encoding.UTF8.GetByteCount(suffix) <= 30) tail += "__" + suffix;
+            return TrimIdentifier(settings.GetPartTableName(values), MaxIdentifierBytes - Encoding.UTF8.GetByteCount(tail)) + tail;
+        }
+
         if (bytes > MaxIdentifierBytes)
         {
             throw IdentifierTooLong(settings, tableName, values, suffix, bytes);
@@ -964,11 +980,11 @@ ALTER TABLE {RequoteStoredQualifiedName(qualifiedPartName)} SET SCHEMA {QuoteIde
     }
 
     static string GetPartitionalSql(this ITableSettings settings, int partIndex)
-        => settings.Layout.HashModulus > 0
+        => settings.Layout.HashModulus > 0 && partIndex == settings.Layout.HashLevel
             ? $"PARTITION BY HASH ({settings.Layout.HashColumns.JoinByString(QuoteIdentifier, ",")})"
             : partIndex >= 0 && partIndex < settings.Layout.ListColumns.Count
             ? $"PARTITION BY LIST ({QuoteIdentifier(settings.Layout.ListColumns[partIndex])})"
-            : settings.Layout.Range == null ? settings.GetFillFactorClause()
+            : settings.Layout.Range == null || partIndex > settings.Layout.ListColumns.Count ? settings.GetFillFactorClause()
             : $"PARTITION BY RANGE ({QuoteIdentifier(settings.Layout.RequireRange().Column)})"
             ;
 

@@ -141,10 +141,22 @@ internal sealed class TableBuilder(string schemaName, string tableName) : IListP
 
     public ITableBuilder PartitionByHash(int modulus, params string[] columns)
     {
+        if (_partBy != null || _parts.Count != 0) throw new InvalidOperationException("Use ThenByHash after LIST or RANGE.");
+        return ConfigureHash(modulus, columns);
+    }
+
+    public ITableBuilder ThenByHash(int modulus, params string[] columns)
+    {
+        if (_partBy == null && _parts.Count == 0) throw new InvalidOperationException("Expected LIST or RANGE.");
+        return ConfigureHash(modulus, columns);
+    }
+
+    private TableBuilder ConfigureHash(int modulus, string[] columns)
+    {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modulus);
         ArgumentNullException.ThrowIfNull(columns);
         if (columns.Length == 0) throw new ArgumentException("At least one HASH column is required.", nameof(columns));
-        if (_partBy != null || _parts.Count != 0 || _modulus != 0) throw new InvalidOperationException("Partitioning already configured.");
+        if (_modulus != 0) throw new InvalidOperationException("Partitioning already configured.");
         foreach (string column in columns) ArgumentException.ThrowIfNullOrWhiteSpace(column);
         _hashColumns = [.. columns];
         _modulus = modulus;
@@ -154,10 +166,10 @@ internal sealed class TableBuilder(string schemaName, string tableName) : IListP
     private void ValidateHash()
     {
         if (_modulus == 0) return;
-        if (_defaultPartition || _rootMode == TableRootMode.Adopt || _migrationPartValues.Count != 0
-            || _getPartValues != null || _migrationSupport != null)
+        if (_defaultPartition || _rootMode == TableRootMode.Adopt || (_parts.Count == 0 &&
+            (_migrationPartValues.Count != 0 || _getPartValues != null || _migrationSupport != null)))
         {
-            throw new InvalidOperationException("HASH requires a new table without DEFAULT or LIST branches.");
+            throw new InvalidOperationException("HASH requires a new table without DEFAULT. Branch values require LIST.");
         }
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (string column in _hashColumns)
@@ -180,14 +192,14 @@ internal sealed class TableBuilder(string schemaName, string tableName) : IListP
     public IListPartitionBuilder ThenByList(string column)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(column);
-        if (_parts.Count == 0 || _partBy != null) throw new InvalidOperationException("Expected a LIST branch.");
+        if (_parts.Count == 0 || _partBy != null || _modulus != 0) throw new InvalidOperationException("Expected a LIST branch.");
         _parts.Add(column);
         return this;
     }
 
     public IRangePartitionBuilder ThenByRange(string column, PgPartBy period)
     {
-        if (_parts.Count == 0) throw new InvalidOperationException("Expected a LIST branch.");
+        if (_parts.Count == 0 || _modulus != 0) throw new InvalidOperationException("Expected a LIST branch.");
         return ConfigureRange(column, period);
     }
 

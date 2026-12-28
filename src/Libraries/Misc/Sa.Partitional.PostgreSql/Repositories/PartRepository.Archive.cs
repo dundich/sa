@@ -48,11 +48,24 @@ internal sealed partial class PartRepository
             nameof(archiveSchemaName));
     }
 
-    private static async Task<bool> ResolveCollisionAsync(NpgsqlCommand cmd, ITableSettings table, string id, ArchiveCollisionMode mode, CancellationToken ct)
+    private static string ArchiveTreeSql(ITableSettings table, PartByRangeInfo part, string schema)
+    {
+        string move = table.ArchivePartSql(part.Id, schema);
+        if (!table.Layout.NestedHash) return move;
+
+        // SET SCHEMA moves indexes but leaves attached partitions in their original schema.
+        var sql = new StringBuilder(move);
+        StrOrNum[] values = [.. part.PartValues];
+        for (int i = 0; i < table.Layout.HashModulus; i++)
+            sql.AppendLine().Append(table.ArchivePartSql(table.HashLeafName(values, part.FromDate, i), schema));
+        return sql.ToString();
+    }
+
+    private static async Task<bool> ResolveCollisionAsync(NpgsqlCommand cmd, ITableSettings table, PartByRangeInfo part, ArchiveCollisionMode mode, CancellationToken ct)
     {
         string schema = table.Retention?.ArchiveSchema ?? throw new InvalidOperationException("Missing archive schema.");
         EnsureArchiveSchemaIsSeparate(table, schema);
-        string bare = BarePartName(id);
+        string bare = BarePartName(part.Id);
         string target = SqlTemplate.QualifiedName(schema, bare);
         cmd.Parameters.Clear();
         cmd.Parameters.AddWithValue("target", target);
@@ -61,14 +74,45 @@ internal sealed partial class PartRepository
         if (mode != ArchiveCollisionMode.RenameExisting) return false;
         cmd.CommandText = $"LOCK TABLE {target} IN ACCESS EXCLUSIVE MODE";
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        cmd.CommandText = $"SELECT oid FROM pg_class WHERE oid=to_regclass(@target) AND NOT relispartition AND relkind='{(table.Layout.NestedHash ? 'p' : 'r')}'";
+        if (!oid.Equals(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))) return false;
+        if (table.Layout.NestedHash && !await RenameBucketsAsync(cmd, table, schema, part, target, ct).ConfigureAwait(false)) return false;
+        await RenameWithIndexesAsync(cmd, table, schema, bare, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    private static async Task<bool> RenameBucketsAsync(NpgsqlCommand cmd, ITableSettings table, string schema,
+        PartByRangeInfo part, string target, CancellationToken ct)
+    {
+        StrOrNum[] values = [.. part.PartValues];
+        for (int i = 0; i < table.Layout.HashModulus; i++)
+        {
+            string bare = BarePartName(table.HashLeafName(values, part.FromDate, i));
+            cmd.Parameters.Clear();
+            cmd.Parameters.AddWithValue("parent", target);
+            cmd.Parameters.AddWithValue("child", SqlTemplate.QualifiedName(schema, bare));
+            cmd.CommandText = """
+                SELECT EXISTS(SELECT FROM pg_inherits i JOIN pg_class c ON c.oid=i.inhrelid
+                  WHERE i.inhparent=to_regclass(@parent) AND i.inhrelid=to_regclass(@child)
+                    AND c.relkind='r' AND c.relispartition AND NOT i.inhdetachpending
+                    AND starts_with(obj_description(c.oid,'pg_class'),
+                      'sa1:'||c.oid::text||':'||i.inhparent::text||':'||encode(convert_to(c.relpartbound::text,'UTF8'),'hex')||':hash:'))
+                """;
+            if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not true) return false;
+            await RenameWithIndexesAsync(cmd, table, schema, bare, ct).ConfigureAwait(false);
+        }
+        return true;
+    }
+
+    private static async Task RenameWithIndexesAsync(NpgsqlCommand cmd, ITableSettings table, string schema, string bare, CancellationToken ct)
+    {
+        cmd.Parameters.Clear();
+        cmd.Parameters.AddWithValue("target", SqlTemplate.QualifiedName(schema, bare));
         cmd.CommandText = "SELECT array_agg(relname::text) FROM pg_class WHERE oid IN (SELECT indexrelid FROM pg_index WHERE indrelid=to_regclass(@target))";
         var indexes = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) as string[] ?? [];
-        cmd.CommandText = "SELECT oid FROM pg_class WHERE oid=to_regclass(@target) AND NOT relispartition AND relkind='r'";
-        if (!oid.Equals(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))) return false;
         await RenameAsync(cmd, table, schema, bare, true, ct).ConfigureAwait(false);
         foreach (var name in indexes)
             await RenameAsync(cmd, table, schema, name, false, ct).ConfigureAwait(false);
-        return true;
     }
 
     private static async Task RenameAsync(NpgsqlCommand cmd, ITableSettings table, string schema, string name, bool isTable, CancellationToken ct)

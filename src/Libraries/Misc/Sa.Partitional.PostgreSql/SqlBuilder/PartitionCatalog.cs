@@ -13,7 +13,7 @@ internal static class PartitionCatalog
 
     private static string Key(ITableSettings t, int level, string c)
     {
-        if (level == 0 && t.Layout.HashModulus > 0)
+        if (level == t.Layout.HashLevel && t.Layout.HashModulus > 0)
         {
             string columns = string.Join(",", t.Layout.HashColumns.Select(QuoteLiteral));
             return $"""
@@ -46,21 +46,43 @@ internal static class PartitionCatalog
     internal static string Data(ITableSettings t, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date)
     {
         string path = Convert.ToHexString(Encoding.UTF8.GetBytes(StrOrNumsToFmtString(values.ToArray())));
-        if (t.Layout.HashModulus > 0)
+        if (t.Layout.RootHash)
             return string.Create(CultureInfo.InvariantCulture, $"hash:{t.Layout.HashModulus}:{path}");
-        if (date == null) return ":::" + path;
+        if (date == null)
+        {
+            if (values.IsEmpty && t.Layout.NestedHash)
+            {
+                string key = Convert.ToHexString(Encoding.UTF8.GetBytes(string.Join('\0', t.Layout.HashColumns)));
+                return FormattableString.Invariant($"::::hash:{t.Layout.HashModulus}:{key}");
+            }
+            return ":::" + path;
+        }
         var period = t.Layout.RequireRange().Period;
         var range = period.GetRange(date.Value);
         return string.Create(CultureInfo.InvariantCulture, $"{range.Start.ToUnixTimeSeconds()}:{range.End.ToUnixTimeSeconds()}:{period.Name}:{path}");
     }
 
-    internal static string Create(ITableSettings t, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date, string ddl)
+    private readonly record struct Node(int Level, string Name, string Parent, string Data);
+
+    private static Node Resolve(ITableSettings t, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date, int? remainder)
     {
         int level = values.Length + (date.HasValue ? 1 : 0);
-        string name = date.HasValue ? t.GetQualifiedTableName(date.Value, values) : t.GetQualifiedTableName(values);
+        string name = t.GetQualifiedTableName(date, values);
+        if (remainder is int i)
+        {
+            string data = t.Layout.RootHash ? Data(t, [i], null) : FormattableString.Invariant($"hash:{t.Layout.HashModulus}:{i}");
+            return new(level + 1, t.HashLeafName(values, date, i), $"to_regclass({QuoteLiteral(name)})", data);
+        }
         string parent = level == 0 ? "0" : $"to_regclass({QuoteLiteral(t.GetQualifiedTableName(date.HasValue ? values : values[..^1]))})";
-        string stamp = $"{Prefix("c", parent)}||{QuoteLiteral(Data(t, values, date))}";
-        string check = CheckNode(t, values, date);
+        return new(level, name, parent, Data(t, values, date));
+    }
+
+    internal static string Create(ITableSettings t, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date, string ddl, int? remainder = null)
+    {
+        var node = Resolve(t, values, date, remainder);
+        string name = node.Name;
+        string stamp = $"{Prefix("c", node.Parent)}||{QuoteLiteral(node.Data)}";
+        string check = CheckNode(t, node);
         string body = $"""
             DECLARE stamp text;
             BEGIN
@@ -73,7 +95,7 @@ internal static class PartitionCatalog
                 END IF;
               END IF;
               IF NOT ({check}) THEN RAISE EXCEPTION 'Unmanaged or mismatched partition %', {QuoteLiteral(name)}; END IF;
-              {PartitionRegistry.Register(t, values, date, name)}
+              {(remainder == null ? PartitionRegistry.Register(t, values, date, name) : "")}
             END
             """;
         string tag = "$sa$";
@@ -81,27 +103,28 @@ internal static class PartitionCatalog
         return $"DO {tag}\n{body}\n{tag};\n";
     }
 
-    private static string CheckNode(ITableSettings t, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date)
+    private static string CheckNode(ITableSettings t, Node node)
     {
-        int level = values.Length + (date.HasValue ? 1 : 0);
-        string name = date.HasValue ? t.GetQualifiedTableName(date.Value, values) : t.GetQualifiedTableName(values);
-        string parent = level == 0 ? "0" : $"to_regclass({QuoteLiteral(t.GetQualifiedTableName(date.HasValue ? values : values[..^1]))})";
+        var (level, name, parent, data) = node;
         string attached = level == 0 ? "NOT c.relispartition" : $"""
             c.relispartition AND pg_get_expr(c.relpartbound,c.oid)<>'DEFAULT' AND EXISTS
             (SELECT FROM pg_inherits WHERE inhrelid=c.oid AND inhparent={parent} AND NOT inhdetachpending)
             """;
         return $"""
             EXISTS(SELECT FROM pg_class c WHERE c.oid=to_regclass({QuoteLiteral(name)}) AND {attached}
-              AND {Key(t, level, "c")} AND obj_description(c.oid,'pg_class')={Prefix("c", parent)}||{QuoteLiteral(Data(t, values, date))})
+              AND {Key(t, level, "c")} AND obj_description(c.oid,'pg_class')={Prefix("c", parent)}||{QuoteLiteral(data)})
             """;
     }
 
     internal static string Lookup(ITableSettings t, StrOrNum[] values, DateTimeOffset? date)
     {
         var conditions = new List<string>();
-        for (int i = 0; i <= values.Length; i++) conditions.Add(CheckNode(t, values.AsSpan(0, i), null));
-        for (int i = 0; i < t.Layout.HashModulus; i++) conditions.Add(CheckNode(t, [i], null));
-        if (date.HasValue) conditions.Add(CheckNode(t, values, date));
+        for (int i = 0; i <= values.Length; i++) conditions.Add(CheckNode(t, Resolve(t, values.AsSpan(0, i), null, null)));
+        if (date.HasValue) conditions.Add(CheckNode(t, Resolve(t, values, date, null)));
+        if (values.Length + (date.HasValue ? 1 : 0) == t.Layout.HashLevel)
+        {
+            for (int i = 0; i < t.Layout.HashModulus; i++) conditions.Add(CheckNode(t, Resolve(t, values, date, i)));
+        }
         return string.Join(" AND ", conditions);
     }
 
@@ -143,8 +166,8 @@ internal static class PartitionCatalog
                 d[7] AS part_by,d[5]::bigint AS from_date,d[6]::bigint AS to_date,c.oid AS leaf_oid
              FROM {joins} JOIN pg_namespace n ON n.oid=c.relnamespace
              CROSS JOIN LATERAL string_to_array(obj_description(c.oid,'pg_class'),':') d
-             WHERE r.oid=to_regclass({root}) AND c.relkind='r' AND d[5] ~ '^-?[0-9]+$'
-               AND obj_description(r.oid,'pg_class')={Prefix("r", "0")}||':::')
+             WHERE r.oid=to_regclass({root}) AND c.relkind='{(t.Layout.NestedHash ? 'p' : 'r')}' AND d[5] ~ '^-?[0-9]+$'
+               AND obj_description(r.oid,'pg_class')={Prefix("r", "0")}||{QuoteLiteral(Data(t, [], null))})
             """;
     }
 }

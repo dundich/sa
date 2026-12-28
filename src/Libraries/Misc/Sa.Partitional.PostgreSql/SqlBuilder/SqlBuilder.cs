@@ -92,7 +92,7 @@ internal sealed class SqlBuilder : ISqlBuilder
         DateTimeOffset[] dates,
         Func<string, Task<StrOrNum[][]>> resolve, bool configured)
     {
-        if (builder.Settings.Layout.HashModulus > 0)
+        if (builder.Settings.Layout.RootHash)
         {
             // Fixed fan-out, independent of the migration window and LIST resolvers.
             yield return new MigrateBatch(builder.FullName, builder.CreateSql(null), null);

@@ -577,6 +577,7 @@ Sa.Partitional.PostgreSql.IPartitionCleanupPreparation.EnsureDependenciesAsync(S
 *REMOVED*Sa.Partitional.PostgreSql.ITableSettings.PartTablePostfix.get -> string!
 static Sa.Partitional.PostgreSql.PartitionBuilderExtensions.AddSaPartitionRepository(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key) -> Sa.Partitional.PostgreSql.IPartitionBuilder!
 Sa.Partitional.PostgreSql.ITableBuilder.PartitionByHash(int modulus, params string![]! columns) -> Sa.Partitional.PostgreSql.ITableBuilder!
+Sa.Partitional.PostgreSql.ITableBuilder.ThenByHash(int modulus, params string![]! columns) -> Sa.Partitional.PostgreSql.ITableBuilder!
 Sa.Partitional.PostgreSql.PartitionLayout.HashColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Sa.Partitional.PostgreSql.PartitionLayout.HashModulus.get -> int
 Sa.Partitional.PostgreSql.PartitionDdl
