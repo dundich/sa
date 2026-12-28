@@ -98,6 +98,21 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
+    public void SqlFinishDelivery_BoundsTheTaskScanByTheCurrentLogChunk()
+    {
+        var settings = new PgOutboxTableSettings();
+        settings.TaskQueue.Fields.TaskId = "queue_id";
+        settings.Delivery.Fields.TaskId = "logged_id";
+
+        var sql = ExecutableSql(new SqlOutboxBuilder(settings).SqlFinishDelivery(1024));
+
+        Assert.Contains("task.queue_id=inserted.logged_id", sql, StringComparison.Ordinal);
+        Assert.Contains("task.queue_id BETWEEN", sql, StringComparison.Ordinal);
+        Assert.Contains("(SELECT min(logged_id) FROM inserted)", sql, StringComparison.Ordinal);
+        Assert.Contains("(SELECT max(logged_id) FROM inserted)", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SqlError_KeepsItsConflictClause()
     {
         // The counter-test to the one above, and the reason this file exists. error_id is a

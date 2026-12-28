@@ -1091,6 +1091,9 @@ ON CONFLICT DO NOTHING
     public string SqlFinishDelivery(int count) => SqlFinishDelivery(settings, count);
 
 
+    // Bound the leading task PK column to this SQL chunk. On a fresh partition PostgreSQL
+    // can otherwise estimate one leased task and rescan inserted for every task in the rent.
+    // Keep the exact join and ownership checks: IDs may have gaps and replays use negative IDs.
     private static string SqlFinishDelivery(PgOutboxTableSettings settings, int count)
     {
         return
@@ -1138,6 +1141,9 @@ WHERE
   task.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
   AND task.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
   AND task.{settings.TaskQueue.Fields.TaskId}=inserted.{settings.Delivery.Fields.TaskId}
+  AND task.{settings.TaskQueue.Fields.TaskId} BETWEEN
+      (SELECT min({settings.Delivery.Fields.TaskId}) FROM inserted)
+      AND (SELECT max({settings.Delivery.Fields.TaskId}) FROM inserted)
   AND (task.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR task.{settings.TaskQueue.Fields.TaskId}<0)
   AND task.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
   AND task.{settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
