@@ -58,7 +58,7 @@ internal sealed partial class PartTableAdopter(
     {
         ISqlTableBuilder? builder = sqlBuilder[tableName];
 
-        if (builder is null || builder.Settings.Layout.Range == null) return;
+        if (builder is null || (builder.PartBy == null && builder.Settings.RootMode != TableRootMode.Adopt)) return;
 
         string key = builder.FullName;
         if (_adopted.ContainsKey(key)) return;
@@ -70,7 +70,8 @@ internal sealed partial class PartTableAdopter(
         {
             if (_adopted.ContainsKey(key)) return;
 
-            await UpgradeLegacyAsync(builder, cancellationToken).ConfigureAwait(false);
+            if (builder.PartBy != null)
+                await UpgradeLegacyAsync(builder, cancellationToken).ConfigureAwait(false);
             if (builder.Settings.RootMode == TableRootMode.Adopt)
             {
                 await AdoptAsync(builder, cancellationToken).ConfigureAwait(false);
