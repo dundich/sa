@@ -133,3 +133,36 @@ The test writes 990 paths of 1 KiB across 99 tenants, overwrites them one month 
 each file. One tenant holds half the files and 20% are permanent. Timings include partition creation
 and sequential local database calls. Repeat with representative sizes, concurrency and retention
 before choosing a production layout.
+
+## File catalog experiments
+
+These layouts are test fixtures only. Run all three comparisons in a private Testcontainers database.
+
+```bash
+dotnet run --project src/Tests/Sa.HybridFileStorage.PostgresTests -f net11.0 -- -class '*IndexedExperimentTests' -explicit only -showLiveOutput
+```
+
+A PostgreSQL 15.19 and .NET 11 run used 120,000 catalog entries, 37 tenants and fillfactor 80.
+Each layout received 1,000 prepared point reads over the same sequence of paths in rotating order.
+Timings include client round trips to the local server. A sample query plan accessed one leaf
+for each HASH layout.
+
+| HASH leaves | p50 / p95, µs | Initial indexes, KiB | Rotate 12,000 versions, ms | Root cleanup 10 × 1,000, ms |
+|---|---:|---:|---:|---:|
+| 0 | 170 / 591 | 6112 | 168 | 438 |
+| 16 | 250 / 792 | 6976 | 198 | 624 |
+| 64 | 246 / 839 | 8552 | 254 | 631 |
+
+The plain catalog performed best at this scale. Repeat with representative path counts and
+concurrency before choosing a modulus for larger installations.
+
+The UUID comparison renamed 4,868 of 20,000 files of 256 bytes and changed each ETag.
+A separate payload UUID kept the physical key stable during rename. The WAL delta fell
+from about 5.30 to 2.78 MB and the catalog heap grew from 2,288 to 2,672 KiB.
+Replacing contents changed both UUIDs. Replacement timings varied across .NET 10 and 11 runs.
+
+The HOT comparison changed version and metadata expiry for the same 1,000 of 10,000 paths
+over 20 transactions. It checks PostgreSQL counter deltas in each transaction.
+With a UTC day index and fillfactor 80, all 20,000 same-day updates were HOT and indexes
+stayed at 520 KiB. At fillfactor 100, 14.67% were HOT. Crossing the UTC day boundary or
+indexing the changing exact timestamp yielded zero HOT updates.
