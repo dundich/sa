@@ -1,12 +1,29 @@
 # Sa.Partitional.PostgreSql
 
-[0.23 · LIST / RANGE · PreCreate · Retention · PlanCleanupAsync](Retention.md)
+[0.23 · LIST / RANGE / HASH · PreCreate · Retention · PlanCleanupAsync](Retention.md)
 
 [Русский](Readme-ru.md)
 
-Declarative PostgreSQL table partitioning library for .NET 10 — supports **range** (day / month / year) and **list** partitioning with automated migration, cleanup scheduling, and in-memory caching.
+Declarative PostgreSQL table partitioning library for .NET 10 — supports **range** (day / month / year), **list** and **hash** partitioning with automated migration, cleanup scheduling, and in-memory caching.
 
 [Choose LIST and RANGE](Layouts.md) · [Plan, inspect and clean up](Cleanup.md)
+
+## HASH on a composite key
+
+Inside AddSchema, select a fixed partition count and ordered key.
+
+```csharp
+schema.AddTable("files_index", "tenant_id int", "path text", "version uuid")
+    .PartitionByHash(16, "tenant_id", "path")
+    .WithFillFactor(80);
+```
+
+On `MigrateAsync(ct)` the library creates all 16 leaves in one batch independently of the date window.
+The primary key includes the first declared field and every HASH column once, here `(tenant_id, path)`.
+Subsequent runs verify the key and modulus. Changing either requires moving the rows to a new table.
+
+HASH is a standalone root strategy for new tables. Combining it with LIST, RANGE, DEFAULT or AdoptTable is unsupported.
+Time-based cleanup skips HASH. Create a plain table separately when no partitioning is needed.
 
 ## Installation
 

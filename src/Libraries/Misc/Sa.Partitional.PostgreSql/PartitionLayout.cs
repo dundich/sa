@@ -1,8 +1,14 @@
 namespace Sa.Partitional.PostgreSql;
 
-/// <summary>Ordered LIST levels and an optional final time dimension.</summary>
+/// <summary>A fixed HASH key or ordered LIST levels with an optional final time dimension.</summary>
 public sealed record PartitionLayout(IReadOnlyList<string> ListColumns, RangePartitionOptions? Range)
 {
+    /// <summary>Ordered HASH key columns, empty for LIST and RANGE.</summary>
+    public IReadOnlyList<string> HashColumns { get; internal init; } = [];
+
+    /// <summary>Number of HASH leaves, zero for LIST and RANGE.</summary>
+    public int HashModulus { get; internal init; }
+
     internal RangePartitionOptions RequireRange() => Range ?? throw new InvalidOperationException("This operation requires RANGE.");
 }
 

@@ -103,7 +103,7 @@ internal sealed class PartCache(
     public Task EnsureListAsync(string table, StrOrNum[] values, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (sqlBuilder[table] is not { PartBy: null })
+        if (sqlBuilder[table] is not { PartBy: null, Settings.Layout.HashModulus: 0 })
             throw new InvalidOperationException("EnsureListAsync requires a LIST-only table.");
         return EnsureCacheAsync(table, null, values, ct);
     }

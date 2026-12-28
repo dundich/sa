@@ -16,6 +16,10 @@ public interface ITableBuilder
     /// <summary>Partition by one or more ordered LIST columns. The last level stores rows unless ThenByRange is used.</summary>
     IListPartitionBuilder PartitionByList(params string[] columns);
 
+    /// <summary>Create all remainders for a fixed, ordered HASH key. Requires a positive modulus and declared columns.</summary>
+    ITableBuilder PartitionByHash(int modulus, params string[] columns)
+        => throw new NotSupportedException("This builder does not support HASH partitioning.");
+
     /// <summary>Partition by a time column. An undeclared column is created as bigint Unix seconds on new tables.</summary>
     IRangePartitionBuilder PartitionByRange(string column, PgPartBy period);
 

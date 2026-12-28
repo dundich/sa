@@ -13,6 +13,17 @@ internal static class PartitionCatalog
 
     private static string Key(ITableSettings t, int level, string c)
     {
+        if (level == 0 && t.Layout.HashModulus > 0)
+        {
+            string columns = string.Join(",", t.Layout.HashColumns.Select(QuoteLiteral));
+            return $"""
+                {c}.relkind='p' AND EXISTS (SELECT FROM pg_partitioned_table k
+                  WHERE k.partrelid={c}.oid AND k.partstrat='h' AND k.partexprs IS NULL
+                  AND ARRAY(SELECT a.attname::text FROM unnest(k.partattrs) WITH ORDINALITY AS x(num,ord)
+                    JOIN pg_attribute a ON a.attrelid=k.partrelid AND a.attnum=x.num
+                    ORDER BY x.ord)=ARRAY[{columns}]::text[])
+                """;
+        }
         bool list = level < t.Layout.ListColumns.Count;
         if (!list && (t.Layout.Range == null || level > t.Layout.ListColumns.Count)) return $"{c}.relkind='r'";
         string fieldType = list ? "" : t.Layout.RequireRange().KeyType switch
@@ -35,6 +46,8 @@ internal static class PartitionCatalog
     internal static string Data(ITableSettings t, ReadOnlySpan<StrOrNum> values, DateTimeOffset? date)
     {
         string path = Convert.ToHexString(Encoding.UTF8.GetBytes(StrOrNumsToFmtString(values.ToArray())));
+        if (t.Layout.HashModulus > 0)
+            return string.Create(CultureInfo.InvariantCulture, $"hash:{t.Layout.HashModulus}:{path}");
         if (date == null) return ":::" + path;
         var period = t.Layout.RequireRange().Period;
         var range = period.GetRange(date.Value);
@@ -87,6 +100,7 @@ internal static class PartitionCatalog
     {
         var conditions = new List<string>();
         for (int i = 0; i <= values.Length; i++) conditions.Add(CheckNode(t, values.AsSpan(0, i), null));
+        for (int i = 0; i < t.Layout.HashModulus; i++) conditions.Add(CheckNode(t, [i], null));
         if (date.HasValue) conditions.Add(CheckNode(t, values, date));
         return string.Join(" AND ", conditions);
     }

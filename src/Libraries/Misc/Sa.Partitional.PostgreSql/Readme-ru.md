@@ -1,12 +1,30 @@
 # Sa.Partitional.PostgreSql
 
-[0.23 · LIST / RANGE · PreCreate · Retention · PlanCleanupAsync](Retention.md)
+[0.23 · LIST / RANGE / HASH · PreCreate · Retention · PlanCleanupAsync](Retention.md)
 
 [English](Readme.md)
 
-Библиотека декларативного партиционирования таблиц PostgreSQL для .NET 10 — поддерживает **range** (день / месяц / год) и **list** партиционирование с автоматической миграцией, планировщиком очистки и in-memory кэшированием.
+Библиотека декларативного партиционирования таблиц PostgreSQL для .NET 10 — поддерживает **range** (день / месяц / год), **list** и **hash** партиционирование с автоматической миграцией, планировщиком очистки и in-memory кэшированием.
 
 [Выбор LIST и RANGE](Layouts-ru.md) · [План, статистика и очистка](Cleanup-ru.md)
+
+## HASH по составному ключу
+
+Внутри AddSchema задайте число партиций и порядок колонок.
+
+```csharp
+schema.AddTable("files_index", "tenant_id int", "path text", "version uuid")
+    .PartitionByHash(16, "tenant_id", "path")
+    .WithFillFactor(80);
+```
+
+При вызове `MigrateAsync(ct)` библиотека создаёт все 16 партиций одним пакетом независимо от дат.
+Первичный ключ включает первую объявленную колонку и все колонки HASH без повторений.
+В примере это `(tenant_id, path)`. Повторный запуск проверяет ключ и число партиций.
+Для изменения этих параметров нужно перенести данные в новую таблицу.
+
+HASH применяется к корню новой таблицы. Ветки LIST, RANGE, DEFAULT и AdoptTable с ним несовместимы.
+Очистка по времени пропускает такие таблицы. Для обычной таблицы создайте её отдельно без вызова PartitionByHash.
 
 ## Установка
 

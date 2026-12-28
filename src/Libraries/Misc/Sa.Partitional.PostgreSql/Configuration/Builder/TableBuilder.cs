@@ -28,6 +28,8 @@ internal sealed class TableBuilder(string schemaName, string tableName) : IListP
     private IPartTableMigrationSupport? _migrationSupport;
     private Func<CancellationToken, Task<StrOrNum[][]>>? _getPartValues;
 
+    private int _modulus;
+    private string[] _hashColumns = [];
     private string? _timestamp;
     private PgPartBy? _partBy;
     private IPartitionCleanupGuard? _guard;
@@ -137,11 +139,39 @@ internal sealed class TableBuilder(string schemaName, string tableName) : IListP
         return this;
     }
 
+    public ITableBuilder PartitionByHash(int modulus, params string[] columns)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modulus);
+        ArgumentNullException.ThrowIfNull(columns);
+        if (columns.Length == 0) throw new ArgumentException("At least one HASH column is required.", nameof(columns));
+        if (_partBy != null || _parts.Count != 0 || _modulus != 0) throw new InvalidOperationException("Partitioning already configured.");
+        foreach (string column in columns) ArgumentException.ThrowIfNullOrWhiteSpace(column);
+        _hashColumns = [.. columns];
+        _modulus = modulus;
+        return this;
+    }
+
+    private void ValidateHash()
+    {
+        if (_modulus == 0) return;
+        if (_defaultPartition || _rootMode == TableRootMode.Adopt || _migrationPartValues.Count != 0
+            || _getPartValues != null || _migrationSupport != null)
+        {
+            throw new InvalidOperationException("HASH requires a new table without DEFAULT or LIST branches.");
+        }
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string column in _hashColumns)
+        {
+            if (!keys.Add(column) || !SqlFieldName.HasColumn(_fields, column))
+                throw new InvalidOperationException($"HASH column '{column}' must be declared and used exactly once.");
+        }
+    }
+
     public IListPartitionBuilder PartitionByList(params string[] columns)
     {
         ArgumentNullException.ThrowIfNull(columns);
         if (columns.Length == 0) throw new ArgumentException("At least one LIST column is required.", nameof(columns));
-        if (_partBy != null || _parts.Count != 0) throw new InvalidOperationException("Partitioning already configured.");
+        if (_partBy != null || _parts.Count != 0 || _modulus != 0) throw new InvalidOperationException("Partitioning already configured.");
         foreach (string column in columns) ArgumentException.ThrowIfNullOrWhiteSpace(column);
         _parts.AddRange(columns);
         return this;
@@ -163,6 +193,7 @@ internal sealed class TableBuilder(string schemaName, string tableName) : IListP
 
     public IRangePartitionBuilder PartitionByRange(string column, PgPartBy period)
     {
+        if (_modulus != 0) throw new InvalidOperationException("HASH already configured.");
         if (_parts.Count != 0) throw new InvalidOperationException("Use ThenByRange after LIST.");
         return ConfigureRange(column, period);
     }
@@ -307,8 +338,9 @@ internal sealed class TableBuilder(string schemaName, string tableName) : IListP
     {
         var databaseTableName = tableName.Trim('"');
         if (_pendingArchive != null) throw new InvalidOperationException("ArchiveAfter requires ToSchema.");
-        if (_partBy == null && _parts.Count == 0)
-            throw new InvalidOperationException($"Table '{tableName}' requires PartitionByList or PartitionByRange.");
+        ValidateHash();
+        if (_partBy == null && _parts.Count == 0 && _modulus == 0)
+            throw new InvalidOperationException($"Table '{tableName}' requires PartitionByList, PartitionByRange or PartitionByHash.");
         string[] partByListFieldNames = [.. _parts];
 
         string idFieldName = GetIdFieldName();
@@ -319,7 +351,11 @@ internal sealed class TableBuilder(string schemaName, string tableName) : IListP
 
         ValidateMigrationBranches(partByListFieldNames);
 
-        var layout = new PartitionLayout(Array.AsReadOnly(partByListFieldNames), BuildRange());
+        var layout = new PartitionLayout(Array.AsReadOnly(partByListFieldNames), BuildRange())
+        {
+            HashModulus = _modulus,
+            HashColumns = Array.AsReadOnly(_hashColumns)
+        };
 
         // A root name PostgreSQL would truncate silently makes every generated identifier (cache
         // table, partitions, cache rows) refer to a name that does not exist. Fail while the

@@ -3,6 +3,7 @@ namespace Sa.Partitional.PostgreSql.SqlBuilder;
 internal sealed class SqlTableBuilder(ITableSettings settings) : ISqlTableBuilder
 {
     private readonly SqlRootBuilder rootBuilder = new(settings);
+    private readonly Lazy<string>? hashLeaves = settings.Layout.HashModulus > 0 ? new(settings.CreateHashLeaves) : null;
     private readonly SqlPartListBuilder partListBuilder = new(settings);
     private readonly SqlPartRangeBuilder partRangeBuilder = new(settings);
 
@@ -54,7 +55,7 @@ internal sealed class SqlTableBuilder(ITableSettings settings) : ISqlTableBuilde
 $"""
 -- {date:O}
 {rootSql}
-{partListBuilder.CreateSql(partValues)}
+{(hashLeaves?.Value ?? partListBuilder.CreateSql(partValues))}
 {(date is { } time ? partRangeBuilder.CreateSql(time, partValues) : string.Empty)}
 """;
     }

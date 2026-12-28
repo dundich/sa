@@ -39,6 +39,15 @@
 | `GetPartsFromDate` / `GetPartsToDate` | `GetPartsFromDateAsync` / `GetPartsToDateAsync` |
 | Integer migration result on the manager and migration service | Check `PartitionMigrationResult.Status` before using `ExecutedBatches`. The low-level repository still returns an integer. |
 
+## Fixed HASH tables
+
+`ITableBuilder.PartitionByHash(int modulus, params string[] columns)` declares a standalone HASH root.
+`ITableSettings.Layout.HashModulus` is positive for HASH and zero for other strategies.
+`HashColumns` preserves key order. All key columns must be declared once.
+Use `MigrateAsync` to create every remainder, including on an empty table. The migration
+counts one batch per HASH table. The normal leaf statistics include HASH partitions.
+Neither `EnsureListAsync` nor `EnsureRangeAsync` applies to a HASH table.
+
 ## LIST-only tables
 
 Use `.PartitionByList("tenant_id")` for a terminal LIST leaf. The primary key contains

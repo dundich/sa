@@ -445,10 +445,11 @@ SELECT * FROM {QuoteIdentifier(tempTableName)};
 
     private static string GetPrimaryKeyColumns(ITableSettings settings)
     {
-        return settings.Layout.ListColumns.Contains(settings.IdFieldName)
-            ? settings.Layout.ListColumns.JoinByString(QuoteIdentifier, ",")
+        var keys = settings.Layout.HashModulus > 0 ? settings.Layout.HashColumns : settings.Layout.ListColumns;
+        return keys.Contains(settings.IdFieldName)
+            ? keys.JoinByString(QuoteIdentifier, ",")
             : new string[] { settings.IdFieldName }
-                .Concat(settings.Layout.ListColumns)
+                .Concat(keys)
                 .JoinByString(QuoteIdentifier, ",");
     }
 
@@ -487,7 +488,23 @@ FOR VALUES IN ({QuoteValue(values[^1])})
 """);
 
 
-    // Helper
+    // Remainders use the normal naming, ownership and attachment checks.
+    internal static string CreateHashLeaves(this ITableSettings settings)
+    {
+        var sql = new StringBuilder();
+        for (int i = 0; i < settings.Layout.HashModulus; i++)
+        {
+            StrOrNum[] path = [i];
+            string ddl = FormattableString.Invariant($"""
+                CREATE TABLE {settings.GetQualifiedTableName(path.AsSpan())}
+                PARTITION OF {settings.GetQualifiedTableName()}
+                FOR VALUES WITH (MODULUS {settings.Layout.HashModulus}, REMAINDER {i}){settings.GetFillFactorClause()};
+                """);
+            sql.Append(PartitionCatalog.Create(settings, path, null, ddl));
+        }
+        return sql.ToString();
+    }
+
     private static string GetFillFactorClause(this ITableSettings settings)
     {
         // null means "not configured": the clause is omitted and PostgreSQL applies its own default
@@ -947,7 +964,9 @@ ALTER TABLE {RequoteStoredQualifiedName(qualifiedPartName)} SET SCHEMA {QuoteIde
     }
 
     static string GetPartitionalSql(this ITableSettings settings, int partIndex)
-        => partIndex >= 0 && partIndex < settings.Layout.ListColumns.Count
+        => settings.Layout.HashModulus > 0
+            ? $"PARTITION BY HASH ({settings.Layout.HashColumns.JoinByString(QuoteIdentifier, ",")})"
+            : partIndex >= 0 && partIndex < settings.Layout.ListColumns.Count
             ? $"PARTITION BY LIST ({QuoteIdentifier(settings.Layout.ListColumns[partIndex])})"
             : settings.Layout.Range == null ? settings.GetFillFactorClause()
             : $"PARTITION BY RANGE ({QuoteIdentifier(settings.Layout.RequireRange().Column)})"
