@@ -20,6 +20,8 @@ Console.WriteLine($"{stats.Blocked} {stats.EligibleBytes} {stats.Oldest}");
 
 `Drop` удаляет лист, `Archive` переносит его в другую схему. `Blocked` означает отказ проверки, `Skip` — пропуск по указанной причине. `Bytes` может быть неизвестен. `EligibleBytes` оценивает объём до лимитов запуска. Статистика может повторно вызвать проверки.
 
+При `ArchiveCollisionMode.Fail` занятое имя в архиве даёт `Blocked` с причиной `archive_collision`. Такой период не расходует лимит и не входит в `EligibleBytes`. При `RenameExisting` план оставляет действие `Archive`. Переименование выполняется только во время очистки.
+
 ## 2. Задайте пределы при регистрации
 
 ```csharp

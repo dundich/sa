@@ -113,9 +113,13 @@ internal sealed partial class PartRepository : IMaintenanceStore
         long guarded = Stopwatch.GetTimestamp();
         string? schema = table.Retention?.ArchiveSchema;
         var item = Item(schema == null ? PartitionCleanupAction.Drop : PartitionCleanupAction.Archive, decision.Reason);
-        if (run.Planning) return item;
-        if (schema != null && !await ResolveCollisionAsync(cmd, table, part, run.Collision, ct).ConfigureAwait(false))
+        // Fail only reads the target OID. RenameExisting takes an exclusive lock and is execution-only.
+        if (schema != null && (!run.Planning || run.Collision == ArchiveCollisionMode.Fail)
+            && !await ResolveCollisionAsync(cmd, table, part, run.Collision, ct).ConfigureAwait(false))
+        {
             return Item(PartitionCleanupAction.Blocked, "archive_collision");
+        }
+        if (run.Planning) return item;
         string sql = schema == null ? table.DropPartSql(part.Id)
             : table.EnsureArchiveSql(schema) + table.DetachPartSql([.. part.PartValues], part.Id, true) + ArchiveTreeSql(table, part, schema);
         sql += $"\nDELETE FROM {table.Registry()} WHERE root={SqlTemplate.QuoteLiteral(table.FullName)} AND id={SqlTemplate.QuoteLiteral(part.Id)} AND leaf_oid={part.LeafOid}::oid;";

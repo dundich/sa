@@ -18,7 +18,9 @@ Console.WriteLine($"{stats.PartitionCount} {stats.DataBytes} {stats.IndexBytes}"
 Console.WriteLine($"{stats.Blocked} {stats.EligibleBytes} {stats.Oldest}");
 ```
 
-`Drop` removes a leaf, `Archive` moves it to another schema. `Blocked` means a guard denied retirement. See `Reason` for a `Skip`. `Bytes` may be unknown. `EligibleBytes` estimates volume before run limits. Statistics may repeat guard checks.
+`Drop` removes a leaf, `Archive` moves it to another schema. `Blocked` means a check prevented retirement. See `Reason` for a `Skip`. `Bytes` may be unknown. `EligibleBytes` estimates volume before run limits. Statistics may repeat guard checks.
+
+With `ArchiveCollisionMode.Fail`, an existing archive target yields `Blocked` with reason `archive_collision`. The period consumes no budget and contributes nothing to `EligibleBytes`. With `RenameExisting`, the plan reports `Archive` and only execution renames the older copy.
 
 ## 2. Set limits during registration
 

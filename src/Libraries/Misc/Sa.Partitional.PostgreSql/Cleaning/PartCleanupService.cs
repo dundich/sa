@@ -120,7 +120,7 @@ internal sealed partial class PartCleanupService(
     {
         settings.ValidateModes();
         ct.ThrowIfCancellationRequested();
-        var run = new CleanupRun(statistics ? new() : settings, true);
+        var run = new CleanupRun(statistics ? new() { ArchiveCollisionMode = settings.ArchiveCollisionMode } : settings, true);
         foreach (var table in tables)
         {
             if (table.PartBy == null || table.Retention == null) continue;

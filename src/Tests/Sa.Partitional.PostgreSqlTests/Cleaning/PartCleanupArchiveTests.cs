@@ -57,6 +57,49 @@ public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : 
     }
 
     [Fact]
+    public async Task ArchivePlanAndStatisticsRespectCollisionModeBeforeChargingTheBudget()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var manager = fixture.ServiceProvider.GetRequiredService<IPartitionManager>();
+        var settings = fixture.ServiceProvider.GetRequiredService<PartitionCleanupSettings>();
+        const string table = "cleanup_archive";
+        StrOrNum[] branch = [3, "repeat"];
+        var day = DateTimeOffset.UnixEpoch;
+        await manager.EnsureRangeAsync(table, day, branch, ct);
+        Assert.Equal(1, (await manager.CleanAsync(table, ct)).Archived);
+        await manager.EnsureRangeAsync(table, day, branch, ct);
+        await manager.EnsureRangeAsync(table, day.AddDays(1), branch, ct);
+        settings.MaxPartitionsPerRun = 1;
+        try
+        {
+            var plan = await manager.PlanCleanupAsync(table, ct).ToListAsync(ct);
+            Assert.Equal(2, plan.Count);
+            Assert.Equal(PartitionCleanupAction.Blocked, plan[0].Action);
+            Assert.Equal("archive_collision", plan[0].Reason);
+            Assert.Equal(PartitionCleanupAction.Archive, plan[1].Action);
+            var stats = await manager.GetStatisticsAsync(table, ct);
+            Assert.Equal(1, stats.Blocked);
+            Assert.Equal(plan[1].Bytes, stats.EligibleBytes);
+            var result = await manager.CleanAsync(table, ct);
+            Assert.Equal(1, result.Blocked);
+            Assert.Equal(1, result.Archived);
+
+            settings.ArchiveCollisionMode = ArchiveCollisionMode.RenameExisting;
+            var rename = await manager.PlanCleanupAsync(table, ct).SingleAsync(ct);
+            Assert.Equal(PartitionCleanupAction.Archive, rename.Action);
+            Assert.Equal(0, (await manager.GetStatisticsAsync(table, ct)).Blocked);
+            Assert.False(await fixture.DataSource.ExecuteScalarTypedAsync<bool>(
+                "SELECT to_regclass('archive.cleanup_archive__3__repeat__y1970m01d01__prev$1') IS NOT NULL", cancellationToken: ct));
+            Assert.Equal(1, (await manager.CleanAsync(table, ct)).Archived);
+        }
+        finally
+        {
+            settings.MaxPartitionsPerRun = null;
+            settings.ArchiveCollisionMode = ArchiveCollisionMode.Fail;
+        }
+    }
+
+    [Fact]
     public async Task ArchiveMode_MovesPartsToArchiveSchema_AndMarksArchived()
     {
         DateTimeOffset migrated = await MigrateTest();
