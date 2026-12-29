@@ -100,7 +100,7 @@ public class PartCleanupArchiveTests(PartCleanupArchiveTests.Fixture fixture) : 
     }
 
     [Fact]
-    public async Task ArchiveMode_MovesPartsToArchiveSchema_AndMarksArchived()
+    public async Task ArchiveMode_MovesTreeAndRemovesLiveEntries()
     {
         DateTimeOffset migrated = await MigrateTest();
 

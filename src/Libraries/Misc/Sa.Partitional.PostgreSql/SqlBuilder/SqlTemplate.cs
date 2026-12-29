@@ -589,44 +589,6 @@ CREATE SCHEMA IF NOT EXISTS {QuoteIdentifier(archiveSchemaName)};
     }
 
     /// <summary>
-    /// Reports the state of one partition from the <b>source</b> point of view: whether it still sits
-    /// in its original schema, whether it already reached the archive schema, and whether it is still
-    /// attached to its parent. A resumed run needs all three to finish what an interrupted run left
-    /// half-done without repeating a step that already succeeded.
-    /// </summary>
-    /// <param name="sourceQualifiedName">The qualified partition name as recorded in the cache table.</param>
-    /// <param name="archiveQualifiedName">The same bare name qualified with the archive schema.</param>
-    /// <param name="parentQualifiedName">The qualified immediate parent (the list level, or the root).</param>
-    public static string PartStateSql(
-        string sourceQualifiedName,
-        string archiveQualifiedName,
-        string parentQualifiedName)
-    {
-        return $"""
-SELECT
-  (to_regclass({QuoteLiteral(sourceQualifiedName)}) IS NOT NULL),
-  (to_regclass({QuoteLiteral(archiveQualifiedName)}) IS NOT NULL),
-  EXISTS (
-    SELECT 1 FROM pg_inherits
-    WHERE inhrelid = to_regclass({QuoteLiteral(sourceQualifiedName)})
-      AND inhparent = to_regclass({QuoteLiteral(parentQualifiedName)})
-  ),
-  EXISTS (
-    SELECT 1 FROM pg_partitioned_table
-    WHERE partrelid = to_regclass({QuoteLiteral(parentQualifiedName)}) AND partdefid <> 0
-  );
-""";
-    }
-
-    /// <summary>
-    /// <c>true</c> when a relation with that qualified name exists.
-    /// </summary>
-    /// <remarks>Used to find a free name for an archived copy; <c>to_regclass</c> does not throw on a
-    /// missing relation, unlike a plain select.</remarks>
-    internal static string TableExistsSql(string qualifiedName)
-        => $"SELECT to_regclass({QuoteLiteral(qualifiedName)}) IS NOT NULL;\n";
-
-    /// <summary>
     /// Renames a table inside its schema, so the name it occupies can be reused.
     /// </summary>
     /// <remarks>
@@ -676,16 +638,6 @@ ORDER BY t.depth DESC, c.relname;
         => $"ALTER INDEX {RequoteStoredQualifiedName(qualifiedName)} RENAME TO {QuoteIdentifier(newBareName)};\n";
 
     /// <summary>
-    /// Names of the indexes of a table (all of them: primary key, unique and plain).
-    /// </summary>
-    internal static string ListTableIndexesSql() => """
-SELECT c.relname
-FROM pg_index i
-JOIN pg_class c ON c.oid = i.indexrelid
-WHERE i.indrelid = to_regclass(@table);
-""";
-
-    /// <summary>
     /// <c>true</c> when the (quoted, qualified) relation holds at least one row.
     /// </summary>
     internal static string TableHasRowsSql(string qualifiedName)
@@ -698,26 +650,12 @@ WHERE i.indrelid = to_regclass(@table);
         => $"DROP TABLE {qualifiedName};\n";
 
     /// <summary>
-    /// Uses ordinary DETACH when the parent has a default partition. Concurrent detach must be
-    /// executed as a <b>single</b> statement: PostgreSQL forbids
-    /// <c>DETACH PARTITION CONCURRENTLY</c> inside a transaction block.
+    /// Transactional detach keeps the guard, move and registry deletion atomic.
     /// </summary>
-    public static string DetachPartSql(this ITableSettings settings, StrOrNum[] partValues, string qualifiedPartName, bool hasDefault = false)
-        => $"ALTER TABLE {settings.GetQualifiedTableName(partValues.AsSpan())} DETACH PARTITION {RequoteStoredQualifiedName(qualifiedPartName)}{(hasDefault ? string.Empty : " CONCURRENTLY")};\n";
+    public static string DetachPartSql(this ITableSettings settings, StrOrNum[] partValues, string qualifiedPartName)
+        => $"ALTER TABLE {settings.GetQualifiedTableName(partValues.AsSpan())} DETACH PARTITION {RequoteStoredQualifiedName(qualifiedPartName)};\n";
 
-    /// <summary>
-    /// Completes a <c>DETACH PARTITION CONCURRENTLY</c> that an earlier run left pending (the
-    /// partition is marked as undergoing detach, and a new detach of the same parent is refused until
-    /// it is finalised). Single statement, like the detach itself.
-    /// </summary>
-    public static string FinalizeDetachPartSql(this ITableSettings settings, StrOrNum[] partValues, string qualifiedPartName)
-        => $"ALTER TABLE {settings.GetQualifiedTableName(partValues.AsSpan())} DETACH PARTITION {RequoteStoredQualifiedName(qualifiedPartName)} FINALIZE;\n";
-
-    /// <summary>
-    /// Moves an already detached partition into the archive schema (its indexes follow the table) and
-    /// marks the metadata row as archived. Idempotent: the move is skipped by the caller when the
-    /// partition is already in the archive schema, and the <c>UPDATE</c> simply matches nothing twice.
-    /// </summary>
+    /// <summary>Move a detached table or one of its HASH children, including its indexes.</summary>
     public static string ArchivePartSql(this ITableSettings settings, string qualifiedPartName, string archiveSchemaName)
     {
         return $"""

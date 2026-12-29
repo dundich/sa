@@ -20,7 +20,11 @@ Console.WriteLine($"{stats.Blocked} {stats.EligibleBytes} {stats.Oldest}");
 
 `Drop` removes a leaf, `Archive` moves it to another schema. `Blocked` means a check prevented retirement. See `Reason` for a `Skip`. `Bytes` may be unknown. `EligibleBytes` estimates volume before run limits. Statistics may repeat guard checks.
 
-With `ArchiveCollisionMode.Fail`, an existing archive target yields `Blocked` with reason `archive_collision`. The period consumes no budget and contributes nothing to `EligibleBytes`. With `RenameExisting`, the plan reports `Archive` and only execution renames the older copy.
+Planning and execution check the range, HASH children, indexes and owned sequences for conflicting relation names. A conflict under `ArchiveCollisionMode.Fail` yields `Blocked` with reason `archive_collision`. The period consumes no budget and contributes nothing to `EligibleBytes`.
+
+`RenameExisting` can rename a previous archive and its indexes to `{name}{separator}prev$N` only when the table comment matches its OID, source root, branch and period and the HASH tree is intact. Unrelated conflicts and older archives without the `sa-archive1` marker block the move. Review those objects manually and free the conflicting names before retrying. Planning never renames objects.
+
+Cleanup checks names and selects replacement names before taking `ACCESS EXCLUSIVE` on the live parent. It rechecks the catalog and guards under lock. Ordinary `DETACH PARTITION`, schema moves, the archive comment and deletion of the live registry entry commit together. A failure rolls back the entire operation, including any renames. The 80 ms lock timeout limits each lock wait. It does not bound how long locks are held.
 
 ## 2. Set limits during registration
 

@@ -12,15 +12,13 @@ namespace Sa.Partitional.PostgreSql;
 public enum PartCleanupMode
 {
     /// <summary>
-    /// Drop the expired partitions (the historical behaviour): <c>DROP TABLE IF EXISTS</c> plus
-    /// removal of the metadata row from the partition cache table.
+    /// Drop expired partitions and remove their live registry entries.
     /// </summary>
     Drop = 0,
 
     /// <summary>
-    /// Detach the expired partitions and move them — under the same name — into the archive schema
-    /// (the archive schema), keeping the data and marking the
-    /// metadata row as archived instead of deleting it.
+    /// Detach each expired range, move its tree into the archive schema under the same names
+    /// and delete its live registry entry in one transaction.
     /// </summary>
     Archive = 1,
 }

@@ -97,9 +97,7 @@ public class PartCleanupRepairTests(PartCleanupRepairTests.Fixture fixture)
         Assert.Equal(1, await Rep.ArchivePartsToDateAsync("repair_live", DateTimeOffset.UtcNow.AddDays(30), ArchiveSchema, Ct));
         Assert.True(await Exists($"\"{ArchiveSchema}\".\"repair_live__{Suffix}\""));
 
-        // The archived window is written to again: the leaf is re-created in the live schema. The
-        // cache row must follow (`archived` back to FALSE), otherwise it stays invisible to
-        // EnsureParts and to every later cleanup pass.
+        // Recreating an archived window must register its new OID for subsequent cleanup passes.
         await Rep.MigrateAsync([Day], Ct);
 
         Assert.True(await Exists($"public.\"repair_live__{Suffix}\""));

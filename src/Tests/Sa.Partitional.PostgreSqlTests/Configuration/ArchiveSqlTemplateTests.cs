@@ -6,10 +6,7 @@ using Sa.Partitional.PostgreSql.SqlBuilder;
 namespace Sa.Partitional.PostgreSqlTests.Configuration;
 
 /// <summary>
-/// Unit tests (no database) for the SQL the archive path builds: the archive schema and the
-/// <c>archived</c> cache column are created idempotently, the detach is a single
-/// <c>CONCURRENTLY</c> statement, and the move/booking statements are shaped so a resumed run is a
-/// no-op. The escaping of the archive schema name matters as much as every other identifier.
+/// The archive executor batches ordinary detach and schema moves in one transaction.
 /// </summary>
 public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : IClassFixture<ArchiveSqlTemplateTests.Fixture>
 {
@@ -48,7 +45,7 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
     private static StrOrNum[] Moscow => ["Moscow"];
 
     [Fact]
-    public void CacheCreate_CarriesArchivedColumn()
+    public void Create_StampsOwnership()
     {
         ISqlTableBuilder builder = TestValue.Required(fixture.SqlBuilder["public.events"]);
 
@@ -58,7 +55,7 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
     }
 
     [Fact]
-    public void EnsureArchiveSql_CreatesSchemaAndAddsColumn_Idempotently()
+    public void EnsureArchiveSql_CreatesSchema_Idempotently()
     {
         string sql = Settings.EnsureArchiveSql("archive");
 
@@ -76,15 +73,12 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
     }
 
     [Fact]
-    public void DetachPartSql_IsSingleConcurrentStatement_OnTheParent()
+    public void DetachPartSql_IsTransactional_OnTheParent()
     {
         string sql = Settings.DetachPartSql(Moscow, "\"public\".\"events__Moscow__y2026m09d26\"");
 
-        // Single statement: CONCURRENTLY is illegal inside a transaction block, so it cannot be
-        // batched with the SET SCHEMA that follows. PostgreSQL spells it `DETACH PARTITION name
-        // CONCURRENTLY` — the qualifier trails the partition name.
         Assert.Equal(
-            "ALTER TABLE \"public\".\"events__Moscow\" DETACH PARTITION \"public\".\"events__Moscow__y2026m09d26\" CONCURRENTLY;\n",
+            "ALTER TABLE \"public\".\"events__Moscow\" DETACH PARTITION \"public\".\"events__Moscow__y2026m09d26\";\n",
             sql);
     }
 
@@ -97,22 +91,12 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
         string sql = settings.DetachPartSql([], "\"public\".\"events__y2026m09d26\"");
 
         Assert.Equal(
-            "ALTER TABLE \"public\".\"events\" DETACH PARTITION \"public\".\"events__y2026m09d26\" CONCURRENTLY;\n",
+            "ALTER TABLE \"public\".\"events\" DETACH PARTITION \"public\".\"events__y2026m09d26\";\n",
             sql);
     }
 
     [Fact]
-    public void FinalizeDetachPartSql_UsesFinalize()
-    {
-        string sql = Settings.FinalizeDetachPartSql(Moscow, "\"public\".\"events__Moscow__y2026m09d26\"");
-
-        Assert.Equal(
-            "ALTER TABLE \"public\".\"events__Moscow\" DETACH PARTITION \"public\".\"events__Moscow__y2026m09d26\" FINALIZE;\n",
-            sql);
-    }
-
-    [Fact]
-    public void ArchivePartSql_MovesThenMarksArchived()
+    public void ArchivePartSql_MovesWithoutRegistryMutation()
     {
         string sql = Settings.ArchivePartSql("\"public\".\"events__Moscow__y2026m09d26\"", "archive");
 
@@ -124,18 +108,5 @@ public class ArchiveSqlTemplateTests(ArchiveSqlTemplateTests.Fixture fixture) : 
     public void QualifiedName_QuotesAndEscapesBothParts()
     {
         Assert.Equal("\"we\"\"ird\".\"a\"\"b\"", SqlTemplate.QualifiedName("we\"ird", "a\"b"));
-    }
-
-    [Fact]
-    public void PartStateSql_AsksAboutSourceArchiveAndAttachment()
-    {
-        string sql = SqlTemplate.PartStateSql(
-            "\"public\".\"events__Moscow__y2026m09d26\"",
-            "\"archive\".\"events__Moscow__y2026m09d26\"",
-            "\"public\".\"events__Moscow\"");
-
-        Assert.Contains("to_regclass('\"public\".\"events__Moscow__y2026m09d26\"')", sql);
-        Assert.Contains("to_regclass('\"archive\".\"events__Moscow__y2026m09d26\"')", sql);
-        Assert.Contains("inhparent = to_regclass('\"public\".\"events__Moscow\"')", sql);
     }
 }

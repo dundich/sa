@@ -12,7 +12,7 @@ namespace Sa.Partitional.PostgreSql;
 public enum ArchiveCollisionMode
 {
     /// <summary>
-    /// Leave the live partition where it is, log the clash (<c>EventId 410</c>) and retry on the next
+    /// Leave the live partition where it is, report a blocked candidate during cleanup and retry on the next
     /// pass. Nothing is renamed or dropped, and the partition never leaves its tree. This is the
     /// default: renaming data that an operator may have archived for compliance is not something the
     /// library does on its own.
@@ -20,9 +20,9 @@ public enum ArchiveCollisionMode
     Fail = 0,
 
     /// <summary>
-    /// Rename the existing archived copy to <c>{name}{separator}prev$1</c> (then <c>$2</c>, …), so the
+    /// Rename a verified archive of the same range to <c>{name}{separator}prev$1</c> (then <c>$2</c>, …), so the
     /// canonical name always holds the most recent data and the older copy is preserved under a
-    /// derived name. The live partition is then archived as usual.
+    /// derived name. Unmarked archives, mismatched trees and unrelated name conflicts block the move.
     /// </summary>
     RenameExisting = 1,
 }

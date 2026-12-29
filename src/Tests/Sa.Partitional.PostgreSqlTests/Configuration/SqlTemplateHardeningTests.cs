@@ -129,7 +129,7 @@ public class SqlTemplateHardeningTests(SqlTemplateHardeningTests.Fixture fixture
         string sql = settings.DetachPartSql(["v"], "public.hard::v::y2026m09d26");
 
         Assert.Contains(
-            "DETACH PARTITION \"public\".\"hard::v::y2026m09d26\" CONCURRENTLY;",
+            "DETACH PARTITION \"public\".\"hard::v::y2026m09d26\";",
             sql);
     }
 

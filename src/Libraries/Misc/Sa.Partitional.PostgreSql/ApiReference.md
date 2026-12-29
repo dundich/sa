@@ -299,10 +299,8 @@ public interface IPartRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Detaches every partition whose exclusive range end ≤ <paramref name="toDate"/> and moves it, under the
-    /// same name, into <paramref name="archiveSchemaName"/> (created when missing). Its cache row is
-    /// marked archived instead of being deleted, so a repeated run is a no-op. PostgreSQL 13+.
-    /// A name the archive already holds is left in place and logged.
+    /// Detaches each eligible range, moves its tree into the configured archive schema
+    /// and deletes its live registry entry in one transaction. Conflicts leave the range attached.
     /// </summary>
     Task<int> ArchivePartsToDateAsync(
         string tableName, DateTimeOffset toDate, string archiveSchemaName,
@@ -310,7 +308,7 @@ public interface IPartRepository
 
     /// <summary>
     /// Same as above, but chooses the name-collision policy: <see cref="ArchiveCollisionMode.Fail"/>
-    /// (leave in place, log) or <see cref="ArchiveCollisionMode.RenameExisting"/> (move the older
+    /// (leave attached) or <see cref="ArchiveCollisionMode.RenameExisting"/> (move the verified
     /// archived copy and its indexes to {name}{sep}prev$N, then archive the new one).
     /// </summary>
     Task<int> ArchivePartsToDateAsync(

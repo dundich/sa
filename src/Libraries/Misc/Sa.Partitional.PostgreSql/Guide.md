@@ -224,7 +224,7 @@ Caller cancellation throws `OperationCanceledException` during both waiting and 
 
 | Property | Default | Description |
 |---|---|---|
-| `ArchiveCollisionMode` | `Fail` | What to do when the archive already holds that name: `Fail` logs and leaves the part in place (attached, or already detached by an interrupted run), `RenameExisting` moves the older copy (and its indexes) to `{name}{sep}prev$N` |
+| `ArchiveCollisionMode` | `Fail` | A conflict leaves the range attached. `RenameExisting` moves only a verified older copy and its indexes to `{name}{sep}prev$N`. See [archive checks](Cleanup.md). |
 | `AsBackgroundJob` | `false` | Run as a hosted background service |
 | `ExecutionInterval` | `4h + jitter` | Interval between cleanup runs |
 | `InitialDelay` | `1 min` | Delay before first execution |

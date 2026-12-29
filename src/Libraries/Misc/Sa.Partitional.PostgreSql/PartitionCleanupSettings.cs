@@ -37,7 +37,7 @@ public sealed class PartitionCleanupSettings
     /// The clash is reachable when a window is archived, written to again (the leaf is re-created in
     /// the live schema) and expires a second time. <see cref="ArchiveCollisionMode.Fail"/> leaves the
     /// live partition attached and logs the clash; <see cref="ArchiveCollisionMode.RenameExisting"/>
-    /// renames the older archived copy to <c>{name}{separator}prev$N</c> and archives the live one
+    /// renames a verified archive of the same range to <c>{name}{separator}prev$N</c> and archives the live one
     /// under the canonical name. Ignored in <see cref="PartCleanupMode.Drop"/> mode.
     /// </remarks>
     public ArchiveCollisionMode ArchiveCollisionMode { get; set; } = ArchiveCollisionMode.Fail;

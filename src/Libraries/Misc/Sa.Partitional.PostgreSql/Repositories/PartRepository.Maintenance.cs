@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Sa.Data.PostgreSql;
 using Sa.Partitional.PostgreSql.Cleaning;
 using Sa.Partitional.PostgreSql.SqlBuilder;
 using System.Diagnostics;
@@ -88,21 +89,34 @@ internal sealed partial class PartRepository : IMaintenanceStore
         await using var tx = await dataSource.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand(null, tx.Connection, tx.Transaction);
         long evidence = Stopwatch.GetTimestamp();
+        cmd.CommandText = (run.Planning ? "SET TRANSACTION READ ONLY;" : "SET LOCAL lock_timeout='80ms';")
+            + " SET LOCAL timezone='UTC'; SET LOCAL datestyle='ISO, YMD'";
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        ArchivePlan? archive = null;
+        string? schema = table.Retention?.ArchiveSchema;
+        if (schema != null)
+        {
+            EnsureArchiveSchemaIsSeparate(table, schema);
+            archive = new(table, part, schema, run.Collision);
+            if (!await archive.PrepareAsync(cmd, run.Planning, ct).ConfigureAwait(false))
+                return new(table.FullName, part.Id, null, PartitionCleanupAction.Blocked, "archive_collision");
+            cmd.Parameters.Clear();
+        }
         if (!run.Planning && table.Layout.RequireRange().Guard is IPartitionCleanupPreparation preparation)
         {
             var protectedRows = await preparation.BeforeLockAsync(new(tx, leaf, part, false), ct).ConfigureAwait(false);
             if (!protectedRows.Allowed) return new(table.FullName, part.Id, null, PartitionCleanupAction.Blocked, protectedRows.Reason);
         }
         long started = Stopwatch.GetTimestamp();
-        cmd.CommandText = run.Planning ? "SET TRANSACTION READ ONLY" : $"""
-            SET LOCAL lock_timeout='80ms';
-            LOCK TABLE ONLY {table.GetQualifiedTableName(part.PartValues.ToArray().AsSpan())} IN ACCESS EXCLUSIVE MODE;
-            LOCK TABLE {leaf} IN ACCESS EXCLUSIVE MODE
-            """;
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (!run.Planning)
+        {
+            cmd.CommandText = $"""
+                LOCK TABLE ONLY {table.GetQualifiedTableName(part.PartValues.ToArray().AsSpan())} IN ACCESS EXCLUSIVE MODE;
+                LOCK TABLE {leaf} IN ACCESS EXCLUSIVE MODE
+                """;
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
         long acquired = Stopwatch.GetTimestamp();
-        cmd.CommandText = "SET LOCAL timezone='UTC'; SET LOCAL datestyle='ISO, YMD'";
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         long? bytes = await VerifyAsync(cmd, table, part, ct).ConfigureAwait(false);
         PartitionCleanupItem Item(PartitionCleanupAction action, string reason) => new(table.FullName, part.Id, bytes, action, reason);
         if (bytes == null) return Item(PartitionCleanupAction.Blocked, "identity_changed");
@@ -111,25 +125,35 @@ internal sealed partial class PartRepository : IMaintenanceStore
         var decision = await EvaluateAsync(table, new(tx, leaf, part, run.Planning), ct).ConfigureAwait(false);
         if (!decision.Allowed) return Item(PartitionCleanupAction.Blocked, decision.Reason);
         long guarded = Stopwatch.GetTimestamp();
-        string? schema = table.Retention?.ArchiveSchema;
-        var item = Item(schema == null ? PartitionCleanupAction.Drop : PartitionCleanupAction.Archive, decision.Reason);
-        // Fail only reads the target OID. RenameExisting takes an exclusive lock and is execution-only.
-        if (schema != null && (!run.Planning || run.Collision == ArchiveCollisionMode.Fail)
-            && !await ResolveCollisionAsync(cmd, table, part, run.Collision, ct).ConfigureAwait(false))
-        {
-            return Item(PartitionCleanupAction.Blocked, "archive_collision");
-        }
+        var item = Item(archive == null ? PartitionCleanupAction.Drop : PartitionCleanupAction.Archive, decision.Reason);
         if (run.Planning) return item;
-        string sql = schema == null ? table.DropPartSql(part.Id)
-            : table.EnsureArchiveSql(schema) + table.DetachPartSql([.. part.PartValues], part.Id, true) + ArchiveTreeSql(table, part, schema);
-        sql += $"\nDELETE FROM {table.Registry()} WHERE root={SqlTemplate.QuoteLiteral(table.FullName)} AND id={SqlTemplate.QuoteLiteral(part.Id)} AND leaf_oid={part.LeafOid}::oid;";
-        await ExecuteInTransactionAsync(tx, sql, ct).ConfigureAwait(false);
+        if (!await ExecuteRetirementAsync(tx, cmd, table, part, archive, ct).ConfigureAwait(false))
+            return Item(PartitionCleanupAction.Blocked, "archive_collision");
         long executed = Stopwatch.GetTimestamp();
         await tx.CommitAsync(ct).ConfigureAwait(false);
         PartitionTelemetry.RecordLock(limits?.Module ?? "", evidence, started, acquired, verified, guarded, executed);
         Invalidate(table.FullName);
         LogRetired(item.Action, leaf, schema, bytes.Value);
         return item;
+    }
+
+    private static async Task<bool> ExecuteRetirementAsync(PgTransaction tx, NpgsqlCommand cmd, ITableSettings table,
+        PartByRangeInfo part, ArchivePlan? archive, CancellationToken ct)
+    {
+        if (archive != null && !await archive.MatchesAsync(cmd, ct).ConfigureAwait(false))
+            return false;
+        string sql = archive?.MoveSql() ?? table.DropPartSql(part.Id);
+        sql += $"\nDELETE FROM {table.Registry()} WHERE root={SqlTemplate.QuoteLiteral(table.FullName)} AND id={SqlTemplate.QuoteLiteral(part.Id)} AND leaf_oid={part.LeafOid}::oid;";
+        try
+        {
+            await ExecuteInTransactionAsync(tx, sql, ct).ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (archive != null && ex.SqlState is PostgresErrorCodes.DuplicateTable or PostgresErrorCodes.DuplicateObject)
+        {
+            // Another session can claim a free name after the last catalog read. Roll back the detach.
+            return false;
+        }
+        return true;
     }
 
     private async ValueTask<PartitionCleanupDecision> EvaluateAsync(ITableSettings table, PartitionCleanupContext context, CancellationToken ct)

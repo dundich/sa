@@ -106,16 +106,13 @@ public interface IPartRepository
     Task<int> DropPartsToDateAsync(string tableName, DateTimeOffset toDate, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Archives all partitions whose exclusive range end is less than or equal to
-    /// <paramref name="toDate"/>: each one is detached from its parent and moved — under the same name —
-    /// into <paramref name="archiveSchemaName"/>, and its metadata row is marked as archived instead of
-    /// being deleted. Already archived rows are not returned by the underlying query, so a repeated run
-    /// is a no-op. Equivalent to <see cref="ArchiveCollisionMode.Fail"/> for a name clash.
+    /// Archives eligible ranges ending at or before <paramref name="toDate"/> subject to retention,
+    /// guards and run limits. Uses <see cref="ArchiveCollisionMode.Fail"/>.
     /// </summary>
     /// <remarks>
-    /// Requires PostgreSQL 13+ (<c>DETACH PARTITION CONCURRENTLY</c> is 12+, but moving a partition to
-    /// another schema is 13+). The archive schema is created when missing. The archived table keeps its
-    /// name, so all modules sharing an archive schema need distinct table names.
+    /// The destination must match the configured archive schema. Each transaction creates the schema
+    /// if missing, detaches the range, moves its tree and indexes, stamps the archived table and deletes
+    /// the live registry entry. A failed move rolls back the detach. A name conflict leaves the range attached.
     /// </remarks>
     /// <param name="tableName">The root table name.</param>
     /// <param name="toDate">Upper-bound date — partitions up to and including this date will be archived.</param>
