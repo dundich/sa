@@ -71,6 +71,7 @@
 | `DeliveryAttempt` | `delivery_attempt` | `INT NOT NULL DEFAULT 0` | Счётчик попыток доставки |
 | `DeliveryStatusCode` | `delivery_status_code` | `INT NOT NULL DEFAULT 0` | Код статуса доставки; `0` = `DeliveryStatusCode.Pending` |
 | `DeliveryStatusMessage` | `delivery_status_message` | `TEXT NOT NULL DEFAULT ''` | Текстовый статус / сообщение об ошибке |
+| `ParentTaskId` | `parent_task_id` | `BIGINT NULL` | ID родителя ручного повтора, NULL у первичной задачи |
 | `DeliveryCreatedAt` | `delivery_created_at` | `BIGINT NOT NULL DEFAULT 0` | Время завершения или переноса доставки (unix-секунды) |
 | `ErrorId` | `error_id` | `BIGINT NOT NULL DEFAULT 0` | Ссылка на запись `__error$` для перманентных сбоев |
 | `TaskCreatedAt` | `task_created_at` | `BIGINT NOT NULL DEFAULT 0` | Время создания задачи; timestamp-колонка партиционирования |
@@ -149,8 +150,8 @@ settings.TableSettings.Message.Fields.MsgSeq = "seq";
 settings.TableSettings.Message.Fields.MsgPayload = "payload_bytes";
 ```
 
-## Миграция повторной доставки
+## Схема повторной доставки
 
 После полной инициализации базового режима в отдельной схеме семь таблиц без учёта дочерних разделов. Шесть принадлежат Outbox (Message, TaskQueue, Delivery, Error, Type и Offset). Служебная таблица `__sa_partitions` общая для всех деревьев RANGE в схеме. Каталог `__sa_outbox_routes` создаётся только при строгой защите либо TrackLosses. Настройка хранения Lost сама по себе его не включает.
 
-До обновления остановите старые экземпляры и выполните миграцию. Каждый повтор получает новое значение штатной последовательности `task_id` таблицы TaskQueue со знаком минус. Обычные задачи используют положительные значения той же последовательности, поэтому в их нумерации возможны пропуски. Не сбрасывайте эту последовательность.
+Схема рассчитана на новую базу. Все задачи получают положительные ID из общей последовательности `task_id`. Не сбрасывайте её. У ручного повтора `parent_task_id` хранит ID непосредственного родителя без внешнего ключа и индекса. После удаления родительской партиции значение сохраняется.

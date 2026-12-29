@@ -62,7 +62,7 @@ internal sealed partial class OutboxRetirementGuard
             var t = settings.TaskQueue.Fields;
             return $"""
                 SELECT EXISTS(SELECT FROM {settings.GetQualifiedTaskTableName()} t
-                    WHERE t.{t.TenantId}=@tenant AND t.{t.MsgPart}=@part AND t.{t.TaskId}>0
+                    WHERE t.{t.TenantId}=@tenant AND t.{t.MsgPart}=@part AND t.{t.ParentTaskId} IS NULL
                       AND t.{t.MsgCreatedAt}>=@from AND t.{t.MsgCreatedAt}<@until AND {Incomplete(settings, "t.")})
                 """;
         }
@@ -104,7 +104,7 @@ internal sealed partial class OutboxRetirementGuard
             WITH required AS ({RoutesSql}), completed AS (
                 SELECT {t.MsgSeq} AS seq,{t.MsgCreatedAt} AS created,
                        {t.MsgPayloadType} AS typ,{t.ConsumerGroup} AS grp
-                FROM {settings.GetQualifiedTaskTableName()} WHERE {t.TenantId}=@tenant AND {t.MsgPart}=@part AND {t.TaskId}>0
+                FROM {settings.GetQualifiedTaskTableName()} WHERE {t.TenantId}=@tenant AND {t.MsgPart}=@part AND {t.ParentTaskId} IS NULL
                   AND {t.MsgCreatedAt}>=@from AND {t.MsgCreatedAt}<@until AND NOT {Incomplete(settings, "")})
             SELECT EXISTS(
                 SELECT m.{m.MsgSeq},m.{m.MsgCreatedAt},m.{m.MsgPayloadType},r.grp

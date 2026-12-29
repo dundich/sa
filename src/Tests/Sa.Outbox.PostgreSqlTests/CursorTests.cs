@@ -87,7 +87,7 @@ public sealed class CursorTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         Assert.Null(first.PendingTaskCount);
         await Execute($"""
             CREATE TABLE {tasks}(tenant_id int,msg_part text,msg_created_at bigint,msg_seq bigint,msg_payload_type bigint,
-                consumer_group text, delivery_status_code int,delivery_id bigint,task_created_at bigint,task_id bigserial);
+                consumer_group text, delivery_status_code int,delivery_id bigint,task_created_at bigint,task_id bigserial,parent_task_id bigint);
             INSERT INTO {tasks} SELECT m.*,grp,200,1,1704153600 FROM {messages} m CROSS JOIN (VALUES('g1'),('g2')) v(grp);
             UPDATE {tasks} SET delivery_status_code=103,task_created_at=1704067220 WHERE msg_seq=3 AND consumer_group='g1';
             """);

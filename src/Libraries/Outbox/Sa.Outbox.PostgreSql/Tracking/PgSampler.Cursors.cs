@@ -83,7 +83,7 @@ internal sealed partial class PgSampler
         var sql = $"""
             SELECT q.{t.TenantId},q.{t.ConsumerGroup},q.{t.DeliveryStatusCode},count(*),
                 count(*) FILTER(WHERE q.{t.DeliveryStatusCode}=100 AND q.{t.TaskLockExpiresOn}<@now),
-                count(*) FILTER(WHERE (q.{t.MsgCreatedAt}<g.since OR q.{t.TaskCreatedAt}<g.since) AND q.{t.TaskId}>0)
+                count(*) FILTER(WHERE (q.{t.MsgCreatedAt}<g.since OR q.{t.TaskCreatedAt}<g.since) AND q.{t.ParentTaskId} IS NULL)
             FROM {tables.GetQualifiedTaskTableName()} q
             JOIN unnest(@groups,@since) g(grp,since) ON q.{t.ConsumerGroup}=g.grp
             WHERE q.{t.DeliveryStatusCode} IN (0,100,103,104,400) GROUP BY 1,2,3

@@ -21,7 +21,7 @@ messages and groups. The search window selects predecessor task dates, defaultin
 days. Widen it to select older tasks. A replay can load an older original outside LookbackInterval.
 A missing original, active task or unknown status creates no successor. Consumers must be idempotent.
 
-Ordinary task IDs are positive. Negative IDs are reserved for explicit replays and sort first when renting by task ID.
+All tasks receive positive `task_id` values from one sequence. Rental uses ascending ID order with no replay priority. The tracker exposes the immediate source task as `ParentTaskId`, which is `null` for primary tasks. Retry and Postpone keep the same ID and parent.
 
 ## Backlog metrics
 

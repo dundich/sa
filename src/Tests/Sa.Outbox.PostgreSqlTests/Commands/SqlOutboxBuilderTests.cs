@@ -454,8 +454,8 @@ public class SqlOutboxBuilderTests
         var requeue = ExecutableSql(builder.SqlRequeueByPayload.Insert);
 
         Assert.DoesNotContain("__sa_requeue", requeue, StringComparison.Ordinal);
-        Assert.Contains("-nextval(", requeue, StringComparison.Ordinal);
-        Assert.Contains("pg_get_serial_sequence(", requeue, StringComparison.Ordinal);
+        Assert.Contains("parent_task_id IS NULL", requeue, StringComparison.Ordinal);
+        Assert.DoesNotContain("nextval(", requeue, StringComparison.Ordinal);
         Assert.Contains("IN (200,201,202,203,204,299,301,410,500", requeue, StringComparison.Ordinal);
 
         Assert.DoesNotContain("DELETE", requeue, StringComparison.OrdinalIgnoreCase);

@@ -152,7 +152,7 @@ SET {settings.TaskQueue.Fields.TaskLockExpiresOn}={SqlParam.LockExpiresOn}
 WHERE
   {settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
   AND {settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
-  AND ({settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR {settings.TaskQueue.Fields.TaskId}<0)
+  AND ({settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR {settings.TaskQueue.Fields.ParentTaskId} IS NOT NULL)
   AND {settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
   AND {settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
   AND {settings.TaskQueue.Fields.MsgPayloadType}={SqlParam.TypeId}
@@ -540,7 +540,8 @@ SELECT
   t.{settings.TaskQueue.Fields.DeliveryAttempt},
   t.{settings.TaskQueue.Fields.DeliveryCreatedAt},
   t.{settings.TaskQueue.Fields.TaskLockExpiresOn},
-  t.{settings.TaskQueue.Fields.ErrorId}
+  t.{settings.TaskQueue.Fields.ErrorId},
+  t.{settings.TaskQueue.Fields.ParentTaskId}
 FROM {settings.GetQualifiedTaskTableName()} t
 WHERE
   t.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
@@ -574,7 +575,8 @@ SELECT
   t.{settings.TaskQueue.Fields.DeliveryAttempt},
   t.{settings.TaskQueue.Fields.DeliveryCreatedAt},
   t.{settings.TaskQueue.Fields.TaskLockExpiresOn},
-  t.{settings.TaskQueue.Fields.ErrorId}
+  t.{settings.TaskQueue.Fields.ErrorId},
+  t.{settings.TaskQueue.Fields.ParentTaskId}
 FROM {settings.GetQualifiedTaskTableName()} t
 INNER JOIN {settings.GetQualifiedMsgTableName()} m
   ON m.{settings.Message.Fields.MsgSeq}=t.{settings.TaskQueue.Fields.MsgSeq}
@@ -674,11 +676,11 @@ ORDER BY {settings.Offset.Fields.ConsumerGroup}
     // A broad retry addresses original tasks only. Continuing a chain requires the new task id.
     public readonly RequeueTemplate SqlRequeueByPayload = BuildRequeue(
         settings,
-        $"{settings.TaskQueue.Fields.MsgPayloadId}={SqlParam.PayloadId} AND q.{settings.TaskQueue.Fields.TaskId}>0");
+        $"{settings.TaskQueue.Fields.MsgPayloadId}={SqlParam.PayloadId} AND q.{settings.TaskQueue.Fields.ParentTaskId} IS NULL");
 
     public readonly RequeueTemplate SqlRequeueBySequence = BuildRequeue(
         settings,
-        $"{settings.TaskQueue.Fields.MsgSeq}={SqlParam.MsgSeq} AND q.{settings.TaskQueue.Fields.TaskId}>0");
+        $"{settings.TaskQueue.Fields.MsgSeq}={SqlParam.MsgSeq} AND q.{settings.TaskQueue.Fields.ParentTaskId} IS NULL");
 
     // The task id is what PgOutboxPoisonMessage hands the handler, and the task table's primary key
     // starts with it, so this is the cheapest requeue of all — no payload-id scan.
@@ -730,7 +732,8 @@ WHERE n.nspname={SqlParam.TrackSchema}
   t.{task.TaskCreatedAt} AS "{SqlTrackColumn.TaskCreatedAt}",
   t.{task.DeliveryCreatedAt} AS "{SqlTrackColumn.DeliveredAt}",
   t.{task.TaskLockExpiresOn} AS "{SqlTrackColumn.LockExpiresOn}",
-  t.{task.ErrorId} AS "{SqlTrackColumn.ErrorId}"
+  t.{task.ErrorId} AS "{SqlTrackColumn.ErrorId}",
+  t.{task.ParentTaskId} AS "{SqlTrackColumn.ParentTaskId}"
 """
             // Typed NULLs keep the projection identical (and the reader ordinal-stable) when the task
             // table does not exist yet. Every one of these is NULL after the LEFT JOIN in the other
@@ -744,7 +747,8 @@ WHERE n.nspname={SqlParam.TrackSchema}
   NULL::bigint AS "{SqlTrackColumn.TaskCreatedAt}",
   NULL::bigint AS "{SqlTrackColumn.DeliveredAt}",
   NULL::bigint AS "{SqlTrackColumn.LockExpiresOn}",
-  NULL::bigint AS "{SqlTrackColumn.ErrorId}"
+  NULL::bigint AS "{SqlTrackColumn.ErrorId}",
+  NULL::bigint AS "{SqlTrackColumn.ParentTaskId}"
 """;
 
         string from = joinTask
@@ -794,7 +798,7 @@ WHERE
     private static string RentalWindow(PgOutboxTableSettings settings)
     {
         var t = settings.TaskQueue.Fields;
-        return $"(t.{t.TaskId}<0 OR (t.{t.TaskCreatedAt}>={SqlParam.WindowFrom} AND t.{t.MsgCreatedAt}>={SqlParam.WindowFrom}))";
+        return $"(t.{t.ParentTaskId} IS NOT NULL OR (t.{t.TaskCreatedAt}>={SqlParam.WindowFrom} AND t.{t.MsgCreatedAt}>={SqlParam.WindowFrom}))";
     }
 
     internal sealed record RequeueTemplate(string Groups, string Insert);
@@ -830,11 +834,9 @@ SELECT pg_advisory_xact_lock_shared(hashtextextended('{QuoteLiteral(settings.Get
 ), scheduled AS (
 INSERT INTO {settings.GetQualifiedTaskTableName()} (
   {task.TenantId},{task.ConsumerGroup},{task.MsgPart},{task.MsgSeq},{task.MsgPayloadType},
-  {task.MsgPayloadId},{task.MsgCreatedAt},{task.TaskCreatedAt},{task.TaskId})
+  {task.MsgPayloadId},{task.MsgCreatedAt},{task.TaskCreatedAt},{task.ParentTaskId})
 SELECT q.{task.TenantId},q.{task.ConsumerGroup},q.{task.MsgPart},q.{task.MsgSeq},q.{task.MsgPayloadType},
-  q.{task.MsgPayloadId},q.{task.MsgCreatedAt},{SqlParam.NowDate},-nextval((
-    SELECT pg_get_serial_sequence('{QuoteLiteral(settings.GetQualifiedTaskTableName())}', (parse_ident('{QuoteLiteral(task.TaskId)}'))[1])::regclass
-  ))
+  q.{task.MsgPayloadId},q.{task.MsgCreatedAt},{SqlParam.NowDate},q.{task.TaskId}
 FROM eligible q WHERE q.available AND NOT EXISTS (SELECT FROM missing)
 RETURNING 1)
 SELECT (SELECT count(*)::int FROM scheduled),
@@ -1093,7 +1095,7 @@ ON CONFLICT DO NOTHING
 
     // Bound the leading task PK column to this SQL chunk. On a fresh partition PostgreSQL
     // can otherwise estimate one leased task and rescan inserted for every task in the rent.
-    // Keep the exact join and ownership checks: IDs may have gaps and replays use negative IDs.
+    // Keep the exact join and ownership checks: IDs may have gaps.
     private static string SqlFinishDelivery(PgOutboxTableSettings settings, int count)
     {
         return
@@ -1144,7 +1146,7 @@ WHERE
   AND task.{settings.TaskQueue.Fields.TaskId} BETWEEN
       (SELECT min({settings.Delivery.Fields.TaskId}) FROM inserted)
       AND (SELECT max({settings.Delivery.Fields.TaskId}) FROM inserted)
-  AND (task.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR task.{settings.TaskQueue.Fields.TaskId}<0)
+  AND (task.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR task.{settings.TaskQueue.Fields.ParentTaskId} IS NOT NULL)
   AND task.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
   AND task.{settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
 ;

@@ -238,7 +238,11 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
                 msg_created_at,task_created_at,delivery_status_code,delivery_id)
                 SELECT 1,'g1',msg_seq,msg_part,msg_payload_type,msg_created_at,msg_created_at,
                     CASE msg_seq WHEN 1 THEN 200 WHEN 2 THEN 104 ELSE 0 END,1
-                FROM {tables.GetQualifiedMsgTableName()} WHERE msg_seq<=3
+                FROM {tables.GetQualifiedMsgTableName()} WHERE msg_seq<=3;
+            INSERT INTO {tables.GetQualifiedTaskTableName()}(tenant_id,consumer_group,msg_seq,msg_part,msg_payload_type,
+                msg_created_at,task_created_at,parent_task_id)
+                SELECT tenant_id,consumer_group,msg_seq,msg_part,msg_payload_type,msg_created_at,task_created_at,task_id
+                FROM {tables.GetQualifiedTaskTableName()} WHERE msg_seq=1
             """, db);
         await cmd.ExecuteNonQueryAsync(Ct);
         string first = messageFirst ? tables.Message.TableName : tables.TaskQueue.TableName;
@@ -253,8 +257,9 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
         await manager.CleanAsync(second, Ct);
         await manager.CleanAsync(first, Ct);
         var rows = await reader.EnumerateAsync(new(TenantId: 1), Ct).ToListAsync(Ct);
-        Assert.Equal(2, rows.Count);
-        Assert.Equal(4, rows.Sum(x => x.LostCount));
+        Assert.Equal(3, rows.Count);
+        Assert.Contains(rows, x => x.Reason == "replay_removed" && x.LostCount == 1);
+        Assert.Equal(5, rows.Sum(x => x.LostCount));
         Assert.Contains(rows, x => x.Reason == (messageFirst ? "message_removed" : "task_removed") && x.LostCount == 2);
         Assert.Contains(rows, x => x.Reason == "outside_lookback" && x.LostCount == 2);
         Assert.All(rows, x => Assert.Equal(clock.Now, x.DetectedAt));
@@ -264,7 +269,7 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             await reader.EnumerateAsync(cancellationToken: cancel.Token).CountAsync(cancel.Token));
         await manager.CleanAsync("loss_log", Ct);
-        Assert.Equal(2, await reader.EnumerateAsync(cancellationToken: Ct).CountAsync(Ct));
+        Assert.Equal(3, await reader.EnumerateAsync(cancellationToken: Ct).CountAsync(Ct));
         clock.Now = clock.Now.AddMonths(6);
         Assert.Equal(1, (await manager.CleanAsync("loss_log", Ct)).Dropped);
         Assert.Empty(await reader.EnumerateAsync(cancellationToken: Ct).ToListAsync(Ct));

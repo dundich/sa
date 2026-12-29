@@ -97,6 +97,12 @@ public sealed class ProtectedCleanupTests(ProtectedCleanupTests.Fixture fixture)
         Assert.Equal(1, expired.MessageExpired);
         Assert.Equal(0, expired.Created);
 
+        Assert.Equal(1, (await manager.CleanAsync(tables.TaskQueue.TableName, Ct)).Dropped);
+        await using var parentCheck = new NpgsqlCommand($"SELECT parent_task_id FROM {tasks} WHERE task_id>1", connection);
+        Assert.Equal(1L, await parentCheck.ExecuteScalarAsync(Ct));
+        parentCheck.CommandText = $"SELECT count(*) FROM {tasks} WHERE task_id=1";
+        Assert.Equal(0L, await parentCheck.ExecuteScalarAsync(Ct));
+
         var delivery = provider.GetRequiredService<IOutboxDeliveryManager>();
         var filter = TestOutboxHost.Filter("g1", "expired", TimeProvider.System.GetUtcNow(), part: "root");
         var buffer = new IOutboxContextOperations<TestMessage>[1];
@@ -113,14 +119,13 @@ public sealed class ProtectedCleanupTests(ProtectedCleanupTests.Fixture fixture)
         {
             await Execute($"ALTER TABLE {tables.GetQualifiedMsgTableName()} RENAME COLUMN unavailable_payload TO msg_payload");
         }
-        await using var check = new NpgsqlCommand($"SELECT count(*) FROM {tasks} WHERE task_id<0 AND delivery_status_code=0", connection);
+        await using var check = new NpgsqlCommand($"SELECT count(*) FROM {tasks} WHERE parent_task_id=1 AND delivery_status_code=0", connection);
         Assert.Equal(1L, await check.ExecuteScalarAsync(Ct));
         Assert.Equal(0, await delivery.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, Ct));
-        await using var outcome = new NpgsqlCommand($"SELECT delivery_status_code FROM {tasks} WHERE task_id<0", connection);
+        await using var outcome = new NpgsqlCommand($"SELECT delivery_status_code FROM {tasks} WHERE parent_task_id=1", connection);
         Assert.Equal(410, Convert.ToInt32(await outcome.ExecuteScalarAsync(Ct), System.Globalization.CultureInfo.InvariantCulture));
-        outcome.CommandText = $"SELECT count(*) FROM {tables.GetQualifiedDeliveryTableName()} WHERE task_id<0 AND delivery_status_code=410";
+        outcome.CommandText = $"SELECT count(*) FROM {tables.GetQualifiedDeliveryTableName()} WHERE task_id=(SELECT task_id FROM {tasks} WHERE parent_task_id=1) AND delivery_status_code=410";
         Assert.Equal(1L, await outcome.ExecuteScalarAsync(Ct));
-        Assert.Equal(1, (await manager.CleanAsync(tables.TaskQueue.TableName, Ct)).Dropped);
         Assert.Empty(await manager.PlanCleanupAsync(tables.Message.TableName, Ct).ToListAsync(Ct));
         await using var count = new NpgsqlCommand("SELECT count(*) FROM protected_outbox.__sa_outbox_snapshots", connection);
         Assert.Equal(0L, await count.ExecuteScalarAsync(Ct));

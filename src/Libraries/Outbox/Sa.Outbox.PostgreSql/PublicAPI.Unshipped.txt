@@ -335,3 +335,10 @@ Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload.MsgSeq.get -> long
 Sa.Outbox.PostgreSql.Tracking.PgOutboxMessagePayload.MsgSeq.init -> void
 *REMOVED*Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.MessageId.get -> System.Guid
 *REMOVED*Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.MessageId.init -> void
+const Sa.Outbox.PostgreSql.Configuration.OutboxFieldDefaults.ParentTaskId = "parent_task_id" -> string!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.TableFields.ParentTaskId.get -> string!
+Sa.Outbox.PostgreSql.Configuration.PgOutboxTableSettings.TaskQueueTable.TableFields.ParentTaskId.set -> void
+Sa.Outbox.PostgreSql.Tracking.PgOutboxDeliveryState.ParentTaskId.get -> long?
+Sa.Outbox.PostgreSql.Tracking.PgOutboxDeliveryState.ParentTaskId.init -> void
+Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.ParentTaskId.get -> long?
+Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.ParentTaskId.init -> void

@@ -33,7 +33,7 @@ internal sealed partial class OutboxRetirementGuard
             SELECT coalesce(bool_or(incomplete),false) FROM (
                 SELECT {Incomplete(settings, "q.")} AS incomplete
                 FROM {settings.GetQualifiedTaskTableName()} q
-                WHERE q.{t.TenantId}=@tenant AND q.{t.MsgPart}=@part AND q.{t.TaskId}>0
+                WHERE q.{t.TenantId}=@tenant AND q.{t.MsgPart}=@part AND q.{t.ParentTaskId} IS NULL
                   AND q.{t.MsgCreatedAt}>=@from AND q.{t.MsgCreatedAt}<@until
                 FOR SHARE NOWAIT) protected_tasks
             """;

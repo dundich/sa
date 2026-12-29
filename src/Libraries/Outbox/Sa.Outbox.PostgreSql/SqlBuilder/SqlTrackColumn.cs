@@ -19,6 +19,9 @@ internal static class SqlTrackColumn
 
     public const string ConsumerGroup = "t_group";
     public const string TaskId = "t_task_id";
+
+    /// <summary>Immediate source task of a manual replay. The source partition may already be gone.</summary>
+    public const string ParentTaskId = "t_parent_task_id";
     public const string StatusCode = "t_status";
     public const string StatusMessage = "t_message";
     public const string Attempt = "t_attempt";

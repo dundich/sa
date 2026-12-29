@@ -22,7 +22,7 @@ internal sealed class PrimaryTaskRetention(PgOutboxTableSettings settings, Outbo
         await using var cmd = new NpgsqlCommand($"""
             SELECT EXISTS(
                 SELECT FROM {leaf} t JOIN {settings.GetQualifiedMsgTableName()} m ON {messages.Identity("t", "m")}
-                WHERE t.{settings.TaskQueue.Fields.TaskId}>0)
+                WHERE t.{settings.TaskQueue.Fields.ParentTaskId} IS NULL)
             """, tx.Connection, tx.Transaction);
         return await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is false
             ? new(true, "complete")

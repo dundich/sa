@@ -71,6 +71,7 @@ The only message index is the primary key `(msg_seq, tenant_id, msg_part, msg_cr
 | `DeliveryAttempt` | `delivery_attempt` | `INT NOT NULL DEFAULT 0` | Delivery attempt counter |
 | `DeliveryStatusCode` | `delivery_status_code` | `INT NOT NULL DEFAULT 0` | Delivery status code; `0` = `DeliveryStatusCode.Pending` |
 | `DeliveryStatusMessage` | `delivery_status_message` | `TEXT NOT NULL DEFAULT ''` | Free-text status / error message |
+| `ParentTaskId` | `parent_task_id` | `BIGINT NULL` | Immediate source ID of a manual replay, NULL for primary tasks |
 | `DeliveryCreatedAt` | `delivery_created_at` | `BIGINT NOT NULL DEFAULT 0` | Time the delivery completed or was postponed (unix seconds) |
 | `ErrorId` | `error_id` | `BIGINT NOT NULL DEFAULT 0` | Reference to the `__error$` row for permanent failures |
 | `TaskCreatedAt` | `task_created_at` | `BIGINT NOT NULL DEFAULT 0` | Task creation time; partition timestamp column |
@@ -149,8 +150,8 @@ settings.TableSettings.Message.Fields.MsgSeq = "seq";
 settings.TableSettings.Message.Fields.MsgPayload = "payload_bytes";
 ```
 
-## Replay migration
+## Replay schema
 
 A fully initialized baseline in its own schema has seven tables excluding child partitions. Six belong to Outbox (Message, TaskQueue, Delivery, Error, Type and Offset). All managed RANGE trees in the schema share one maintenance table `__sa_partitions`. Only strict protection or TrackLosses enables `__sa_outbox_routes`. Configuring Lost retention alone leaves registration off.
 
-Stop older replicas before migration. Each replay negates a fresh value from the TaskQueue `task_id` sequence. Regular tasks use positive values from the same sequence, so gaps are expected. Never reset this sequence.
+This schema assumes a fresh database. All tasks use the same positive `task_id` sequence. Never reset it. A manual replay stores its immediate source ID in `parent_task_id` without a foreign key or index. The ID survives removal of the source partition.

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PlugServices;
+using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.Tracking;
 
 namespace Sa.Outbox.PostgreSqlTests.Delivery;
@@ -48,6 +49,7 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
         var first = TestOutboxHost.Filter("g1", "first", _clock.Now);
         var original = new IOutboxContextOperations<TestMessage>[1];
         Assert.Equal(1, await manager.RentDelivery<TestMessage>(original, Lease, first, Ct));
+        long originalId = original[0].DeliveryInfo.TaskId;
         original[0].Ok();
         Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(original, first, Ct));
 
@@ -58,10 +60,38 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
         var mixed = TestOutboxHost.Filter("g1", "mixed", _clock.Now);
         var buffer = new IOutboxContextOperations<TestMessage>[2];
         Assert.Equal(2, await manager.RentDelivery<TestMessage>(buffer, Lease, mixed, Ct));
-        Assert.True(buffer[0].DeliveryInfo.TaskId < 0);
-        Assert.True(buffer[1].DeliveryInfo.TaskId > 0);
+        Assert.Equal("original-0", buffer[0].Payload.PayloadId);
+        Assert.True(buffer[0].DeliveryInfo.TaskId > originalId);
+        Assert.True(buffer[1].DeliveryInfo.TaskId > buffer[0].DeliveryInfo.TaskId);
         foreach (var item in buffer) item.Ok();
         Assert.Equal(2, await manager.ReturnDelivery<TestMessage>(buffer, mixed, Ct));
+    }
+
+    [Fact]
+    public async Task ReplayDoesNotOvertakeAnAlreadyQueuedPrimary()
+    {
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, "ack_order", _clock);
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        await PublishAsync(services, 1, "ordered");
+        var filter = TestOutboxHost.Filter("g1", "ordered", _clock.Now);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, Lease, filter, Ct));
+        var id = buffer[0].DeliveryInfo.TaskId;
+        var payload = buffer[0].Payload.PayloadId;
+        buffer[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer, filter, Ct));
+        await PublishAsync(services, 1, "queued");
+        filter = TestOutboxHost.Filter("g1", "next", _clock.Now);
+        var loader = services.GetRequiredKeyedService<IOutboxTaskLoader>(OutboxScope.DefaultKey);
+        Assert.Equal(1, (await loader.LoadNewTasksAsync(filter, 1, Ct)).CopiedRows);
+        var maintenance = services.GetRequiredService<IPgOutboxMessageMaintenance>();
+        Assert.Equal(1, (await maintenance.RequeueTaskAsync(id, 1, cancellationToken: Ct)).Created);
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, Lease, filter, Ct));
+        Assert.NotEqual(payload, buffer[0].Payload.PayloadId);
+        buffer[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer, filter, Ct));
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, Lease, filter, Ct));
+        Assert.Equal(payload, buffer[0].Payload.PayloadId);
     }
 
     [Fact]

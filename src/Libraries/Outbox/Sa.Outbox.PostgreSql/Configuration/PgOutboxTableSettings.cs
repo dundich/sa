@@ -284,6 +284,9 @@ public sealed class PgOutboxTableSettings
             /// <summary>Task surrogate id.</summary>
             public string TaskId { get; set; } = OutboxFieldDefaults.TaskId;
 
+            /// <summary>Immediate source task of a manual replay. The source partition may already be gone.</summary>
+            public string ParentTaskId { get; set; } = OutboxFieldDefaults.ParentTaskId;
+
             /// <summary>Consumer group — second partitioning key.</summary>
             public string ConsumerGroup { get; set; } = OutboxFieldDefaults.ConsumerGroup;
 
@@ -356,6 +359,7 @@ public sealed class PgOutboxTableSettings
                 $"{DeliveryAttempt} INT NOT NULL DEFAULT 0",
                 $"{DeliveryStatusCode} INT NOT NULL DEFAULT {(int)Outbox.Delivery.DeliveryStatusCode.Pending}",
                 $"{DeliveryStatusMessage} TEXT NOT NULL DEFAULT ''",
+                $"{ParentTaskId} BIGINT NULL",
                 $"{DeliveryCreatedAt} BIGINT NOT NULL DEFAULT 0",
                 $"{ErrorId} BIGINT NOT NULL DEFAULT 0",
                 $"{TaskCreatedAt} BIGINT NOT NULL DEFAULT 0"

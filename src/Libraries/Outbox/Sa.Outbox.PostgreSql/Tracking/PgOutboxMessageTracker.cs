@@ -507,6 +507,7 @@ internal sealed class PgOutboxMessageTracker(
         return new PgOutboxTaskEntry
         {
             TaskId = reader.GetInt64(0),
+            ParentTaskId = reader.IsDBNull(13) ? null : reader.GetInt64(13),
             ConsumerGroup = reader.GetString(1),
             MsgSeq = reader.GetInt64(2),
             PayloadId = reader.GetString(3),
@@ -734,7 +735,8 @@ internal sealed class PgOutboxMessageTracker(
             // the number rather than a null.
             LockExpiresOn: reader.IsDBNull(12) ? 0 : reader.GetInt64(12),
             ErrorId: reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
-            TraceId: reader.GetGuid(14));
+            ParentTaskId: reader.IsDBNull(14) ? null : reader.GetInt64(14),
+            TraceId: reader.GetGuid(15));
 
     /// <summary>
     /// The task columns are <c>NOT NULL DEFAULT 0</c>, and 0 means "never" for both the delivery
@@ -789,6 +791,7 @@ internal sealed class PgOutboxMessageTracker(
             {
                 ConsumerGroup = row.ConsumerGroup,
                 TaskId = row.TaskId,
+                ParentTaskId = row.ParentTaskId,
                 StatusCode = status,
                 StatusMessage = row.StatusMessage ?? string.Empty,
                 Attempt = row.Attempt,
@@ -920,6 +923,7 @@ internal sealed class PgOutboxMessageTracker(
         DateTimeOffset CreatedAt,
         string? ConsumerGroup,
         long? TaskId,
+        long? ParentTaskId,
         int? StatusCode,
         string? StatusMessage,
         int Attempt,

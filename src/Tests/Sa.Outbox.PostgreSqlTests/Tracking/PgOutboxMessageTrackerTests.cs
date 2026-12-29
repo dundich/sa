@@ -482,7 +482,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
         PgOutboxMessageTrace reset = Assert.Single(
             await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct));
 
-        PgOutboxDeliveryState state = Assert.Single(reset.Deliveries, x => x.TaskId < 0);
+        PgOutboxDeliveryState state = Assert.Single(reset.Deliveries, x => x.ParentTaskId is not null);
 
         Assert.Equal(DeliveryStatusCode.Pending, state.StatusCode);
         Assert.Equal(0, state.Attempt);
@@ -540,9 +540,9 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
             await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct));
 
         Assert.Equal(4, trace.Deliveries.Count);
-        Assert.Equal(2, trace.Deliveries.Count(d => d.TaskId < 0 && d.StatusCode == DeliveryStatusCode.Pending && d.ErrorId == null));
+        Assert.Equal(2, trace.Deliveries.Count(d => d.ParentTaskId is not null && d.StatusCode == DeliveryStatusCode.Pending && d.ErrorId == null));
         // The original failed task is still visible. Stage prioritizes terminal errors.
-        Assert.Contains(trace.Deliveries, d => d.TaskId > 0 && d.ErrorId != null);
+        Assert.Contains(trace.Deliveries, d => d.ParentTaskId is null && d.ErrorId != null);
         Assert.Equal(PgOutboxMessageStage.Failed, trace.Stage);
     }
 
@@ -565,7 +565,7 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
                 trace.MsgSeq, TenantId, consumerGroup: Groups.Ok, cancellationToken: Ct)).Created);
 
         PgOutboxDeliveryState state = (await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct))
-            .Single().Deliveries.Single(d => d.TaskId < 0);
+            .Single().Deliveries.Single(d => d.ParentTaskId is not null);
 
         Assert.Equal(DeliveryStatusCode.Pending, state.StatusCode);
         Assert.Equal(0, state.Attempt);
@@ -701,12 +701,20 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
             (await Maintenance.RequeueTaskAsync(delivered.TaskId.Value, TenantId, cancellationToken: Ct)).Created);
 
         PgOutboxDeliveryState reset = (await Tracker.GetAsync(payloadId, TenantId, cancellationToken: Ct))
-            .Single().Deliveries.Single(d => d.TaskId < 0);
+            .Single().Deliveries.Single(d => d.ParentTaskId is not null);
 
         Assert.Equal(DeliveryStatusCode.Pending, reset.StatusCode);
         Assert.Equal(0, reset.Attempt);
         Assert.NotEqual(delivered.TaskId, reset.TaskId);
-        Assert.True(reset.TaskId < 0);
+        Assert.True(reset.TaskId > delivered.TaskId);
+        Assert.Equal(delivered.TaskId, reset.ParentTaskId);
+        var page = await Tracker.SearchAsync(new PgOutboxTaskQuery
+        {
+            TenantId = TenantId,
+            Statuses = [DeliveryStatusCode.Pending],
+            Limit = PgOutboxTaskQuery.MaxLimit,
+        }, Ct);
+        Assert.Equal(delivered.TaskId, Assert.Single(page, x => x.TaskId == reset.TaskId).ParentTaskId);
     }
 
     [Fact]

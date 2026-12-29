@@ -260,7 +260,7 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
         if (replay)
         {
             await fixture.DataSource.ExecuteNonQueryAsync(
-                $"UPDATE {TaskTable} SET task_id=-task_id WHERE msg_payload_id='capped'", Ct);
+                $"UPDATE {TaskTable} SET parent_task_id=1 WHERE msg_payload_id='capped'", Ct);
         }
 
         // Two hours old against a one-hour limit: too old to count, so the gauge must not report it.
@@ -297,6 +297,7 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
             CREATE TABLE {settings.GetQualifiedMsgTableName()} (msg_seq bigint);
             CREATE TABLE {settings.GetQualifiedTaskTableName()} (
               {settings.TaskQueue.Fields.TaskId} bigserial,
+              {settings.TaskQueue.Fields.ParentTaskId} bigint,
               {settings.TaskQueue.Fields.MsgPart} text,
               {settings.TaskQueue.Fields.MsgPayloadType} bigint,
               {settings.TaskQueue.Fields.MsgSeq} bigint,

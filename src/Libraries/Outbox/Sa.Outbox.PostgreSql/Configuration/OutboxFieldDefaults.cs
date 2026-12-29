@@ -30,6 +30,9 @@ public static class OutboxFieldDefaults
     // TaskQueue  outbox
     /// <summary>Task-queue row id column.</summary>
     public const string TaskId = "task_id";
+
+    /// <summary>Immediate source task of a manual replay. The source partition may already be gone.</summary>
+    public const string ParentTaskId = "parent_task_id";
     /// <summary>Consumer group column.</summary>
     public const string ConsumerGroup = "consumer_group";
     /// <summary>Task lock expiry column.</summary>

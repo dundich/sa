@@ -26,6 +26,9 @@ public sealed record PgOutboxDeliveryState
     /// </summary>
     public long? TaskId { get; init; }
 
+    /// <summary>Immediate source task of a manual replay. The source partition may already be gone.</summary>
+    public long? ParentTaskId { get; init; }
+
     /// <summary>The last reported delivery status.</summary>
     public required DeliveryStatusCode StatusCode { get; init; }
 

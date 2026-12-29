@@ -16,6 +16,9 @@ public sealed record PgOutboxTaskEntry
     /// <summary>The task id; the second half of the cursor.</summary>
     public required long TaskId { get; init; }
 
+    /// <summary>Immediate source task of a manual replay. The source partition may already be gone.</summary>
+    public long? ParentTaskId { get; init; }
+
     /// <summary>The consumer group that owns the task.</summary>
     public required string ConsumerGroup { get; init; }
 

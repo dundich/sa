@@ -31,7 +31,7 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ReplaysUseFreshNegativeValuesFromTheTaskSequence(bool customNames)
+    public async Task ReplaysUseFreshPositiveValuesFromTheTaskSequence(bool customNames)
     {
         var clock = new FixedTimeProvider(new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
         var collection = new ServiceCollection();
@@ -42,6 +42,7 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
             .WithDeliveries(d => d.AddBatchConsumer<Consumer, TestMessage>("g1")))
             .AddSaOutboxUsingPostgreSql(pg => pg.WithDataSource(ds => ds.Options(o => o.Configure(s => s.ConnectionString = fixture.ConnectionString)))
                 .WithMessageSerializer(_ => OutboxMessageSerializer.Instance)
+                .WithPartitions(p => p.TaskQueue.ByDay().DropAfter(TimeSpan.Zero).RequireCompletedTasks())
                 .WithSchema(customNames ? "replay_custom" : "replay_default")
                 .WithOutboxSettings((_, settings) =>
                 {
@@ -49,6 +50,7 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
                     {
                         settings.TableSettings.TaskQueue.TableName = "custom_tasks";
                         settings.TableSettings.TaskQueue.Fields.TaskId = "queue_id";
+                        settings.TableSettings.TaskQueue.Fields.ParentTaskId = "source_task_id";
                     }
                 }));
         await using var services = collection.BuildServiceProvider();
@@ -63,6 +65,7 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer, filter, Ct));
 
         var maintenance = services.GetRequiredService<IPgOutboxMessageMaintenance>();
+        clock.Now = clock.Now.AddDays(2);
         for (int i = 0; i < 2; i++)
             Assert.Equal(new PgRequeueResult(1, 0), await maintenance.RequeueAsync("test-id", 1, cancellationToken: Ct));
 
@@ -70,9 +73,23 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         string id = tables.TaskQueue.Fields.TaskId;
         await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);
         await using var cmd = new NpgsqlCommand($"SELECT array_agg({id} ORDER BY {id}) FROM {tasks}", db);
-        Assert.Equal(new long[] { -3, -2, 1 }, Assert.IsType<long[]>(await cmd.ExecuteScalarAsync(Ct)));
+        Assert.Equal(new long[] { 1, 2, 3 }, Assert.IsType<long[]>(await cmd.ExecuteScalarAsync(Ct)));
+        string parent = tables.TaskQueue.Fields.ParentTaskId;
+        cmd.CommandText = $"SELECT count(*) FROM {tasks} WHERE ({id}=1 AND {parent} IS NULL) OR ({id}>1 AND {parent}=1)";
+        Assert.Equal(3L, await cmd.ExecuteScalarAsync(Ct));
         cmd.CommandText = $"SELECT nextval(pg_get_serial_sequence('{tasks}', '{id}'))";
         Assert.Equal(4L, await cmd.ExecuteScalarAsync(Ct));
+
+        // Task-only retention can retire the source while the payload remains available.
+        var partitions = services.GetRequiredKeyedService<IPartitionManager>(OutboxScope.DefaultKey);
+        Assert.True((await partitions.CleanAsync(tables.TaskQueue.TableName, Ct)).Dropped > 0);
+        cmd.CommandText = $"SELECT array_agg({parent} ORDER BY {id}) FROM {tasks}";
+        Assert.Equal(new long[] { 1, 1 }, Assert.IsType<long[]>(await cmd.ExecuteScalarAsync(Ct)));
+        var replay = TestOutboxHost.Filter("g1", "replay", clock.Now);
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), replay, Ct));
+        Assert.Equal(2L, buffer[0].DeliveryInfo.TaskId);
+        buffer[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer, replay, Ct));
     }
 
     [Fact]
@@ -344,11 +361,11 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
             await using var cmd = new NpgsqlCommand(query, db);
             await cmd.ExecuteNonQueryAsync(Ct);
         }
-        await Execute($"ALTER TABLE {tasks} ADD CONSTRAINT reject_replay CHECK (task_id>0)");
+        await Execute($"ALTER TABLE {tasks} ADD CONSTRAINT reject_replay CHECK (parent_task_id IS NULL)");
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
             first.RequeueTaskAsync(id, 1, old, cancellationToken: Ct).AsTask());
         Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
-        Assert.Equal(0, await Read($"SELECT count(*) FROM {tasks} WHERE task_id<0"));
+        Assert.Equal(0, await Read($"SELECT count(*) FROM {tasks} WHERE parent_task_id={id}"));
         await Execute($"ALTER TABLE {tasks} DROP CONSTRAINT reject_replay");
         var results = await Task.WhenAll(
             first.RequeueTaskAsync(id, 1, old, cancellationToken: Ct).AsTask(),
@@ -356,9 +373,9 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         Assert.Equal(2, results.Sum(x => x.Created));
         Assert.Equal(3, await Read($"SELECT count(*) FROM {tasks}"));
         Assert.Equal(1, await Read($"SELECT count(*) FROM {tasks} WHERE task_id={id} AND delivery_status_code=200"));
-        long successor = await Read($"SELECT min(task_id) FROM {tasks} WHERE task_id<0 AND task_created_at={clock.Now.ToUnixTimeSeconds()}");
-        Assert.True(successor < 0);
-        Assert.Equal(2, await Read($"SELECT count(DISTINCT task_id) FROM {tasks} WHERE task_id<0"));
+        long successor = await Read($"SELECT min(task_id) FROM {tasks} WHERE parent_task_id={id} AND task_created_at={clock.Now.ToUnixTimeSeconds()}");
+        Assert.True(successor > id);
+        Assert.Equal(2, await Read($"SELECT count(DISTINCT task_id) FROM {tasks} WHERE parent_task_id={id}"));
         clock.Now = clock.Now.AddDays(10);
         for (int attempt = 0; attempt < 2; attempt++)
         {
@@ -373,5 +390,9 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         clock.Now = clock.Now.AddDays(1);
         Assert.Equal(1, (await first.RequeueAsync("test-id", 1, fromDate: old, cancellationToken: Ct)).Created);
         Assert.Equal(1, (await first.RequeueTaskAsync(successor, 1, old, cancellationToken: Ct)).Created);
+        Assert.Equal(1, await Read($"SELECT count(*) FROM {tasks} WHERE parent_task_id={successor} AND task_id>{successor}"));
+        long seq = await Read($"SELECT msg_seq FROM {tasks} WHERE task_id={id}");
+        Assert.Equal(1, (await first.RequeueBySequenceAsync(seq, 1, fromDate: old, cancellationToken: Ct)).Created);
+        Assert.Equal(4, await Read($"SELECT count(*) FROM {tasks} WHERE parent_task_id={id}"));
     }
 }

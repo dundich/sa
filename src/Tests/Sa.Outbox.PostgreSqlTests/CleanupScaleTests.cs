@@ -93,7 +93,7 @@ public sealed class CleanupScaleTests(PgDataSourceFixture fixture) : IClassFixtu
                 msg_payload_type bigint, payload bytea) PARTITION BY RANGE(msg_created_at);
             CREATE TABLE {Leaf.Id} PARTITION OF {message} FOR VALUES FROM (1704067200) TO (1704153600);
             CREATE TABLE {tasks} (tenant_id int, msg_part text, msg_created_at bigint, msg_seq bigint,
-                msg_payload_type bigint, consumer_group text, delivery_status_code int, delivery_id bigint, task_created_at bigint, task_id bigint)
+                msg_payload_type bigint, consumer_group text, delivery_status_code int, delivery_id bigint, task_created_at bigint, task_id bigint, parent_task_id bigint)
                 PARTITION BY RANGE(task_created_at);
             CREATE TABLE task_later PARTITION OF {tasks} FOR VALUES FROM (1704153600) TO (1704240000);
             CREATE TABLE {_settings.GetQualifiedTypeTableName()} (type_id bigint, type_name text);

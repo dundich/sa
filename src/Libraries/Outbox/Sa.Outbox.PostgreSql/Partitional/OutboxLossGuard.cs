@@ -82,7 +82,7 @@ internal sealed class OutboxLossGuard(PgOutboxSettings options, TimeProvider clo
         return $"""
             SELECT * FROM (
               SELECT q.{t.ConsumerGroup} AS grp,q.{t.MsgPart} AS branch,q.{t.MsgPayloadType} AS typ,
-                  CASE WHEN q.{t.TaskId}<0 THEN 'replay_removed' ELSE '{reason}' END AS reason
+                  CASE WHEN q.{t.ParentTaskId} IS NOT NULL THEN 'replay_removed' ELSE '{reason}' END AS reason
               FROM {table} q
               WHERE q.{t.TenantId}=@tenant {scope} AND q.{t.DeliveryStatusCode} IN (0,100,103,104,400)
                 AND EXISTS (SELECT FROM {originals} m WHERE {coordinator.Identity("q", "m")})
