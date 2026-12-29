@@ -12,10 +12,8 @@ internal sealed partial class OutboxRetirementGuard
     // Only expired candidate leaves get a trigger. The hot partitions have no write-time hooks.
     private string EvidenceSql => $"""
         CREATE TABLE IF NOT EXISTS {Snapshots} (
-            root oid, leaf oid, subscriptions text[], node oid, PRIMARY KEY(root,leaf));
-        ALTER TABLE {Snapshots} ADD COLUMN IF NOT EXISTS node oid;
-        ALTER TABLE {Snapshots} ADD COLUMN IF NOT EXISTS marks jsonb;
-        ALTER TABLE {Snapshots} ADD COLUMN IF NOT EXISTS dirty boolean NOT NULL DEFAULT true;
+            root oid, leaf oid, subscriptions text[], node oid, marks jsonb,
+            dirty boolean NOT NULL DEFAULT true, PRIMARY KEY(root,leaf));
         CREATE OR REPLACE FUNCTION {Invalidate}() RETURNS trigger LANGUAGE plpgsql
             SECURITY DEFINER SET search_path=pg_catalog AS $fn$
         BEGIN

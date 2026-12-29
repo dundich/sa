@@ -326,25 +326,6 @@ WHERE {settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCod
 """;
 
 
-    // Trace-id schema upgrade, run from the message post-SQL hook. The column is
-    // part of the CREATE TABLE definition for new deployments; an existing deployment gains it here.
-    // Rows written before the upgrade keep the zero GUID, which is exactly the "no trace id" value —
-    // a lookup by a generated id therefore never matches them.
-    //
-    // Deliberately NO index on msg_trace_id (see also Bulk/Readme: "Do not add indexes to __msg$").
-    // GetByTraceIdAsync is bounded by tenant + day window, so it scans the pruned leaves exactly
-    // like the unindexed payload-id lookups; a per-leaf index would cost WAL and write throughput on
-    // every message to accelerate a tracking read that is rare by design.
-    public readonly string SqlAddTraceIdColumnToMsgTable =
-$"""
-ALTER TABLE {settings.GetQualifiedMsgTableName()}
-ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceId} UUID NOT NULL DEFAULT '{Guid.Empty}',
-ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgSpanId} BIGINT NOT NULL DEFAULT 0,
-ADD COLUMN IF NOT EXISTS {settings.Message.Fields.MsgTraceFlags} SMALLINT NOT NULL DEFAULT 0
-;
-""";
-
-
     // ── Tracking (IPgOutboxMessageTracker) ──────────────────────────────────────────────────────
     // Read-only projections. The message table is LIST-partitioned by (tenant_id, msg_part) and by
     // day on msg_created_at; the task, delivery and error tables by (tenant_id, consumer_group) and

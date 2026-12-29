@@ -46,7 +46,6 @@ All templates are built at construction time using column/table names resolved f
 | `SqlExtendDelivery` | Extends the lock TTL on a currently-processing task |
 | `SqlLoadConsumerGroup` | Copies `msg_seq` into tasks and returns the count and maximum sequence. |
 | `SqlResolveDateFloor` | Resolve `WithMinOffset` within one tenant and part. Use the first qualifying `msg_seq` minus one, falling back to the local maximum or 0. |
-| `SqlAddTraceIdColumnToMsgTable` | Idempotent upgrade for `msg_trace_id`, `msg_span_id`, `msg_trace_flags` — adds the columns to an existing message table (no index — the trace lookup is bounded by tenant + window, see the `__msg$` index rule in Bulk/Readme). Publishing and delivery wait for the Partitional migration in automatic mode |
 
 ### Dynamic templates (generated per-call)
 

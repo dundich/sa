@@ -1,9 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using Sa.Data.PostgreSql;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox.Delivery;
-using Sa.Outbox.Exceptions;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
@@ -13,29 +11,12 @@ using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSqlTests;
 
-/// <summary>
-/// The 0.22 upgrade path for an existing database: the message table gains <c>msg_trace_id</c> from
-/// the Partitional post-hook, not from <c>CREATE TABLE</c>. These tests drive that migration
-/// explicitly and pin both halves of the deployment rule:
-/// <list type="number">
-/// <item>before the pass, the new binary fails on <c>COPY</c> because the column is missing — the
-/// column is part of every write, delivery and tracking projection, not just
-/// <c>GetByTraceIdAsync</c>;</item>
-/// <item>after the pass, the column exists on every relation of the message
-/// hierarchy, and publishing plus the trace lookup work.</item>
-/// </list>
-/// </summary>
-/// <remarks>
-/// Exactly one <c>[Fact]</c> on purpose: the test drops <c>msg_trace_id</c> from the fixture database
-/// and re-migrates it. A second test in this class could interleave with the drop, so extend this
-/// test rather than adding another one.
-/// </remarks>
-public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
-    : IClassFixture<PgTraceIdUpgradeTests.Fixture>
+public sealed class PgTraceSchemaTests(PgTraceSchemaTests.Fixture fixture)
+    : IClassFixture<PgTraceSchemaTests.Fixture>
 {
-    private const string Schema = "trace_upgrade";
+    private const string Schema = "trace_schema";
     private const int TenantId = 1;
-    private const string PartName = "trace_upgrade";
+    private const string PartName = "trace_schema";
 
     /// <summary>Today (UTC midnight) — the first range leaf the fixture migrates for.</summary>
     private static readonly DateTimeOffset Day = new(DateTime.UtcNow.Date, TimeSpan.Zero);
@@ -62,7 +43,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
                         m => m.PayloadId,
                         m => m.TraceId))
                     .WithDeliveries(deliveries =>
-                        deliveries.AddBatchConsumer<NoopConsumer, TestMessage>("trace_upgrade_group",
+                        deliveries.AddBatchConsumer<NoopConsumer, TestMessage>("trace_schema_group",
                             (_, settings) => settings
                                 .StartImmediately()
                                 .WithMaxBatchSize(1)
@@ -105,65 +86,14 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
     }
 
-    /// <summary>Drops the column from the root; PostgreSQL recurses into every partition.</summary>
-    private Task DropTraceColumnAsync()
-        => DataSource.ExecuteNonQueryAsync($"ALTER TABLE {Root} DROP COLUMN msg_trace_id, DROP COLUMN msg_span_id, DROP COLUMN msg_trace_flags", Token);
-
-    private async Task<(int Relations, int WithColumn)> CountRelationsWithColumnAsync()
-    {
-        string sql = $"""
-            SELECT
-              count(*)::int,
-              count(*) FILTER (WHERE EXISTS (
-                SELECT 1
-                  FROM pg_attribute a
-                 WHERE a.attrelid = c.oid
-                   AND a.attname = 'msg_trace_id'
-                   AND a.attnum > 0
-                   AND NOT a.attisdropped))::int
-              FROM pg_partition_tree('{Root}'::regclass) t
-              JOIN pg_class c ON c.oid = t.relid;
-            """;
-
-        List<(int, int)> rows = await DataSource.ExecuteReaderListAsync(
-            sql, r => (r.GetInt32(0), r.GetInt32(1)), Token);
-
-        return rows[0];
-    }
-
     [Fact]
-    public async Task ExistingSchema_GainsTheColumn_AndPublishingWorksAfterTheMigrationPass()
+    public async Task FreshSchema_SupportsTracingAndRepeatedInitialization()
     {
         await MigrateAsync();
-
-        // Simulate the 0.21 schema: the root exists, partitions exist, the trace column does not.
-        await DropTraceColumnAsync();
-
-        var (relationsBefore, columnBefore) = await CountRelationsWithColumnAsync();
-        Assert.True(relationsBefore > 1, $"expected root + partitions, got {relationsBefore}");
-        Assert.Equal(0, columnBefore);
-
-        // The new binaries write the column unconditionally. Without the migration pass this is a
-        // real failure on COPY, not merely a missing lookup — the deployment note in the readme.
-        OutboxPublishException failure = await Assert.ThrowsAsync<OutboxPublishException>(async () =>
-            await Publisher.PublishBatchAsync(
-                [new TestMessage { PayloadId = "before_upgrade", Content = "before_upgrade", TenantId = TenantId, TraceId = Guid.CreateVersion7() }],
-                TenantId,
-                Token));
-
-        PostgresException inner = Assert.IsType<PostgresException>(failure.InnerException);
-        Assert.Equal(PostgresErrorCodes.UndefinedColumn, inner.SqlState);
-
-        // The same idempotent post-hook the scheduled job runs on every pass.
         await MigrateAsync();
 
-        var (relationsAfter, columnAfter) = await CountRelationsWithColumnAsync();
-        Assert.Equal(relationsAfter, columnAfter);
-        Assert.True(relationsAfter >= relationsBefore);
-
-        // Publishing and the lookup the feature exists for both work after the pass.
         Guid traceId = Guid.CreateVersion7();
-        string payloadId = "after_upgrade";
+        string payloadId = "tracked";
 
         await Publisher.PublishBatchAsync(
             [new TestMessage { PayloadId = payloadId, Content = payloadId, TenantId = TenantId, TraceId = traceId }],
@@ -176,8 +106,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         Assert.Equal(payloadId, trace.PayloadId);
         Assert.Equal(traceId, trace.TraceId);
 
-        // A fresh provider must upgrade an existing schema even before the scheduler starts.
-        await DropTraceColumnAsync();
+        // Each provider initializes its own partition service before the scheduler starts.
         await using var producer = fixture.AutomaticProvider();
         var publisher = producer.GetRequiredService<IOutboxMessagePublisher>();
         Assert.Equal(1UL, await publisher.PublishAsync(
@@ -185,7 +114,6 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         Assert.True(producer.GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey)
             .OnMigrated.IsCancellationRequested);
 
-        await DropTraceColumnAsync();
         await using var consumer = fixture.AutomaticProvider();
         var manager = consumer.GetRequiredService<IOutboxDeliveryManager>();
         var now = DateTimeOffset.UtcNow;
@@ -193,7 +121,7 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         {
             TenantId = TenantId,
             Part = PartName,
-            ConsumerGroupId = "trace_upgrade_group",
+            ConsumerGroupId = "trace_schema_group",
             PayloadType = nameof(TestMessage),
             TransactId = Guid.CreateVersion7().ToString("N"),
             FromDate = now.AddDays(-1),
@@ -204,6 +132,22 @@ public sealed class PgTraceIdUpgradeTests(PgTraceIdUpgradeTests.Fixture fixture)
         Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromSeconds(30), filter, Token));
         Assert.True(consumer.GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey)
             .OnMigrated.IsCancellationRequested);
+
+        // A scheduled partition pass must leave existing columns and application triggers alone.
+        string tasks = Settings.GetQualifiedTaskTableName();
+        string gate = $"{Schema}.gate_{Settings.TaskQueue.TableName}";
+        await DataSource.ExecuteNonQueryAsync($"""
+            ALTER TABLE {Root} DROP COLUMN msg_span_id;
+            CREATE FUNCTION {gate}() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+            CREATE TRIGGER __sa_task_gate BEFORE INSERT ON {tasks} FOR EACH ROW EXECUTE FUNCTION {gate}();
+            """, Token);
+        await MigrateAsync();
+        var unchanged = await DataSource.ExecuteReaderListAsync($"""
+            SELECT NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='{Root}'::regclass
+                AND attname='msg_span_id' AND NOT attisdropped),
+                EXISTS (SELECT FROM pg_trigger WHERE tgrelid='{tasks}'::regclass AND tgname='__sa_task_gate')
+            """, r => (r.GetBoolean(0), r.GetBoolean(1)), Token);
+        Assert.Equal((true, true), Assert.Single(unchanged));
     }
 
     private sealed class NoopConsumer : IBatchConsumer<TestMessage>

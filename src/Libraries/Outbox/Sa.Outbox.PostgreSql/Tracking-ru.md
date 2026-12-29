@@ -46,8 +46,7 @@ IReadOnlyList<PgOutboxMessageTrace> traced = await tracker.GetByTraceIdAsync(
 activity ставит один id на все произведённые сообщения, — поэтому результат может содержать несколько
 сообщений в порядке публикации. Чтение ограничено `TrackingLimits.MaxRows` строками (по строке на
 сообщение и группу) и падает вместо усечения, если трейс больше; для большого трейса используйте
-`SearchAsync` с `PgOutboxTaskQuery.TraceId`. Пустой `Guid` отвергается: это значение строки,
-записанной до миграции с `msg_trace_id`. `PgOutboxMessageTrace.TraceId` возвращает id и во всех
+`SearchAsync` с `PgOutboxTaskQuery.TraceId`. Для поиска нужен непустой `Guid`. `PgOutboxMessageTrace.TraceId` возвращает id и во всех
 остальных результатах трекинга.
 
 Что означает результат:

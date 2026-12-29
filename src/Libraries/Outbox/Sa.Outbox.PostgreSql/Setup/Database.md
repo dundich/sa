@@ -2,6 +2,10 @@
 
 [← Setup walkthrough](Readme.md) · [Русский](Database-ru.md)
 
+**0.23 requires an empty PostgreSQL Outbox schema.** The provider does not upgrade 0.22 tables in place or transfer messages, tasks or offsets.
+
+On first use, `MigrateAsync` creates the complete table definitions. Subsequent runs prepare partitions and register configured subscriptions. They do not restore dropped columns or convert older tables.
+
 ## Table Settings
 
 Where inside `AddSaOutboxUsingPostgreSql`:

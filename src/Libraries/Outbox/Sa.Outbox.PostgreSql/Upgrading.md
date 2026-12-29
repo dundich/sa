@@ -2,9 +2,15 @@
 
 [← Sa.Outbox.PostgreSql](Readme.md) · [Русский](Upgrading-ru.md)
 
-## Migrating to 0.23
+## Moving to 0.23
 
-**0.23 requires a fresh PostgreSQL Outbox schema.** Existing UUID-based tables cannot be upgraded in place by this provider.
+**0.23 requires an empty PostgreSQL Outbox schema.** The provider does not upgrade 0.22 tables in place or transfer messages, tasks or offsets.
+
+Stop publishing to 0.22 and drain outstanding work before switching. Point 0.23 at a new schema with `WithSchema`. Keep the two versions on separate tables.
+
+On first use, `MigrateAsync` creates the complete table definitions. Subsequent runs prepare partitions and register configured subscriptions. They do not restore dropped columns or convert older tables.
+
+Message and TaskQueue omit `msg_id`. Primary tasks and manual replays receive positive `task_id` values in one queue. A replay stores its immediate source in `parent_task_id`. Primary tasks store `NULL`.
 
 The only message index is the primary key `(msg_seq, tenant_id, msg_part, msg_created_at)`. It supports cursor scans and joins to the task queue. PostgreSQL generates `msg_seq` during COPY. Keep the sequence at CACHE 1 and do not reset it.
 
@@ -65,8 +71,7 @@ does not change the HTTP request Activity.
 
 ## Migrating 0.17 → 0.18 (existing deployments)
 
-**The database schema does not change.** The tables, columns, partitions, `__offset$` and the
-`msg_seq` cursor are the same; `OutboxRentToken` lives in memory only. No data migration is needed.
+**This section only covers the historical 0.17 → 0.18 transition.** See the start of this guide for the 0.23 schema.
 
 ### Code changes
 

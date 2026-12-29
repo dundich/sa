@@ -73,7 +73,6 @@ internal static class Setup
                     .AddPostSql(() => $"""
                         {sql.SqlCreateTypeTable}
                         {support}
-                        {sql.SqlAddTraceIdColumnToMsgTable}
                         """)
                 ;
 
@@ -86,7 +85,6 @@ internal static class Setup
                     .WithDefaultPartitionIf(tableSettings.UseDefaultPartition)
                     .AddPostSql(() => $"""
                         {sql.SqlCreateOffsetTable}
-                        {messages.RemoveGateSql}
                         {(tableSettings.TaskQueue.CreateRentIndex ? sql.SqlCreateTaskRentIndex : string.Empty)}
                         """)
                 ;

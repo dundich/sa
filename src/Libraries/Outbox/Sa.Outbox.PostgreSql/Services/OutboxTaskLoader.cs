@@ -76,7 +76,7 @@ internal sealed partial class OutboxTaskLoader(
             }
             catch (PostgresException ex) when (attempt == 0 && IsMissingTaskPartition(ex))
             {
-                // Legacy future-dated rows can target an unprepared leaf. Resolve only after
+                // Future-dated messages can target an unprepared leaf. Resolve only after
                 // the failed transaction has rolled back and released its connection.
                 long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
                 await EnsureFutureTaskPartsAsync(filter, typeCode, batchSize, cancellationToken);

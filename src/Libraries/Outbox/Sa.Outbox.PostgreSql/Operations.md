@@ -168,11 +168,11 @@ Counts cover observed deliveries, grouped by source period [start,end), tenant, 
 
 The scan takes a shared lock on the retiring leaf and coordinates with loaders before the exclusive DDL lock. Old work can wait or cause a retry. The journal and retirement commit together. Plans, vetoes and rollbacks produce no rows. Tracking adds no queries to publication or delivery. Strict guards remain separate.
 
-### Upgrade
+### Initialize 0.23
 
-Upgrades to 0.23 require a database originally created with 0.22. The migration assumes that TaskQueue already contains the original message sequences and leaves existing task rows unchanged.
+Use a [fresh Outbox schema](Upgrading.md) for 0.23. The provider creates tables and prepares partitions without converting 0.22 data. Initialize every root before enabling cleanup.
 
-Stop older writers and maintenance jobs before upgrading. Run migration for all roots before cleanup. Remove the former cursor history option and query active bounds with `IncludeSequenceBounds`. Legacy history and invalidation tables remain untouched for manual review. Upgraded snapshots start dirty. Only candidate Message leaves acquire the invalidation trigger. A late write sets the flag even if the snapshot was missing, and saving proof never clears it. Retirement needs no history for MessageExpired. See [recovery](Recovery.md).
+Query active bounds with `IncludeSequenceBounds`. Only candidate Message leaves acquire the invalidation trigger. A late write sets the dirty flag even if the snapshot was missing, and saving proof never clears it. Retirement needs no history for MessageExpired. See [recovery](Recovery.md).
 
 ### Subscription catalog
 

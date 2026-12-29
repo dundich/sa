@@ -258,23 +258,13 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void MessageFields_IncludeMsgTraceId()
+    public void MessageFields_IncludeTraceContext()
     {
         var sql = ExecutableSql(string.Join('\n', new PgOutboxTableSettings().Message.Fields.All()));
 
         Assert.Contains("msg_trace_id UUID NOT NULL", sql, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Upgrade_AddsTraceIdColumnIdempotently()
-    {
-        // Same add-post-sql hook as msg_seq: an existing deployment gains the column on the next
-        // migration pass, a fresh database treats the statement as a no-op. No trace index — the
-        // lookup is bounded by tenant + window, the Bulk/Readme rule against new __msg$ indexes.
-        var builder = Create();
-
-        Assert.Contains("ADD COLUMN IF NOT EXISTS msg_trace_id UUID NOT NULL", builder.SqlAddTraceIdColumnToMsgTable, StringComparison.Ordinal);
-        Assert.DoesNotContain("CREATE INDEX", builder.SqlAddTraceIdColumnToMsgTable, StringComparison.Ordinal);
+        Assert.Contains("msg_span_id BIGINT NOT NULL", sql, StringComparison.Ordinal);
+        Assert.Contains("msg_trace_flags SMALLINT NOT NULL", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -513,7 +503,6 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlLockPublishParts), b.SqlLockPublishParts),
         (nameof(b.SqlLoadConsumerGroup), b.SqlLoadConsumerGroup),
         (nameof(b.SqlResolveDateFloor), b.SqlResolveDateFloor),
-        (nameof(b.SqlAddTraceIdColumnToMsgTable), b.SqlAddTraceIdColumnToMsgTable),
         (nameof(b.SqlSelectFutureLoadDays), b.SqlSelectFutureLoadDays),
         (nameof(b.SqlFailRentedTask), b.SqlFailRentedTask),
         (nameof(b.SqlFailRentedTaskHandled), b.SqlFailRentedTaskHandled),

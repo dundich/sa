@@ -207,7 +207,7 @@ public sealed class PgOutboxTableSettings
             /// <summary>Per-message trace id: the caller-supplied value or the generated v7 UUID.</summary>
             public string MsgTraceId { get; set; } = OutboxFieldDefaults.MsgTraceId;
 
-            /// <summary>Publishing span id, zero for legacy messages.</summary>
+            /// <summary>Publishing span id, zero when no span was recorded.</summary>
             public string MsgSpanId { get; set; } = OutboxFieldDefaults.MsgSpanId;
 
             /// <summary>Publishing span trace flags.</summary>

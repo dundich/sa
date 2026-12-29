@@ -162,9 +162,7 @@ internal sealed class ErrorDeliveryCommand(
     /// </para>
     /// <para>
     /// The mapping is a pure function of the text, so every process and deployment derives the
-    /// same id. Rows written by earlier versions keep their 32-bit ids — nothing recomputes a
-    /// stored id — and the only effect of the change is that a same-day duplicate reported across
-    /// an upgrade lands as a second row with the wider id instead of being deduplicated.
+    /// same id.
     /// </para>
     /// </remarks>
     internal static long ErrorIdOf(string errorMessage)

@@ -199,8 +199,6 @@ internal sealed class PgOutboxMessageTracker(
         DateTimeOffset? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        // Guid.Empty is the "no trace id" value a pre-upgrade row carries; matching it would return
-        // every such message instead of the one the caller meant.
         if (traceId == Guid.Empty)
         {
             throw new ArgumentException("The trace id must not be empty.", nameof(traceId));
@@ -399,8 +397,6 @@ internal sealed class PgOutboxMessageTracker(
         if (query.Part is not null) ArgumentException.ThrowIfNullOrWhiteSpace(query.Part);
         if (query.ConsumerGroup is not null) ArgumentException.ThrowIfNullOrWhiteSpace(query.ConsumerGroup);
 
-        // Guid.Empty is the "no trace id" value a pre-upgrade row carries; matching it would return
-        // every legacy task instead of the trace the caller meant.
         if (query.TraceId == Guid.Empty)
         {
             throw new ArgumentException("query.TraceId must not be empty.", nameof(query));

@@ -46,8 +46,7 @@ consumer group. A trace id is not necessarily unique per message — a bulk publ
 activity stamps one id on every message it produces — so the result can contain several messages in
 publish order. The read is capped at `TrackingLimits.MaxRows` rows (one row per message and group)
 and fails rather than truncating when a trace is larger; use `SearchAsync` with
-`PgOutboxTaskQuery.TraceId` and page through the tasks when the trace can be big. An empty `Guid` is
-rejected because it is the value of a row written before the trace-id schema upgrade.
+`PgOutboxTaskQuery.TraceId` and page through the tasks when the trace can be big. Trace lookups require a nonempty `Guid`.
 `PgOutboxMessageTrace.TraceId` carries the id in every other tracking result as well.
 
 What the result means:

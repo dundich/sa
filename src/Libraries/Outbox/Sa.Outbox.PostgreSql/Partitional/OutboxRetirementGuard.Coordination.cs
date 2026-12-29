@@ -7,19 +7,6 @@ namespace Sa.Outbox.PostgreSql.Partitional;
 
 internal sealed partial class OutboxRetirementGuard
 {
-    // Old installations may have the experimental trigger. Only remove the library function binding.
-    internal string RemoveGateSql => $"""
-        DO $upgrade$
-        BEGIN
-            IF EXISTS (SELECT FROM pg_trigger t JOIN pg_proc f ON f.oid=t.tgfoid
-                WHERE t.tgrelid={Literal(settings.GetQualifiedTaskTableName())}::regclass
-                AND t.tgname='__sa_task_gate' AND f.proname={Literal("gate_" + settings.TaskQueue.TableName)}
-                AND f.pronamespace=(SELECT oid FROM pg_namespace WHERE nspname={Literal(settings.DatabaseSchemaName)})) THEN
-                DROP TRIGGER __sa_task_gate ON {settings.GetQualifiedTaskTableName()};
-            END IF;
-        END $upgrade$;
-        """;
-
     internal async ValueTask<PartitionCleanupDecision> ProtectRowsAsync(PartitionCleanupContext context, CancellationToken ct)
     {
         var (tx, leaf, partition, _) = context;

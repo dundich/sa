@@ -24,7 +24,7 @@ public sealed record PgOutboxMessageTrace
     /// <summary>
     /// The message's trace id (<c>msg_trace_id</c>): the caller-supplied id or the v7 UUID the outbox
     /// generated at publish time. Not unique — messages published together inside one activity share
-    /// it. <see cref="Guid.Empty"/> for a row written before the trace-id schema upgrade.
+    /// it.
     /// </summary>
     /// <remarks>
     /// Not <c>required</c>: the member was added after the record shipped, and a constructor that

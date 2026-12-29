@@ -47,8 +47,7 @@ public sealed record PgOutboxTaskQuery
     /// </para>
     /// <para>
     /// Setting this filter makes the search join the message table; without it the task table alone
-    /// answers the page. <see cref="Guid.Empty"/> is rejected because it is the "no trace id" value
-    /// stored by rows written before the trace-id schema upgrade.
+    /// answers the page. Use <see langword="null"/> to omit the filter. <see cref="Guid.Empty"/> is invalid.
     /// </para>
     /// </remarks>
     public Guid? TraceId { get; init; }

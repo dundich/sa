@@ -144,8 +144,7 @@ public interface IPgOutboxMessageTracker
     /// and the task-level page is what you need.
     /// </para>
     /// <para>
-    /// A message written before the trace-id schema upgrade has the zero GUID and is not matched by a
-    /// generated id. The read is capped at <see cref="TrackingLimits.MaxRows"/> rows (one row per
+    /// The read is capped at <see cref="TrackingLimits.MaxRows"/> rows (one row per
     /// message and consumer group) and fails rather than truncating when the trace is larger.
     /// </para>
     /// </remarks>
