@@ -12,7 +12,19 @@ public sealed partial class LayoutLoadTests(ITestOutputHelper output)
     private void Log(FormattableString message) => output.WriteLine("LAYOUT " + FormattableString.Invariant(message));
 
     [Fact(Explicit = true)]
-    public async Task CompareLayouts()
+    public Task CompareLayouts() => RunServerAsync(RunLayoutsAsync);
+
+    private async Task RunLayoutsAsync(string connection, CancellationToken ct)
+    {
+        foreach (int months in new[] { 3, 12, 36, 60 })
+        {
+            bool first = months is 3 or 36;
+            await CaseAsync(connection, first, months, ct);
+            await CaseAsync(connection, !first, months, ct);
+        }
+    }
+
+    private async Task RunServerAsync(Func<string, CancellationToken, Task> run)
     {
         var drive = new DriveInfo(Environment.GetEnvironmentVariable("SA_PG_LOAD_VOLUME")
             ?? throw new InvalidOperationException("Set SA_PG_LOAD_VOLUME to the local Docker data mount."));
@@ -26,12 +38,7 @@ public sealed partial class LayoutLoadTests(ITestOutputHelper output)
                 .WithCommand("-c", "fsync=on", "-c", "synchronous_commit=on", "-c", "full_page_writes=on",
                     "-c", "shared_buffers=512MB", "-c", "wal_level=minimal", "-c", "max_wal_senders=0", "-c", "autovacuum=off").Build();
             await server.StartAsync(limit.Token);
-            foreach (int months in new[] { 3, 12, 36, 60 })
-            {
-                bool first = months is 3 or 36;
-                await CaseAsync(server.GetConnectionString(), first, months, limit.Token);
-                await CaseAsync(server.GetConnectionString(), !first, months, limit.Token);
-            }
+            await run(server.GetConnectionString(), limit.Token);
         }
         finally
         {
@@ -69,6 +76,17 @@ public sealed partial class LayoutLoadTests(ITestOutputHelper output)
         await using var pool = NpgsqlDataSource.Create(options.ConnectionString);
         await using var db = await pool.OpenConnectionAsync(ct);
         Log($"indexed={indexed} months={months} rows={Rows} pg={db.PostgreSqlVersion}");
+        await PrepareAsync(db, indexed, months, ct);
+        string catalog = indexed ? "files_index" : "files_meta";
+        foreach (string mode in new[] { "hit", "locator", "miss" })
+            await ReadsAsync(db, catalog, months, mode, ct);
+        await WritesAsync(pool, db, catalog, months, ct);
+        await CleanupAsync(db, indexed, ct);
+        await ExecuteAsync(db, "DROP SCHEMA bench CASCADE; CHECKPOINT", ct);
+    }
+
+    private async Task PrepareAsync(NpgsqlConnection db, bool indexed, int months, CancellationToken ct)
+    {
         Assert.Equal(1, await ScalarAsync(db, """
             SELECT count(*) WHERE current_setting('fsync')='on' AND current_setting('synchronous_commit')='on'
                 AND current_setting('full_page_writes')='on' AND current_setting('transaction_isolation')='read committed'
@@ -78,12 +96,6 @@ public sealed partial class LayoutLoadTests(ITestOutputHelper output)
             SET maintenance_work_mem='512MB'; SET work_mem='64MB'; SET temp_file_limit='2GB';
             """, ct);
         await ProvisionAsync(db, indexed, months, ct);
-        string catalog = indexed ? "files_index" : "files_meta";
-        foreach (string mode in new[] { "hit", "locator", "miss" })
-            await ReadsAsync(db, catalog, months, mode, ct);
-        await WritesAsync(pool, db, catalog, months, ct);
-        await CleanupAsync(db, indexed, ct);
-        await ExecuteAsync(db, "DROP SCHEMA bench CASCADE; CHECKPOINT", ct);
     }
 
     private static async Task<long> ScalarAsync(NpgsqlConnection db, string sql, CancellationToken ct)
