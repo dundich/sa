@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PlugServices;
+using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.Tracking;
 
@@ -20,6 +22,50 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
             .ToArray();
         await TestOutboxHost.PublishAsync(services, messages, m => m.PayloadId, 1, "part", _clock.Now, Ct);
         _clock.Now = _clock.Now.AddMinutes(1);
+    }
+
+    [Fact]
+    public async Task MixedOutcomes_KeepColumnsAlignedAcrossFullChunkAndShortTail()
+    {
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, "ack_columns", _clock);
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        var tables = services.GetRequiredService<PgOutboxTableSettings>();
+        var batch = new IOutboxContextOperations<TestMessage>[1027];
+        await PublishAsync(services, batch.Length, "columns");
+        var filter = TestOutboxHost.Filter("g1", "columns", _clock.Now);
+        Assert.Equal(batch.Length, await manager.RentDelivery<TestMessage>(batch, Lease, filter, Ct));
+
+        Array.Reverse(batch);
+        foreach (var item in batch) item.Ok();
+        batch[0].Ok("успешно");
+        batch[1023].Postpone(TimeSpan.FromSeconds(43), "wait");
+        batch[1024].Error501(new InvalidOperationException("failed"), string.Empty);
+        batch[1025].Postpone(TimeSpan.FromSeconds(17));
+        batch[1026].Ok("last");
+
+        Assert.Equal(batch.Length, await manager.ReturnDelivery<TestMessage>(batch, filter, Ct));
+        var pending = batch.ToDictionary(item => item.DeliveryInfo.TaskId);
+        await using var db = new NpgsqlConnection(fixture.ConnectionString);
+        await db.OpenAsync(Ct);
+        await using var cmd = new NpgsqlCommand($"""
+            SELECT task_id, msg_payload_id, delivery_status_code, delivery_status_message,
+                   delivery_created_at, task_created_at, task_lock_expires_on, error_id
+            FROM {tables.GetQualifiedDeliveryTableName()}
+            """, db);
+        await using var rows = await cmd.ExecuteReaderAsync(Ct);
+        while (await rows.ReadAsync(Ct))
+        {
+            Assert.True(pending.Remove(rows.GetInt64(0), out var item));
+            var status = item.DeliveryResult;
+            Assert.Equal(item.PayloadId, rows.GetString(1));
+            Assert.Equal((int)status.Code, rows.GetInt32(2));
+            Assert.Equal(item.Exception?.Message ?? status.Message ?? string.Empty, rows.GetString(3));
+            Assert.Equal(status.CreatedAt.ToUnixTimeSeconds(), rows.GetInt64(4));
+            Assert.Equal(item.DeliveryInfo.PartInfo.CreatedAt.ToUnixTimeSeconds(), rows.GetInt64(5));
+            Assert.Equal((status.CreatedAt + item.PostponeDelay).ToUnixTimeSeconds(), rows.GetInt64(6));
+            Assert.Equal(item.Exception != null, rows.GetInt64(7) > 0);
+        }
+        Assert.Empty(pending);
     }
 
     [Fact]

@@ -1,7 +1,6 @@
 using Npgsql;
 using NpgsqlTypes;
 using Sa.Data.PostgreSql;
-using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 
 namespace Sa.Outbox.PostgreSql.Commands;
@@ -104,9 +103,6 @@ internal static class NpgsqlCommandExtension
         return command;
     }
 
-    public static NpgsqlCommand AddParamLockExpiresOn(this NpgsqlCommand command, long value, int index)
-        => command.AddParam<BatchParams, long>(SqlParam.LockExpiresOn, value, index);
-
     public static NpgsqlCommand AddParamErrorId(this NpgsqlCommand command, long? value, int index)
         => command.AddParam<BatchParams, long>(SqlParam.ErrorId, value ?? 0, index);
 
@@ -149,23 +145,11 @@ internal static class NpgsqlCommandExtension
     public static NpgsqlCommand AddParamTypeName(this NpgsqlCommand command, string? value, int index)
         => command.AddParam<BatchParams, string>(SqlParam.TypeName, value ?? string.Empty, index);
 
-    public static NpgsqlCommand AddParamStatusCode(this NpgsqlCommand command, DeliveryStatusCode value, int index)
-        => command.AddParam<BatchParams, int>(SqlParam.StatusCode, (int)value, index);
-
     public static NpgsqlCommand AddParamStatusMessage(this NpgsqlCommand command, string? value, int index)
         => command.AddParam<BatchParams, string>(SqlParam.StatusMessage, value ?? string.Empty, index);
 
     public static NpgsqlCommand AddParamCreatedAt(this NpgsqlCommand command, DateTimeOffset value, int index)
         => command.AddParam<BatchParams, long>(SqlParam.CreatedAt, value.ToUnixTimeSeconds(), index);
-
-    public static NpgsqlCommand AddParamPayloadId(this NpgsqlCommand command, string value, int index)
-        => command.AddParam<BatchParams, string>(SqlParam.PayloadId, value, index);
-
-    public static NpgsqlCommand AddParamTaskId(this NpgsqlCommand command, long value, int index)
-        => command.AddParam<BatchParams, long>(SqlParam.TaskId, value, index);
-
-    public static NpgsqlCommand AddParamTaskCreatedAt(this NpgsqlCommand command, DateTimeOffset value, int index)
-        => command.AddParam<BatchParams, long>(SqlParam.TaskCreatedAt, value.ToUnixTimeSeconds(), index);
 
     public static NpgsqlCommand AddParamOffset(this NpgsqlCommand command, long value)
     {
@@ -202,13 +186,8 @@ internal static class NpgsqlCommandExtension
         [
             SqlParam.ErrorId,
             SqlParam.TypeName,
-            SqlParam.StatusCode,
             SqlParam.StatusMessage,
-            SqlParam.CreatedAt,
-            SqlParam.PayloadId,
-            SqlParam.TaskId,
-            SqlParam.LockExpiresOn,
-            SqlParam.TaskCreatedAt
+            SqlParam.CreatedAt
         ];
     }
 }

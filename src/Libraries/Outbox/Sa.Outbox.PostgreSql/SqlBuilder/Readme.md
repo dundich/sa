@@ -23,7 +23,7 @@ This folder holds the types responsible for generating and parameterising all SQ
 
 | File | Responsibility |
 |---|---|
-| `SqlOutboxBuilder.cs` | Core class holding every SQL template string plus helper methods for dynamic value-list generation (error inserts, delivery inserts); sizes its `StringBuilder` from the row count. |
+| `SqlOutboxBuilder.cs` | SQL templates and the dynamic list of values for error inserts. |
 | `SqlParam.cs` | Static class with named constants for every SQL parameter placeholder (e.g. `@tnt`, `@gr`, `@frm`). Ensures consistency across all queries. |
 | `Setup.cs` | DI extension method (`AddOutboxSqlBuilder`) that registers a keyed `SqlOutboxBuilder` per provider key. |
 
@@ -47,15 +47,15 @@ All templates are built at construction time using column/table names resolved f
 | `SqlExtendDelivery` | Extends the lock TTL on a currently-processing task |
 | `SqlLoadConsumerGroup` | Copies `msg_seq` into tasks and returns the count and maximum sequence. |
 | `SqlResolveDateFloor` | Resolve `WithMinOffset` within one tenant and part. Use the first qualifying `msg_seq` minus one, falling back to the local maximum or 0. |
+| `SqlFinishDelivery` | Expands arrays with `unnest`, inserts log rows and updates leased tasks. |
 
 ### Dynamic templates (generated per-call)
 
 | Method | Description |
 |---|---|
 | `SqlError(int count)` | Generates multi-row error insert statements parametrised by count |
-| `SqlFinishDelivery(int count)` | Completes a delivery batch: inserts log rows, then updates the corresponding task records |
 
-Both dynamic methods allocate a right-sized `StringBuilder` (no pool: renting and returning one measured more expensive than `new` for these shapes).
+The error insert uses a `StringBuilder` with initial capacity `count * 48`. The command caches the resulting SQL by chunk length.
 
 ## Parameter naming convention
 
@@ -88,12 +88,9 @@ Every parameter follows a short mnemonic alias stored in `SqlParam`:
 - a keyed singleton `SqlOutboxBuilder`, built from that key's `PgOutboxTableSettings` (the key is the
   outbox scope key, so two providers keep their own table names and templates).
 
-There is no `ObjectPool` registration: dynamic builders size a plain `StringBuilder` from the row
-count (`count * 48` / `count * 96`), which measured cheaper than pool rent/return for these shapes.
-
 ## Design notes
 
-- **Right-sized StringBuilder** — Dynamic multi-row value lists (errors, deliveries) allocate a `StringBuilder` sized from the row count instead of renting one from a pool.
+- **ACK** uses the same SQL for every batch. Eight typed arrays have exactly one element per row. Four scalar parameters are shared by all rows.
 - **Advisory locking** — Offset writes are serialised via `pg_advisory_xact_lock` to prevent race conditions without heavy table-level locks.
 - The only message index is the primary key `(msg_seq, tenant_id, msg_part, msg_created_at)`. It supports cursor scans and joins to the task queue. PostgreSQL generates `msg_seq` during COPY. Keep the sequence at CACHE 1 and do not reset it.
 - **SKIP LOCKED** — Task selection uses PostgreSQL's `FOR UPDATE SKIP LOCKED` to allow multiple consumers to safely compete for work.

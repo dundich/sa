@@ -91,7 +91,7 @@ public class SqlOutboxBuilderTests
     {
         // delivery_id is BIGSERIAL, so a primary-key conflict on the log table is impossible
         // and ON CONFLICT here could only ever swallow a bug.
-        var sql = ExecutableSql(Create().SqlFinishDelivery(1));
+        var sql = ExecutableSql(Create().SqlFinishDelivery);
 
         Assert.DoesNotContain("ON CONFLICT", sql, StringComparison.Ordinal);
         Assert.Contains("RETURNING", sql, StringComparison.Ordinal);
@@ -104,7 +104,7 @@ public class SqlOutboxBuilderTests
         settings.TaskQueue.Fields.TaskId = "queue_id";
         settings.Delivery.Fields.TaskId = "logged_id";
 
-        var sql = ExecutableSql(new SqlOutboxBuilder(settings).SqlFinishDelivery(1024));
+        var sql = ExecutableSql(new SqlOutboxBuilder(settings).SqlFinishDelivery);
 
         Assert.Contains("task.queue_id=inserted.logged_id", sql, StringComparison.Ordinal);
         Assert.Contains("task.queue_id BETWEEN", sql, StringComparison.Ordinal);
@@ -359,24 +359,13 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void BulkStatements_ParameterPerRowRatio_Is8And4_Not16()
+    public void FinishDelivery_BindsEightArraysAndFourCommonParameters()
     {
-        // M8/Q4 ground truth for the batch-size cap. The old SqlCacheSplitter comment claimed
-        // "~16 SQL parameters per element" — the actual ratio is 8 indexed params per row and
-        // 4 common in SqlFinishDelivery, and 4 per row (no common) in SqlError. A 512-row chunk
-        // therefore binds 8×512+4 = 4100 Npgsql parameters in the finish statement and 4×512 =
-        // 2048 in the error statement: 6% / 3% of PostgreSQL's 65535-per-statement limit.
-        // (That is why we count *distinct* parameter names: @tnt/@gr/@trn are deliberately
-        // reused in every VALUES row, which costs nothing — a repeated name is the same bound
-        // parameter — but would corrupt a "count of @"-style tally. The old comment counted
-        // "elements", and the "~16" figure is wrong by a factor of 2-4.)
         var builder = Create();
-
-        Assert.Equal(4100, CountDistinctParams(ExecutableSql(builder.SqlFinishDelivery(512))));
+        string sql = ExecutableSql(builder.SqlFinishDelivery);
+        Assert.Contains("FROM unnest(", sql, StringComparison.Ordinal);
+        Assert.Equal(12, CountDistinctParams(sql));
         Assert.Equal(2048, CountDistinctParams(ExecutableSql(builder.SqlError(512))));
-        // Sanity on the ratio itself: the cap is a multiple of the per-row ratio.
-        Assert.Equal(8, (CountDistinctParams(ExecutableSql(builder.SqlFinishDelivery(512))) - 4) / 512);
-        Assert.Equal(4, CountDistinctParams(ExecutableSql(builder.SqlError(512))) / 512);
     }
 
     [Fact]
@@ -503,7 +492,7 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlFailRentedTask), b.SqlFailRentedTask),
         (nameof(b.SqlFailRentedTaskHandled), b.SqlFailRentedTaskHandled),
         (nameof(b.SqlError), b.SqlError(1)),
-        (nameof(b.SqlFinishDelivery), b.SqlFinishDelivery(1)),
+        (nameof(b.SqlFinishDelivery), b.SqlFinishDelivery),
         .. AllTrackingTemplates(b),
     ];
 }

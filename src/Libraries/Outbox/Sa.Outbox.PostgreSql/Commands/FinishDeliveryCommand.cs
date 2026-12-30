@@ -11,8 +11,6 @@ internal sealed partial class FinishDeliveryCommand(
     SqlOutboxBuilder sqlBuilder,
     ILogger<FinishDeliveryCommand>? logger = null) : IFinishDeliveryCommand
 {
-    private readonly SqlCacheSplitter _sqlCache = new(len => sqlBuilder.SqlFinishDelivery(len));
-
     private readonly ILogger _logger = logger ?? NullLogger<FinishDeliveryCommand>.Instance;
 
     public async Task<int> ExecuteAsync<TMessage>(
@@ -23,17 +21,16 @@ internal sealed partial class FinishDeliveryCommand(
     {
         if (messages.IsEmpty) return 0;
 
+        int expected = messages.Length;
         int total = 0;
-
-        int startIndex = 0;
-        foreach ((string sql, int length) in _sqlCache.GetSql(messages.Length))
+        while (!messages.IsEmpty)
         {
-            var slice = messages.Slice(startIndex, length);
-
-            startIndex += length;
+            int length = Math.Min(messages.Length, SqlCacheSplitter.DefaultMaxLen);
+            var slice = messages[..length];
+            messages = messages[length..];
 
             total += await dataSource.ExecuteNonQueryAsync(
-                sql,
+                sqlBuilder.SqlFinishDelivery,
                 cmd => FillCommandParameters(cmd, slice.Span, errors, filter),
                 cancellationToken);
         }
@@ -44,14 +41,14 @@ internal sealed partial class FinishDeliveryCommand(
         // lock had already expired and been taken by another worker, which rewrote
         // task_transact_id. That is at-least-once doing its job, not a lost message, so log the
         // affected transaction alongside the aggregate unconfirmed message counter.
-        if (total != messages.Length)
+        if (total != expected)
         {
             LogStolenBatch(
                 _logger,
                 filter.ConsumerGroupId,
                 filter.TenantId,
                 filter.TransactId,
-                messages.Length,
+                expected,
                 total);
         }
 
@@ -76,43 +73,47 @@ internal sealed partial class FinishDeliveryCommand(
         IReadOnlyDictionary<long, ErrorInfo> errors,
         OutboxMessageFilter filter)
     {
-        for (int i = 0; i < messages.Length; i++)
+        // Equal lengths are required: PostgreSQL pads shorter unnest inputs with NULLs.
+        // Exact arrays also keep a partial final chunk free of stale or unused rows.
+        int count = messages.Length;
+        var codes = new int[count];
+        var texts = new string[count];
+        var created = new long[count];
+        var payloadIds = new string[count];
+        var taskIds = new long[count];
+        var expires = new long[count];
+        var taskCreated = new long[count];
+        var errorIds = new long[count];
+
+        for (int i = 0; i < count; i++)
         {
-            AddContextParameters(cmd, messages[i], errors, i);
+            var context = messages[i];
+            var result = context.DeliveryResult;
+            var delivery = context.DeliveryInfo;
+            bool persisted = errors.TryGetValue(delivery.TaskId, out ErrorInfo error);
+            codes[i] = (int)result.Code;
+            texts[i] = (persisted && string.IsNullOrEmpty(result.Message)
+                ? context.Exception?.Message
+                : result.Message) ?? string.Empty;
+            created[i] = result.CreatedAt.ToUnixTimeSeconds();
+            payloadIds[i] = context.PayloadId;
+            taskIds[i] = delivery.TaskId;
+            expires[i] = (result.CreatedAt + context.PostponeDelay).ToUnixTimeSeconds();
+            taskCreated[i] = delivery.PartInfo.CreatedAt.ToUnixTimeSeconds();
+            errorIds[i] = persisted ? error.ErrorId : 0;
         }
 
-        cmd
-            .AddParamTenantId(filter.TenantId)
+        cmd.Parameters.Add(new NpgsqlParameter<int[]>(SqlParam.StatusCode, codes));
+        cmd.Parameters.Add(new NpgsqlParameter<string[]>(SqlParam.StatusMessage, texts));
+        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.CreatedAt, created));
+        cmd.Parameters.Add(new NpgsqlParameter<string[]>(SqlParam.PayloadId, payloadIds));
+        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.TaskId, taskIds));
+        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.LockExpiresOn, expires));
+        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.TaskCreatedAt, taskCreated));
+        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.ErrorId, errorIds));
+        cmd.AddParamTenantId(filter.TenantId)
             .AddParamConsumerGroupId(filter.ConsumerGroupId)
             .AddParamFromDate(filter.FromDate)
-            .AddParamTransactId(filter.TransactId)
-            ;
-    }
-
-
-    private static void AddContextParameters(
-        NpgsqlCommand cmd,
-        IOutboxContext context,
-        IReadOnlyDictionary<long, ErrorInfo> errors,
-        int index)
-    {
-        var result = context.DeliveryResult;
-
-        bool persisted = errors.TryGetValue(context.DeliveryInfo.TaskId, out ErrorInfo error);
-        string? message = persisted && string.IsNullOrEmpty(result.Message)
-            ? context.Exception?.Message
-            : result.Message;
-        var lockExpiresOn = (result.CreatedAt + context.PostponeDelay).ToUnixTimeSeconds();
-        long? errorId = persisted ? error.ErrorId : null;
-
-        cmd
-            .AddParamStatusCode(result.Code, index)
-            .AddParamStatusMessage(message, index)
-            .AddParamCreatedAt(result.CreatedAt, index)
-            .AddParamTaskCreatedAt(context.DeliveryInfo.PartInfo.CreatedAt, index)
-            .AddParamPayloadId(context.PayloadId, index)
-            .AddParamTaskId(context.DeliveryInfo.TaskId, index)
-            .AddParamLockExpiresOn(lockExpiresOn, index)
-            .AddParamErrorId(errorId, index);
+            .AddParamTransactId(filter.TransactId);
     }
 }

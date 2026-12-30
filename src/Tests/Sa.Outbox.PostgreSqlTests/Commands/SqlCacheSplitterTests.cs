@@ -198,14 +198,6 @@ public class SqlCacheSplitterTests
     [Fact]
     public void DefaultMaxLen_Is1024_AndDrivesTheParameterNameCache()
     {
-        // M8/Q4, decided 2026-09-29: the chunk ceiling was raised from 512 to 1024 after
-        // measuring the real per-row parameter ratio. Verified numbers (Pinned in
-        // SqlOutboxBuilderTests.BulkStatements_ParameterPerRowRatio_Is8And4_Not16):
-        // a 512-row finish chunk binds 8×512+4 = 4100 parameters (6.3% of 65 535),
-        // leaving ~16× unused headroom while MaxBatchSize=1024 consumers paid 2 round
-        // trips per finish. At 1024 the bind is 8×1024+4 = 8196 (12.5%) and the shipped
-        // 1024 preset completes in one round trip. The PostgreSQL ceiling for a single
-        // statement is ~8190 rows, so 1024 keeps an 8× margin.
         Assert.Equal(1024, SqlCacheSplitter.DefaultMaxLen);
 
         // The parameter-name cache pre-allocates names only up to MaxIndex; a chunk at or

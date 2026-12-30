@@ -34,8 +34,8 @@ public static class OutboxDefaults
     ///
     /// Keep the coupling with <see cref="LockDuration"/> / <see cref="LockRenewal"/> in mind when
     /// raising it further: a batch must be processable inside LockDuration, and the renewal statement
-    /// updates every rented row of the batch. 128 also keeps SqlFinishDelivery at two statements
-    /// (1024 parameters / 11 per row = 93 rows per statement) instead of three.
+    /// updates every rented row of the batch. PostgreSQL overrides this default for batch groups
+    /// to match the row limit of one finish command.
     /// </remarks>
     public static int MaxBatchSize => 128;
 

@@ -3,31 +3,12 @@ using System.Collections.Concurrent;
 namespace Sa.Outbox.PostgreSql.Commands;
 
 /// <summary>
-/// Splits a large logical batch into SQL-friendly chunks and caches generated SQL strings.
+/// Splits error inserts into bounded chunks and caches their generated SQL.
+/// SqlError binds four indexed parameters per row (4096 at the default limit).
+/// FinishDeliveryCommand shares the row limit but uses a single fixed SQL template.
 ///
-/// PostgreSQL limits the number of parameters in a single statement to 65 535.
-/// When building bulk UPDATE/INSERT statements that cover many rows, the parameter
-/// count can easily exceed this limit. This class solves two problems at once:
-///
-/// 1. **Batch splitting** — cuts the input into chunks that fit within a safe
-///    parameter budget. The chunk ceiling is <see cref="DefaultMaxLen"/> elements and is
-///    sized from the *measured* per-row parameter ratio: 8 indexed (plus 4 reused
-///    common) for SqlFinishDelivery and 4 for SqlError. The earlier "~16 params per
-///    element" estimate was wrong by a factor of 2–4; the real numbers are pinned in
-///    SqlOutboxBuilderTests.BulkStatements_ParameterPerRowRatio_Is8And4_Not16.
-///    At the current ceiling (1024) the finish statement binds 8×1024+4 = 8196
-///    parameters — 12.5% of the PostgreSQL limit, an 8× margin below the ~8190-row
-///    ceiling one statement can actually carry.
-///
-/// 2. **SQL caching** — stores generated SQL templates keyed by chunk size so that
-///    identical sizes reuse the same string instance instead of allocating a new one.
-///    The cache is bounded: at most 79 unique keys (64 multiples of 16 up to 1024,
-///    plus remainders 1–15). Worst case, with every key generated, that is a few MB
-///    of SQL text; a real consumer exercises only 2–4 distinct sizes per splitter,
-///    so in practice it is a handful of strings. Never unbounded.
-///    The cache is a <see cref="ConcurrentDictionary{TKey,TValue}"/>, so an instance is
-///    thread-safe and may be shared between threads; under contention <c>genSql</c>
-///    may run twice for the same key, in which case one of the results is discarded.
+/// At the default limit the cache has at most 79 distinct sizes (64 multiples of 16
+/// plus remainders 1–15). Concurrent callers can safely share a splitter.
 /// </summary>
 internal sealed class SqlCacheSplitter(Func<int, string> genSql)
 {
@@ -37,11 +18,6 @@ internal sealed class SqlCacheSplitter(Func<int, string> genSql)
     /// indexes below this value, and a chunk at or above it silently falls back to
     /// per-parameter string interpolation — so the two must never diverge, and the
     /// single constant makes that impossible by construction.
-    /// 1024, not 512 (Q4, decided 2026-09-29): measured 8×512+4 = 4100 parameters for a
-    /// 512-row finish chunk (6.3% of the 65 535 limit) left ~16× unused headroom and
-    /// cost MaxBatchSize=1024 consumers two round trips per finish. At 1024 the finish
-    /// statement uses 8196 parameters (12.5%) and the shipped 1024 preset completes in
-    /// one round trip.
     /// </summary>
     public const int DefaultMaxLen = 1024;
     private readonly ConcurrentDictionary<int, string> _sqlCache = [];

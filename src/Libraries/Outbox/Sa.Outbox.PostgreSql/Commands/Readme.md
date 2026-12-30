@@ -13,7 +13,7 @@
 
 ## Overview
 
-This folder contains the data-access commands that translate high-level outbox operations into concrete PostgreSQL statements. The two batched commands — `FinishDeliveryCommand` and `ErrorDeliveryCommand` — each own a `SqlCacheSplitter`, which splits a batch into statements that fit PostgreSQL's parameter limit.
+`FinishDeliveryCommand` sends eight equal-length arrays and four shared parameters per SQL statement. PostgreSQL expands the arrays with `unnest` and uses the same SQL for every chunk of up to 1024 messages, including the final partial chunk. `ErrorDeliveryCommand` uses `SqlCacheSplitter` for indexed error parameters.
 
 | File | Responsibility |
 |---|---|
@@ -37,7 +37,7 @@ The heart of batch splitting logic lives in `SqlCacheSplitter.cs`. See the class
 
 PostgreSQL has a hard limit of **65 535 parameters** per statement. When processing hundreds or thousands of outbox messages in a single batch, the generated SQL would easily exceed this limit. The splitter:
 
-1. Cuts the batch into chunks that fit within a safe budget — up to `DefaultMaxLen` (1024) elements, sized from the measured 8 (+4 reused common) parameters per row for `SqlFinishDelivery` and 4 for `SqlError`. A 1024-row finish chunk binds 8196 parameters = 12.5% of the limit; the earlier "~16 params per element" estimate was wrong by a factor of 2–4 (see `SqlOutboxBuilderTests.BulkStatements_ParameterPerRowRatio_Is8And4_Not16`).
+1. Limits each error insert to 1024 rows with four parameters per row.
 2. Aligns chunk boundaries to multiples of 16 so chunk sizes stay within the pre-allocated parameter-name cache.
 3. Caches generated SQL templates by length so identical sizes reuse the same string instance.
 

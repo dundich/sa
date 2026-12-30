@@ -1078,15 +1078,11 @@ ON CONFLICT DO NOTHING
     // postpones indefinitely owns the dead-lettering decision itself: it must eventually call
     // Error/Error5xx (terminal) or start failing, at which point MaxDeliveryAttempts takes over.
     // This is a design decision, not an oversight — do not "fix" it by incrementing for 103 as well.
-    public string SqlFinishDelivery(int count) => SqlFinishDelivery(settings, count);
-
 
     // Bound the leading task PK column to this SQL chunk. On a fresh partition PostgreSQL
     // can otherwise estimate one leased task and rescan inserted for every task in the rent.
     // Keep the exact join and ownership checks: IDs may have gaps.
-    private static string SqlFinishDelivery(PgOutboxTableSettings settings, int count)
-    {
-        return
+    public readonly string SqlFinishDelivery =
 $"""
 WITH inserted AS (
   INSERT INTO {settings.GetQualifiedDeliveryTableName()} (
@@ -1102,8 +1098,11 @@ WITH inserted AS (
     ,{settings.Delivery.Fields.TaskCreatedAt}
     ,{settings.Delivery.Fields.ErrorId}
   )
-  VALUES
-{BuildDeliveryInsertValues(count)}
+  SELECT r.code, r.message, r.created, r.payload, {SqlParam.TenantId}, {SqlParam.ConsumerGroupId},
+         r.task_id, {SqlParam.TransactId}, r.expires, r.task_created, r.error_id
+  FROM unnest({SqlParam.StatusCode}, {SqlParam.StatusMessage}, {SqlParam.CreatedAt}, {SqlParam.PayloadId},
+              {SqlParam.TaskId}, {SqlParam.LockExpiresOn}, {SqlParam.TaskCreatedAt}, {SqlParam.ErrorId})
+    AS r(code, message, created, payload, task_id, expires, task_created, error_id)
   -- No ON CONFLICT clause here on purpose. The primary key of the log table is
   -- (delivery_id, ...) and `delivery_id` is BIGSERIAL, so a conflict is not merely unlikely,
   -- it is impossible. A real idempotency guarantee (same logical delivery retried) would need
@@ -1139,33 +1138,4 @@ WHERE
   AND task.{settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
 ;
 """;
-    }
-
-    private static string BuildDeliveryInsertValues(int count)
-    {
-        // ~90–96 bytes per row: 8 indexed param names + the 3 common names (@tnt/@gr/@trn) repeated
-        // in every VALUES row. Floor, not exact — see BuildErrorInsertValues. No pool (M1).
-        var sb = new StringBuilder(count * 96);
-        for (int i = 0; i < count; i++)
-        {
-            if (i > 0) sb.Append(",\n");
-
-            sb.Append('(')
-              .Append(SqlParam.StatusCode).Append(i).Append(',')
-              .Append(SqlParam.StatusMessage).Append(i).Append(',')
-              .Append(SqlParam.CreatedAt).Append(i).Append(',')
-              .Append(SqlParam.PayloadId).Append(i).Append(',')
-              .Append(SqlParam.TenantId).Append(',')
-              .Append(SqlParam.ConsumerGroupId).Append(',')
-              .Append(SqlParam.TaskId).Append(i).Append(',')
-              .Append(SqlParam.TransactId).Append(',')
-              .Append(SqlParam.LockExpiresOn).Append(i).Append(',')
-              .Append(SqlParam.TaskCreatedAt).Append(i).Append(',')
-              .Append(SqlParam.ErrorId).Append(i)
-              .Append(')');
-        }
-
-        return sb.ToString();
-    }
 }
-
