@@ -98,7 +98,7 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void SqlFinishDelivery_BoundsTheTaskScanByTheCurrentLogChunk()
+    public void SqlFinishDelivery_BoundsTheTaskScanByTheCurrentBatch()
     {
         var settings = new PgOutboxTableSettings();
         settings.TaskQueue.Fields.TaskId = "queue_id";

@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Configuration;
 using Sa.Outbox.Delivery;
-using Sa.Outbox.PostgreSql.Commands;
 
 namespace Sa.Outbox.PostgreSql.Configuration;
 
@@ -34,8 +33,7 @@ internal sealed class PgOutboxDeliveryOptionsProvider : IDeliveryGroupOptionsPro
         _polling = polling;
     }
 
-    // One full finish chunk per ACK. Group configuration can override this limit.
-    public int DefaultMaxBatchSize => SqlCacheSplitter.DefaultMaxLen;
+    public int DefaultMaxBatchSize => 1024;
 
     public bool TryApply(string consumerGroupId, string? configurationKey, OutboxConsumerSettingsBuilder builder)
     {

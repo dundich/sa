@@ -2,7 +2,9 @@
 
 [← Configuration](Readme.md) · [Русский](Delivery-ru.md)
 
-PostgreSQL defaults to **1024 messages** per manual read or scheduled batch. A successful batch of this size fits in one finish statement. A limit of 4096 or 8192 requires four or eight statements for a full batch. Single-message consumers default to one. Publication settings are independent.
+PostgreSQL defaults to **1024 messages** per manual read or scheduled batch. Single-message consumers default to one. Publication settings are independent.
+
+ACK uses one finish statement per non-empty batch, including batches of 4096 or 8192 messages. Parameter arrays grow with the batch size and contain delivery metadata only. Error records and partition setup use separate commands.
 
 Set `MaxBatchSize` in the group section or use `WithMaxBatchSize(n)` in code. The optional `batchSize` in `ReadAsync` overrides the limit for one call. Reduce the limit when processing large payloads, slow handlers or many tenants concurrently.
 

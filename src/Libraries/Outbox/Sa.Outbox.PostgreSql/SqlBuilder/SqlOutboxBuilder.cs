@@ -1079,7 +1079,7 @@ ON CONFLICT DO NOTHING
     // Error/Error5xx (terminal) or start failing, at which point MaxDeliveryAttempts takes over.
     // This is a design decision, not an oversight — do not "fix" it by incrementing for 103 as well.
 
-    // Bound the leading task PK column to this SQL chunk. On a fresh partition PostgreSQL
+    // Bound the leading task PK column to this ACK batch. On a fresh partition PostgreSQL
     // can otherwise estimate one leased task and rescan inserted for every task in the rent.
     // Keep the exact join and ownership checks: IDs may have gaps.
     public readonly string SqlFinishDelivery =

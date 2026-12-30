@@ -24,8 +24,46 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
         _clock.Now = _clock.Now.AddMinutes(1);
     }
 
+    [Theory]
+    [InlineData(1025)]
+    [InlineData(4096)]
+    [InlineData(8192)]
+    public async Task LargeBatch_WritesAllDeliveriesInOneStatement(int size)
+    {
+        string schema = $"ack_large_{size}";
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        var tables = services.GetRequiredService<PgOutboxTableSettings>();
+        var batch = new IOutboxContextOperations<TestMessage>[size];
+        await PublishAsync(services, size, "large");
+        var filter = TestOutboxHost.Filter("g1", "large", _clock.Now);
+        Assert.Equal(size, await manager.RentDelivery<TestMessage>(batch, Lease, filter, Ct));
+
+        // Count statements on the partitioned parent even if several run in one transaction.
+        await using var db = new NpgsqlConnection(fixture.ConnectionString);
+        await db.OpenAsync(Ct);
+        await using var cmd = new NpgsqlCommand($"""
+            CREATE TABLE {schema}.ack_calls (id int);
+            CREATE FUNCTION {schema}.count_ack() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                INSERT INTO {schema}.ack_calls VALUES (1);
+                RETURN NULL;
+            END $$;
+            CREATE TRIGGER count_ack AFTER UPDATE ON {tables.GetQualifiedTaskTableName()}
+                FOR EACH STATEMENT EXECUTE FUNCTION {schema}.count_ack();
+            """, db);
+        await cmd.ExecuteNonQueryAsync(Ct);
+
+        foreach (var item in batch) item.Ok();
+        Assert.Equal(size, await manager.ReturnDelivery<TestMessage>(batch, filter, Ct));
+        cmd.CommandText = $"SELECT count(*) FROM {schema}.ack_calls";
+        Assert.Equal(1L, await cmd.ExecuteScalarAsync(Ct));
+        cmd.CommandText = $"SELECT count(DISTINCT task_id) FROM {tables.GetQualifiedDeliveryTableName()}";
+        Assert.Equal((long)size, await cmd.ExecuteScalarAsync(Ct));
+    }
+
     [Fact]
-    public async Task MixedOutcomes_KeepColumnsAlignedAcrossFullChunkAndShortTail()
+    public async Task MixedOutcomes_KeepColumnsAlignedAcrossFormerBatchLimit()
     {
         await using var services = TestOutboxHost.Build(fixture.ConnectionString, "ack_columns", _clock);
         var manager = services.GetRequiredService<IOutboxDeliveryManager>();
@@ -69,25 +107,24 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
     }
 
     [Fact]
-    public async Task SparseReversedIds_OnlyFinishSelectedTasksAcrossSqlChunks()
+    public async Task SparseReversedIds_OnlyFinishSelectedTasksInLargeBatch()
     {
         await using var services = TestOutboxHost.Build(fixture.ConnectionString, "ack_sparse", _clock);
         var manager = services.GetRequiredService<IOutboxDeliveryManager>();
-        // Each half spans a full 1024-row SQL chunk and a one-row tail.
-        var buffer = new IOutboxContextOperations<TestMessage>[2050];
+        var buffer = new IOutboxContextOperations<TestMessage>[8193];
         await PublishAsync(services, buffer.Length, "sparse");
         var filter = TestOutboxHost.Filter("g1", "sparse", _clock.Now);
         Assert.Equal(buffer.Length, await manager.RentDelivery<TestMessage>(buffer, Lease, filter, Ct));
 
         foreach (var item in buffer) item.Ok();
-        var selected = buffer.Where((_, i) => i % 2 == 0).Reverse().ToArray();
-        var remaining = buffer.Where((_, i) => i % 2 != 0).ToArray();
+        var selected = buffer.Where((_, i) => i % 8 == 0).Reverse().ToArray();
+        var remaining = buffer.Where((_, i) => i % 8 != 0).ToArray();
         Assert.Equal(selected.Length, await manager.ReturnDelivery<TestMessage>(selected, filter, Ct));
         Assert.Equal(remaining.Length, await manager.ReturnDelivery<TestMessage>(remaining, filter, Ct));
     }
 
     [Fact]
-    public async Task MixedIds_FinishOldReplaysAndNewTasksInOneChunk()
+    public async Task MixedIds_FinishOldReplaysAndNewTasksInLargeBatch()
     {
         await using var services = TestOutboxHost.Build(fixture.ConnectionString, "ack_mixed", _clock);
         var manager = services.GetRequiredService<IOutboxDeliveryManager>();
@@ -102,15 +139,16 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
         var maintenance = services.GetRequiredService<IPgOutboxMessageMaintenance>();
         Assert.Equal(1, (await maintenance.RequeueAsync("original-0", 1, cancellationToken: Ct)).Created);
         _clock.Now = _clock.Now.AddDays(10);
-        await PublishAsync(services, 1, "fresh");
+        await PublishAsync(services, 2048, "fresh");
         var mixed = TestOutboxHost.Filter("g1", "mixed", _clock.Now);
-        var buffer = new IOutboxContextOperations<TestMessage>[2];
-        Assert.Equal(2, await manager.RentDelivery<TestMessage>(buffer, Lease, mixed, Ct));
+        var buffer = new IOutboxContextOperations<TestMessage>[2049];
+        Assert.Equal(buffer.Length, await manager.RentDelivery<TestMessage>(buffer, Lease, mixed, Ct));
         Assert.Equal("original-0", buffer[0].Payload.PayloadId);
         Assert.True(buffer[0].DeliveryInfo.TaskId > originalId);
         Assert.True(buffer[1].DeliveryInfo.TaskId > buffer[0].DeliveryInfo.TaskId);
+        Array.Reverse(buffer);
         foreach (var item in buffer) item.Ok();
-        Assert.Equal(2, await manager.ReturnDelivery<TestMessage>(buffer, mixed, Ct));
+        Assert.Equal(buffer.Length, await manager.ReturnDelivery<TestMessage>(buffer, mixed, Ct));
     }
 
     [Fact]
@@ -145,20 +183,20 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
     {
         await using var services = TestOutboxHost.Build(fixture.ConnectionString, "ack_lease", _clock);
         var manager = services.GetRequiredService<IOutboxDeliveryManager>();
-        await PublishAsync(services, 3, "lease");
+        var batch = new IOutboxContextOperations<TestMessage>[2051];
+        await PublishAsync(services, batch.Length, "lease");
         var first = TestOutboxHost.Filter("g1", "first", _clock.Now);
-        var batch = new IOutboxContextOperations<TestMessage>[3];
-        Assert.Equal(3, await manager.RentDelivery<TestMessage>(batch, Lease, first, Ct));
+        Assert.Equal(batch.Length, await manager.RentDelivery<TestMessage>(batch, Lease, first, Ct));
 
         _clock.Now = _clock.Now.AddMinutes(2);
         var second = TestOutboxHost.Filter("g1", "second", _clock.Now);
-        var reclaimed = new IOutboxContextOperations<TestMessage>[1];
-        Assert.Equal(1, await manager.RentDelivery<TestMessage>(reclaimed, Lease, second, Ct));
-        Assert.Equal(batch[0].DeliveryInfo.TaskId, reclaimed[0].DeliveryInfo.TaskId);
+        var reclaimed = new IOutboxContextOperations<TestMessage>[1025];
+        Assert.Equal(reclaimed.Length, await manager.RentDelivery<TestMessage>(reclaimed, Lease, second, Ct));
+        Assert.Equal(batch.Take(reclaimed.Length).Select(x => x.DeliveryInfo.TaskId), reclaimed.Select(x => x.DeliveryInfo.TaskId));
 
         foreach (var item in batch) item.Ok();
-        Assert.Equal(2, await manager.ReturnDelivery<TestMessage>(batch, first, Ct));
-        reclaimed[0].Ok();
-        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(reclaimed, second, Ct));
+        Assert.Equal(batch.Length - reclaimed.Length, await manager.ReturnDelivery<TestMessage>(batch, first, Ct));
+        foreach (var item in reclaimed) item.Ok();
+        Assert.Equal(reclaimed.Length, await manager.ReturnDelivery<TestMessage>(reclaimed, second, Ct));
     }
 }

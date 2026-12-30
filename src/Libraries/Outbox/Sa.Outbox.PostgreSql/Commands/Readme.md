@@ -13,7 +13,7 @@
 
 ## Overview
 
-`FinishDeliveryCommand` sends eight equal-length arrays and four shared parameters per SQL statement. PostgreSQL expands the arrays with `unnest` and uses the same SQL for every chunk of up to 1024 messages, including the final partial chunk. `ErrorDeliveryCommand` uses `SqlCacheSplitter` for indexed error parameters.
+`FinishDeliveryCommand` sends one SQL statement for the entire non-empty batch. PostgreSQL expands eight equal-length arrays with `unnest`. Four shared parameters bring the total to 12 regardless of batch size. `ErrorDeliveryCommand` uses `SqlCacheSplitter` for indexed error parameters.
 
 | File | Responsibility |
 |---|---|

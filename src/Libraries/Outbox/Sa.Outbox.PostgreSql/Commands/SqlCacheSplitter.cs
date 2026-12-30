@@ -5,7 +5,6 @@ namespace Sa.Outbox.PostgreSql.Commands;
 /// <summary>
 /// Splits error inserts into bounded chunks and caches their generated SQL.
 /// SqlError binds four indexed parameters per row (4096 at the default limit).
-/// FinishDeliveryCommand shares the row limit but uses a single fixed SQL template.
 ///
 /// At the default limit the cache has at most 79 distinct sizes (64 multiples of 16
 /// plus remainders 1–15). Concurrent callers can safely share a splitter.

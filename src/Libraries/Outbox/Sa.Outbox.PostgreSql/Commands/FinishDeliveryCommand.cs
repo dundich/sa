@@ -21,19 +21,10 @@ internal sealed partial class FinishDeliveryCommand(
     {
         if (messages.IsEmpty) return 0;
 
-        int expected = messages.Length;
-        int total = 0;
-        while (!messages.IsEmpty)
-        {
-            int length = Math.Min(messages.Length, SqlCacheSplitter.DefaultMaxLen);
-            var slice = messages[..length];
-            messages = messages[length..];
-
-            total += await dataSource.ExecuteNonQueryAsync(
-                sqlBuilder.SqlFinishDelivery,
-                cmd => FillCommandParameters(cmd, slice.Span, errors, filter),
-                cancellationToken);
-        }
+        int total = await dataSource.ExecuteNonQueryAsync(
+            sqlBuilder.SqlFinishDelivery,
+            cmd => FillCommandParameters(cmd, messages.Span, errors, filter),
+            cancellationToken);
 
         // `total` is the rowcount of the UPDATE, not of the preceding INSERT INTO __log$:
         // for a WITH ... UPDATE, PostgreSQL reports the top-level statement's tag. A shortfall
@@ -41,14 +32,14 @@ internal sealed partial class FinishDeliveryCommand(
         // lock had already expired and been taken by another worker, which rewrote
         // task_transact_id. That is at-least-once doing its job, not a lost message, so log the
         // affected transaction alongside the aggregate unconfirmed message counter.
-        if (total != expected)
+        if (total != messages.Length)
         {
             LogStolenBatch(
                 _logger,
                 filter.ConsumerGroupId,
                 filter.TenantId,
                 filter.TransactId,
-                expected,
+                messages.Length,
                 total);
         }
 
@@ -74,7 +65,6 @@ internal sealed partial class FinishDeliveryCommand(
         OutboxMessageFilter filter)
     {
         // Equal lengths are required: PostgreSQL pads shorter unnest inputs with NULLs.
-        // Exact arrays also keep a partial final chunk free of stale or unused rows.
         int count = messages.Length;
         var codes = new int[count];
         var texts = new string[count];
