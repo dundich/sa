@@ -226,6 +226,7 @@ What the store has to guarantee:
 | `RentDelivery` | Treat `Processing` with an expired lease as rentable — that is how a crashed or cancelled pass recovers |
 | `ReturnDelivery` | Write the consumer's verdict from `context.DeliveryResult`, bump `Attempt` for `Retry`/`Warn` (**not** for `Postpone`), set the rentable-again time from `context.PostponeDelay`, return how many outcomes were applied |
 | `ReturnDelivery` | Ignore an outcome whose rent is stale (another pass re-rented the message): compare `context.RentToken` with the current owner/generation instead of overwriting |
+| `DiscardDelivery` | The manual reader calls this before recycling contexts on disposal without ACK or after an unsuccessful ACK, including partial confirmation. Drop only local state. Cleanup must be idempotent, must not throw and must leave leases unchanged. The default does nothing. |
 | `ExtendDelivery` | Renew the lease of the messages owned by `filter.TransactId`, return **how many were actually renewed**; `0` means the lease is gone and the core stops the batch |
 
 Keep the rent token stable and opaque: it is the only thing that comes back on return/extend. The

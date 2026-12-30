@@ -69,10 +69,11 @@ internal sealed class StartDeliveryCommand(
                 Guid outboxId = _identity.ToOutboxId(sequence);
                 long taskId = NpgsqlOutboxReader.TaskQueueReader.GetTaskId(reader, in ordinals);
                 string payloadId = NpgsqlOutboxReader.TaskQueueReader.GetMgsPayloadId(reader, in ordinals);
-                int tenantId = NpgsqlOutboxReader.TaskQueueReader.GetTenantId(reader, in ordinals);
-                string part = NpgsqlOutboxReader.TaskQueueReader.GetMsgPart(reader, in ordinals);
+                // SqlLockAndSelect restricts every row to this tenant, part and consumer group.
+                int tenantId = filter.TenantId;
+                string part = filter.Part;
                 int attempt = NpgsqlOutboxReader.TaskQueueReader.GetDeliveryAttempt(reader, in ordinals);
-                if (reader.GetBoolean(reader.GetOrdinal("missing_original")))
+                if (reader.GetBoolean(ordinals.MissingOriginal))
                 {
                     state.AddFailure(new RentFailure(outboxId, taskId, payloadId, Guid.Empty, fullTypeName,
                         filter.ConsumerGroupId, tenantId, part, attempt, default, new InvalidOperationException("MessageExpired"), true));
@@ -117,7 +118,7 @@ internal sealed class StartDeliveryCommand(
                     reader,
                     payload,
                     in ordinals,
-                    new RentedRow(outboxId, payloadId, tenantId, traceId,
+                    filter, new RentedRow(outboxId, payloadId, taskId, attempt, traceId,
                         reader.GetInt64(msgOrdinals.SpanId), (byte)reader.GetInt16(msgOrdinals.TraceFlags)));
 
                 // The factory is user code, not a deserializer: its failure aborts the rent instead
@@ -150,10 +151,20 @@ internal sealed class StartDeliveryCommand(
         NpgsqlDataReader reader,
         TMessage payload,
         in NpgsqlOutboxReader.TaskQueueReader.Ordinals o,
+        OutboxMessageFilter filter,
         RentedRow row)
     {
-        OutboxPartInfo outboxPart = ReadOutboxMsgPart(reader, in o, row.TenantId);
-        OutboxTaskDeliveryInfo deliveryInfo = ReadDeliveryInfo(reader, in o, row.TenantId);
+        var outboxPart = new OutboxPartInfo(filter.TenantId, filter.Part,
+            NpgsqlOutboxReader.TaskQueueReader.GetMsgCreatedAt(reader, in o));
+        var taskPart = new OutboxPartInfo(filter.TenantId, filter.ConsumerGroupId,
+            NpgsqlOutboxReader.TaskQueueReader.GetTaskCreatedAt(reader, in o));
+        var deliveryInfo = new OutboxTaskDeliveryInfo(
+            row.TaskId,
+            NpgsqlOutboxReader.TaskQueueReader.GetDeliveryId(reader, in o),
+            row.Attempt,
+            NpgsqlOutboxReader.TaskQueueReader.GetErrorId(reader, in o),
+            ReadStatus(reader, in o),
+            taskPart);
 
         // The rent token is the provider's own row identity: task + delivery attempt. The
         // pipeline hands it back on ReturnDelivery, so this command never has to reconstruct it
@@ -172,37 +183,8 @@ internal sealed class StartDeliveryCommand(
         };
     }
 
-    private readonly record struct RentedRow(Guid OutboxId, string PayloadId, int TenantId, Guid TraceId, long SpanId, byte Flags);
-
-    private static OutboxPartInfo ReadOutboxMsgPart(NpgsqlDataReader reader, in NpgsqlOutboxReader.TaskQueueReader.Ordinals o, int tenantId)
-    {
-        return new OutboxPartInfo(
-            tenantId
-            , NpgsqlOutboxReader.TaskQueueReader.GetMsgPart(reader, in o)
-            , NpgsqlOutboxReader.TaskQueueReader.GetMsgCreatedAt(reader, in o)
-        );
-    }
-
-    private static OutboxTaskDeliveryInfo ReadDeliveryInfo(NpgsqlDataReader reader, in NpgsqlOutboxReader.TaskQueueReader.Ordinals o, int tenantId)
-    {
-        return new OutboxTaskDeliveryInfo(
-            NpgsqlOutboxReader.TaskQueueReader.GetTaskId(reader, in o)
-            , NpgsqlOutboxReader.TaskQueueReader.GetDeliveryId(reader, in o)
-            , NpgsqlOutboxReader.TaskQueueReader.GetDeliveryAttempt(reader, in o)
-            , NpgsqlOutboxReader.TaskQueueReader.GetErrorId(reader, in o)
-            , ReadStatus(reader, in o)
-            , ReadTaskPart(reader, in o, tenantId)
-        );
-    }
-
-    private static OutboxPartInfo ReadTaskPart(NpgsqlDataReader reader, in NpgsqlOutboxReader.TaskQueueReader.Ordinals o, int tenantId)
-    {
-        return new OutboxPartInfo(
-            tenantId
-            , NpgsqlOutboxReader.TaskQueueReader.GetConsumerGroup(reader, in o)
-            , NpgsqlOutboxReader.TaskQueueReader.GetTaskCreatedAt(reader, in o)
-        );
-    }
+    private readonly record struct RentedRow(
+        Guid OutboxId, string PayloadId, long TaskId, int Attempt, Guid TraceId, long SpanId, byte Flags);
 
     private static DeliveryStatus ReadStatus(NpgsqlDataReader reader, in NpgsqlOutboxReader.TaskQueueReader.Ordinals o)
     {

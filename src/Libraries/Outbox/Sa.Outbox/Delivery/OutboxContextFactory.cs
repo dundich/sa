@@ -5,7 +5,7 @@ namespace Sa.Outbox.Delivery;
 internal sealed class OutboxContextFactory(TimeProvider? timeProvider = null) : IOutboxContextFactory
 {
     /// <summary>Upper bound per message type; a burst may create more, but only this many are kept.</summary>
-    private const int MaxPooledPerType = 256;
+    private const int MaxPooledPerType = 1024;
 
     public IOutboxContextOperations<TMessage> Create<TMessage>(OutboxDeliveryMessage<TMessage> deliveryMessage)
     {

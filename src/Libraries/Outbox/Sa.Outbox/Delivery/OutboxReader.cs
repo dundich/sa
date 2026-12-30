@@ -52,14 +52,15 @@ internal sealed class OutboxReader<TMessage>(IServiceProvider services, OutboxGr
         }
         finally
         {
-            if (buffer != null) ReturnBuffer(buffer, count);
+            if (buffer != null) ReturnBuffer(buffer, count, confirmed: false);
         }
     }
 
-    private void ReturnBuffer(IOutboxContextOperations<TMessage>[] buffer, int count)
+    private void ReturnBuffer(IOutboxContextOperations<TMessage>[] buffer, int count, bool confirmed)
     {
         try
         {
+            if (!confirmed && count > 0) _manager.DiscardDelivery<TMessage>(buffer.AsMemory(0, count));
             foreach (var context in buffer.AsSpan(0, count)) _contexts.ReturnToPool(context);
         }
         finally
@@ -137,11 +138,16 @@ internal sealed class OutboxReader<TMessage>(IServiceProvider services, OutboxGr
 
         private async ValueTask FinishAsync(bool acknowledge, CancellationToken cancellationToken)
         {
+            bool confirmed = false;
             try
             {
                 try
                 {
-                    if (acknowledge) await ConfirmAsync(cancellationToken).ConfigureAwait(false);
+                    if (acknowledge)
+                    {
+                        await ConfirmAsync(cancellationToken).ConfigureAwait(false);
+                        confirmed = true;
+                    }
                 }
                 finally
                 {
@@ -158,15 +164,15 @@ internal sealed class OutboxReader<TMessage>(IServiceProvider services, OutboxGr
             }
             finally
             {
-                ReleaseBuffer();
+                ReleaseBuffer(confirmed);
             }
         }
 
-        private void ReleaseBuffer()
+        private void ReleaseBuffer(bool confirmed)
         {
             try
             {
-                _reader.ReturnBuffer(_buffer!, _count);
+                _reader.ReturnBuffer(_buffer!, _count, confirmed);
             }
             finally
             {

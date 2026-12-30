@@ -25,7 +25,8 @@ internal sealed partial class OutboxDeliveryManager(
 {
     private readonly TimeProvider _clock = environment.Clock;
     private readonly PgOutboxSchema _schema = environment.Schema;
-    // A failed pass may never return its contexts. Weak keys let those payloads die with them.
+    // Weak keys cover failed rents. Recycled contexts stay rooted by the pool, so both
+    // successful returns and abandoned reader batches must explicitly drop their originals.
     private readonly ConditionalWeakTable<IOutboxContext, byte[]>? _originals =
         environment.PoisonHandler is NoOpPgOutboxPoisonHandler ? null : new();
     private readonly IPgOutboxPoisonHandler _poisonHandler = environment.PoisonHandler;
@@ -220,12 +221,14 @@ internal sealed partial class OutboxDeliveryManager(
             : await errorCmd.ExecuteAsync(errorLogs.ToArray(), cancellationToken).ConfigureAwait(false);
 
         int finished = await finishCmd.ExecuteAsync(messages, errors, filter, cancellationToken).ConfigureAwait(false);
-        if (_originals is not null)
-        {
-            foreach (var context in messages.Span) _originals.Remove(context);
-        }
-
+        DiscardDelivery(messages);
         return finished;
+    }
+
+    public void DiscardDelivery<TMessage>(ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages)
+    {
+        if (_originals is null) return;
+        foreach (var context in messages.Span) _originals.Remove(context);
     }
 
     /// <summary>

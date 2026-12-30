@@ -104,10 +104,7 @@ updated_tasks AS (
     AND t.{settings.TaskQueue.Fields.ConsumerGroup} = nt.{settings.TaskQueue.Fields.ConsumerGroup}
   RETURNING
     t.{settings.TaskQueue.Fields.TaskId},
-    t.{settings.TaskQueue.Fields.TenantId},
-    t.{settings.TaskQueue.Fields.ConsumerGroup},
     t.{settings.TaskQueue.Fields.MsgSeq},
-    t.{settings.TaskQueue.Fields.MsgPart},
     t.{settings.TaskQueue.Fields.MsgPayloadId},
     t.{settings.TaskQueue.Fields.MsgPayloadType},
     t.{settings.TaskQueue.Fields.MsgCreatedAt},

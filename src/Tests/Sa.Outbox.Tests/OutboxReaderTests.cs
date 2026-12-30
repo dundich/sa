@@ -116,6 +116,7 @@ public sealed class OutboxReaderTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => ack);
         Assert.True(batch.LeaseToken.IsCancellationRequested);
         Assert.False(manager.Writing.Task.IsCompleted);
+        Assert.Equal(1, manager.Discards);
     }
 
     [Theory]
@@ -138,6 +139,7 @@ public sealed class OutboxReaderTests
         await dispose;
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await batch.AckAsync(TestToken));
         Assert.Equal(1, manager.Writes);
+        Assert.Equal(partial ? 1 : 0, manager.Discards);
     }
 
     [Fact]
@@ -155,6 +157,7 @@ public sealed class OutboxReaderTests
         Assert.Equal(cancel.Token, error.CancellationToken);
         Assert.Throws<ObjectDisposedException>(() => batch.Messages);
         Assert.Equal(1, manager.Writes);
+        Assert.Equal(1, manager.Discards);
     }
 
     private sealed class Manager : IOutboxDeliveryManager, IBatchLeaseRenewer
@@ -164,6 +167,13 @@ public sealed class OutboxReaderTests
         public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<int> Written { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Writes { get; private set; }
+        public int Discards { get; private set; }
+
+        public void DiscardDelivery<T>(ReadOnlyMemory<IOutboxContextOperations<T>> messages)
+        {
+            Assert.Equal(2, messages.Length);
+            Discards++;
+        }
 
         public Task<int> RentDelivery<T>(Memory<IOutboxContextOperations<T>> writeBuffer, TimeSpan lockDuration,
             OutboxMessageFilter filter, CancellationToken cancellationToken)

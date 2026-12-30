@@ -27,6 +27,15 @@ public interface IOutboxDeliveryManager
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Discard provider-local state for a rented batch that the reader closed without a successful
+    /// return. Called before recycling the contexts. Must not throw, acknowledge or change leases.
+    /// Providers without per-context state need no cleanup.
+    /// </summary>
+    void DiscardDelivery<TMessage>(ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages)
+    {
+    }
+
+    /// <summary>
     /// Extend the delivery (retain the lock for the client)
     /// </summary>
     /// <remarks>

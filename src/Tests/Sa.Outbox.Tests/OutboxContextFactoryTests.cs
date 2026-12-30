@@ -10,6 +10,26 @@ public class OutboxContextFactoryTests
 {
     private sealed record PooledMessage(string Value);
 
+    private sealed class CapacityMessage;
+
+    [Fact]
+    public void Pool_ReusesExactly1024ContextsPerMessageType()
+    {
+        var factory = new OutboxContextFactory();
+        var original = Enumerable.Range(0, 1025)
+            .Select(_ => factory.Create<CapacityMessage>(default))
+            .ToHashSet<IOutboxContextOperations<CapacityMessage>>(ReferenceEqualityComparer.Instance);
+        foreach (var context in original)
+            factory.ReturnToPool(context);
+
+        var reused = 0;
+        for (int i = 0; i < 1025; i++)
+        {
+            if (original.Remove(factory.Create<CapacityMessage>(default))) reused++;
+        }
+        Assert.Equal(1024, reused);
+    }
+
     [Fact]
     public void Return_ThenCreate_ReusesTheContextAndResetsIt()
     {

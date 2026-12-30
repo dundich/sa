@@ -25,17 +25,15 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
         /// by index afterwards (M3).
         /// </summary>
         public readonly record struct Ordinals(
+            int MissingOriginal,
             int MsgSeq,
             int MsgPayloadId,
-            int TenantId,
-            int MsgPart,
             int MsgCreatedAt,
             int TaskId,
             int TaskCreatedAt,
             int DeliveryId,
             int DeliveryAttempt,
             int ErrorId,
-            int ConsumerGroup,
             int DeliveryStatusCode,
             int DeliveryStatusMessage,
             int DeliveryCreatedAt)
@@ -44,17 +42,15 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
             {
                 var f = table.Fields;
                 return new Ordinals(
+                    reader.GetOrdinal("missing_original"),
                     reader.GetOrdinal(f.MsgSeq),
                     reader.GetOrdinal(f.MsgPayloadId),
-                    reader.GetOrdinal(f.TenantId),
-                    reader.GetOrdinal(f.MsgPart),
                     reader.GetOrdinal(f.MsgCreatedAt),
                     reader.GetOrdinal(f.TaskId),
                     reader.GetOrdinal(f.TaskCreatedAt),
                     reader.GetOrdinal(f.DeliveryId),
                     reader.GetOrdinal(f.DeliveryAttempt),
                     reader.GetOrdinal(f.ErrorId),
-                    reader.GetOrdinal(f.ConsumerGroup),
                     reader.GetOrdinal(f.DeliveryStatusCode),
                     reader.GetOrdinal(f.DeliveryStatusMessage),
                     reader.GetOrdinal(f.DeliveryCreatedAt));
@@ -68,12 +64,6 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
 
         public static string GetMgsPayloadId(NpgsqlDataReader reader, in Ordinals o)
             => reader.GetString(o.MsgPayloadId);
-
-        public static int GetTenantId(NpgsqlDataReader reader, in Ordinals o)
-            => reader.GetInt32(o.TenantId);
-
-        public static string GetMsgPart(NpgsqlDataReader reader, in Ordinals o)
-            => reader.GetString(o.MsgPart);
 
         public static DateTimeOffset GetMsgCreatedAt(NpgsqlDataReader reader, in Ordinals o)
             => reader.GetInt64(o.MsgCreatedAt).ToDateTimeOffsetFromUnixTimestamp();
@@ -92,9 +82,6 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
 
         public static long GetErrorId(NpgsqlDataReader reader, in Ordinals o)
             => reader.GetInt64(o.ErrorId);
-
-        public static string GetConsumerGroup(NpgsqlDataReader reader, in Ordinals o)
-            => reader.GetString(o.ConsumerGroup);
 
         public static int GetDeliveryStatusCode(NpgsqlDataReader reader, in Ordinals o)
             => reader.GetInt32(o.DeliveryStatusCode);
@@ -150,14 +137,13 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
         /// one column read for every delivered message, so a per-row
         /// <see cref="NpgsqlDataReader.GetOrdinal"/> here was paid on the main delivery path.
         /// </summary>
-        public readonly record struct Ordinals(int MsgPayload, int TenantId, int TraceId, int SpanId, int TraceFlags)
+        public readonly record struct Ordinals(int MsgPayload, int TraceId, int SpanId, int TraceFlags)
         {
             public static Ordinals Capture(NpgsqlDataReader reader, PgOutboxTableSettings.MessageTable table)
             {
                 var f = table.Fields;
                 return new Ordinals(
                     reader.GetOrdinal(f.MsgPayload),
-                    reader.GetOrdinal(f.TenantId),
                     reader.GetOrdinal(f.MsgTraceId),
                     reader.GetOrdinal(f.MsgSpanId),
                     reader.GetOrdinal(f.MsgTraceFlags));
@@ -171,9 +157,6 @@ internal sealed class NpgsqlOutboxReader(PgOutboxTableSettings settings)
 
         public static byte[] GetPayloadBytes(NpgsqlDataReader reader, in Ordinals o)
             => reader.IsDBNull(o.MsgPayload) ? [] : reader.GetFieldValue<byte[]>(o.MsgPayload);
-
-        public static int GetTenantId(NpgsqlDataReader reader, in Ordinals o)
-            => reader.GetInt32(o.TenantId);
 
         public static Guid GetTraceId(NpgsqlDataReader reader, in Ordinals o)
             => reader.GetGuid(o.TraceId);
