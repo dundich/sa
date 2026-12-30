@@ -33,7 +33,7 @@ IHost host = Host.CreateDefaultBuilder()
                             .StartImmediately()
                             .WithMaxBatchSize(16)
                             .WithMaxDeliveryAttempts(3)
-                            .WithLockDuration(TimeSpan.FromSeconds(10))
+                            .WithLockDuration(TimeSpan.FromSeconds(30))
                             .WithLookbackInterval(TimeSpan.FromDays(7));
                     })
                 ))

@@ -157,7 +157,7 @@ internal static class Setup
                 .WithConsumerGroupId(consumerGroupId)
                 .WithProviderKey(scopeKey)
                 .AsSingleton(isSingleton)
-                .Build();
+                .BuildWithDefaults(provider);
         }
     }
 

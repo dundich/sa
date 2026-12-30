@@ -344,6 +344,8 @@ Sa.Outbox.IOutboxBatch<TMessage>.Messages.get -> System.ReadOnlyMemory<Sa.Outbox
 Sa.Outbox.IOutboxBatch<TMessage>.LeaseToken.get -> System.Threading.CancellationToken
 Sa.Outbox.IOutboxBatch<TMessage>.AckAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 static Sa.Outbox.Delivery.ConsumerHandlerExtensions.AddReader<TMessage>(this Sa.Outbox.Delivery.IDeliveryBuilder! builder, string! consumerGroupId, System.Action<System.IServiceProvider!, Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!>? configure = null, string? configurationKey = null) -> Sa.Outbox.Delivery.IDeliveryBuilder!
+Sa.Outbox.Delivery.IDeliveryGroupOptionsProvider.DefaultLockDuration.get -> System.TimeSpan
+Sa.Outbox.Delivery.IDeliveryGroupOptionsProvider.DefaultLockRenewal.get -> System.TimeSpan
 Sa.Outbox.Delivery.IDeliveryGroupOptionsProvider.DefaultMaxBatchSize.get -> int
 Sa.Outbox.PlugServices.IOutboxDeliveryManager.DiscardDelivery<TMessage>(System.ReadOnlyMemory<Sa.Outbox.IOutboxContextOperations<TMessage>!> messages) -> void
 Sa.Outbox.OutboxMessageFilter.IsReleasing.get -> bool

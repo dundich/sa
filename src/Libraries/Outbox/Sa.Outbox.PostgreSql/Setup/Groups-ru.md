@@ -39,8 +39,8 @@ OutboxDefaults  →  PostgreSQL  →  секция конфигурации  →
 | `StartImmediately()` | — | Старт без ожидания первого интервала |
 | `WithMaxBatchSize(n)` | 1024 | Макс. сообщений за батч |
 | `WithMaxDeliveryAttempts(n)` | 3 | Стоп-повторы после N попыток |
-| `WithLockDuration(span)` | 10 с | TTL блокировки сообщения |
-| `WithLockRenewal(span)` | 3 с | Период продления блокировки |
+| `WithLockDuration(span)` | 30 с | TTL блокировки сообщения |
+| `WithLockRenewal(span)` | 10 с | Период продления блокировки |
 | `WithLookbackInterval(span)` | 7 дн | История поиска необработанных |
 | `WithBatchingWindow(span)` | 3 с | Окно агрегации сообщений |
 | `WithNoBatchingWindow()` | — | Взять всё доступное сейчас |
@@ -57,6 +57,10 @@ OutboxDefaults  →  PostgreSQL  →  секция конфигурации  →
 | `Paused(bool)` | false | Пауза consumer group |
 | `Resumed()` | — | Снять с паузы |
 | `AsSingleton(bool)` | true | Singleton (один на кластер) vs Scoped |
+
+Ручные читатели и фоновые обработчики PostgreSQL по умолчанию получают аренду на 30 секунд и продлевают её каждые 10 секунд.
+Если группа явно задаёт TTL до 10 секунд включительно и не задаёт период продления, сохраняется прежний интервал 3 секунды.
+Для TTL до 3 секунд включительно задайте более короткий период явно. Период всегда должен быть меньше TTL.
 
 ## Бюджет латентности сразу для всех групп
 

@@ -66,7 +66,7 @@ Where inside `AddSaOutbox`:
                 .StartImmediately()                     // start immediately, don't wait first interval
                 .WithMaxBatchSize(16)                   // max messages per batch
                 .WithMaxDeliveryAttempts(3)             // stop retrying after N attempts
-                .WithLockDuration(TimeSpan.FromSeconds(10))
+                .WithLockDuration(TimeSpan.FromSeconds(30))
                 .WithLookbackInterval(TimeSpan.FromDays(7));
         })
     )

@@ -31,6 +31,17 @@ public class NoopDeliveryGroupOptionsProviderTests
     }
 
     [Fact]
+    public void ProviderWithoutLeaseOverrides_KeepsCoreDefaults()
+    {
+        var settings = new OutboxConsumerSettingsBuilder()
+            .WithConsumerGroupId("grp")
+            .BuildWithDefaults(new CustomProvider());
+
+        Assert.Equal(TimeSpan.FromSeconds(10), settings.LockDuration);
+        Assert.Equal(TimeSpan.FromSeconds(3), settings.LockRenewal);
+    }
+
+    [Fact]
     public void TryApply_NullOrEmptyKey_ReturnsFalse()
     {
         var provider = new NoopDeliveryGroupOptionsProvider();

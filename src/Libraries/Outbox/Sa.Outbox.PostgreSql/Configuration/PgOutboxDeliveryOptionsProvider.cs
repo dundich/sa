@@ -34,6 +34,8 @@ internal sealed class PgOutboxDeliveryOptionsProvider : IDeliveryGroupOptionsPro
     }
 
     public int DefaultMaxBatchSize => 1024;
+    public TimeSpan DefaultLockDuration => TimeSpan.FromSeconds(30);
+    public TimeSpan DefaultLockRenewal => TimeSpan.FromSeconds(10);
 
     public bool TryApply(string consumerGroupId, string? configurationKey, OutboxConsumerSettingsBuilder builder)
     {

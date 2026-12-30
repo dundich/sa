@@ -66,7 +66,7 @@
                 .StartImmediately()                     // стартовать сразу
                 .WithMaxBatchSize(16)                   // макс сообщений в батче
                 .WithMaxDeliveryAttempts(3)             // стоп ретраев после N попыток
-                .WithLockDuration(TimeSpan.FromSeconds(10))
+                .WithLockDuration(TimeSpan.FromSeconds(30))
                 .WithLookbackInterval(TimeSpan.FromDays(7));
         })
     )

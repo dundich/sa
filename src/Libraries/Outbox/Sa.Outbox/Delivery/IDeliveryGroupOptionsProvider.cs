@@ -29,6 +29,12 @@ public interface IDeliveryGroupOptionsProvider
     /// <summary>Initial size for batch consumers and manual readers, before group configuration.</summary>
     int DefaultMaxBatchSize => OutboxDefaults.MaxBatchSize;
 
+    /// <summary>Lease duration when the group does not specify one.</summary>
+    TimeSpan DefaultLockDuration => OutboxDefaults.LockDuration;
+
+    /// <summary>Renewal interval for the provider's default lease.</summary>
+    TimeSpan DefaultLockRenewal => OutboxDefaults.LockRenewal;
+
     /// <summary>
     /// Applies the group's configuration settings to <paramref name="builder"/>: the provider-wide
     /// defaults first, then the section addressed by <paramref name="configurationKey"/> (when one

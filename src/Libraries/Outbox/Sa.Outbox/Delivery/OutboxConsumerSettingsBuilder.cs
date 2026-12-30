@@ -34,8 +34,16 @@ public sealed class OutboxConsumerSettingsBuilder
     /// Builds a new <see cref="OutboxConsumerSettings"/> from the configured values.
     /// All unspecified fields receive sensible defaults.
     /// </summary>
-    public OutboxConsumerSettings Build()
+    public OutboxConsumerSettings Build() => BuildWithDefaults(null);
+
+    internal OutboxConsumerSettings BuildWithDefaults(IDeliveryGroupOptionsProvider? provider)
     {
+        var duration = _lockDuration ?? provider?.DefaultLockDuration ?? OutboxDefaults.LockDuration;
+        var renewal = provider?.DefaultLockRenewal ?? OutboxDefaults.LockRenewal;
+        // Preserve the core interval for existing groups with an explicit short TTL.
+        if (_lockDuration.HasValue && duration <= renewal)
+            renewal = OutboxDefaults.LockRenewal;
+
         return new OutboxConsumerSettings
         {
             ConsumerGroupId = _consumerGroupId ?? throw new InvalidOperationException("ConsumerGroupId is required."),
@@ -47,8 +55,8 @@ public sealed class OutboxConsumerSettingsBuilder
             MaxBatchSize = _maxBatchSize ?? OutboxDefaults.MaxBatchSize,
             MaxProcessingIterations = _maxProcessingIterations ?? OutboxDefaults.MaxProcessingIterations,
             IterationDelay = _iterationDelay ?? OutboxDefaults.IterationDelay,
-            LockDuration = _lockDuration ?? OutboxDefaults.LockDuration,
-            LockRenewal = _lockRenewal ?? OutboxDefaults.LockRenewal,
+            LockDuration = duration,
+            LockRenewal = _lockRenewal ?? renewal,
             LookbackInterval = _lookbackInterval ?? OutboxDefaults.LookbackInterval,
             MaxDeliveryAttempts = _maxDeliveryAttempts ?? OutboxDefaults.MaxDeliveryAttempts,
             BatchingWindow = _batchingWindow ?? OutboxDefaults.BatchingWindow,

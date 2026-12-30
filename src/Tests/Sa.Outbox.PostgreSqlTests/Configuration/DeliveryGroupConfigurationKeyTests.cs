@@ -62,6 +62,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
                     ["DeliveryGroups:no_config_key:MaxBatchSize"] = "999",
                     // Groups without an explicit key read the Outbox:DeliveryGroups:{group} convention.
                     [ConventionGroupKey + ":MaxBatchSize"] = "777",
+                    [ConventionGroupKey + ":LockRenewal"] = "00:00:06",
                     // …unless the group opts out with an explicit empty key.
                     [OptedOutGroupKey + ":MaxBatchSize"] = "888",
                 })
@@ -109,6 +110,32 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
                     cfg.WithMessageSerializer(OutboxMessageSerializer.Instance);
                 });
         }
+    }
+
+    [Fact]
+    public void PgLeaseDefaults_ApplyToManualAndBackgroundGroupsAndRespectOverrides()
+    {
+        var services = new ServiceCollection();
+        services.AddSaOutboxUsingPostgreSql(pg => pg.WithMessageSerializer(_ => OutboxMessageSerializer.Instance),
+            b => b.WithDeliveries(d => d
+                .AddReader<PriorityMessage>("manual")
+                .AddReader<PriorityMessage>("short", (_, settings) => settings.WithLockDuration(TimeSpan.FromSeconds(10)))
+                .AddReader<PriorityMessage>("custom", (_, settings) => settings
+                    .WithLockDuration(TimeSpan.FromMinutes(1)).WithLockRenewal(TimeSpan.FromSeconds(12)))
+                .AddConsumer<PriorityMessage>("single").Run((_, _) => ValueTask.CompletedTask)));
+        using var provider = services.BuildServiceProvider();
+        var groups = provider.GetRequiredService<IOutboxConsumerManager>();
+
+        foreach (string group in new[] { "manual", "single" })
+        {
+            var settings = TestValue.Required(groups.GetSettings(group));
+            Assert.Equal(TimeSpan.FromSeconds(30), settings.LockDuration);
+            Assert.Equal(TimeSpan.FromSeconds(10), settings.LockRenewal);
+        }
+
+        Assert.Equal(OutboxDefaults.LockRenewal, groups.GetSettings("short")?.LockRenewal);
+        Assert.Equal(TimeSpan.FromMinutes(1), groups.GetSettings("custom")?.LockDuration);
+        Assert.Equal(TimeSpan.FromSeconds(12), groups.GetSettings("custom")?.LockRenewal);
     }
 
     [Fact]
@@ -183,6 +210,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
 
         // The Outbox:DeliveryGroups:{group} convention is applied without an explicit key.
         Assert.Equal(777, settings.MaxBatchSize);
+        Assert.Equal(TimeSpan.FromSeconds(6), settings.LockRenewal);
         Assert.Equal(TimeSpan.FromMilliseconds(300), settings.Interval);
     }
 

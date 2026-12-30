@@ -47,8 +47,8 @@ The section just has to be part of the `IConfiguration` registered in DI (e.g. a
 | `WithIterationDelay(span)` | 0 s | Delay between iterations within a cycle |
 | `WithIdleBackoff(span)` | — | Enable adaptive empty-queue back-off up to `maxInterval` (must be `>= Interval`) |
 | `WithFixedInterval()` | — | Explicitly keep a fixed poll interval (no back-off) |
-| `WithLockDuration(span)` | 10 s | Lock TTL for a rented message |
-| `WithLockRenewal(span)` | 3 s | Lock renewal interval |
+| `WithLockDuration(span)` | 30 s | Lock TTL for a rented message |
+| `WithLockRenewal(span)` | 10 s | Lock renewal interval |
 | `WithLookbackInterval(span)` | 7 days | How far back to scan for unprocessed messages |
 | `WithMaxDeliveryAttempts(n)` | 3 | Stop retrying a message after N attempts |
 | `WithBatchingWindow(span)` | 3 s | Window for accumulating messages into a batch |
@@ -61,6 +61,10 @@ The section just has to be part of the `IConfiguration` registered in DI (e.g. a
 | `Resumed()` | — | Unpause |
 | `AsSingleton(bool)` | true | Singleton (one per cluster) vs scoped consumer |
 | `WithTag(object)` | — | Free-form tag for the group (diagnostics) |
+
+PostgreSQL manual readers and background consumers use a 30-second lease and renew it every 10 seconds by default.
+Groups with an explicit TTL of 10 seconds or less and no explicit renewal interval retain the previous 3-second interval.
+For TTLs of 3 seconds or less, specify a shorter interval explicitly. Renewal must always be shorter than the TTL.
 
 ## Latency budget for every group at once
 
