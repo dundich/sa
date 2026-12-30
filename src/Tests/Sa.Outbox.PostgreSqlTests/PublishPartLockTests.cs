@@ -24,11 +24,8 @@ internal sealed class OtherPartMessage
 /// <c>max(msg_seq)</c> — would advance past A's rows and never deliver them.
 /// </summary>
 /// <remarks>
-/// Measured before the fix on 8 parallel publishers (batch 1024, caught-up consumer polling every
-/// 20 ms): 1.2–7 % of all rows lost, scaling with batch × writers. The publish-side advisory lock on
-/// <c>(tenant, part)</c> is what makes seq order equal commit order inside a part, and these tests pin
-/// both halves of that: the second publisher must <b>wait</b>, and the resulting seq ranges must not
-/// interleave.
+/// Caller-owned transactions retain exclusive access to their part until commit or rollback.
+/// Provider-owned transactions may overlap under a separate cursor watermark.
 /// </remarks>
 public sealed class PublishPartLockTests(PublishPartLockTests.Fixture fixture)
     : IClassFixture<PublishPartLockTests.Fixture>

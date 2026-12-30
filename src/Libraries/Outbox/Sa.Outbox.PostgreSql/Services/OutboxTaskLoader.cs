@@ -105,11 +105,13 @@ internal sealed partial class OutboxTaskLoader(
 
         ConsumerGroupIdentifier consumerGroup = new(filter.ConsumerGroupId, filter.TenantId);
 
-        long currentOffset = await GetCurrentOffsetAsync(consumerGroup, filter.Part, conn, tx, cancellationToken);
+        var window = await GetCurrentOffsetAsync(consumerGroup, filter.Part, conn, tx, cancellationToken);
 
-        var batchResult = await LoadTasksByOffsetAsync(currentOffset, typeCode, filter, batchSize, conn, tx, cancellationToken);
+        var batchResult = window.Offset >= window.Cap
+            ? LoadGroupResult.Empty
+            : await LoadTasksByOffsetAsync(window, typeCode, filter, batchSize, conn, tx, cancellationToken);
 
-        if (!batchResult.IsEmpty() && batchResult.NewOffset != currentOffset)
+        if (!batchResult.IsEmpty() && batchResult.NewOffset != window.Offset)
         {
             await UpdateOffsetAsync(consumerGroup, batchResult.NewOffset, conn, tx, cancellationToken);
         }
@@ -158,7 +160,7 @@ internal sealed partial class OutboxTaskLoader(
     }
 
     private async Task<LoadGroupResult> LoadTasksByOffsetAsync(
-        long currentOffset,
+        (long Offset, long Cap) window,
         long typeCode,
         OutboxMessageFilter filter,
         int batchSize,
@@ -168,11 +170,12 @@ internal sealed partial class OutboxTaskLoader(
     {
         await using var command = new NpgsqlCommand(sql.SqlLoadConsumerGroup, conn, tx);
 
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.SafeSequence, window.Cap));
         command
             .AddParamTenantId(filter.TenantId)
             .AddParamMsgPart(filter.Part)
             .AddParamConsumerGroupId(filter.ConsumerGroupId)
-            .AddParamOffset(currentOffset)
+            .AddParamOffset(window.Offset)
             .AddParamLimit(batchSize)
             .AddParamNowDate(filter.NowDate)
             .AddParamWindowFrom(filter.FromDate)
@@ -204,26 +207,34 @@ internal sealed partial class OutboxTaskLoader(
         }
     }
 
-    // Send both statements in one round trip. They must stay separate statements so
+    // Send the statements in one round trip. They must stay separate statements so
     // READ COMMITTED takes the cursor snapshot after the advisory lock has been acquired.
     private readonly string _lockAndReadOffset = sql.SqlLockOffset + "\n" + sql.SqlSelectOffset;
 
-    private async Task<long?> LockAndReadOffsetAsync(
+    private async Task<(long? Offset, long Cap)> LockAndReadOffsetAsync(
         ConsumerGroupIdentifier consumerGroup,
+        string part,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(_lockAndReadOffset, conn, tx);
-        command.AddParamAdvisoryXactLock(_lockKeys.Get(consumerGroup))
+        command.AddParamPublishLock(PgAdvisoryKeys.ForPart(consumerGroup.TenantId, part))
+            .AddParamAdvisoryXactLock(_lockKeys.Get(consumerGroup))
             .AddParamTenantId(consumerGroup.TenantId)
             .AddParamConsumerGroupId(consumerGroup.ConsumerGroupId);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.NextResultAsync(cancellationToken) || !await reader.ReadAsync(cancellationToken))
+            throw new InvalidOperationException("Outbox requires a positive increasing msg_seq sequence with CACHE 1 and NO CYCLE.");
+        long high = reader.GetInt64(0);
+        if (!await reader.NextResultAsync(cancellationToken) || !await reader.ReadAsync(cancellationToken))
+            throw new InvalidOperationException("Missing outbox publisher lock snapshot.");
+        long cap = reader.IsDBNull(0) ? high : Math.Min(high, reader.GetInt64(0));
         if (!await reader.NextResultAsync(cancellationToken))
             throw new InvalidOperationException("The locked outbox cursor query returned no result set.");
 
-        return await reader.ReadAsync(cancellationToken) ? reader.GetInt64(0) : null;
+        return (await reader.ReadAsync(cancellationToken) ? reader.GetInt64(0) : null, cap);
     }
 
     private async Task UpdateOffsetAsync(
@@ -243,23 +254,23 @@ internal sealed partial class OutboxTaskLoader(
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private async Task<long> GetCurrentOffsetAsync(
+    private async Task<(long Offset, long Cap)> GetCurrentOffsetAsync(
         ConsumerGroupIdentifier consumerGroup,
         string part,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
     {
-        long? stored = await LockAndReadOffsetAsync(consumerGroup, conn, tx, cancellationToken);
+        var (stored, cap) = await LockAndReadOffsetAsync(consumerGroup, part, conn, tx, cancellationToken);
 
         long minOffset = consumeSettings.HasFloor(consumerGroup.ConsumerGroupId)
-            ? await ResolveMinOffsetAsync(consumerGroup, part, conn, tx, cancellationToken)
+            ? await ResolveMinOffsetAsync(consumerGroup, part, cap, conn, tx, cancellationToken)
             : 0;
 
         long currentOffset = stored
             ?? await InitializeOffsetAsync(consumerGroup, minOffset, conn, tx, cancellationToken);
 
-        return (currentOffset > minOffset) ? currentOffset : minOffset;
+        return (Math.Max(currentOffset, minOffset), cap);
     }
 
     private DateTimeOffset? ResolveDateFloor(string consumerGroupId)
@@ -274,6 +285,7 @@ internal sealed partial class OutboxTaskLoader(
     private async Task<long> ResolveMinOffsetAsync(
         ConsumerGroupIdentifier consumerGroup,
         string part,
+        long cap,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
@@ -297,6 +309,9 @@ internal sealed partial class OutboxTaskLoader(
             floor = (long)(await command.ExecuteScalarAsync(cancellationToken) ?? 0L);
         }
 
+        // A later commit may be visible before the earliest publisher. Do not
+        // cache a floor derived from that incomplete prefix.
+        if (floor > cap) return cap;
         consumeSettings.SetResolvedFloor(groupId, consumerGroup.TenantId, part, floor);
         return floor;
     }

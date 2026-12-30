@@ -50,8 +50,8 @@ internal sealed class BulkInsertMsgCommand(
         long typeCode = await hashResolver.GetHashCodeAsync(
             typeof(TMessage).Name, connection, transaction, cancellationToken);
 
-        await LockPublishPartsAsync(
-            [PgAdvisoryKeys.ForPart(batch.PartInfo.TenantId, batch.PartInfo.Part)],
+        await LockPublishPartAsync(
+            PgAdvisoryKeys.ForPart(batch.PartInfo.TenantId, batch.PartInfo.Part), true,
             connection, transaction, cancellationToken);
 
         await using NpgsqlBinaryImporter writer = await connection
@@ -66,22 +66,19 @@ internal sealed class BulkInsertMsgCommand(
         return count;
     }
 
-    /// <summary>
-    /// Takes the publish lock for every given part inside <paramref name="transaction"/>. The lock is
-    /// what keeps <c>msg_seq</c> order equal to commit order within a part — see
-    /// <see cref="SqlOutboxBuilder.SqlLockPublishParts"/> for why the cursor needs that.
-    /// </summary>
-    private async Task LockPublishPartsAsync(
-        int[] keys,
+    // A caller may keep its transaction open across multiple publishes. Serialize it
+    // with all other publishers of this part. Provider-owned COPYs can overlap.
+    private async Task LockPublishPartAsync(
+        int key,
+        bool external,
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         CancellationToken cancellationToken)
     {
-        if (keys.Length == 0) return;
-
         using var timer = instruments?.Database("lock");
-        await using var command = new NpgsqlCommand(sql.SqlLockPublishParts, connection, transaction);
-        command.AddParamPublishLock(keys);
+        string statement = external ? sql.SqlLockPublishPart : sql.SqlSharedPublish;
+        await using var command = new NpgsqlCommand(statement, connection, transaction);
+        command.AddParamPublishLock(key);
         try
         {
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -98,11 +95,11 @@ internal sealed class BulkInsertMsgCommand(
         long typeCode,
         CancellationToken cancellationToken)
     {
-        int[] keys = [PgAdvisoryKeys.ForPart(batch.PartInfo.TenantId, batch.PartInfo.Part)];
+        int key = PgAdvisoryKeys.ForPart(batch.PartInfo.TenantId, batch.PartInfo.Part);
 
         return await PgRetryStrategy.ExecuteWithRetry(
             async t => await InsertUnderPartLockAsync(
-                keys,
+                key,
                 async (writer, ct) =>
                 {
                     await WriteRowsAsync(writer, typeCode, batch, ct).ConfigureAwait(false);
@@ -120,7 +117,7 @@ internal sealed class BulkInsertMsgCommand(
     /// the COPY it is supposed to cover.
     /// </summary>
     private async Task<ulong> InsertUnderPartLockAsync(
-        int[] keys,
+        int key,
         Func<NpgsqlBinaryImporter, CancellationToken, Task<ulong>> write,
         PgWriteProgress progress,
         CancellationToken cancellationToken)
@@ -132,7 +129,7 @@ internal sealed class BulkInsertMsgCommand(
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        await LockPublishPartsAsync(keys, connection, transaction, cancellationToken).ConfigureAwait(false);
+        await LockPublishPartAsync(key, false, connection, transaction, cancellationToken).ConfigureAwait(false);
 
         ulong written;
 

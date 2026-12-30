@@ -41,7 +41,8 @@ All templates are built at construction time using column/table names resolved f
 | `SqlInsertType` | Inserts a new type row with `ON CONFLICT DO NOTHING` |
 | `SqlCreateOffsetTable` | Creates the table with the BIGINT cursor `group_offset_seq`. |
 | `SqlSelectOffset` / `SqlUpdateOffset` / `SqlInitOffset` | Read, advance and initialize the cursor. |
-| `SqlLockOffset` | Advisory lock (`pg_advisory_xact_lock`) for serialising offset writes |
+| `SqlLockOffset` | Locks the group cursor and reads the sequence and active publisher bounds. |
+| `SqlSharedPublish` / `SqlLockPublishPart` | Register a pre-COPY mark or lock the part exclusively for an external transaction. |
 | `SqlLockAndSelect` | CTE-based lock-and-fetch: selects pending/recoverable tasks, marks them `Processing`, joins with the message table, and returns payloads. Uses `FOR UPDATE SKIP LOCKED` for safe concurrent consumption |
 | `SqlExtendDelivery` | Extends the lock TTL on a currently-processing task |
 | `SqlLoadConsumerGroup` | Copies `msg_seq` into tasks and returns the count and maximum sequence. |

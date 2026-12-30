@@ -259,39 +259,45 @@ ON CONFLICT ({settings.Offset.Fields.ConsumerGroup},{settings.Offset.Fields.Tena
 """;
 
 
-    public readonly string SqlLockOffset = $"SELECT pg_advisory_xact_lock(@lck_id);";
+    private static string MessageSequence(PgOutboxTableSettings tables)
+        => $"pg_get_serial_sequence('{QuoteLiteral(tables.GetQualifiedMsgTableName())}', (parse_ident('{QuoteLiteral(tables.Message.Fields.MsgSeq)}'))[1])::regclass";
 
-
-    // Publish-side lock: serializes the publishes of one (tenant, part) so that msg_seq order equals
-    // commit order inside it.
-    //
-    // Why it is needed: msg_seq is allocated by nextval at COPY time, but the row becomes visible at
-    // COMMIT. Without the lock two publishers can interleave as "A takes 1..100 and commits late,
-    // B takes 101..200 and commits early"; the loader then sees B, advances the group cursor to 200,
-    // and A's rows — already below the cursor — are never delivered. Measured on 8 parallel
-    // publishers with batch 1024 and a caught-up consumer: 1.2–7 % of all rows lost, scaling with
-    // batch × writers. With the lock the sequence is only handed out under it, so a lower seq can no
-    // longer commit after a higher one.
-    //
-    // The cost is serialization *within* a part, which is free here: measured 8 writers into one leaf
-    // (41 914 rows/s) vs into 8 different leaves (40 874), i.e. same-leaf contention was never the
-    // limit. Distinct parts still publish in parallel.
-    //
-    // The keys are ordered by value before locking, so two publishers that share several parts cannot
-    // deadlock by taking them in different orders. MATERIALIZED is load-bearing: without it the planner
-    // is free to evaluate the lock call before the sort and reintroduce that deadlock.
-    public readonly string SqlLockPublishParts =
-$"""
-WITH keys AS MATERIALIZED (
-  SELECT unnest({SqlParam.LockKeys}) AS k ORDER BY 1
+    // Capture H before sampling locks. A publisher registering after the snapshot
+    // cannot have allocated a number <= H. Read messages in a fresh READ COMMITTED
+    // statement so publishers whose marks disappeared at commit are visible.
+    public readonly string SqlLockOffset = $"""
+SELECT pg_advisory_xact_lock({SqlParam.LockOffset});
+SELECT COALESCE(pg_sequence_last_value(seqrelid), 0)
+FROM pg_catalog.pg_sequence
+WHERE seqrelid = {MessageSequence(settings)}
+  AND seqcache = 1 AND seqincrement > 0 AND seqmin > 0 AND NOT seqcycle;
+WITH held AS MATERIALIZED (
+  SELECT pid, classid, objid, objsubid FROM pg_catalog.pg_locks
+  WHERE locktype = 'advisory' AND mode = 'ShareLock' AND granted
+    AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
 )
-SELECT pg_advisory_xact_lock({SqlParam.LockNamespace}, k) FROM keys
-;
+SELECT min(h) FROM (
+  SELECT pid, min(((classid::bigint & 2147483647) << 32) | objid::bigint)
+    FILTER (WHERE objsubid = 1 AND classid::bigint >= 2147483648) AS h
+  FROM held
+  WHERE pid IS NOT NULL
+  GROUP BY pid
+  HAVING bool_or(objsubid = 2 AND classid = {Services.PgAdvisoryKeys.PublishPartNamespace}
+                 AND objid = {SqlParam.PartKey}::int::oid)
+) AS per_pid;
 """;
 
+    public readonly string SqlLockPublishPart =
+        $"SELECT pg_advisory_xact_lock({Services.PgAdvisoryKeys.PublishPartNamespace}, {SqlParam.PartKey});";
 
-    // Publication serializes commits only inside (tenant, part). A visible sequence in a
-    // different part must never advance the boundary past an uncommitted local message.
+    // pg_locks exposes the two-int part key as objsubid 2 and a bigint as 1.
+    // Mark the sequence value before COPY with the sign bit. Equal marks can coexist.
+    public readonly string SqlSharedPublish = $"""
+SELECT pg_advisory_xact_lock_shared({Services.PgAdvisoryKeys.PublishPartNamespace}, {SqlParam.PartKey});
+SELECT pg_advisory_xact_lock_shared('-9223372036854775808'::bigint |
+  COALESCE(pg_sequence_last_value({MessageSequence(settings)}), 0));
+""";
+
     // Start just before the earliest qualifying sequence, or after the last visible local
     // sequence when none qualifies. Loading also filters by date because clocks can skew.
     public readonly string SqlResolveDateFloor =
@@ -890,6 +896,7 @@ WITH inserted_rows AS(
     AND {settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
     AND ({SqlParam.FloorDate} IS NULL OR {settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate})
     AND {settings.Message.Fields.MsgSeq}>{SqlParam.Offset}
+    AND {settings.Message.Fields.MsgSeq}<={SqlParam.SafeSequence}
     AND {settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
   ORDER BY {settings.Message.Fields.MsgSeq}
   LIMIT {SqlParam.Limit}

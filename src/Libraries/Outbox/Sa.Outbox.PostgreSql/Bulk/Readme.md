@@ -14,23 +14,14 @@ Rules for high-volume publishing and what to measure in production: COPY batches
 
 ## Rules
 
-1. **Batch 256–1024, not less.** Throughput grows with the batch (4.7k → 58k rows/s without the
-   lock), because every publish pays a fixed price: BEGIN, lock, COPY, fsync on COMMIT. One publish =
-   one `COPY` = one transaction.
-2. **One producer per part.** The lock serializes not only the COPY but the commits of the part, so
-   group commit stops amortizing fsync: 8 producers into one part give 14.8k rows/s against 55.3k
-   without the lock (−67 %). With one producer per part the cost is zero; 8 parts give 43.7k rows/s
-   and p50 32 ms against 23.5k/77 ms over three.
-3. **Do not mix parts/tenants in one `PublishBatchAsync` call** — otherwise a single `COPY` takes N locks and
-   holds all of them until commit.
-4. **Keep transactions short.** Publishing inside a business transaction holds the part lock for its
-   whole duration. Atomicity requires the same transaction context — which means the business
-   transaction must be short, not "5 seconds with an external HTTP call inside".
+1. Start with batches of 256–1024 messages and measure latency for your workload.
+2. Multiple publishers can run concurrent `COPY` operations for one part in provider-owned transactions.
+3. The provider groups writes by tenant and part. Each provider-owned transaction writes one chunk.
+4. Keep external transactions short. Other publishers for the same part wait until the transaction ends.
 5. The only message index is the primary key `(msg_seq, tenant_id, msg_part, msg_created_at)`. It supports cursor scans and joins to the task queue. PostgreSQL generates `msg_seq` during COPY. Keep the sequence at CACHE 1 and do not reset it.
 6. **Do not `COPY` directly into a leaf** — measured: not faster (72–78k against 87k), routing is not
    the bottleneck.
-7. **Leave `msg_seq` alone.** The sequence costs ~4 B of WAL per row and contributes nothing to the
-   ceiling. `CACHE` breaks the cursor (message loss).
+7. See the [read boundary](../Storage.md) and sequence requirements.
 8. **Server:** `wal_compression=lz4` (or `zstd`) — WAL is the biggest item, the `UNLOGGED` control
    showed up to 2.9× of headroom; `max_wal_size`/`checkpoint_timeout` so checkpoints do not run
    constantly; keep `full_page_writes` on; keep `synchronous_commit` on.
@@ -110,7 +101,6 @@ values for 8 producers, not the raw disk fsync.
 - `xact_commit/s` and `rows/s` on `__msg$` — the actual cost of publishing;
 - WAL bytes/row (`pg_current_wal_lsn` before/after a window) — expect ~350–550 B; growth means extra
   indexes or bloat;
-- `pg_stat_activity.wait_event` — `Lock:advisory` for more than a few ms means the key is overloaded
-  (too many producers per part);
+- query time for `pg_locks`, active lock count and external transaction duration
 - delivery lag: `max(msg_seq) − group_offset_seq` per group;
 - publish p99 on the client, not only server-side time.

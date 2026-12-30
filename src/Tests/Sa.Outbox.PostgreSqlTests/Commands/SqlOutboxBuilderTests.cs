@@ -388,21 +388,16 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void SqlLockPublishParts_TakesTheLocksInAStableOrder()
+    public void CursorReadsTheSequenceBeforeThePublisherSnapshot()
     {
-        // The lock is what keeps msg_seq order equal to commit order inside a (tenant, part) — see
-        // PublishPartLockTests for the behaviour. The shape matters too:
-        //   * the two-int form keeps it out of the cursor lock's space;
-        //   * ORDER BY before the lock call is what prevents a deadlock between two publishers that
-        //     share several parts, and MATERIALIZED is what stops the planner from evaluating the
-        //     lock call before the sort.
-        var sql = ExecutableSql(Create().SqlLockPublishParts);
-
-        Assert.Contains("pg_advisory_xact_lock", sql, StringComparison.Ordinal);
-        Assert.Contains("MATERIALIZED", sql, StringComparison.Ordinal);
-        Assert.Contains("ORDER BY 1", sql, StringComparison.Ordinal);
-        Assert.Contains("@lck_keys", sql, StringComparison.Ordinal);
-        Assert.Contains("@lck_ns", sql, StringComparison.Ordinal);
+        var builder = Create();
+        string sql = ExecutableSql(builder.SqlLockOffset);
+        int sequence = sql.IndexOf("pg_sequence_last_value", StringComparison.Ordinal);
+        Assert.True(sequence > sql.IndexOf("pg_advisory_xact_lock", StringComparison.Ordinal));
+        Assert.True(sql.IndexOf("pg_locks", StringComparison.Ordinal) > sequence);
+        Assert.Contains("GROUP BY pid", sql, StringComparison.Ordinal);
+        Assert.Contains(SqlParam.PartKey, sql, StringComparison.Ordinal);
+        Assert.Contains("msg_seq<=" + SqlParam.SafeSequence, builder.SqlLoadConsumerGroup, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -500,7 +495,8 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlUpdateOffset), b.SqlUpdateOffset),
         (nameof(b.SqlInitOffset), b.SqlInitOffset),
         (nameof(b.SqlLockOffset), b.SqlLockOffset),
-        (nameof(b.SqlLockPublishParts), b.SqlLockPublishParts),
+        (nameof(b.SqlLockPublishPart), b.SqlLockPublishPart),
+        (nameof(b.SqlSharedPublish), b.SqlSharedPublish),
         (nameof(b.SqlLoadConsumerGroup), b.SqlLoadConsumerGroup),
         (nameof(b.SqlResolveDateFloor), b.SqlResolveDateFloor),
         (nameof(b.SqlSelectFutureLoadDays), b.SqlSelectFutureLoadDays),

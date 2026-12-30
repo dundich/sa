@@ -41,7 +41,8 @@
 | `SqlInsertType` | Вставляет новую запись типа с `ON CONFLICT DO NOTHING` |
 | `SqlCreateOffsetTable` | Создаёт таблицу с курсором `group_offset_seq` типа BIGINT. |
 | `SqlSelectOffset` / `SqlUpdateOffset` / `SqlInitOffset` | Чтение, продвижение и инициализация курсора. |
-| `SqlLockOffset` | Advisory-замок (`pg_advisory_xact_lock`) для сериализации записи смещений |
+| `SqlLockOffset` | Блокирует курсор группы и вычисляет границу чтения по последовательности и активным издателям. |
+| `SqlSharedPublish` / `SqlLockPublishPart` | Отметка перед COPY / исключительная блокировка внешней транзакции. |
 | `SqlLockAndSelect` | Запрос с CTE: выбирает ожидающие/восстановимые задачи, помечает их как `Processing`, присоединяет таблицу сообщений и возвращает полезную нагрузку. Использует `FOR UPDATE SKIP LOCKED` для безопасного конкурентного потребления |
 | `SqlExtendDelivery` | Продлевает TTL блокировки для текущей обрабатываемой задачи |
 | `SqlLoadConsumerGroup` | Копирует `msg_seq` в задачи и возвращает количество и максимальный номер. |

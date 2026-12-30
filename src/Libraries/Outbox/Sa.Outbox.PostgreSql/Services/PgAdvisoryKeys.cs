@@ -4,17 +4,10 @@ namespace Sa.Outbox.PostgreSql.Services;
 /// Advisory-lock keys of the outbox, and the hash they are derived from.
 /// </summary>
 /// <remarks>
-/// Two different locks use two different PostgreSQL forms on purpose:
-/// <list type="bullet">
-/// <item>the delivery cursor takes <c>pg_advisory_xact_lock(bigint)</c>, whose tag is
-/// <c>(high, low, 0, 0)</c> — for the 32-bit keys the loader passes that is <c>(0, key)</c> or
-/// <c>(-1, key)</c>;</item>
-/// <item>the publisher takes <c>pg_advisory_xact_lock(int, int)</c> with
-/// <see cref="PublishPartNamespace"/> as the first key, i.e. <c>(0x5341, key)</c>.</item>
-/// </list>
-/// The first tag field can therefore never be equal, so a publish lock cannot be mistaken for an
-/// offset lock. Both are <em>transaction</em>-scoped: they are released by the server on COMMIT, which
-/// is what keeps them safe under PgBouncer transaction pooling (session-level advisory locks are not).
+/// Group cursors take an exclusive bigint lock. Publishers take a two-int part lock.
+/// Provider-owned transactions also hold a shared negative bigint encoding the last
+/// sequence value before COPY. The loader groups the two shared locks by backend PID.
+/// All locks are transaction-scoped, including under transaction pooling.
 /// </remarks>
 internal static class PgAdvisoryKeys
 {
@@ -25,10 +18,7 @@ internal static class PgAdvisoryKeys
     internal const int PublishPartNamespace = 0x5341;
 
     /// <summary>
-    /// Lock key of one publish target. Publishes to the same <paramref name="tenantId"/> and
-    /// <paramref name="part"/> are serialized by it, which is what makes <c>msg_seq</c> order equal to
-    /// commit order inside that part — and therefore what makes the consumer's
-    /// <c>max(msg_seq)</c> cursor safe.
+    /// Common key for provider-owned publications, external transactions and the loader.
     /// </summary>
     internal static int ForPart(int tenantId, string part) => Fnv($"part:{tenantId}:{part}");
 
