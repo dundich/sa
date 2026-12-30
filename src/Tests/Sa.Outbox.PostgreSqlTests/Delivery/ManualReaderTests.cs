@@ -75,6 +75,43 @@ public sealed class ManualReaderTests(PgDataSourceFixture fixture) : IClassFixtu
     }
 
     [Fact]
+    public async Task MixedJsonPayloads_SurvivePublicationAndReadingAcrossBufferGrowth()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql(pg => pg
+            .WithDataSource(b => b.Options(o => o.Configure(s => s.ConnectionString = fixture.ConnectionString)))
+            .WithSchema("payload_roundtrip"),
+            b => b.WithMetadata((_, types) => types.AddMetadata<TestMessage>("events", m => m.PayloadId))
+                .WithDeliveries(d => d.AddReader<TestMessage>("pull")));
+        await using var provider = services.BuildServiceProvider();
+        var publisher = provider.GetRequiredService<IOutboxMessagePublisher>();
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+        string?[] contents = [new string('a', 1430), new string('b', 4097), "тест 🚀\n\0", new string('c', 1024 * 1024 + 17), "", null, new string('d', 1430)];
+        var messages = contents.Select((content, i) => new TestMessage
+        {
+            PayloadId = $"message-{i}",
+            Content = content,
+            TenantId = 7,
+            TraceId = Guid.NewGuid()
+        }).ToArray();
+        var expected = messages.ToDictionary(m => m.PayloadId, m => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(m));
+
+        Assert.Equal((ulong)messages.Length, await publisher.PublishBatchAsync(messages, 7, token));
+        await using var batch = await reader.ReadAsync(7, messages.Length, token);
+        foreach (var context in batch.Messages.ToArray())
+        {
+            Assert.True(expected.Remove(context.PayloadId, out var original));
+            Assert.Equal(original, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(context.Payload));
+        }
+        Assert.Empty(expected);
+        await batch.AckAsync(token);
+        await using var next = await reader.ReadAsync(7, messages.Length, token);
+        Assert.True(next.Messages.IsEmpty);
+    }
+
+    [Fact]
     public async Task ManualGroup_PublishesRentsAndConfirmsWithoutScheduler()
     {
         var token = TestContext.Current.CancellationToken;
