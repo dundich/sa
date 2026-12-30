@@ -1,0 +1,172 @@
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Sa.Data.PostgreSql.Fixture;
+using Sa.Outbox.Delivery;
+using Sa.Outbox.PlugServices;
+using Sa.Outbox.PostgreSql.Commands;
+using Sa.Outbox.PostgreSql.Services;
+using Sa.Outbox.PostgreSql.SqlBuilder;
+
+namespace Sa.Outbox.PostgreSqlTests.Delivery;
+
+public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<PgDataSourceFixture>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private static readonly TimeSpan Lease = TimeSpan.FromMinutes(5);
+    private readonly FixedTimeProvider _clock = new(DateTimeOffset.UtcNow);
+
+    private OutboxMessageFilter Filter(string owner) => TestOutboxHost.Filter("floor", owner, _clock.Now);
+
+    private async Task PublishAsync(IServiceProvider services, params string[] ids)
+    {
+        var messages = ids.Select(id => new TestMessage { PayloadId = id, TenantId = 1 }).ToArray();
+        await TestOutboxHost.PublishAsync(services, messages, m => m.PayloadId, 1, "part", _clock.Now, Ct);
+        _clock.Now = _clock.Now.AddSeconds(5);
+    }
+
+    private async Task<long> PollAsync(IServiceProvider services)
+    {
+        var loader = services.GetRequiredKeyedService<IOutboxTaskLoader>(OutboxScope.DefaultKey);
+        return (await loader.LoadNewTasksAsync(Filter("poll"), 16, Ct)).TaskFloor;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OtherInstance_CannotSkipRetryOrExpiredLease(bool retry)
+    {
+        string schema = retry ? "floor_retry" : "floor_lease";
+        await using var a = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        await using var b = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        var first = a.GetRequiredService<IOutboxDeliveryManager>();
+        var next = b.GetRequiredService<IOutboxDeliveryManager>();
+        await PublishAsync(a, "old", "new");
+        var one = new IOutboxContextOperations<TestMessage>[1];
+        var owner = Filter("a");
+        Assert.Equal(1, await first.RentDelivery<TestMessage>(one, Lease, owner, Ct));
+        var old = one[0].DeliveryInfo.TaskId;
+        if (retry)
+        {
+            one[0].Retry(Lease);
+            Assert.Equal(1, await first.ReturnDelivery<TestMessage>(one, owner, Ct));
+        }
+
+        var other = Filter("b");
+        var batch = new IOutboxContextOperations<TestMessage>[2];
+        Assert.Equal(1, await next.RentDelivery<TestMessage>(batch, Lease, other, Ct));
+        Assert.Equal("new", batch[0].PayloadId);
+        batch[0].Ok();
+        Assert.Equal(1, await next.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), other, Ct));
+        for (int i = 0; i < 10; i++) Assert.Equal(old, await PollAsync(b));
+
+        _clock.Now += Lease;
+        await PublishAsync(a, "tail");
+        var recovered = Filter("recovered");
+        Assert.Equal(2, await next.RentDelivery<TestMessage>(batch, Lease, recovered, Ct));
+        Assert.Equal(["old", "tail"], batch.Select(item => item.PayloadId));
+        Assert.Equal(old, batch[0].DeliveryInfo.TaskId);
+        if (!retry)
+        {
+            one[0].Ok();
+            Assert.Equal(0, await first.ReturnDelivery<TestMessage>(one, owner, Ct));
+        }
+
+        foreach (var item in batch) item.Ok();
+        Assert.Equal(2, await next.ReturnDelivery<TestMessage>(batch, recovered, Ct));
+        for (int i = 0; i < 8; i++) await PollAsync(b);
+        Assert.True(await PollAsync(b) > old);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SequenceChange_CannotHideNewTasks(bool restart)
+    {
+        string schema = restart ? "floor_restart" : "floor_cache";
+        await using var a = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        await using var b = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        var manager = a.GetRequiredService<IOutboxDeliveryManager>();
+        var batch = new IOutboxContextOperations<TestMessage>[3];
+        await PublishAsync(a, "old1", "old2");
+        var first = Filter("before");
+        Assert.Equal(2, await manager.RentDelivery<TestMessage>(batch, Lease, first, Ct));
+        foreach (var item in batch.Take(2)) item.Ok();
+        Assert.Equal(2, await manager.ReturnDelivery<TestMessage>(batch.AsMemory(0, 2), first, Ct));
+        long oldFloor = await PollAsync(a);
+        Assert.Equal(batch[1].DeliveryInfo.TaskId, oldFloor);
+
+        await using var db = new NpgsqlConnection(fixture.ConnectionString);
+        await db.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(restart
+            ? $"TRUNCATE {schema}.outbox RESTART IDENTITY"
+            : $"ALTER SEQUENCE {schema}.outbox_task_id_seq CACHE 16", db);
+        await command.ExecuteNonQueryAsync(Ct);
+
+        // A different provider allocates past the old high before the first one polls.
+        await PublishAsync(a, "one", "two", "three");
+        await PollAsync(b);
+        long floor = await PollAsync(a);
+        Assert.Equal(restart ? 1L : 0L, floor);
+        var after = Filter("after");
+        Assert.Equal(3, await manager.RentDelivery<TestMessage>(batch, Lease, after, Ct));
+        Assert.Equal(["one", "two", "three"], batch.Select(item => item.PayloadId));
+        foreach (var item in batch) item.Ok();
+        Assert.Equal(3, await manager.ReturnDelivery<TestMessage>(batch, after, Ct));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InFlightReplay_ReservesLowerIdUntilCommitOrRollback(bool commit)
+    {
+        string schema = commit ? "floor_commit" : "floor_rollback";
+        await using var a = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        await using var b = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        var first = a.GetRequiredService<IOutboxDeliveryManager>();
+        var second = b.GetRequiredService<IOutboxDeliveryManager>();
+        var batch = new IOutboxContextOperations<TestMessage>[2];
+        await PublishAsync(a, "initial");
+        var owner = Filter("a");
+        Assert.Equal(1, await first.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
+        long original = batch[0].DeliveryInfo.TaskId;
+        batch[0].Ok();
+        Assert.Equal(1, await first.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), owner, Ct));
+        Assert.Equal(0, await second.RentDelivery<TestMessage>(batch, Lease, Filter("warm"), Ct));
+
+        await PublishAsync(a, "later");
+        await using var db = new NpgsqlConnection(fixture.ConnectionString);
+        await db.OpenAsync(Ct);
+        await using var tx = await db.BeginTransactionAsync(Ct);
+        var sql = a.GetRequiredKeyedService<SqlOutboxBuilder>(OutboxScope.DefaultKey);
+        await using var replay = new NpgsqlCommand(sql.SqlRequeueByTaskId.Insert, db, tx);
+        replay.AddParamTenantId(1).AddParamConsumerGroupId("floor").AddParamMsgPart("part")
+            .AddParamWindowFrom(owner.FromDate).AddParamWindowTo(_clock.Now)
+            .AddParamTaskId(original).AddParamNowDate(_clock.Now);
+        replay.Parameters.AddWithValue("prepared", new[] { "floor" });
+        await using (var result = await replay.ExecuteReaderAsync(Ct))
+        {
+            Assert.True(await result.NextResultAsync(Ct));
+            Assert.True(await result.ReadAsync(Ct));
+            Assert.Equal(1, result.GetInt32(0));
+        }
+
+        // The new primary is visible before the lower replay ID. Exercise several refresh periods.
+        await PollAsync(a);
+        for (int i = 0; i < 17; i++) Assert.Equal(original, await PollAsync(b));
+        if (commit) await tx.CommitAsync(Ct);
+        else await tx.RollbackAsync(Ct);
+
+        var filter = Filter("b");
+        int count = await second.RentDelivery<TestMessage>(batch, Lease, filter, Ct);
+        Assert.Equal(commit ? 2 : 1, count);
+        if (commit)
+        {
+            Assert.Equal("initial", batch[0].PayloadId);
+            Assert.True(batch[0].DeliveryInfo.TaskId < batch[1].DeliveryInfo.TaskId);
+        }
+        Assert.Equal("later", batch[count - 1].PayloadId);
+        foreach (var item in batch.Take(count)) item.Ok();
+        Assert.Equal(count, await second.ReturnDelivery<TestMessage>(batch.AsMemory(0, count), filter, Ct));
+        Assert.Equal(0, await first.RentDelivery<TestMessage>(batch, Lease, Filter("empty"), Ct));
+    }
+}

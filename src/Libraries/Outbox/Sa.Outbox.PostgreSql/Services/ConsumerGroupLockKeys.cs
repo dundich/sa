@@ -1,8 +1,7 @@
 namespace Sa.Outbox.PostgreSql.Services;
 
 /// <summary>
-/// Advisory-lock keys by (consumer group, tenant), remembered so the key does not have to be
-/// recomputed on every poll.
+/// Provider-local advisory keys and committed task floors by (consumer group, tenant).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,7 +24,7 @@ internal sealed class ConsumerGroupLockKeys(int maxKeys = ConsumerGroupLockKeys.
     public const int DefaultMaxKeys = 1024;
 
     private readonly Lock _sync = new();
-    private readonly Dictionary<OutboxTaskLoader.ConsumerGroupIdentifier, (int Key, LinkedListNode<OutboxTaskLoader.ConsumerGroupIdentifier> Node)> _keys = new();
+    private readonly Dictionary<OutboxTaskLoader.ConsumerGroupIdentifier, Entry> _keys = new();
     private readonly LinkedList<OutboxTaskLoader.ConsumerGroupIdentifier> _lru = new();
 
     /// <summary>How many keys are cached right now, for the bound's regression test.</summary>
@@ -49,11 +48,53 @@ internal sealed class ConsumerGroupLockKeys(int maxKeys = ConsumerGroupLockKeys.
         }
     }
 
-    public int Get(OutboxTaskLoader.ConsumerGroupIdentifier group)
+    // Shares the loader's bounded LRU. An evicted entry can finish an in-flight load
+    // without repopulating the cache or changing its replacement.
+    internal sealed class Entry(OutboxTaskLoader.ConsumerGroupIdentifier group, Lock sync)
+    {
+        internal readonly int Key = OutboxTaskLoader.CalculateLockKey(group);
+        internal readonly LinkedListNode<OutboxTaskLoader.ConsumerGroupIdentifier> Node = new(group);
+        private const int RefreshInterval = 8;
+        private uint _generation;
+        private long _floor;
+        private int _remaining;
+
+        internal (long Floor, bool Refresh) BeginPoll(uint generation, long high, bool replaying)
+        {
+            lock (sync)
+            {
+                // A sequence restart rewrites its relfilenode. Disable the hint for
+                // unsupported sequences and forget it if the counter moved backwards.
+                if (generation != _generation || high < _floor)
+                {
+                    _generation = generation;
+                    _floor = 0;
+                    _remaining = 0;
+                }
+
+                bool refresh = !replaying && high > _floor && _remaining == 0;
+                if (_remaining > 0) _remaining--;
+                return (_floor, refresh);
+            }
+        }
+
+        internal void Advance(uint generation, long next)
+        {
+            lock (sync)
+            {
+                // COMMIT can resume its caller after another worker has advanced.
+                if (generation != _generation || next < _floor) return;
+                _floor = next;
+                _remaining = RefreshInterval - 1;
+            }
+        }
+    }
+
+    public Entry Get(OutboxTaskLoader.ConsumerGroupIdentifier group)
     {
         if (maxKeys <= 0)
         {
-            return OutboxTaskLoader.CalculateLockKey(group);
+            return new Entry(group, _sync);
         }
 
         lock (_sync)
@@ -62,7 +103,7 @@ internal sealed class ConsumerGroupLockKeys(int maxKeys = ConsumerGroupLockKeys.
             {
                 _lru.Remove(cached.Node);
                 _lru.AddFirst(cached.Node);
-                return cached.Key;
+                return cached;
             }
 
             while (_keys.Count >= maxKeys && _lru.Last is { } last)
@@ -71,10 +112,10 @@ internal sealed class ConsumerGroupLockKeys(int maxKeys = ConsumerGroupLockKeys.
                 _keys.Remove(last.Value);
             }
 
-            int key = OutboxTaskLoader.CalculateLockKey(group);
-            var node = _lru.AddFirst(group);
-            _keys[group] = (key, node);
-            return key;
+            var entry = new Entry(group, _sync);
+            _lru.AddFirst(entry.Node);
+            _keys[group] = entry;
+            return entry;
         }
     }
 }

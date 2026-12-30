@@ -32,6 +32,8 @@ internal sealed partial class OutboxTaskLoader(
     /// </summary>
     private readonly ConsumerGroupLockKeys _lockKeys = new();
 
+    private readonly record struct TaskWindow(uint Generation, long High, bool Replaying);
+
     internal sealed record ConsumerGroupIdentifier(string ConsumerGroupId, int TenantId);
 
     public async Task<LoadGroupResult> LoadNewTasksAsync(
@@ -106,11 +108,16 @@ internal sealed partial class OutboxTaskLoader(
 
         ConsumerGroupIdentifier consumerGroup = new(filter.ConsumerGroupId, filter.TenantId);
 
-        var window = await GetCurrentOffsetAsync(consumerGroup, filter.Part, conn, tx, cancellationToken);
+        var entry = _lockKeys.Get(consumerGroup);
+        var window = await GetCurrentOffsetAsync(consumerGroup, entry.Key, filter.Part, conn, tx, cancellationToken);
+        var tasks = window.Tasks;
+        var (floor, refresh) = entry.BeginPoll(tasks.Generation, tasks.High, tasks.Replaying);
+        if (refresh)
+            floor = await ResolveTaskFloorAsync(consumerGroup, floor, tasks.High, conn, tx, cancellationToken);
 
         var batchResult = window.Offset >= window.Cap
             ? LoadGroupResult.Empty
-            : await LoadTasksByOffsetAsync(window, typeCode, filter, batchSize, conn, tx, cancellationToken);
+            : await LoadTasksByOffsetAsync((window.Offset, window.Cap), typeCode, filter, batchSize, conn, tx, cancellationToken);
 
         if (!batchResult.IsEmpty() && batchResult.NewOffset != window.Offset)
         {
@@ -119,7 +126,23 @@ internal sealed partial class OutboxTaskLoader(
 
         // COMMIT — unlock advisory lock!
         await tx.CommitAsync(cancellationToken);
-        return batchResult;
+        if (refresh) entry.Advance(tasks.Generation, floor);
+        return batchResult with { TaskFloor = floor };
+    }
+
+    // The group lock serializes normal loads. Replay takes its shared lock before
+    // allocating an ID. After sampling that lock, use a fresh READ COMMITTED snapshot:
+    // finished replays are visible, later ones must allocate above the sampled high.
+    private async Task<long> ResolveTaskFloorAsync(
+        ConsumerGroupIdentifier group, long floor, long high, NpgsqlConnection conn,
+        NpgsqlTransaction tx, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(sql.SqlTaskFloor, conn, tx);
+        command.AddPositional(group.TenantId);
+        command.AddPositional(group.ConsumerGroupId);
+        command.AddPositional(floor);
+        var first = await command.ExecuteScalarAsync(cancellationToken);
+        return first is long id ? Math.Min(id, high) : high;
     }
 
     private async Task EnsureFutureTaskPartsAsync(
@@ -214,8 +237,9 @@ internal sealed partial class OutboxTaskLoader(
     // READ COMMITTED takes the cursor snapshot after the advisory lock has been acquired.
     private readonly string _lockAndReadOffset = sql.SqlLockOffset + "\n" + sql.SqlSelectOffset;
 
-    private async Task<(long? Offset, long Cap)> LockAndReadOffsetAsync(
+    private async Task<(long? Offset, long Cap, TaskWindow Tasks)> LockAndReadOffsetAsync(
         ConsumerGroupIdentifier consumerGroup,
+        int key,
         string part,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
@@ -223,7 +247,7 @@ internal sealed partial class OutboxTaskLoader(
     {
         await using var command = new NpgsqlCommand(_lockAndReadOffset, conn, tx);
         command.AddParamPublishLock(PgAdvisoryKeys.ForPart(consumerGroup.TenantId, part))
-            .AddParamAdvisoryXactLock(_lockKeys.Get(consumerGroup))
+            .AddParamAdvisoryXactLock(key)
             .AddParamTenantId(consumerGroup.TenantId)
             .AddParamConsumerGroupId(consumerGroup.ConsumerGroupId);
 
@@ -231,13 +255,16 @@ internal sealed partial class OutboxTaskLoader(
         if (!await reader.NextResultAsync(cancellationToken) || !await reader.ReadAsync(cancellationToken))
             throw new InvalidOperationException("Outbox requires a positive increasing msg_seq sequence with CACHE 1 and NO CYCLE.");
         long high = reader.GetInt64(0);
+        long taskHigh = reader.GetInt64(1);
+        uint generation = reader.IsDBNull(2) ? 0 : reader.GetFieldValue<uint>(2);
         if (!await reader.NextResultAsync(cancellationToken) || !await reader.ReadAsync(cancellationToken))
             throw new InvalidOperationException("Missing outbox publisher lock snapshot.");
         long cap = reader.IsDBNull(0) ? high : Math.Min(high, reader.GetInt64(0));
+        bool replaying = reader.GetBoolean(1);
         if (!await reader.NextResultAsync(cancellationToken))
             throw new InvalidOperationException("The locked outbox cursor query returned no result set.");
 
-        return (await reader.ReadAsync(cancellationToken) ? reader.GetInt64(0) : null, cap);
+        return (await reader.ReadAsync(cancellationToken) ? reader.GetInt64(0) : null, cap, new TaskWindow(generation, taskHigh, replaying));
     }
 
     private async Task UpdateOffsetAsync(
@@ -257,14 +284,15 @@ internal sealed partial class OutboxTaskLoader(
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private async Task<(long Offset, long Cap)> GetCurrentOffsetAsync(
+    private async Task<(long Offset, long Cap, TaskWindow Tasks)> GetCurrentOffsetAsync(
         ConsumerGroupIdentifier consumerGroup,
+        int key,
         string part,
         NpgsqlConnection conn,
         NpgsqlTransaction? tx,
         CancellationToken cancellationToken)
     {
-        var (stored, cap) = await LockAndReadOffsetAsync(consumerGroup, part, conn, tx, cancellationToken);
+        var (stored, cap, tasks) = await LockAndReadOffsetAsync(consumerGroup, key, part, conn, tx, cancellationToken);
 
         long minOffset = consumeSettings.HasFloor(consumerGroup.ConsumerGroupId)
             ? await ResolveMinOffsetAsync(consumerGroup, part, cap, conn, tx, cancellationToken)
@@ -273,7 +301,7 @@ internal sealed partial class OutboxTaskLoader(
         long currentOffset = stored
             ?? await InitializeOffsetAsync(consumerGroup, minOffset, conn, tx, cancellationToken);
 
-        return (Math.Max(currentOffset, minOffset), cap);
+        return (Math.Max(currentOffset, minOffset), cap, tasks);
     }
 
     private DateTimeOffset? ResolveDateFloor(string consumerGroupId)

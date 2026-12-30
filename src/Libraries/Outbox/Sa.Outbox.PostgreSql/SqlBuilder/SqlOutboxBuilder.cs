@@ -56,6 +56,7 @@ FROM STDIN (FORMAT BINARY)
     // StartDeliveryCommand binds $1 tenant, $2 group, $3 part, $4 type, $5 lookback,
     // $6 retry cutoff, $7 limit, $8 transaction, $9 lease expiry. The retry cutoff is
     // now - BatchingWindow, so an un-backoffed Warn still waits out the window.
+    // $10 is a committed lower bound for all unfinished tasks in the group.
     public readonly string SqlLockAndSelect =
 $"""
 WITH locked_tasks AS (
@@ -68,6 +69,7 @@ WITH locked_tasks AS (
   WHERE
     t.{settings.TaskQueue.Fields.TenantId} = $1
     AND t.{settings.TaskQueue.Fields.ConsumerGroup} = $2
+    AND t.{settings.TaskQueue.Fields.TaskId} >= $10
     AND {RentalWindow(settings, "$5")}
     AND t.{settings.TaskQueue.Fields.MsgCreatedAt} <= $6
     AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN (
@@ -282,21 +284,46 @@ ON CONFLICT ({settings.Offset.Fields.ConsumerGroup},{settings.Offset.Fields.Tena
     private static string MessageSequence(PgOutboxTableSettings tables)
         => $"pg_get_serial_sequence('{QuoteLiteral(tables.GetQualifiedMsgTableName())}', (parse_ident('{QuoteLiteral(tables.Message.Fields.MsgSeq)}'))[1])::regclass";
 
+    private static string ReplayLock(PgOutboxTableSettings tables)
+        => $"hashtextextended('{QuoteLiteral(tables.GetQualifiedMsgTableName())}',{SqlParam.TenantId}::bigint)";
+
+    // Include delayed retries, replay, future messages and leases held by other workers.
+    // Time windows, SKIP LOCKED and part filters here would make the bound unsafe.
+    public readonly string SqlTaskFloor = $"""
+SELECT {settings.TaskQueue.Fields.TaskId} AS first_pending_task_id
+FROM {settings.GetQualifiedTaskTableName()}
+WHERE {settings.TaskQueue.Fields.TenantId}=$1
+  AND {settings.TaskQueue.Fields.ConsumerGroup}=$2
+  AND {settings.TaskQueue.Fields.TaskId}>=$3
+  AND {settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
+ORDER BY {settings.TaskQueue.Fields.TaskId} ASC
+LIMIT 1
+""";
+
     // Capture H before sampling locks. A publisher registering after the snapshot
     // cannot have allocated a number <= H. Read messages in a fresh READ COMMITTED
     // statement so publishers whose marks disappeared at commit are visible.
     public readonly string SqlLockOffset = $"""
 SELECT pg_advisory_xact_lock({SqlParam.LockOffset});
-SELECT COALESCE(pg_sequence_last_value(seqrelid), 0)
-FROM pg_catalog.pg_sequence
-WHERE seqrelid = {MessageSequence(settings)}
-  AND seqcache = 1 AND seqincrement > 0 AND seqmin > 0 AND NOT seqcycle;
+SELECT COALESCE(pg_sequence_last_value(m.seqrelid), 0),
+       COALESCE(pg_sequence_last_value(t.seqrelid), 0), pg_relation_filenode(t.seqrelid)
+FROM pg_catalog.pg_sequence m
+LEFT JOIN pg_catalog.pg_sequence t
+  ON t.seqrelid = pg_get_serial_sequence('{QuoteLiteral(settings.GetQualifiedTaskTableName())}',
+       (parse_ident('{QuoteLiteral(settings.TaskQueue.Fields.TaskId)}'))[1])::regclass
+  AND t.seqcache = 1 AND t.seqincrement > 0 AND t.seqmin > 0 AND NOT t.seqcycle
+  AND has_sequence_privilege(t.seqrelid, 'USAGE, SELECT')
+WHERE m.seqrelid = {MessageSequence(settings)}
+  AND m.seqcache = 1 AND m.seqincrement > 0 AND m.seqmin > 0 AND NOT m.seqcycle;
 WITH held AS MATERIALIZED (
   SELECT pid, classid, objid, objsubid FROM pg_catalog.pg_locks
   WHERE locktype = 'advisory' AND mode = 'ShareLock' AND granted
     AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
 )
-SELECT min(h) FROM (
+SELECT min(h), EXISTS (
+  SELECT FROM held WHERE objsubid = 1
+    AND ((classid::bigint << 32) | objid::bigint) = {ReplayLock(settings)}
+) FROM (
   SELECT pid, min(((classid::bigint & 2147483647) << 32) | objid::bigint)
     FILTER (WHERE objsubid = 1 AND classid::bigint >= 2147483648) AS h
   FROM held
@@ -833,7 +860,7 @@ WITH eligible AS MATERIALIZED (
 )
 """;
         return new(candidates + $" SELECT DISTINCT {task.ConsumerGroup} FROM eligible", $"""
-SELECT pg_advisory_xact_lock_shared(hashtextextended('{QuoteLiteral(settings.GetQualifiedMsgTableName())}',{SqlParam.TenantId}::bigint));
+SELECT pg_advisory_xact_lock_shared({ReplayLock(settings)});
 {candidates}
 , missing AS MATERIALIZED (
   SELECT DISTINCT {task.ConsumerGroup} FROM eligible

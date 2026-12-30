@@ -49,11 +49,12 @@ internal sealed partial class OutboxDeliveryManager(
         filter = filter with { NowDate = _clock.GetUtcNow() };
         await EnsurePartsAsync(filter, cancellationToken);
 
+        LoadGroupResult load;
         using (_metrics.Database("load"))
-            await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
+            load = await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
 
         // новых заданий может и не быть... продолжаем обработку старых
-        var state = new RentState(_clock, _originals);
+        var state = new RentState(_clock, _originals) { TaskFloor = load.TaskFloor };
         var started = _clock.GetUtcNow();
         int rented;
         using (_metrics.Database("rent"))

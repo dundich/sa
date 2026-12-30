@@ -369,7 +369,8 @@ public class SqlOutboxBuilderTests
         foreach (var (sql, count) in new[]
         {
             (builder.SqlFinishDelivery, 12),
-            (builder.SqlLockAndSelect, 9),
+            (builder.SqlLockAndSelect, 10),
+            (builder.SqlTaskFloor, 3),
             (builder.SqlLoadConsumerGroup, 10)
         })
         {

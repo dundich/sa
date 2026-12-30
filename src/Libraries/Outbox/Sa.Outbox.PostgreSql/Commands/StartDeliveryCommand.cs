@@ -141,6 +141,7 @@ internal sealed class StartDeliveryCommand(
                 cmd.AddPositional(batchSize);
                 cmd.AddPositional(filter.TransactId);
                 cmd.AddPositional((state.Clock.GetUtcNow() + lockDuration).ToUnixTimeSeconds());
+                cmd.AddPositional(state.TaskFloor);
             }
             , cancellationToken);
 

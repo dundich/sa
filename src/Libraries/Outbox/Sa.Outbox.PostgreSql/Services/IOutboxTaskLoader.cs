@@ -2,8 +2,10 @@ namespace Sa.Outbox.PostgreSql.Services;
 
 
 /// <summary>Outcome of one task-queue load for a consumer group.</summary>
-internal sealed record LoadGroupResult
+internal readonly record struct LoadGroupResult
 {
+    internal long TaskFloor { get; init; }
+
     /// <summary>Rows copied into the queue by the load.</summary>
     public int CopiedRows { get; init; }
 
@@ -11,7 +13,7 @@ internal sealed record LoadGroupResult
     public long NewOffset { get; init; }
 
     /// <summary>The result of a load that found nothing.</summary>
-    public static LoadGroupResult Empty { get; } = new();
+    public static LoadGroupResult Empty => default;
 
     /// <summary>Whether the load copied no rows.</summary>
     /// <returns><see langword="true"/> when nothing was loaded.</returns>

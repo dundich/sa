@@ -43,7 +43,8 @@ All templates are built at construction time using column/table names resolved f
 | `SqlSelectOffset` / `SqlUpdateOffset` / `SqlInitOffset` | Read, advance and initialize the cursor. |
 | `SqlLockOffset` | Locks the group cursor and reads the sequence and active publisher bounds. |
 | `SqlSharedPublish` / `SqlLockPublishPart` | Register a pre-COPY mark or lock the part exclusively for an external transaction. |
-| `SqlLockAndSelect` | CTE-based lock-and-fetch: selects pending/recoverable tasks, marks them `Processing`, joins with the message table, and returns payloads. Uses `FOR UPDATE SKIP LOCKED` for safe concurrent consumption Selects and returns available tasks in ascending `task_id` order within each batch. |
+| `SqlTaskFloor` | Finds the first unfinished task for the tenant and group across all dates and leases. |
+| `SqlLockAndSelect` | CTE-based lock-and-fetch: selects pending/recoverable tasks, marks them `Processing`, joins with the message table, and returns payloads. Uses `FOR UPDATE SKIP LOCKED` for safe concurrent consumption. Selects and returns available tasks in ascending `task_id` order within each batch. |
 | `SqlExtendDelivery` | Extends the lock TTL on a currently-processing task |
 | `SqlExtendDuringRelease` | Renews available rows during ACK with `FOR NO KEY UPDATE SKIP LOCKED`. This avoids waiting on rows that ACK may lock in a different order. The ACK row count still determines ownership. |
 | `SqlLoadConsumerGroup` | Copies `msg_seq` into tasks and returns the count and maximum sequence. |
@@ -60,10 +61,11 @@ The error insert uses a `StringBuilder` with initial capacity `count * 48`. The 
 
 ## Parameter naming convention
 
-Three queries use PostgreSQL positional parameters. Commands add unnamed, typed parameters in numeric order.
+Four queries use PostgreSQL positional parameters. Commands add unnamed, typed parameters in numeric order.
 
 - `SqlLoadConsumerGroup` — `$1`…`$10` (the optional date floor in `$10` is typed as `bigint` even when null).
-- `SqlLockAndSelect` — `$1`…`$9`.
+- `SqlTaskFloor` — `$1`…`$3`.
+- `SqlLockAndSelect` — `$1`…`$10` (`$10` sets the lower bound on `task_id`).
 - `SqlFinishDelivery` — `$1`…`$8` for arrays and `$9`…`$12` for shared values.
 
 The table lists examples of named parameters from `SqlParam`.

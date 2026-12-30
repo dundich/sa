@@ -43,3 +43,13 @@ if (state is not null)
 - Rising `PendingMessageCount` points to eligible messages beyond the offset. Sequence subtraction cannot give an exact count.
 - Rising `PendingTaskCount` calls for checking handlers, leases and scheduled retries. Task age starts at task creation.
 Bounds cover active messages. Sequence gaps do not prove loss. Use `TrackLosses()` for retirement summaries.
+
+## Lower bound for task searches
+
+Each PostgreSQL provider instance keeps a local `task_id` bound in the lock key cache for up to 1,024 tenant and group pairs. The stored `msg_seq` cursor still controls message loading. Eviction or a process restart lets the next search start from the beginning of history.
+
+On the first eligible poll and then every eight polls the loader looks for the earliest unfinished task across the entire group. This includes `Pending`, `Processing`, `Postpone`, `Retry` and `Warn`, even for delayed tasks and leases held by another worker. An old retry can hold the bound back. Rental selects available tasks in ascending ID order and skips locked rows.
+
+Loaders serialize on the group key. The loader samples the task sequence before reading `pg_locks`. It defers a refresh if it sees the tenant's replay lock. Otherwise a fresh READ COMMITTED snapshot includes already committed inserts. The bound never exceeds the sampled ID, even for an empty queue. The cache advances after COMMIT.
+
+The optimization assumes provider-managed inserts and an increasing sequence with `CACHE 1 NO CYCLE`. Unsupported sequence settings disable the optimization. Use replay to allocate a new ID for redelivery. Manual inserts with old IDs, resetting the sequence with `setval` and directly reopening completed rows in SQL bypass this protection.

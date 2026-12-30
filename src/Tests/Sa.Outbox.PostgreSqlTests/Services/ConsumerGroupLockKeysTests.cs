@@ -14,8 +14,8 @@ public class ConsumerGroupLockKeysTests
         var group = new OutboxTaskLoader.ConsumerGroupIdentifier("group", 7);
         var sameGroup = new OutboxTaskLoader.ConsumerGroupIdentifier("group", 7);
 
-        Assert.Equal(OutboxTaskLoader.CalculateLockKey(group), keys.Get(group));
-        Assert.Equal(keys.Get(group), keys.Get(sameGroup));
+        Assert.Equal(OutboxTaskLoader.CalculateLockKey(group), keys.Get(group).Key);
+        Assert.Same(keys.Get(group), keys.Get(sameGroup));
     }
 
     [Fact]
@@ -24,8 +24,8 @@ public class ConsumerGroupLockKeysTests
         var keys = new ConsumerGroupLockKeys();
 
         Assert.NotEqual(
-            keys.Get(new OutboxTaskLoader.ConsumerGroupIdentifier("group", 1)),
-            keys.Get(new OutboxTaskLoader.ConsumerGroupIdentifier("group", 2)));
+            keys.Get(new OutboxTaskLoader.ConsumerGroupIdentifier("group", 1)).Key,
+            keys.Get(new OutboxTaskLoader.ConsumerGroupIdentifier("group", 2)).Key);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class ConsumerGroupLockKeysTests
         keys.Get(new OutboxTaskLoader.ConsumerGroupIdentifier("group", 1));
         keys.Get(new OutboxTaskLoader.ConsumerGroupIdentifier("group", 2));
 
-        Assert.Equal(OutboxTaskLoader.CalculateLockKey(group), keys.Get(group));
+        Assert.Equal(OutboxTaskLoader.CalculateLockKey(group), keys.Get(group).Key);
         Assert.Equal(2, keys.Count);
     }
 
@@ -76,12 +76,38 @@ public class ConsumerGroupLockKeysTests
     }
 
     [Fact]
+    public void TaskFloor_IsLazyBoundedAndIsolatedAcrossEvictionAndSequenceRestart()
+    {
+        var keys = new ConsumerGroupLockKeys(maxKeys: 2);
+        var group = new OutboxTaskLoader.ConsumerGroupIdentifier("orders", 1);
+        var entry = keys.Get(group);
+        Assert.Equal((0L, false), entry.BeginPoll(1, 200, replaying: true));
+        Assert.Equal((0L, true), entry.BeginPoll(1, 200, replaying: false));
+        entry.Advance(1, 100);
+        entry.Advance(1, 50);
+        for (int i = 0; i < 7; i++) Assert.Equal((100L, false), entry.BeginPoll(1, 200, false));
+        Assert.Equal((100L, true), entry.BeginPoll(1, 200, false));
+        Assert.Equal((0L, true), entry.BeginPoll(2, 200, false));
+        entry.Advance(1, 199);
+        Assert.Equal((0L, true), entry.BeginPoll(2, 200, false));
+        entry.Advance(2, 100);
+        Assert.Equal((0L, true), entry.BeginPoll(2, 10, false));
+        Assert.Equal((0L, false), entry.BeginPoll(0, 0, false));
+
+        Assert.Equal((0L, true), keys.Get(new("orders", 2)).BeginPoll(1, 200, false));
+        Assert.Equal((0L, true), keys.Get(new("other", 1)).BeginPoll(1, 200, false));
+        entry.Advance(0, 150);
+        Assert.NotSame(entry, keys.Get(group));
+        Assert.Equal((0L, true), keys.Get(group).BeginPoll(1, 200, false));
+    }
+
+    [Fact]
     public void Get_WithNonPositiveCap_DoesNotCache()
     {
         var keys = new ConsumerGroupLockKeys(maxKeys: 0);
         var group = new OutboxTaskLoader.ConsumerGroupIdentifier("group", 1);
 
-        Assert.Equal(OutboxTaskLoader.CalculateLockKey(group), keys.Get(group));
+        Assert.Equal(OutboxTaskLoader.CalculateLockKey(group), keys.Get(group).Key);
         Assert.Equal(0, keys.Count);
     }
 }
