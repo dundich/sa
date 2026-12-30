@@ -198,7 +198,7 @@ internal sealed class BulkInsertMsgCommand(
             await writer.WriteAsync(row.ParentSpanId, NpgsqlDbType.Bigint, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync((short)row.TraceFlags, NpgsqlDbType.Smallint, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(payloadTypeCode, NpgsqlDbType.Bigint, cancellationToken).ConfigureAwait(false);
-            await writer.WriteAsync(stream, NpgsqlDbType.Bytea, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(stream.WrittenMemory, NpgsqlDbType.Bytea, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(length, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(createdAt, NpgsqlDbType.Bigint, cancellationToken).ConfigureAwait(false);
         }
@@ -209,7 +209,6 @@ internal sealed class BulkInsertMsgCommand(
     {
         stream.SetLength(0); // rewind in place — the pooled buffer carries over to the next payload
         serializer.Serialize(stream, payload);
-        stream.Position = 0;
         return (int)stream.Length;
     }
 }
