@@ -75,7 +75,7 @@ services.AddSaOutboxUsingPostgreSql(cfg => cfg
             .WithSchema("my_outbox");
 
         // fill factors
-        settings.TableSettings.TaskQueue.FillFactor = 65;
+        settings.TableSettings.TaskQueue.FillFactor = 40;
         settings.TableSettings.Message.FillFactor = 100;
 
         // partition maintenance

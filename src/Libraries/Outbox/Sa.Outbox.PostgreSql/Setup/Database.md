@@ -23,7 +23,7 @@ Where inside `AddSaOutboxUsingPostgreSql`:
 
         // ── FillFactor per table ───────────────────────────
         settings.TableSettings.Message.FillFactor = 100;       // append-only, never updates
-        settings.TableSettings.TaskQueue.FillFactor = 65;      // read-write, needs free space
+        settings.TableSettings.TaskQueue.FillFactor = 40;      // read-write, needs free space
 
         // ── Custom field names ─────────────────────────────
         settings.TableSettings.TaskQueue.Fields.TaskId = "id";
@@ -57,7 +57,7 @@ Where inside `AddSaOutboxUsingPostgreSql`:
 | Setting property | Default table name | Role | FillFactor |
 |---|---|---|---|
 | `Message` | `outbox__msg$` | Source messages (BINARY COPY target) | 100 |
-| `TaskQueue` | `outbox` | Active task queue (SKIP LOCKED) | 65 |
+| `TaskQueue` | `outbox` | Active task queue (SKIP LOCKED) | 40 |
 | `Delivery` | `outbox__log$` | Delivery history | 100 |
 | `Error` | `outbox__error$` | Permanent errors | 100 |
 | `Type` | `outbox__type$` | Type → hash cache | 100 |

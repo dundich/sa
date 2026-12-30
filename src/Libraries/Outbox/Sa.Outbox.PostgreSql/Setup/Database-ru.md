@@ -23,7 +23,7 @@
 
         // ── FillFactor для каждой таблицы ─────────────────
         settings.TableSettings.Message.FillFactor = 100;       // только вставка
-        settings.TableSettings.TaskQueue.FillFactor = 65;      // чтение+запись
+        settings.TableSettings.TaskQueue.FillFactor = 40;      // чтение+запись
 
         // ── Кастомные имена полей ─────────────────────────
         settings.TableSettings.TaskQueue.Fields.TaskId = "id";
@@ -57,7 +57,7 @@
 | Свойство | Имя по умолчанию | Роль | FillFactor |
 |---|---|---|---|
 | `Message` | `outbox__msg$` | Исходные сообщения (BINARY COPY) | 100 |
-| `TaskQueue` | `outbox` | Активная очередь задач (SKIP LOCKED) | 65 |
+| `TaskQueue` | `outbox` | Активная очередь задач (SKIP LOCKED) | 40 |
 | `Delivery` | `outbox__log$` | История доставки | 100 |
 | `Error` | `outbox__error$` | Перманентные ошибки | 100 |
 | `Type` | `outbox__type$` | Кэш тип ↔ хеш | 100 |

@@ -257,7 +257,11 @@ public sealed class PgOutboxTableSettings
         /// </summary>
         public bool CreateRentIndex { get; set; }
 
-        /// <summary>Gets or sets the fill factor (10–100). PostgreSQL constraint — throws <see cref="ArgumentOutOfRangeException"/> outside this range.</summary>
+        /// <summary>
+        /// Gets or sets the task partition fill factor (10–100). The default of 40 leaves
+        /// room for HOT updates during lease acquisition and acknowledgement.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The value is outside 10–100.</exception>
         public int FillFactor
         {
             get => _fillFactor;
@@ -273,7 +277,7 @@ public sealed class PgOutboxTableSettings
                 _fillFactor = value;
             }
         }
-        private int _fillFactor = 65;
+        private int _fillFactor = 40;
 
         /// <summary>Gets the column definitions for the task queue table.</summary>
         public TableFields Fields { get; } = new();

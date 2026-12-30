@@ -75,7 +75,7 @@ services.AddSaOutboxUsingPostgreSql(cfg => cfg
             .WithSchema("my_outbox");
 
         // fill factor
-        settings.TableSettings.TaskQueue.FillFactor = 65;
+        settings.TableSettings.TaskQueue.FillFactor = 40;
         settings.TableSettings.Message.FillFactor = 100;
 
         // обслуживание партиций

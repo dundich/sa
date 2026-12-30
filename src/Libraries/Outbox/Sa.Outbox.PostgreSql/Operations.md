@@ -27,7 +27,7 @@ Supply secrets through the deployment configuration. The connection name default
     "ConnectionStringName": "Outbox",
     "Postgres": {
       "Schema": "orders",
-      "Tables": { "TaskQueue": { "FillFactor": 65 } },
+      "Tables": { "TaskQueue": { "FillFactor": 40 } },
       "Migration": { "AsBackgroundJob": true, "ForwardDays": 2 },
       "Cleanup": {
         "AsBackgroundJob": true,
@@ -81,11 +81,13 @@ FromConfiguration accepts a nested path. Settings actions run in registration or
 
 ## Partition policies
 
+New task partitions default to `fillfactor=40` to leave space for HOT updates during lease acquisition and ACK. Existing partitions retain their storage settings. If pending tasks dominate disk use, consider a higher value. A partition override takes precedence over the table setting. See [table defaults](Configuration/Tables.md#tables).
+
 ```csharp
 pg.WithPartitions(p =>
 {
     p.Message.ByDay().PreCreate(3).DropAfter(TimeSpan.FromDays(30)).RequireCompletedDeliveries();
-    p.TaskQueue.ByDay().PreCreate(3).WithFillFactor(65).WithAutovacuum(0.05m, 0.02m)
+    p.TaskQueue.ByDay().PreCreate(3).WithFillFactor(40).WithAutovacuum(0.05m, 0.02m)
         .DropAfter(TimeSpan.FromDays(30)).RequireCompletedTasks();
     p.Delivery.ByDay().PreCreate(3).DropAfter(TimeSpan.FromDays(14));
     p.Error.ByMonth().PreCreate(1).ArchiveAfter(TimeSpan.FromDays(90)).ToSchema("archive");

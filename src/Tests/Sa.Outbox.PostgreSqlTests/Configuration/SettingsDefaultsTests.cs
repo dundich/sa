@@ -51,6 +51,17 @@ public class MigrationSettingsDefaultsTests
 public class TableSettingsDefaultsTests
 {
     [Fact]
+    public void FillFactor_ReservesSpaceOnlyForTaskUpdates()
+    {
+        var settings = new PgOutboxTableSettings();
+
+        Assert.Equal(40, settings.TaskQueue.FillFactor);
+        Assert.Equal(100, settings.Message.FillFactor);
+        Assert.Equal(100, settings.Delivery.FillFactor);
+        Assert.Equal(100, settings.Error.FillFactor);
+    }
+
+    [Fact]
     public void NewInstance_Defaults_AreAsDocumented()
     {
         var settings = new PgOutboxTableSettings();

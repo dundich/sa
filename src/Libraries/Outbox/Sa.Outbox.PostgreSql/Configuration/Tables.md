@@ -22,14 +22,16 @@ A public static nested class `Defaults` holds the two name constants: `DatabaseS
 
 | Settings property | Class | Default table name | Suffix | `FillFactor` default | Role |
 |---|---|---|---|---|---|
-| `TaskQueue` | `TaskQueueTable` | `outbox` | — | `65` | Active task queue, read-write (`SKIP LOCKED`); 35% free space keeps updates in place |
+| `TaskQueue` | `TaskQueueTable` | `outbox` | — | `40` | Active task queue (`SKIP LOCKED`) |
 | `Message` | `MessageTable` | `outbox__msg$` | `__msg$` | `100` | Source messages, append-only (BINARY COPY), never updated |
 | `Delivery` | `DeliveryTable` | `outbox__log$` | `__log$` | `100` | Delivery history, read-only |
 | `Error` | `ErrorTable` | `outbox__error$` | `__error$` | `100` | Permanent errors, read-only |
 | `Type` | `TypeTable` | `outbox__type$` | `__type$` | — (no property) | Type registry; created by the auxiliary `SqlCreateTypeTable` statement (plain `CREATE TABLE IF NOT EXISTS`, PostgreSQL default fill factor) |
 | `Offset` | `OffsetTable` | `outbox__offset$` | `__offset$` | — (no property) | Offsets per consumer group + tenant; created by the auxiliary `SqlCreateOffsetTable` statement |
 
-Every `FillFactor` setter validates the value: `ArgumentOutOfRangeException` outside `1..100` (PostgreSQL constraint).
+New `TaskQueue` partitions use a fill factor of `40` by default, leaving about 60% of each page for new row versions. This makes HOT updates more likely during lease acquisition and ACK. Pending tasks can take up more space. An explicit `WithPartitions(p => p.TaskQueue.WithFillFactor(50))` overrides `TableSettings.TaskQueue.FillFactor`. Changing the setting leaves existing partitions unchanged.
+
+All `FillFactor` setters accept values from 10 through 100 and throw `ArgumentOutOfRangeException` outside that range.
 
 ### Columns
 
@@ -142,7 +144,7 @@ settings.TableSettings
     .WithSchema("my_outbox");
 
 // per-table fill factors
-settings.TableSettings.TaskQueue.FillFactor = 65;   // read-write — keep free space for updates
+settings.TableSettings.TaskQueue.FillFactor = 40;   // read-write — keep free space for updates
 settings.TableSettings.Message.FillFactor = 100;    // append-only
 
 // rename individual columns

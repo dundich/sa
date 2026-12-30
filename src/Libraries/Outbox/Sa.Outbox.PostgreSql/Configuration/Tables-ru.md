@@ -22,14 +22,16 @@
 
 | Свойство настроек | Класс | Имя таблицы по умолчанию | Суффикс | `FillFactor` по умолчанию | Роль |
 |---|---|---|---|---|---|
-| `TaskQueue` | `TaskQueueTable` | `outbox` | — | `65` | Активная очередь задач, read-write (`SKIP LOCKED`); 35% свободного места оставляет запас под in-place-обновления |
+| `TaskQueue` | `TaskQueueTable` | `outbox` | — | `40` | Активная очередь задач (`SKIP LOCKED`) |
 | `Message` | `MessageTable` | `outbox__msg$` | `__msg$` | `100` | Исходные сообщения, append-only (BINARY COPY), не обновляются никогда |
 | `Delivery` | `DeliveryTable` | `outbox__log$` | `__log$` | `100` | История доставок, read-only |
 | `Error` | `ErrorTable` | `outbox__error$` | `__error$` | `100` | Перманентные ошибки, read-only |
 | `Type` | `TypeTable` | `outbox__type$` | `__type$` | — (нет свойства) | Реестр типов; создаётся вспомогательным SQL `SqlCreateTypeTable` (обычный `CREATE TABLE IF NOT EXISTS`, fill factor по умолчанию PostgreSQL) |
 | `Offset` | `OffsetTable` | `outbox__offset$` | `__offset$` | — (нет свойства) | Offsets по группе консьюмеров + тенанту; создаётся вспомогательным SQL `SqlCreateOffsetTable` |
 
-Все сеттеры `FillFactor` валидируют значение: `ArgumentOutOfRangeException` вне диапазона `1..100` (ограничение PostgreSQL).
+При создании партиций `TaskQueue` значение `40` оставляет около 60% страницы для новых версий строк. Это повышает вероятность HOT-обновлений при аренде и ACK. Пока задачи ждут обработки, очередь может занимать больше места. Явное значение `WithPartitions(p => p.TaskQueue.WithFillFactor(50))` имеет приоритет над `TableSettings.TaskQueue.FillFactor`. Изменение настройки не меняет уже созданные партиции.
+
+Для всех таблиц допустимы значения `FillFactor` от 10 до 100 включительно. За пределами диапазона сеттер выбрасывает `ArgumentOutOfRangeException`.
 
 ### Колонки
 
@@ -142,7 +144,7 @@ settings.TableSettings
     .WithSchema("my_outbox");
 
 // fill factor по таблицам
-settings.TableSettings.TaskQueue.FillFactor = 65;   // read-write — оставляем свободное место под обновления
+settings.TableSettings.TaskQueue.FillFactor = 40;   // read-write — оставляем свободное место под обновления
 settings.TableSettings.Message.FillFactor = 100;    // append-only
 
 // переименование отдельных колонок
