@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Sa.Data.PostgreSql;
 using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox.Delivery;
@@ -72,6 +73,70 @@ public sealed class ManualReaderTests(PgDataSourceFixture fixture) : IClassFixtu
         var tables = provider.GetRequiredService<PgOutboxTableSettings>();
         string sql = $"SELECT count(*) FROM {tables.GetQualifiedTaskTableName()} WHERE delivery_status_code=200";
         Assert.Equal(1L, await fixture.DataSource.ExecuteReaderFirstAsync<long>(sql, token));
+    }
+
+    [Fact]
+    public async Task AckBlockedOnFirstRow_RenewsOtherRowsAndConfirmsExactlyOnce()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql(pg => pg
+            .WithDataSource(b => b.Options(o => o.Configure(s => s.ConnectionString = fixture.ConnectionString)))
+            .WithSchema("blocked_ack"),
+            b => b.WithMetadata((_, types) => types.AddMetadata<TestMessage>("events", m => m.PayloadId))
+                .WithDeliveries(d => d.AddReader<TestMessage>("pull", (_, settings) => settings
+                    .WithLockDuration(TimeSpan.FromMinutes(1)).WithLockRenewal(TimeSpan.FromMilliseconds(50)))));
+        await using var provider = services.BuildServiceProvider();
+        var publisher = provider.GetRequiredService<IOutboxMessagePublisher>();
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+        TestMessage[] messages = [new() { PayloadId = "one" }, new() { PayloadId = "two" }];
+        Assert.Equal(2UL, await publisher.PublishBatchAsync(messages, 7, token));
+        await using var batch = await reader.ReadAsync(7, 2, token);
+        Assert.Equal(2, batch.Messages.Length);
+
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        string tasks = tables.GetQualifiedTaskTableName();
+        await using var db = new NpgsqlConnection(fixture.ConnectionString);
+        await db.OpenAsync(token);
+        // A BEFORE ROW trigger runs after PostgreSQL has locked the target tuple.
+        await using var cmd = new NpgsqlCommand($"""
+            CREATE FUNCTION blocked_ack.pause() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM pg_advisory_xact_lock(761204);
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER pause_ack BEFORE UPDATE ON {tasks}
+                FOR EACH ROW WHEN (NEW.delivery_status_code=200)
+                EXECUTE FUNCTION blocked_ack.pause();
+            """, db);
+        await cmd.ExecuteNonQueryAsync(token);
+        await using var tx = await db.BeginTransactionAsync(token);
+        cmd.CommandText = "SELECT pg_advisory_xact_lock(761204)";
+        await cmd.ExecuteNonQueryAsync(token);
+        var ack = batch.AckAsync(token).AsTask();
+        try
+        {
+            // Rent and ordinary renewals write both rows in one transaction. Distinct xmin
+            // values prove that renewal committed on just the unlocked row before ACK finished.
+            cmd.CommandText = $"SELECT count(DISTINCT xmin::text) FROM {tasks} WHERE delivery_status_code=100";
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            while ((long)(await cmd.ExecuteScalarAsync(timeout.Token))! != 2)
+                await Task.Delay(20, timeout.Token);
+            Assert.False(ack.IsCompleted);
+            Assert.False(batch.LeaseToken.IsCancellationRequested);
+        }
+        finally
+        {
+            await tx.RollbackAsync(token);
+            await ack;
+        }
+
+        cmd.CommandText = $"SELECT count(*) FROM {tasks} WHERE delivery_status_code=200 AND delivery_attempt=1";
+        Assert.Equal(2L, await cmd.ExecuteScalarAsync(token));
+        cmd.CommandText = $"SELECT count(*) FROM {tables.GetQualifiedDeliveryTableName()}";
+        Assert.Equal(2L, await cmd.ExecuteScalarAsync(token));
     }
 
     [Fact]

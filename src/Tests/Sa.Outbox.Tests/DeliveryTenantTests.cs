@@ -178,7 +178,7 @@ public sealed class DeliveryTenantTests
         int delivered = await tenant.ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken);
 
         Assert.Equal(1, delivered);
-        Assert.True(manager.Renewals > 0, "the renewer must have ticked during the release");
+        Assert.True(manager.RenewedDuringRelease);
     }
 
     [Theory]
@@ -362,6 +362,7 @@ public sealed class DeliveryTenantTests
         public int? ConfirmedCount { get; init; }
 
         public int Renewals { get; private set; }
+        public bool RenewedDuringRelease { get; private set; }
 
         public int Returns { get; private set; }
 
@@ -397,6 +398,7 @@ public sealed class DeliveryTenantTests
             CancellationToken cancellationToken)
         {
             Renewals++;
+            RenewedDuringRelease |= filter.IsReleasing;
             return extendDelivery(cancellationToken);
         }
     }

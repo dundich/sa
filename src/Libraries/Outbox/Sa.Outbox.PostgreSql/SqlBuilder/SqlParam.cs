@@ -36,6 +36,7 @@ internal static class SqlParam
     public const string LockExpiresOn = "@lck_on";
     public const string PayloadId = "@p_id";
     public const string TraceId = "@trc_id";
+    public const string OwnedIds = "@owned_ids";
     public const string TaskId = "@tsk";
     public const string StatusMessage = "@st_m";
     public const string CreatedAt = "@cr_at";

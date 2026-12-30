@@ -19,7 +19,7 @@ internal sealed class DeliveryLease(CancellationTokenSource consumer, TimeProvid
             await Gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                var current = filter with { NowDate = clock.GetUtcNow() };
+                var current = filter with { NowDate = clock.GetUtcNow(), IsReleasing = Releasing };
                 int renewed = manager is IBatchLeaseRenewer batch
                     ? await batch.RenewBatchAsync(messages, settings.LockDuration, current, token).ConfigureAwait(false)
                     : await manager.ExtendDeliveryAsync(settings.LockDuration, current, token).ConfigureAwait(false);

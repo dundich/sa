@@ -11,16 +11,18 @@ internal sealed class ExtendDeliveryCommand(
 ) : IExtendDeliveryCommand
 {
     private readonly string _extendSelected = sql.SqlExtendDelivery
-        + $" AND {sql.TableSettings.TaskQueue.Fields.TaskId} = ANY(@owned_ids);";
+        + $" AND {sql.TableSettings.TaskQueue.Fields.TaskId} = ANY({SqlParam.OwnedIds});";
 
     public async Task<int> ExecuteAsync(TimeSpan lockExpiration, OutboxMessageFilter filter, long[]? taskIds, CancellationToken cancellationToken)
     {
         long typeCode = await hashResolver.GetHashCodeAsync(filter.PayloadType, cancellationToken);
         var lockExpiresOn = filter.NowDate + lockExpiration;
 
-        return await dataSource.ExecuteNonQueryAsync(taskIds is null ? sql.SqlExtendDelivery : _extendSelected, cmd =>
+        string statement = taskIds is null ? sql.SqlExtendDelivery
+            : filter.IsReleasing ? sql.SqlExtendDuringRelease : _extendSelected;
+        return await dataSource.ExecuteNonQueryAsync(statement, cmd =>
         {
-            if (taskIds is not null) cmd.Parameters.AddWithValue("owned_ids", taskIds);
+            if (taskIds is not null) cmd.Parameters.AddWithValue(SqlParam.OwnedIds, taskIds);
             cmd
                 .AddParamTenantId(filter.TenantId)
                 .AddParamConsumerGroupId(filter.ConsumerGroupId)

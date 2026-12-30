@@ -131,6 +131,8 @@ public sealed class OutboxReaderTests
         await manager.Renewing.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
         var ack = batch.AckAsync(TestToken).AsTask();
         await manager.Writing.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        await manager.ReleaseRenewing.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        Assert.False(batch.LeaseToken.IsCancellationRequested);
         var dispose = batch.DisposeAsync().AsTask();
         Assert.False(dispose.IsCompleted);
         manager.Written.SetResult(partial ? 1 : 2);
@@ -163,6 +165,7 @@ public sealed class OutboxReaderTests
     private sealed class Manager : IOutboxDeliveryManager, IBatchLeaseRenewer
     {
         public TaskCompletionSource Renewing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseRenewing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<int> Renewed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<int> Written { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -185,6 +188,11 @@ public sealed class OutboxReaderTests
         public Task<int> RenewBatchAsync<T>(ReadOnlyMemory<IOutboxContextOperations<T>> messages,
             TimeSpan duration, OutboxMessageFilter filter, CancellationToken cancellationToken)
         {
+            if (filter.IsReleasing)
+            {
+                ReleaseRenewing.TrySetResult();
+                return Task.FromResult(0);
+            }
             Renewing.TrySetResult();
             return Renewed.Task.WaitAsync(cancellationToken);
         }

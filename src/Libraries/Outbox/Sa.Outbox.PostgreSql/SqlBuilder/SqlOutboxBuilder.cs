@@ -132,19 +132,52 @@ ORDER BY ut.{settings.TaskQueue.Fields.TaskId}
     // silently did nothing while the consumer kept working. With the guard gone, `0 rows` from
     // this statement means exactly one thing: the rows were re-rented by another worker (the
     // transact id was overwritten), which DeliveryTenant reports as a lost lock.
-    public readonly string SqlExtendDelivery =
-$"""
-UPDATE {settings.GetQualifiedTaskTableName()}
-SET {settings.TaskQueue.Fields.TaskLockExpiresOn}={SqlParam.LockExpiresOn}
-WHERE
-  {settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
-  AND {settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
-  AND ({settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR {settings.TaskQueue.Fields.ParentTaskId} IS NOT NULL)
-  AND {settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
-  AND {settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
-  AND {settings.TaskQueue.Fields.MsgPayloadType}={SqlParam.TypeId}
-""";
+    public readonly string SqlExtendDelivery = BuildRenewal(settings, releasing: false);
+    public readonly string SqlExtendDuringRelease = BuildRenewal(settings, releasing: true);
 
+    private static string BuildRenewal(PgOutboxTableSettings settings, bool releasing)
+    {
+        var t = settings.TaskQueue.Fields;
+        string table = settings.GetQualifiedTaskTableName();
+        string owned = $"""
+  {t.TenantId}={SqlParam.TenantId}
+  AND {t.ConsumerGroup}={SqlParam.ConsumerGroupId}
+  AND ({t.TaskCreatedAt}>={SqlParam.FromDate} OR {t.ParentTaskId} IS NOT NULL)
+  AND {t.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
+  AND {t.TaskTransactId}={SqlParam.TransactId}
+  AND {t.MsgPayloadType}={SqlParam.TypeId}
+""";
+        if (!releasing)
+        {
+            return $"""
+UPDATE {table}
+SET {t.TaskLockExpiresOn}={SqlParam.LockExpiresOn}
+WHERE
+{owned}
+""";
+        }
+
+        // ACK and renewal can visit the same rows in opposite orders. Lock only available
+        // rows before updating them. During consumption, skipping a busy row would instead
+        // report a false lease loss, so only the release phase uses this statement.
+        return $"""
+WITH renewable AS MATERIALIZED (
+  SELECT {t.TaskId}, {t.TaskCreatedAt}
+  FROM {table}
+  WHERE
+{owned}
+    AND {t.TaskId} = ANY({SqlParam.OwnedIds})
+  FOR NO KEY UPDATE SKIP LOCKED
+)
+UPDATE {table} AS task
+SET {t.TaskLockExpiresOn}={SqlParam.LockExpiresOn}
+FROM renewable
+WHERE task.{t.TenantId}={SqlParam.TenantId}
+  AND task.{t.ConsumerGroup}={SqlParam.ConsumerGroupId}
+  AND task.{t.TaskId}=renewable.{t.TaskId}
+  AND task.{t.TaskCreatedAt}=renewable.{t.TaskCreatedAt}
+""";
+    }
 
     public readonly string SqlCreateTypeTable =
 $"""

@@ -24,6 +24,47 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
         _clock.Now = _clock.Now.AddMinutes(1);
     }
 
+    [Fact]
+    public async Task ReleaseRenewal_SkipsLockedTaskAndRenewsOnlyRemainingOwnedIds()
+    {
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, "ack_renewal", _clock);
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        var renewal = Assert.IsAssignableFrom<IBatchLeaseRenewer>(manager);
+        string tasks = services.GetRequiredService<PgOutboxTableSettings>().GetQualifiedTaskTableName();
+        var batch = new IOutboxContextOperations<TestMessage>[4];
+        await PublishAsync(services, batch.Length, "renew");
+        var filter = TestOutboxHost.Filter("g1", "renew", _clock.Now);
+        Assert.Equal(batch.Length, await manager.RentDelivery<TestMessage>(batch, Lease, filter, Ct));
+
+        long locked = batch[0].DeliveryInfo.TaskId;
+        long stolen = batch[1].DeliveryInfo.TaskId;
+        long available = batch[2].DeliveryInfo.TaskId;
+        await using var db = new NpgsqlConnection(fixture.ConnectionString);
+        await db.OpenAsync(Ct);
+        await using var cmd = new NpgsqlCommand($"UPDATE {tasks} SET task_transact_id='other' WHERE task_id={stolen}", db);
+        Assert.Equal(1, await cmd.ExecuteNonQueryAsync(Ct));
+
+        // Hold the first row as an in-flight ACK would. The last row is outside the supplied batch.
+        await using var tx = await db.BeginTransactionAsync(Ct);
+        cmd.CommandText = $"SELECT task_id FROM {tasks} WHERE task_id={locked} FOR UPDATE";
+        Assert.Equal(locked, await cmd.ExecuteScalarAsync(Ct));
+        var release = filter with { IsReleasing = true, NowDate = _clock.Now.AddSeconds(10) };
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, await renewal.RenewBatchAsync<TestMessage>(batch.AsMemory(0, 3), Lease, release, timeout.Token));
+        await tx.RollbackAsync(Ct);
+
+        long expires = (release.NowDate + Lease).ToUnixTimeSeconds();
+        cmd.CommandText = $"SELECT array_agg(task_id) FROM {tasks} WHERE task_lock_expires_on={expires}";
+        Assert.Equal([available], Assert.IsType<long[]>(await cmd.ExecuteScalarAsync(Ct)));
+
+        // Once unlocked, the normal ownership check must still detect the stolen lease.
+        Assert.Equal(3, await renewal.RenewBatchAsync<TestMessage>(batch, Lease, filter, Ct));
+        foreach (var item in batch) item.Ok();
+        Assert.Equal(3, await manager.ReturnDelivery<TestMessage>(batch, filter, Ct));
+        Assert.Equal(0, await renewal.RenewBatchAsync<TestMessage>(batch, Lease, release, Ct));
+    }
+
     [Theory]
     [InlineData(1025)]
     [InlineData(4096)]

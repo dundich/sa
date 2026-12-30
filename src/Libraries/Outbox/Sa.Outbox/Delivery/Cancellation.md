@@ -52,12 +52,11 @@ not written, and the batch is re-rented on a later poll with exactly the attempt
 
 ### Lease renewal vs. release
 
-`LockRenewer` fails only when the extension *throws*, so the pipeline also inspects the returned
-count: `DeliveryTenant` treats `renewed == 0` as a lost lease and raises `LockRenewalException`
-(absorbed per tenant, as before). One case is excluded on purpose: a renewal that lands **after** the
-pass has finished consuming. By then the rows are no longer `Processing` and the provider legitimately
-renews nothing — `RenewalState` is flipped before `ReturnDelivery`, otherwise the renewer's last tick
-races the release and aborts a batch that had already been delivered.
+Both scheduled delivery and manual readers wait for an in-flight renewal before starting
+confirmation. During handling, renewing fewer rows than the batch contains signals lease loss
+and cancels the consumer. During confirmation, the timer keeps running and renewal calls receive
+`OutboxMessageFilter.IsReleasing = true`. Rows can already be locked or confirmed, so the final
+write determines the number of messages still owned by the batch.
 
 ### The one visible side effect
 

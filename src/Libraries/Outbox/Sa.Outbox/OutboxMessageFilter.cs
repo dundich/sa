@@ -27,6 +27,12 @@ public sealed record OutboxMessageFilter
     /// <summary>Read messages created before this instant.</summary>
     public DateTimeOffset ToDate { get; init; }
 
+    /// <summary>
+    /// True for a renewal that can overlap confirmation of this batch. The provider may skip
+    /// rows already locked by confirmation. The final write determines how many rows were owned.
+    /// </summary>
+    public bool IsReleasing { get; internal init; }
+
     /// <summary>The wall clock at call time.</summary>
     public DateTimeOffset NowDate { get; init; }
 
