@@ -98,9 +98,10 @@ MIT
 
 ## PublishBatchDetailedAsync
 
-Each provider-owned transaction writes a chunk via `COPY`. Detailed publication stops
-automatic retries before issuing `COMMIT`. A lost commit reply gives `Unknown` for the
-chunk. Verify before retrying. On serialization failure earlier rows in that chunk
+Each provider-owned transaction writes a chunk via `COPY`. Both APIs retry
+transient database failures only before issuing `COMMIT`. If its reply is lost,
+`PublishAsync` and `PublishBatchAsync` propagate the exception and
+`PublishBatchDetailedAsync` reports `Unknown` for the chunk. Verify before retrying. On serialization failure earlier rows in that chunk
 roll back, the bad input gets `InvalidInput` and later inputs get `NotAttempted`.
 
 With `PgOutboxPublishOptions.InTransaction(tx)`, `Accepted` means that `COPY` completed

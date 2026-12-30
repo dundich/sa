@@ -60,9 +60,9 @@ internal sealed class BulkInsertMsgCommand(
 
         await WriteRowsAsync(writer, typeCode, batch, cancellationToken).ConfigureAwait(false);
 
-        if (batch.Progress is { } progress) progress.AwaitingConfirmation = true;
+        batch.Progress.AwaitingConfirmation = true;
         ulong count = await writer.CompleteAsync(cancellationToken).ConfigureAwait(false);
-        if (batch.Progress is { } confirmed) confirmed.ConfirmedCount = count;
+        batch.Progress.ConfirmedCount = count;
         return count;
     }
 
@@ -109,7 +109,7 @@ internal sealed class BulkInsertMsgCommand(
                     return await writer.CompleteAsync(ct);
                 },
                 batch.Progress, t),
-            next: batch.Progress is { } progress ? progress.CanRetry : null,
+            next: batch.Progress.CanRetry,
             cancellationToken: cancellationToken);
     }
 
@@ -122,7 +122,7 @@ internal sealed class BulkInsertMsgCommand(
     private async Task<ulong> InsertUnderPartLockAsync(
         int[] keys,
         Func<NpgsqlBinaryImporter, CancellationToken, Task<ulong>> write,
-        PgWriteProgress? progress,
+        PgWriteProgress progress,
         CancellationToken cancellationToken)
     {
         await using NpgsqlConnection connection = await dataSource.OpenDbConnectionAsync(cancellationToken)
@@ -145,9 +145,11 @@ internal sealed class BulkInsertMsgCommand(
             written = await write(writer, cancellationToken).ConfigureAwait(false);
         }
 
-        if (progress is not null) progress.AwaitingConfirmation = true;
+        // A dropped reply cannot distinguish a committed batch from a failed COMMIT.
+        // Both publish APIs must stop retrying before sending it.
+        progress.AwaitingConfirmation = true;
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        if (progress is not null) progress.ConfirmedCount = written;
+        progress.ConfirmedCount = written;
 
         return written;
     }
@@ -184,13 +186,13 @@ internal sealed class BulkInsertMsgCommand(
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = batch.Messages.Span[i];
-            if (batch.Progress is { } preparing) preparing.SerializationIndex = i;
+            batch.Progress.SerializationIndex = i;
             int length = WritePayload(stream, row.Payload);
-            if (batch.Progress is { } prepared) prepared.SerializationIndex = null;
+            batch.Progress.SerializationIndex = null;
             bytes += length;
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (batch.Progress is { } progress) progress.CopyStarted = true;
+            batch.Progress.CopyStarted = true;
             await writer.StartRowAsync(cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(part.TenantId, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(part.Part, NpgsqlDbType.Text, cancellationToken).ConfigureAwait(false);

@@ -14,7 +14,7 @@ internal sealed class OutboxBulkWriter(
         OutboxMessageBatch<TMessage> batch,
         object? context,
         CancellationToken cancellationToken = default)
-        => await WriteAsync(batch, ResolveTransaction(context), null, cancellationToken).ConfigureAwait(false);
+        => await WriteAsync(batch, ResolveTransaction(context), new PgWriteProgress(), cancellationToken).ConfigureAwait(false);
 
     public ValueTask<OutboxWriteResult[]> InsertBulkDetailedAsync<TMessage>(
         OutboxMessageBatch<TMessage> batch, object? context, CancellationToken cancellationToken = default)
@@ -36,7 +36,7 @@ internal sealed class OutboxBulkWriter(
     }
 
     private async ValueTask<ulong> WriteAsync<TMessage>(
-        OutboxMessageBatch<TMessage> batch, NpgsqlTransaction? transaction, PgWriteProgress? progress,
+        OutboxMessageBatch<TMessage> batch, NpgsqlTransaction? transaction, PgWriteProgress progress,
         CancellationToken cancellationToken)
     {
         // Reject foreign transactions before creating partitions in the Outbox database.
@@ -46,7 +46,7 @@ internal sealed class OutboxBulkWriter(
         await schema.EnsureAsync(cancellationToken).ConfigureAwait(false);
 
         var part = new OutboxPartInfo(batch.PartInfo.TenantId, batch.PartInfo.Part, clock.GetUtcNow());
-        var stamped = new PgWriteBatch<TMessage>(batch.Messages, part) { Progress = progress };
+        var stamped = new PgWriteBatch<TMessage>(batch.Messages, part, progress);
         await partRepository.EnsureMsgPartsAsync([part], cancellationToken);
 
         return transaction is null
