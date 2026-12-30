@@ -46,6 +46,7 @@ internal static class Setup
         // IOutboxBuilder.WithDeliveryConfigurationSection (null prefix disables it).
         services.TryAddSingleton(new OutboxDeliveryConfiguration());
 
+        services.TryAddSingleton<DeliveryBatchReader>();
         services.TryAddSingleton<IDeliveryTenant, DeliveryTenant>();
 
         // Provider contracts are resolved by provider key through this router: the delivery

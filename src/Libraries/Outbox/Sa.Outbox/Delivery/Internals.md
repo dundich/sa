@@ -11,7 +11,9 @@
 | `Job/DeliveryJob.cs` | `DeliveryJob<TMessage>` — the `IJob` entry point; resolves settings by job name, calls `ProcessMessages` and reports the run outcome to the idle state |
 | `Job/DeliveryJobInterceptor.cs` | Sa.Schedule interceptor hooked into every delivery job |
 | `IDeliveryProcessor.cs` / `DeliveryProcessor.cs` | The greedy loop over tenants; owns iteration and batch bookkeeping |
-| `IDeliveryTenant.cs` / `DeliveryTenant.cs` | One tenant pass: build filter → size the batch → rent → deliver → return |
+| `IDeliveryTenant.cs` / `DeliveryTenant.cs` | Invoke the scheduled handler for one tenant |
+| `DeliveryBatchReader.cs` | Shared filtering, batch sizing and acquisition |
+| `DeliveryBatch.cs` / `DeliveryBatch.Lease.cs` | Lease renewal, confirmation and buffer cleanup for both modes |
 | `IDeliveryCourier.cs` / `DeliveryCourier.cs` | Invokes the consumer, converts exceptions to `Warn` (a cancellation of the cycle is rethrown), applies the post-handle policy |
 | `IDeliveryLifetimeInvoker.cs` / `DeliveryLifetimeInvoker.cs` | Resolves `IBatchConsumer<TMessage>` — one cached singleton instance, or a fresh DI scope per batch |
 | `IDeliveryBatcher.cs` / `DeliveryBatcher.cs` | Default batch-size calculator (passthrough stub returning `MaxBatchSize`) |

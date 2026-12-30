@@ -60,6 +60,45 @@ public sealed record OrderCreated(string Id);
 
 For Native AOT, register a source-generated serializer with `WithMessageSerializer`.
 
+## Delivery architecture
+
+Manual reads with `AddReader` and scheduled delivery with `AddConsumer` or `AddBatchConsumer` share the same rental mechanism. This is the path of a nonempty batch through confirmation.
+
+```text
+              Manual read                          Scheduled delivery
+                                                DeliveryJob.ExecuteAsync
+                                                           ↓
+       IOutboxReader<T>.ReadAsync          DeliveryProcessor.ProcessMessages
+                   ↓                                       ↓
+     OutboxReader<T>.ReadCoreAsync           DeliveryTenant.ProcessInTenant
+                   └───────────────────┬───────────────────┘
+                                       ↓
+                         DeliveryBatchReader.ReadAsync
+                    IDeliveryBatcher.CalculateBatchSizeAsync
+                      IOutboxDeliveryManager.RentDelivery
+                                       ↓
+                                DeliveryBatch<T>
+                   ┌───────────────────┴───────────────────┐
+                   ↓                                       ↓
+        IOutboxBatch<T>.Messages                DeliveryCourier.Deliver
+                   ↓                                       ↓
+            Application code              DeliveryLifetimeInvoker.ConsumeInScope
+                                                           ↓
+                                            IConsumer<T> / IBatchConsumer<T>
+                   ↓                                       ↓
+        IOutboxBatch<T>.AckAsync          DeliveryBatch<T>.FinishScheduledAsync
+                   └───────────────────┬───────────────────┘
+                                       ↓
+                          DeliveryBatch<T>.FinishAsync
+                     IOutboxDeliveryManager.ReturnDelivery
+                                       ↓
+                         PostgreSQL / Redis / InMemory
+```
+
+During processing and confirmation, `DeliveryBatch` renews the lease through `IBatchLeaseRenewer.RenewBatchAsync` or `IOutboxDeliveryManager.ExtendDeliveryAsync`. Manual callers observe `LeaseToken` and call `AckAsync`. For scheduled delivery, `DeliveryTenant` passes the token to the handler and completes the batch.
+
+Closing a batch without acknowledgement skips `ReturnDelivery`. Once renewal stops, the provider releases local state through `DiscardDelivery` before the contexts and buffer return to their pools. [Delivery details](Delivery/Readme.md).
+
 ## Manual batch reading
 
 Register a group in the provider configuration. This group has no scheduled handler and defaults to a zero batching window.

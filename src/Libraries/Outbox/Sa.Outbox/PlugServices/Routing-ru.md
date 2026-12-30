@@ -78,7 +78,7 @@ sp.GetRequiredService<IOutboxPublisherResolver>().GetPublisher("billing").Publis
 ## Маршрутизация в доставке
 
 `OutboxConsumerSettings.ProviderKey` и `OutboxMessageFilter.ProviderKey` несут ключ провайдера.
-`DeliveryTenant`/`DeliveryProcessor` резолвят keyed `IOutboxDeliveryManager` и `ITenantProvider` по
+`DeliveryBatchReader`/`DeliveryProcessor` резолвят keyed `IOutboxDeliveryManager` и `ITenantProvider` по
 этому ключу через внутренний `IOutboxStorage`-роутер. Публичные сигнатуры конвейера не меняются.
 
 ## Срезы

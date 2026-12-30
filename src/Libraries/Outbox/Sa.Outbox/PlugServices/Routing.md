@@ -74,7 +74,7 @@ so existing code injecting the publisher without a key keeps working.
 ## Delivery routing
 
 `OutboxConsumerSettings.ProviderKey` and `OutboxMessageFilter.ProviderKey` carry the provider key.
-`DeliveryTenant`/`DeliveryProcessor` resolve the keyed `IOutboxDeliveryManager` and `ITenantProvider`
+`DeliveryBatchReader`/`DeliveryProcessor` resolve the keyed `IOutboxDeliveryManager` and `ITenantProvider`
 through an internal `IOutboxStorage` router. Public pipeline signatures do not change.
 
 ## Slices

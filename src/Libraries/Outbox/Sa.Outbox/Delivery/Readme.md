@@ -22,8 +22,9 @@ The whole pipeline is three layers:
 
 1. **`DeliveryJob<TMessage>.Execute`** resolves `OutboxConsumerSettings` from `IOutboxConsumerManager` by job name and calls `IDeliveryProcessor.ProcessMessages`. A missing registration is a hard error, not a silent no-op. After the run it reports the handled count to the group's `OutboxIdleState`, which the adaptive timing reads on the next iteration (see *Empty-queue back-off* below).
 2. **`DeliveryProcessor.ProcessMessages`** runs the greedy loop. Each iteration: optionally delay `IterationDelay`, process every tenant, then ask `ShouldContinueProcessing`. When the group is `Paused` the loop waits 5 s and returns instead of polling.
-3. **`DeliveryTenant.ProcessInTenant`** builds the filter, asks `IDeliveryBatcher` for a size, rents a `MemoryPool` buffer, calls `RentDelivery` (which flips rows to `Processing` under `FOR UPDATE SKIP LOCKED`), starts a `LockRenewer` on `LockRenewal`, delivers, then calls `ReturnDelivery`.
+3. **`DeliveryTenant.ProcessInTenant`** uses the same `DeliveryBatchReader` as the manual `IOutboxReader<TMessage>`. The reader builds the filter, bounds the batch size, rents an `ArrayPool` buffer and calls `RentDelivery`. A nonempty `DeliveryBatch<TMessage>` renews the lease until `ReturnDelivery` finishes or the batch closes without confirmation.
 4. **`DeliveryCourier.Deliver`** calls the consumer, converts a thrown exception into `Warn` + backoff — unless the cycle itself was cancelled, which is rethrown (see *Cancellation*) — then runs `PostHandle` — see below.
+5. **`DeliveryBatch<TMessage>`** persists outcomes after `DeliveryCourier` returns. For manual reads, `AckAsync` applies `PostHandle` before writing. Both paths count unconfirmed messages, and a partial write also raises an exception for the manual caller.
 
 Tenants are processed sequentially when `PerTenantMaxDegreeOfParallelism == 1` (the default) and via `Parallel.ForEachAsync` otherwise; `-1` means "one per CPU". Each tenant pass gets its own linked `CancellationTokenSource` armed with `PerTenantTimeout`.
 

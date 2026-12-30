@@ -22,8 +22,9 @@
 
 1. **`DeliveryJob<TMessage>.Execute`** находит `OutboxConsumerSettings` в `IOutboxConsumerManager` по имени задачи и вызывает `IDeliveryProcessor.ProcessMessages`. Отсутствие регистрации — жёсткая ошибка, а не молчаливый no-op. После прогона он сообщает число обработанных в `OutboxIdleState` группы, откуда его читает адаптивный тайминг на следующей итерации (см. *Backoff пустой очереди* ниже).
 2. **`DeliveryProcessor.ProcessMessages`** выполняет жадный цикл. Каждая итерация: при необходимости пауза `IterationDelay`, обработка всех тенантов, затем `ShouldContinueProcessing`. Если группа на паузе, цикл ждёт 5 с и возвращается, не опрашивая базу.
-3. **`DeliveryTenant.ProcessInTenant`** строит фильтр, спрашивает у `IDeliveryBatcher` размер, арендует буфер из `MemoryPool`, вызывает `RentDelivery` (переводя строки в `Processing` под `FOR UPDATE SKIP LOCKED`), запускает `LockRenewer` с интервалом `LockRenewal`, доставляет, затем вызывает `ReturnDelivery`.
+3. **`DeliveryTenant.ProcessInTenant`** получает батч через тот же `DeliveryBatchReader`, что и ручной `IOutboxReader<TMessage>`. Он строит фильтр, ограничивает размер батча, арендует буфер из `ArrayPool` и вызывает `RentDelivery`. Непустой `DeliveryBatch<TMessage>` продлевает аренду до завершения записи через `ReturnDelivery` или закрытия без подтверждения.
 4. **`DeliveryCourier.Deliver`** вызывает потребителя, превращает брошенное исключение в `Warn` с backoff — кроме отмены самого цикла, которая пробрасывается (см. *Отмена*), — затем выполняет `PostHandle` — см. ниже.
+5. **`DeliveryBatch<TMessage>`** записывает статусы после возврата из `DeliveryCourier`. При ручном чтении `AckAsync` сам применяет `PostHandle` перед записью. Частичное подтверждение учитывается в метриках обоих режимов и вызывает исключение у ручного читателя.
 
 Тенанты обрабатываются последовательно при `PerTenantMaxDegreeOfParallelism == 1` (значение по умолчанию) и через `Parallel.ForEachAsync` иначе; `-1` означает «по одному на ядро». Каждый проход по тенанту получает собственный связанный `CancellationTokenSource` с `PerTenantTimeout`.
 

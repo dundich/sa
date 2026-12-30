@@ -4,7 +4,7 @@ namespace Sa.Outbox.Delivery;
 /// Default batch size calculator — a passthrough stub.
 ///
 /// This implementation ignores the filter and returns <c>maxBatchSize</c> unchanged;
-/// the <c>[0, maxBatchSize]</c> clamp is applied by the caller (<c>DeliveryTenant</c>), so a
+/// the <c>[0, maxBatchSize]</c> clamp is applied by the caller (<c>DeliveryBatchReader</c>), so a
 /// custom implementation may also return an out-of-range value and have it clamped.
 ///
 /// It exists solely as a built-in default so the DI container always has an

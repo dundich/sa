@@ -24,6 +24,97 @@ public sealed class OutboxReaderTests
     }
 
     [Fact]
+    public async Task Read_RetriesFailedProviderInitializationBeforeRent()
+    {
+        var services = new ServiceCollection();
+        var initializer = new FailOnceInitializer();
+        services.AddSaOutboxUsingInMemory(null, b => b
+            .WithMetadata((_, types) => types.AddMetadata<TestMessage>("root", m => m.Value))
+            .WithDeliveries(d => d.AddReader<TestMessage>("manual")));
+        services.AddKeyedSingleton<IOutboxProviderInitializer>(OutboxScope.DefaultKey, initializer);
+        await using var provider = services.BuildServiceProvider();
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+
+        await Assert.ThrowsAsync<IOException>(async () => await reader.ReadAsync(1, cancellationToken: TestToken));
+        await using var retry = await reader.ReadAsync(1, cancellationToken: TestToken);
+        await using var next = await reader.ReadAsync(1, cancellationToken: TestToken);
+        Assert.Equal(2, initializer.Attempts);
+    }
+
+    private sealed class FailOnceInitializer : IOutboxProviderInitializer
+    {
+        public int Attempts { get; private set; }
+
+        public ValueTask InitializeAsync()
+            => ++Attempts == 1 ? ValueTask.FromException(new IOException("Unavailable")) : default;
+    }
+
+    [Fact]
+    public async Task ManualAndScheduledGroups_ConfirmAndRetryIndependently()
+    {
+        TestClock clock = new(InMemoryTestHost.Start);
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(clock);
+        var delivered = new List<string>();
+        services.AddSaOutboxUsingInMemory(null, b => b
+            .WithMetadata((_, types) => types.AddMetadata<TestMessage>("root", m => m.Value))
+            .WithDeliveries(d => d.AddReader<TestMessage>("manual")
+                .AddBatchConsumer<TestMessage>("scheduled")
+                .Configure((_, settings) => settings.WithNoBatchingWindow())
+                .Run((messages, _) =>
+                {
+                    foreach (var message in messages.Span) delivered.Add(message.Payload.Value);
+                    if (messages.Length == 2) messages.Span[0].Postpone(TimeSpan.FromMinutes(1));
+                    return ValueTask.CompletedTask;
+                })));
+        await using var provider = services.BuildServiceProvider();
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+        var tenant = provider.GetRequiredService<IDeliveryTenant>();
+        var groups = provider.GetRequiredService<IOutboxConsumerManager>();
+        var settings = TestValue.Required(groups.GetSettings("scheduled"));
+        await provider.Writer().InsertBulk(InMemoryTestHost.Batch<TestMessage>([new("a"), new("b")]), TestToken);
+        await provider.Writer().InsertBulk(InMemoryTestHost.Batch<TestMessage>([new("a"), new("b")], tenantId: 2), TestToken);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        groups.Apply("manual", s => s with { Paused = true });
+        await using var paused = await reader.ReadAsync(1, 2, TestToken);
+        Assert.True(paused.Messages.IsEmpty);
+        Assert.Equal(2, await tenant.ProcessInTenant<TestMessage>(2, settings, TestToken));
+        groups.Apply("manual", s => s with { Paused = false });
+        await using var first = await reader.ReadAsync(1, 2, TestToken);
+        Assert.Equal(2, first.Messages.Length);
+        first.Messages.Span[1].Postpone(TimeSpan.FromMinutes(1));
+        await first.AckAsync(TestToken);
+
+        Assert.Equal(0, await tenant.ProcessInTenant<TestMessage>(2, settings, TestToken));
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(1, await tenant.ProcessInTenant<TestMessage>(2, settings, TestToken));
+        Assert.Equal(new[] { "a", "b", "a" }, delivered);
+        await using var retry = await reader.ReadAsync(1, 2, TestToken);
+        Assert.Equal(1, retry.Messages.Length);
+        Assert.Equal("b", retry.Messages.Span[0].Payload.Value);
+        await retry.AckAsync(TestToken);
+    }
+
+    [Fact]
+    public async Task AcquisitionToken_DoesNotCancelActiveManualLease()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        TestClock clock = new(InMemoryTestHost.Start);
+        await using var provider = Build(clock);
+        await provider.Writer().InsertBulk(InMemoryTestHost.Batch<TestMessage>([new("a")]), TestToken);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+        await using var batch = await reader.ReadAsync(1, cancellationToken: caller.Token);
+        Assert.Equal(1, batch.Messages.Length);
+        await caller.CancelAsync();
+        Assert.False(batch.LeaseToken.IsCancellationRequested);
+        await batch.AckAsync(TestToken);
+        await using var empty = await reader.ReadAsync(1, cancellationToken: TestToken);
+        Assert.True(empty.Messages.IsEmpty);
+    }
+
+    [Fact]
     public async Task Ack_PreservesPostponeAndConfirmsUntouched()
     {
         TestClock clock = new(InMemoryTestHost.Start);

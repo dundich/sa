@@ -54,14 +54,47 @@ public sealed class DeliveryTenantTests
     private static DeliveryTenant CreateTenant(
         FakeManager manager,
         IDeliveryCourier courier,
-        OutboxMetrics? metrics = null)
-        => new(
-            new FakeStorage(manager),
-            courier,
-            new FakeBatcher(),
-            new FilterFactory(new FakeMetadataProvider()),
-            new FakeContextFactory(),
-            metrics: metrics);
+        OutboxMetrics? metrics = null,
+        FakeContextFactory? contexts = null)
+        => new(new DeliveryBatchReader(new FakeStorage(manager), new FakeBatcher(),
+            new FilterFactory(new FakeMetadataProvider()), contexts ?? new FakeContextFactory(), metrics: metrics), courier);
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 1)]
+    [InlineData(2, 2)]
+    public async Task ScheduledPass_RecyclesOnlyRentedContextsAfterProviderCleanup(int rented, int confirmed)
+    {
+        var manager = new FakeManager(_ => Task.FromResult(rented)) { RentedCount = rented, ConfirmedCount = confirmed };
+        var contexts = new FakeContextFactory(() => Assert.Equal(confirmed < rented ? rented : 0, manager.Discarded));
+        var tenant = CreateTenant(manager, new FakeOkCourier(), contexts: contexts);
+
+        Assert.Equal(rented, await tenant.ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken));
+        Assert.Equal(rented, manager.Returns);
+        Assert.Equal(rented, contexts.Recycled);
+        Assert.Equal(confirmed < rented ? rented : 0, manager.Discarded);
+    }
+
+    [Fact]
+    public async Task CancellationAfterRent_DiscardsBeforeRecyclingWithoutCallingHandler()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        var manager = new FakeManager(_ => Task.FromResult(1)) { AfterRent = caller.Cancel };
+        var contexts = new FakeContextFactory(() => Assert.Equal(1, manager.Discarded));
+        bool invoked = false;
+        var tenant = CreateTenant(manager, new FakeCourier(_ =>
+        {
+            invoked = true;
+            return Task.CompletedTask;
+        }), contexts: contexts);
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            tenant.ProcessInTenant<TestMessage>(1, CreateSettings(), caller.Token));
+        Assert.Equal(caller.Token, error.CancellationToken);
+        Assert.False(invoked);
+        Assert.Equal(0, manager.Returns);
+        Assert.Equal(1, contexts.Recycled);
+    }
 
     [Theory]
     [InlineData(0, false)]
@@ -93,6 +126,7 @@ public sealed class DeliveryTenantTests
 
         Assert.True(observed);
         Assert.Equal(0, manager.Returns);
+        Assert.Equal(2, manager.Discarded);
         Assert.False(TestToken.IsCancellationRequested);
     }
 
@@ -277,6 +311,7 @@ public sealed class DeliveryTenantTests
 
         Assert.Empty(collector.Of(OutboxMetrics.DeliveredInstrumentName));
         Assert.Empty(collector.Of(OutboxMetrics.DeliveryDurationInstrumentName));
+        Assert.Equal(1, manager.Discarded);
     }
 
     [Theory]
@@ -365,6 +400,11 @@ public sealed class DeliveryTenantTests
         public bool RenewedDuringRelease { get; private set; }
 
         public int Returns { get; private set; }
+        public Action? AfterRent { get; init; }
+        public int Discarded { get; private set; }
+
+        public void DiscardDelivery<TMessage>(ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages)
+            => Discarded += messages.Length;
 
         public Task<int> RentDelivery<TMessage>(
             Memory<IOutboxContextOperations<TMessage>> writeBuffer,
@@ -374,6 +414,7 @@ public sealed class DeliveryTenantTests
         {
             for (int i = 0; i < RentedCount; i++)
                 writeBuffer.Span[i] = new FakeOutboxContext<TMessage>(payloadId: $"msg-{i + 1}");
+            AfterRent?.Invoke();
             return Task.FromResult(RentedCount);
         }
 
@@ -448,8 +489,16 @@ public sealed class DeliveryTenantTests
         public OutboxMessageMetadata GetMetadata(Type messageType) => OutboxMessageMetadata.Empty;
     }
 
-    private sealed class FakeContextFactory : IOutboxContextFactory
+    private sealed class FakeContextFactory(Action? beforeRecycle = null) : IOutboxContextFactory
     {
+        public int Recycled { get; private set; }
+
+        public void ReturnToPool<TMessage>(IOutboxContextOperations<TMessage> context)
+        {
+            beforeRecycle?.Invoke();
+            Recycled++;
+        }
+
         public IOutboxContextOperations<TMessage> Create<TMessage>(OutboxDeliveryMessage<TMessage> deliveryMessage)
             => new FakeOutboxContext<TMessage>(deliveryMessage.PayloadId);
     }

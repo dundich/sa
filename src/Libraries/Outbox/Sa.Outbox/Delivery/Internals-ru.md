@@ -11,7 +11,9 @@
 | `Job/DeliveryJob.cs` | `DeliveryJob<TMessage>` — точка входа `IJob`; находит настройки по имени задачи, вызывает `ProcessMessages` и сообщает исход прогона в idle-состояние |
 | `Job/DeliveryJobInterceptor.cs` | Интерцептор Sa.Schedule, навешенный на каждую задачу доставки |
 | `IDeliveryProcessor.cs` / `DeliveryProcessor.cs` | Жадный цикл по тенантам; владеет учётом итераций и батчей |
-| `IDeliveryTenant.cs` / `DeliveryTenant.cs` | Один проход по тенанту: фильтр → размер батча → аренда → доставка → возврат |
+| `IDeliveryTenant.cs` / `DeliveryTenant.cs` | Вызов фонового обработчика для одного тенанта |
+| `DeliveryBatchReader.cs` | Общий фильтр, расчёт размера и получение батча |
+| `DeliveryBatch.cs` / `DeliveryBatch.Lease.cs` | Продление аренды, подтверждение и возврат буфера для обоих режимов |
 | `IDeliveryCourier.cs` / `DeliveryCourier.cs` | Вызывает потребителя, превращает исключения в `Warn` (отмена цикла пробрасывается), применяет политику постобработки |
 | `IDeliveryLifetimeInvoker.cs` / `DeliveryLifetimeInvoker.cs` | Разрешает `IBatchConsumer<TMessage>` — один закешированный синглтон или новый DI-scope на батч |
 | `IDeliveryBatcher.cs` / `DeliveryBatcher.cs` | Калькулятор размера батча по умолчанию (заглушка, возвращает `MaxBatchSize`) |

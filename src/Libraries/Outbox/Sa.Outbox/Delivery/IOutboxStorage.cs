@@ -24,7 +24,7 @@ internal interface IOutboxStorage
 internal sealed class OutboxStorage(IServiceProvider services) : IOutboxStorage
 {
     /// <summary>
-    /// The delivery manager is a keyed singleton and <see cref="DeliveryTenant"/> asks for it once
+    /// The delivery manager is a keyed singleton and <see cref="DeliveryBatchReader"/> asks for it once
     /// per tenant per iteration; caching removes those container lookups from the delivery loop.
     /// </summary>
     private readonly ConcurrentDictionary<string, IOutboxDeliveryManager> _deliveryManagers =

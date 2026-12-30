@@ -60,6 +60,45 @@ public sealed record OrderCreated(string Id);
 
 Для Native AOT передайте сериализатор с генерацией кода через `WithMessageSerializer`.
 
+## Архитектура доставки
+
+Ручное чтение через `AddReader` и фоновая доставка через `AddConsumer` или `AddBatchConsumer` используют один механизм аренды. Ниже показан путь непустого батча до подтверждения.
+
+```text
+             Ручное чтение                          Фоновая доставка
+                                                DeliveryJob.ExecuteAsync
+                                                           ↓
+       IOutboxReader<T>.ReadAsync          DeliveryProcessor.ProcessMessages
+                   ↓                                       ↓
+     OutboxReader<T>.ReadCoreAsync           DeliveryTenant.ProcessInTenant
+                   └───────────────────┬───────────────────┘
+                                       ↓
+                         DeliveryBatchReader.ReadAsync
+                    IDeliveryBatcher.CalculateBatchSizeAsync
+                      IOutboxDeliveryManager.RentDelivery
+                                       ↓
+                                DeliveryBatch<T>
+                   ┌───────────────────┴───────────────────┐
+                   ↓                                       ↓
+        IOutboxBatch<T>.Messages                DeliveryCourier.Deliver
+                   ↓                                       ↓
+             Код приложения               DeliveryLifetimeInvoker.ConsumeInScope
+                                                           ↓
+                                            IConsumer<T> / IBatchConsumer<T>
+                   ↓                                       ↓
+        IOutboxBatch<T>.AckAsync          DeliveryBatch<T>.FinishScheduledAsync
+                   └───────────────────┬───────────────────┘
+                                       ↓
+                          DeliveryBatch<T>.FinishAsync
+                     IOutboxDeliveryManager.ReturnDelivery
+                                       ↓
+                         PostgreSQL / Redis / InMemory
+```
+
+Пока идёт обработка и запись статусов, `DeliveryBatch` продлевает аренду через `IBatchLeaseRenewer.RenewBatchAsync` или `IOutboxDeliveryManager.ExtendDeliveryAsync`. В ручном режиме приложение следит за `LeaseToken` и вызывает `AckAsync`. В фоновом режиме этим управляет `DeliveryTenant`.
+
+Если батч закрыт без подтверждения, `ReturnDelivery` не вызывается. После остановки продления аренды провайдер освобождает локальные данные через `DiscardDelivery`, а контексты и буфер возвращаются в пул. [Подробнее о доставке](Delivery/Readme-ru.md).
+
 ## Ручное чтение батчами
 
 Зарегистрируйте группу в конфигурации провайдера. У неё нет фонового обработчика, а окно накопления по умолчанию равно нулю.

@@ -13,7 +13,7 @@
 | Контракт | Кто в ядре вызывает | Когда |
 |---|---|---|
 | `IOutboxBulkWriter` | `OutboxMessagePublisher` | на каждый publish |
-| `IOutboxDeliveryManager` | `DeliveryTenant` | на каждый rent/return/extend |
+| `IOutboxDeliveryManager` | `DeliveryBatchReader` / `DeliveryBatch<TMessage>` | на каждый rent/return/extend |
 | `IOutboxTenantDetector` | `TenantProvider` (опционален) | при автодетекте тенантов |
 
 До этой спеки каждый пакет-провайдер регистрировал их вручную (`RemoveAll<T>().AddSingleton<T, Impl>()` в собственном `Setup`), а закомментированный `IOutboxPlugin` не давал ничего: в контейнере нельзя было узнать, какой провайдер установлен, нельзя было упасть на старте при неполной регистрации, а второй пакет провайдера молча перезаписывал первый.
@@ -41,7 +41,7 @@
 1. **Регистрация.** `AddSaOutboxUsingPostgreSql(...)` → провайдерные сервисы → `AddOutboxProvider(...)` → `AddSaOutbox(...)`. Порядок с ядром не важен: реестр строится лениво из `IEnumerable<OutboxProviderRegistration>`, дубликат `Name` ловится сразу.
 2. **Старт.** Hosted-валидатор сначала проверяет, что каждая консьюмер-группа ссылается на зарегистрированный ключ провайдера, затем резолвит реестр каждого зарегистрированного провайдера: writer, delivery-manager при наличии групп, детектор при заявленной capability. Ошибка — падение старта с указанием проблемной группы/скопа или имени провайдера.
 3. **PublishBatchAsync.** `IOutboxMessagePublisher` → `IOutboxBulkWriter`. `context` передаётся только если провайдер заявил `PublishContext` (проверка — на стороне вызывающего/документации; ядро по-прежнему пробрасывает его как есть).
-4. **Delivery.** Тик `Sa.Schedule` → `DeliveryJob` → `DeliveryProcessor` → `TenantProvider` → `DeliveryTenant` → `IOutboxDeliveryManager` → `DeliveryCourier` → `ReturnDelivery`.
+4. **Delivery.** Тик `Sa.Schedule` → `DeliveryJob` → `DeliveryProcessor` → `TenantProvider` → `DeliveryTenant` → `DeliveryBatchReader` → `RentDelivery` → `DeliveryCourier` → `ReturnDelivery`.
 5. **Тенанты.** `AutoDetect` → `IOutboxTenantDetector`; иначе `TenantSettings`.
 6. **Shutdown.** Дескриптор ресурсами не владеет; dispose — за DI и самими синглтонами.
 

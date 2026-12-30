@@ -18,7 +18,7 @@ Implementing a provider? Start with the [provider guide](ProviderGuide.md). Use 
 | Contract | Core consumer | When |
 |---|---|---|
 | `IOutboxBulkWriter` | `OutboxMessagePublisher` | on every publish |
-| `IOutboxDeliveryManager` | `DeliveryTenant` | on every rent/return/extend |
+| `IOutboxDeliveryManager` | `DeliveryBatchReader` / `DeliveryBatch<TMessage>` | on every rent/return/extend |
 | `IOutboxTenantDetector` | `TenantProvider` (optional) | when tenants are auto-detected |
 
 Before this spec each provider package registered them by hand (`RemoveAll<T>().AddSingleton<T, Impl>()` in its own `Setup`), and the commented-out `IOutboxPlugin` gave nothing: the container could not report which provider was installed, a partial registration failed on the first publish/tick instead of at startup, and a second provider package silently overwrote the first.
@@ -46,7 +46,7 @@ Out (separate stages):
 1. **Registration.** `AddSaOutboxUsingPostgreSql(...)` → provider services → `AddOutboxProvider(...)` → `AddSaOutbox(...)`. Order relative to the core does not matter: the registry is built lazily from `IEnumerable<OutboxProviderRegistration>`; a duplicate `Name` fails immediately.
 2. **Startup.** The hosted validator first checks that every consumer group names a registered provider key, then resolves the registry of every registered provider: writer, delivery manager when groups exist, detector when the capability is declared. Failure aborts the start with the offending group/scope or the provider name in the message.
 3. **PublishBatchAsync.** `IOutboxMessagePublisher` → `IOutboxBulkWriter`; `context` is passed through as before (the `PublishContext` flag only documents whether the provider honours it).
-4. **Delivery.** `Sa.Schedule` tick → `DeliveryJob` → `DeliveryProcessor` → `TenantProvider` → `DeliveryTenant` → `IOutboxDeliveryManager` → `DeliveryCourier` → `ReturnDelivery`.
+4. **Delivery.** `Sa.Schedule` tick → `DeliveryJob` → `DeliveryProcessor` → `TenantProvider` → `DeliveryTenant` → `DeliveryBatchReader` → `RentDelivery` → `DeliveryCourier` → `ReturnDelivery`.
 5. **Tenants.** `AutoDetect` → `IOutboxTenantDetector`; otherwise `TenantSettings`.
 6. **Shutdown.** The descriptor owns no resources; disposal stays with DI and the singletons.
 
