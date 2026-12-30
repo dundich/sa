@@ -1,1 +1,7 @@
 #nullable enable
+Sa.Media.Speakers.ISpeakerModel
+Sa.Media.Speakers.ISpeakerModel.Run(float[]! input, System.Threading.CancellationToken cancellationToken) -> float[]!
+Sa.Media.Speakers.TwoSpeakerSeparator
+Sa.Media.Speakers.TwoSpeakerSeparator.Separate(double[]! samples, System.Threading.CancellationToken cancellationToken) -> (double[]! First, double[]! Second)
+Sa.Media.Speakers.TwoSpeakerSeparator.SeparateAsync(string! inputPath, string! firstPath, string! secondPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Sa.Media.Speakers.TwoSpeakerSeparator.TwoSpeakerSeparator(Sa.Media.Speakers.ISpeakerModel! segmentation, Sa.Media.Speakers.ISpeakerModel! embedding, Sa.Media.Speakers.ISpeakerModel! separation) -> void

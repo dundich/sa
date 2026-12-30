@@ -18,6 +18,7 @@ Expect four deliveries and `All messages delivered`.
 
 - [Web configuration and dynamic settings](Configuration.md)
 - [FFmpeg and echo suppression](Media.md)
+- [Two-speaker separation from MP3 or mono WAV on CPU](SpeakerSplit/Readme.md) (Russian)
 - [File storage and partitioning](Storage.md)
 - [In-memory and PostgreSQL delivery](Outbox.md)
 - [Scheduling and work queues](Background.md)

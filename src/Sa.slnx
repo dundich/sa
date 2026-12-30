@@ -64,6 +64,7 @@
     <Project Path="Samples/PgOutbox.ConsoleApp/PgOutbox.ConsoleApp.csproj" />
     <Project Path="Samples/Schedule.Configuration.Console/Schedule.Configuration.Console.csproj" />
     <Project Path="Samples/Schedule.Console/Schedule.Console.csproj" />
+    <Project Path="Samples/SpeakerSplit/SpeakerSplit.csproj" />
     <Project Path="Samples/WorkQueue.Console/WorkQueue.Console.csproj" />
   </Folder>
 
@@ -89,6 +90,7 @@
     <Project Path="Tests/Sa.ScheduleTests/Sa.ScheduleTests.csproj" />
     <Project Path="Tests/Sa.Utils.WorkQueue.Tests/Sa.Utils.WorkQueue.Tests.csproj" />
     <Project Path="Tests/SaTests/SaTests.csproj" />
+    <Project Path="Tests/SpeakerSplit.Tests/SpeakerSplit.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Fixtures/">
     <Project Path="Tests/Fixtures/Sa.Data.PostgreSql.Fixture/Sa.Data.PostgreSql.Fixture.csproj" />

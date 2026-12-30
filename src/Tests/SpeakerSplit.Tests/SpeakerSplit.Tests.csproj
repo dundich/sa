@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\Samples\SpeakerSplit\SpeakerSplit.csproj" />
+    <None Update="data/call.mp3" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

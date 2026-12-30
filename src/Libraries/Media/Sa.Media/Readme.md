@@ -101,3 +101,20 @@ WavHeader header = await reader.GetHeaderAsync(ct);
 ## License
 
 MIT
+
+## Two speakers in a mono WAV
+
+`Sa.Media.Speakers.TwoSpeakerSeparator` processes 8 kHz mono audio in memory.
+Supply three `ISpeakerModel` adapters for segmentation, voice embeddings and
+overlap separation. The [SpeakerSplit sample](https://github.com/dundich/Sa/tree/main/src/Samples/SpeakerSplit)
+includes an ONNX Runtime CPU adapter and a model download script.
+
+```csharp
+var separator = new Sa.Media.Speakers.TwoSpeakerSeparator(segmentation, embedding, separation);
+await separator.SeparateAsync("call.wav", "first.wav", "second.wav", ct);
+// For normalized double[] input use separator.Separate(samples, ct).
+```
+
+Both tracks are IEEE Float64 WAV files with the original duration. Existing files
+are preserved. Speaker order is arbitrary. Each speaker needs solo speech.
+Short turns may be misassigned and overlapping speech can have artifacts.

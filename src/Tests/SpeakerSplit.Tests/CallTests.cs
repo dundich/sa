@@ -1,0 +1,82 @@
+using Sa.Media;
+using Sa.Media.Speakers;
+
+namespace SpeakerSplit.Tests;
+
+public sealed class CallTests
+{
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+    private static string Call => Path.Combine(AppContext.BaseDirectory, "data", "call.mp3");
+
+    [Fact]
+    public async Task Mp3_DecodesActualSamplesAndDeletesTemporaryWave()
+    {
+        string path;
+        using (var input = await InputAudio.OpenAsync(Call, TestToken))
+        {
+            path = input.WavePath;
+            await CheckWaveAsync(path);
+        }
+        Assert.False(File.Exists(path));
+        Assert.True(File.Exists(Call));
+    }
+
+    [Fact]
+    public async Task Wave_PassesThroughWithoutTakingOwnership()
+    {
+        using var decoded = await InputAudio.OpenAsync(Call, TestToken);
+        using (var input = await InputAudio.OpenAsync(decoded.WavePath, TestToken))
+            Assert.Equal(decoded.WavePath, input.WavePath);
+        Assert.True(File.Exists(decoded.WavePath));
+    }
+
+    [Fact]
+    public async Task SeparateCall_WithLocalModels_ProducesTwoAlignedTracks()
+    {
+        string? models = Environment.GetEnvironmentVariable("SA_SPEAKER_MODELS");
+        if (string.IsNullOrEmpty(models)) Assert.Skip("Set SA_SPEAKER_MODELS to run local CPU inference.");
+        using var input = await InputAudio.OpenAsync(Call, TestToken);
+        string? cache = Environment.GetEnvironmentVariable("SA_SPEAKER_CACHE");
+        using CpuModel segmentation = new(models, "segmentation", cache);
+        using CpuModel embedding = new(models, "embedding", cache);
+        using CpuModel separation = new(models, "sepformer", cache);
+        var separator = new TwoSpeakerSeparator(segmentation, embedding, separation);
+        string a = Path.ChangeExtension(input.WavePath, "a.wav");
+        string b = Path.ChangeExtension(input.WavePath, "b.wav");
+        await separator.SeparateAsync(input.WavePath, a, b, TestToken);
+        long offset = await CheckWaveAsync(a);
+        Assert.Equal(offset, await CheckWaveAsync(b));
+        // Independent solo passages and one overlap. Either track may be first.
+        if (Energy(a, offset, 19, 22) < Energy(b, offset, 19, 22)) (a, b) = (b, a);
+        Assert.True(Energy(a, offset, 19, 22) > 100 * Energy(b, offset, 19, 22));
+        Assert.True(Energy(b, offset, 27, 31) > 100 * Energy(a, offset, 27, 31));
+        Assert.True(Energy(a, offset, 261, 263) > 0);
+        Assert.True(Energy(b, offset, 261, 263) > 0);
+    }
+
+    private static double Energy(string path, long offset, int from, int to)
+    {
+        using BinaryReader reader = new(File.OpenRead(path));
+        reader.BaseStream.Position = offset + from * 8000L * sizeof(double);
+        double energy = 0;
+        for (int i = from * 8000; i < to * 8000; ++i)
+        {
+            double sample = reader.ReadDouble();
+            Assert.InRange(sample, -1.0, 1.0);
+            energy += sample * sample;
+        }
+        return energy;
+    }
+
+    private static async Task<long> CheckWaveAsync(string path)
+    {
+        await using var reader = AsyncWavReader.CreateFromFile(path);
+        var header = await reader.GetHeaderAsync(TestToken);
+        Assert.Equal(8000u, header.SampleRate);
+        Assert.Equal(1, header.NumChannels);
+        Assert.True(header.IsIeeeFloat);
+        Assert.Equal(64, header.BitsPerSample);
+        Assert.Equal(2_494_656u * sizeof(double), header.DataSize);
+        return header.DataOffset;
+    }
+}

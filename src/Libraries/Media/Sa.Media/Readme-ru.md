@@ -99,3 +99,20 @@ WavHeader header = await reader.GetHeaderAsync(ct);
 ## Лицензия
 
 MIT
+
+## Два собеседника в монофоническом WAV
+
+`Sa.Media.Speakers.TwoSpeakerSeparator` обрабатывает моно 8 кГц в памяти.
+Передайте три реализации `ISpeakerModel` для разметки речи, сравнения голосов
+и разделения наложений. [Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme.md)
+содержит CPU-адаптер ONNX Runtime и инструкции по загрузке моделей.
+
+```csharp
+var separator = new Sa.Media.Speakers.TwoSpeakerSeparator(segmentation, embedding, separation);
+await separator.SeparateAsync("call.wav", "first.wav", "second.wav", ct);
+// Для нормализованного double[] можно вызвать separator.Separate(samples, ct).
+```
+
+Обе дорожки имеют формат IEEE Float64 и длину исходной записи. Существующие файлы
+не перезаписываются. Номера голосов условны. Для каждого нужны отдельные реплики.
+Короткие вставки могут попасть на другую дорожку, а на наложениях возможны артефакты.
