@@ -337,3 +337,10 @@ static Sa.Outbox.Publication.OutboxPublisherExtensions.PublishBatchDetailedAsync
 ~override Sa.Outbox.PlugServices.OutboxWriteResult.ToString() -> string
 ~override Sa.Outbox.Publication.OutboxPublishResult<TMessage>.Equals(object obj) -> bool
 ~override Sa.Outbox.Publication.OutboxPublishResult<TMessage>.ToString() -> string
+Sa.Outbox.IOutboxReader<TMessage>
+Sa.Outbox.IOutboxReader<TMessage>.ReadAsync(int tenantId, int? batchSize = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Sa.Outbox.IOutboxBatch<TMessage>!>
+Sa.Outbox.IOutboxBatch<TMessage>
+Sa.Outbox.IOutboxBatch<TMessage>.Messages.get -> System.ReadOnlyMemory<Sa.Outbox.IOutboxContextOperations<TMessage>!>
+Sa.Outbox.IOutboxBatch<TMessage>.LeaseToken.get -> System.Threading.CancellationToken
+Sa.Outbox.IOutboxBatch<TMessage>.AckAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static Sa.Outbox.Delivery.ConsumerHandlerExtensions.AddReader<TMessage>(this Sa.Outbox.Delivery.IDeliveryBuilder! builder, string! consumerGroupId, System.Action<System.IServiceProvider!, Sa.Outbox.Delivery.OutboxConsumerSettingsBuilder!>? configure = null, string? configurationKey = null) -> Sa.Outbox.Delivery.IDeliveryBuilder!

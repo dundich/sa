@@ -60,6 +60,33 @@ public sealed record OrderCreated(string Id);
 
 For Native AOT, register a source-generated serializer with `WithMessageSerializer`.
 
+## Manual batch reading
+
+Register a group in the provider configuration. This group has no scheduled handler and defaults to a zero batching window.
+
+```csharp
+.WithDeliveries(groups => groups.AddReader<OrderCreated>("billing"))
+```
+
+Poll once from your own loop. For multiple groups of the same type or a named provider, use `GetRequiredKeyedService<IOutboxReader<OrderCreated>>(new OutboxGroupKey(providerKey, "billing"))`.
+
+```csharp
+var reader = host.Services.GetRequiredService<IOutboxReader<OrderCreated>>();
+await using var batch = await reader.ReadAsync(tenantId: 1, batchSize: 4096, cancellationToken: ct);
+foreach (var message in batch.Messages.Span)
+{
+    ct.ThrowIfCancellationRequested();
+    batch.LeaseToken.ThrowIfCancellationRequested();
+    Console.WriteLine(message.Payload.Id);
+}
+await batch.AckAsync(ct);
+```
+
+- Omit `batchSize` to use the group's maximum. An explicit size overrides it for one call. An empty or paused queue returns an empty batch. Add an idle delay in your loop.
+- The read token covers acquisition. The batch renews its lease automatically. Stop processing if `LeaseToken` is cancelled. Pass the application token to ACK.
+- `AckAsync` persists explicit outcomes such as `Postpone` and `Warn` and marks untouched messages successful. Only acknowledge after processing the entire batch. Disposal without ACK stops renewal and leaves messages available for redelivery after expiry.
+- The memory and contexts are borrowed until ACK or disposal starts. A nonempty batch accepts one ACK attempt. Lease loss or partial confirmation raises an exception. Some writes may have succeeded, so keep processing idempotent.
+
 ## Per-message publication results
 
 Use `PublishBatchDetailedAsync` to match failures to inputs. Use `PublishBatchAsync` for

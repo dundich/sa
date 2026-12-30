@@ -53,13 +53,7 @@ internal static class Setup
             sp.GetRequiredService<OutboxProviderInitialization>(),
             groupKey));
 
-        services.AddSingleton(new DeliveryGroupSettingsRegistration(
-            consumerGroupId,
-            scopeKey,
-            isSingleton,
-            BuildSettings,
-            single,
-            typeof(TMessage)));
+        services.RegisterGroup<TMessage>(groupKey, single, isSingleton, configure, configurationKey);
 
         services.AddSaSchedule(scopeKey, builder =>
         {
@@ -106,6 +100,37 @@ internal static class Setup
         });
 
         return services;
+    }
+
+    internal static void RegisterGroup<TMessage>(
+        this IServiceCollection services,
+        OutboxGroupKey groupKey,
+        bool single,
+        bool isSingleton,
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure,
+        string? configurationKey,
+        bool manual = false)
+    {
+        var scopeKey = groupKey.ProviderKey;
+        var consumerGroupId = groupKey.GroupId;
+        foreach (var descriptor in services)
+        {
+            if (descriptor.ImplementationInstance is DeliveryGroupSettingsRegistration existing
+                && existing.ProviderKey == scopeKey && existing.ConsumerGroupId == consumerGroupId
+                && (manual || existing.Manual))
+            {
+                throw new InvalidOperationException($"Manual reader group '{groupKey}' must have a unique registration.");
+            }
+        }
+
+        services.AddSingleton(new DeliveryGroupSettingsRegistration(
+            consumerGroupId,
+            scopeKey,
+            isSingleton,
+            BuildSettings,
+            single,
+            typeof(TMessage),
+            manual));
 
         OutboxConsumerSettings BuildSettings(IServiceProvider sp)
         {
@@ -114,8 +139,8 @@ internal static class Setup
                 .WithProviderKey(scopeKey)
                 .AsSingleton(isSingleton);
 
-            if (single)
-                builder.WithMaxBatchSize(1).WithNoBatchingWindow();
+            if (single) builder.WithMaxBatchSize(1);
+            if (manual || single) builder.WithNoBatchingWindow();
 
             IDeliveryGroupOptionsProvider provider =
                 sp.GetKeyedService<IDeliveryGroupOptionsProvider>(scopeKey)

@@ -1,0 +1,193 @@
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Outbox.Delivery;
+using Sa.Outbox.InMemory;
+using Sa.Outbox.PlugServices;
+using Sa.Outbox.Tests.InMemory;
+
+namespace Sa.Outbox.Tests;
+
+public sealed class OutboxReaderTests
+{
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    private static ServiceProvider Build(TestClock clock, Manager? manager = null)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddSaOutboxUsingInMemory(null, b => b
+            .WithMetadata((_, types) => types.AddMetadata<TestMessage>("root", m => m.Value))
+            .WithDeliveries(d => d.AddReader<TestMessage>("manual", (_, s) => s
+                .WithMaxBatchSize(1).WithLockDuration(TimeSpan.FromSeconds(10))
+                .WithLockRenewal(TimeSpan.FromMilliseconds(manager == null ? 5000 : 20)))));
+        if (manager != null) services.AddKeyedSingleton<IOutboxDeliveryManager>(OutboxScope.DefaultKey, manager);
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task Ack_PreservesPostponeAndConfirmsUntouched()
+    {
+        TestClock clock = new(InMemoryTestHost.Start);
+        await using var provider = Build(clock);
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+        await provider.Writer().InsertBulk(InMemoryTestHost.Batch<TestMessage>([new("a"), new("b")]), TestToken);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await using var batch = await reader.ReadAsync(1, 2, TestToken);
+        Assert.Equal(2, batch.Messages.Length);
+        batch.Messages.Span[0].Postpone(TimeSpan.FromMinutes(1));
+        await batch.AckAsync(TestToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await batch.AckAsync(TestToken));
+        Assert.Throws<ObjectDisposedException>(() => batch.Messages);
+        await using var empty = await reader.ReadAsync(1, cancellationToken: TestToken);
+        Assert.True(empty.Messages.IsEmpty);
+        await empty.AckAsync(TestToken);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await using var retry = await reader.ReadAsync(1, 2, TestToken);
+        Assert.Equal(1, retry.Messages.Length);
+        Assert.Equal("a", retry.Messages.Span[0].Payload.Value);
+        await retry.AckAsync(TestToken);
+    }
+
+    [Fact]
+    public async Task DisposeWithoutAck_LeavesMessageForRedelivery()
+    {
+        TestClock clock = new(InMemoryTestHost.Start);
+        await using var provider = Build(clock);
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+        await provider.Writer().InsertBulk(InMemoryTestHost.Batch<TestMessage>([new("a"), new("b")]), TestToken);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await using (var batch = await reader.ReadAsync(1, cancellationToken: TestToken))
+        {
+            Assert.Equal(1, batch.Messages.Length);
+            batch.Messages.Span[0].Ok();
+        }
+        await using var other = await reader.ReadAsync(1, 2, TestToken);
+        Assert.Equal(1, other.Messages.Length);
+        Assert.Equal("b", other.Messages.Span[0].Payload.Value);
+        await other.AckAsync(TestToken);
+        clock.Advance(TimeSpan.FromSeconds(11));
+        await using var retry = await reader.ReadAsync(1, 2, TestToken);
+        Assert.Equal(1, retry.Messages.Length);
+        Assert.Equal("a", retry.Messages.Span[0].Payload.Value);
+        await retry.AckAsync(TestToken);
+    }
+
+    [Fact]
+    public async Task Read_RejectsInvalidSizeAndCancellation()
+    {
+        await using var provider = Build(new(InMemoryTestHost.Start));
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await reader.ReadAsync(1, 0, TestToken));
+        CancellationToken cancelled = new(true);
+        var error = await Assert.ThrowsAsync<OperationCanceledException>(async () => await reader.ReadAsync(1, 1, cancelled));
+        Assert.Equal(cancelled, error.CancellationToken);
+    }
+
+    [Fact]
+    public async Task MultipleGroups_RequireExplicitKey()
+    {
+        var services = new ServiceCollection();
+        services.AddSaOutboxUsingInMemory(null, b => b.WithDeliveries(d =>
+            d.AddReader<TestMessage>("one").AddReader<TestMessage>("two")));
+        await using var provider = services.BuildServiceProvider();
+        Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<IOutboxReader<TestMessage>>());
+        var first = provider.GetRequiredKeyedService<IOutboxReader<TestMessage>>(new OutboxGroupKey(OutboxScope.DefaultKey, "one"));
+        var second = provider.GetRequiredKeyedService<IOutboxReader<TestMessage>>(new OutboxGroupKey(OutboxScope.DefaultKey, "two"));
+        Assert.NotSame(first, second);
+    }
+
+    [Fact]
+    public void ScheduledGroup_CannotShareReaderIdentity()
+    {
+        var services = new ServiceCollection();
+        Assert.Throws<InvalidOperationException>(() => services.AddSaOutboxUsingInMemory(null, b => b.WithDeliveries(d =>
+            d.AddReader<TestMessage>("manual").AddConsumer<TestMessage>("manual").Run((_, _) => ValueTask.CompletedTask))));
+    }
+
+    [Fact]
+    public async Task Ack_WaitsForRenewalAndRejectsLostLease()
+    {
+        Manager manager = new();
+        await using var provider = Build(new(InMemoryTestHost.Start), manager);
+        await using var batch = await provider.GetRequiredService<IOutboxReader<TestMessage>>().ReadAsync(1, 2, TestToken);
+        await manager.Renewing.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        var ack = batch.AckAsync(TestToken).AsTask();
+        Assert.False(ack.IsCompleted);
+        manager.Renewed.SetResult(1);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ack);
+        Assert.True(batch.LeaseToken.IsCancellationRequested);
+        Assert.False(manager.Writing.Task.IsCompleted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dispose_WaitsForAckAndDoesNotRepeatPartialWrites(bool partial)
+    {
+        Manager manager = new();
+        await using var provider = Build(new(InMemoryTestHost.Start), manager);
+        await using var batch = await provider.GetRequiredService<IOutboxReader<TestMessage>>().ReadAsync(1, 2, TestToken);
+        manager.Renewed.SetResult(2);
+        await manager.Renewing.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        var ack = batch.AckAsync(TestToken).AsTask();
+        await manager.Writing.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        var dispose = batch.DisposeAsync().AsTask();
+        Assert.False(dispose.IsCompleted);
+        manager.Written.SetResult(partial ? 1 : 2);
+        if (partial) await Assert.ThrowsAsync<InvalidOperationException>(() => ack);
+        else await ack;
+        await dispose;
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await batch.AckAsync(TestToken));
+        Assert.Equal(1, manager.Writes);
+    }
+
+    [Fact]
+    public async Task CancellationDuringAck_PreservesTokenAndClosesBatch()
+    {
+        Manager manager = new();
+        await using var provider = Build(new(InMemoryTestHost.Start), manager);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        manager.Renewed.SetResult(2);
+        await using var batch = await provider.GetRequiredService<IOutboxReader<TestMessage>>().ReadAsync(1, 2, TestToken);
+        var ack = batch.AckAsync(cancel.Token).AsTask();
+        await manager.Writing.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        await cancel.CancelAsync();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ack);
+        Assert.Equal(cancel.Token, error.CancellationToken);
+        Assert.Throws<ObjectDisposedException>(() => batch.Messages);
+        Assert.Equal(1, manager.Writes);
+    }
+
+    private sealed class Manager : IOutboxDeliveryManager, IBatchLeaseRenewer
+    {
+        public TaskCompletionSource Renewing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<int> Renewed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<int> Written { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Writes { get; private set; }
+
+        public Task<int> RentDelivery<T>(Memory<IOutboxContextOperations<T>> writeBuffer, TimeSpan lockDuration,
+            OutboxMessageFilter filter, CancellationToken cancellationToken)
+        {
+            foreach (ref var item in writeBuffer.Span) item = new FakeOutboxContext<T>();
+            return Task.FromResult(writeBuffer.Length);
+        }
+
+        public Task<int> RenewBatchAsync<T>(ReadOnlyMemory<IOutboxContextOperations<T>> messages,
+            TimeSpan duration, OutboxMessageFilter filter, CancellationToken cancellationToken)
+        {
+            Renewing.TrySetResult();
+            return Renewed.Task.WaitAsync(cancellationToken);
+        }
+
+        public Task<int> ReturnDelivery<T>(ReadOnlyMemory<IOutboxContextOperations<T>> messages,
+            OutboxMessageFilter filter, CancellationToken cancellationToken)
+        {
+            Writes++;
+            Writing.SetResult();
+            return Written.Task.WaitAsync(cancellationToken);
+        }
+
+        public Task<int> ExtendDeliveryAsync(TimeSpan lockExpiration, OutboxMessageFilter filter,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}

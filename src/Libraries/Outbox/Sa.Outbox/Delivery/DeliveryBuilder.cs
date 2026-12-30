@@ -43,6 +43,28 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
         });
     }
 
+    internal IDeliveryBuilder AddReader<TMessage>(string consumerGroupId,
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure, string? configurationKey)
+    {
+        EnsureValidConsumerGroupId(consumerGroupId);
+        var key = new OutboxGroupKey(scopeKey, consumerGroupId);
+        services.RegisterGroup<TMessage>(key, false, true, configure, configurationKey, manual: true);
+        services.AddKeyedSingleton<IOutboxReader<TMessage>>(key, (sp, _) => new OutboxReader<TMessage>(sp, key));
+        if (scopeKey == OutboxScope.DefaultKey)
+        {
+            services.TryAddSingleton<IOutboxReader<TMessage>>(sp =>
+            {
+                if (sp.GetServices<DeliveryGroupSettingsRegistration>().Any(r => r.Manual
+                    && r.ProviderKey == scopeKey && r.MessageType == typeof(TMessage) && r.ConsumerGroupId != consumerGroupId))
+                {
+                    throw new InvalidOperationException("Multiple manual groups exist. Resolve the reader by OutboxGroupKey.");
+                }
+                return sp.GetRequiredKeyedService<IOutboxReader<TMessage>>(key);
+            });
+        }
+        return this;
+    }
+
     internal void ValidateHandlers()
     {
         if (_pendingHandlers is { Count: > 0 })

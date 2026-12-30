@@ -5,6 +5,12 @@ namespace Sa.Outbox.Delivery;
 /// <summary>Registers typed delegate handlers without runtime signature discovery.</summary>
 public static class ConsumerHandlerExtensions
 {
+    /// <summary>Register a pull reader keyed by provider and group, without starting a delivery job.</summary>
+    public static IDeliveryBuilder AddReader<TMessage>(
+        this IDeliveryBuilder builder, string consumerGroupId,
+        Action<IServiceProvider, OutboxConsumerSettingsBuilder>? configure = null, string? configurationKey = null)
+        => GetBuilder(builder).AddReader<TMessage>(consumerGroupId, configure, configurationKey);
+
     /// <summary>Handle one payload per call. Complete the registration with Run or RunWithContext inside WithDeliveries.</summary>
     public static ConsumerHandlerBuilder<TMessage> AddConsumer<TMessage>(
         this IDeliveryBuilder builder, string consumerGroupId, Guid? jobId = null, string? configurationKey = null)

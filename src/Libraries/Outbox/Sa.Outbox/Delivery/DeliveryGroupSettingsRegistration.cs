@@ -7,4 +7,5 @@ internal sealed record DeliveryGroupSettingsRegistration(
     bool AsSingleton,
     Func<IServiceProvider, OutboxConsumerSettings> BuildSettings,
     bool SingleMessage = false,
-    Type? MessageType = null);
+    Type? MessageType = null,
+    bool Manual = false);

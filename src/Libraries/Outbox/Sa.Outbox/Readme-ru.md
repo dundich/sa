@@ -60,6 +60,33 @@ public sealed record OrderCreated(string Id);
 
 Для Native AOT передайте сериализатор с генерацией кода через `WithMessageSerializer`.
 
+## Ручное чтение батчами
+
+Зарегистрируйте группу в конфигурации провайдера. У неё нет фонового обработчика, а окно накопления по умолчанию равно нулю.
+
+```csharp
+.WithDeliveries(groups => groups.AddReader<OrderCreated>("billing"))
+```
+
+Вызывайте чтение из своего цикла. Для нескольких групп одного типа или именованного провайдера используйте `GetRequiredKeyedService<IOutboxReader<OrderCreated>>(new OutboxGroupKey(providerKey, "billing"))`.
+
+```csharp
+var reader = host.Services.GetRequiredService<IOutboxReader<OrderCreated>>();
+await using var batch = await reader.ReadAsync(tenantId: 1, batchSize: 4096, cancellationToken: ct);
+foreach (var message in batch.Messages.Span)
+{
+    ct.ThrowIfCancellationRequested();
+    batch.LeaseToken.ThrowIfCancellationRequested();
+    Console.WriteLine(message.Payload.Id);
+}
+await batch.AckAsync(ct);
+```
+
+- Без `batchSize` действует максимум группы. Явный размер переопределяет его на один вызов. При пустой очереди или паузе группы вернётся пустой батч. В таком случае сделайте паузу перед следующим опросом.
+- Токен чтения действует до получения батча. Батч автоматически продлевает аренду. При отмене `LeaseToken` прекратите обработку. В ACK передавайте токен приложения.
+- `AckAsync` сохраняет явные результаты, включая `Postpone` и `Warn`, и отмечает остальные сообщения успешными. Вызывайте ACK только после обработки всего батча. Освобождение без ACK останавливает продление, и после истечения аренды сообщения можно получить снова.
+- Память и контексты доступны до начала ACK или освобождения батча. У непустого батча одна попытка ACK. Потеря аренды или частичная запись вызывают исключение. Часть результатов уже могла сохраниться, поэтому обработка должна быть идемпотентной.
+
 ## Результат публикации каждого сообщения
 
 Используйте `PublishBatchDetailedAsync`, когда нужно сопоставить отказ с конкретным входом.

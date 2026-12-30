@@ -1,4 +1,3 @@
-using Sa.Classes;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Telemetry;
 using System.Buffers;
@@ -52,12 +51,12 @@ internal sealed class DeliveryTenant(
         if (messages.IsEmpty) return 0;
 
         using var consumer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var renewal = new RenewalState(consumer);
+        var renewal = new DeliveryLease(consumer, _timeProvider, metrics);
         int delivered;
         int confirmed;
         try
         {
-            var locker = RenewerLocker(deliveryMan, settings, filter, messages, renewal, cancellationToken);
+            var locker = renewal.Start(deliveryMan, settings, filter, messages, cancellationToken);
             try
             {
                 using (metrics?.For(settings.ProviderKey).Handler(filter, messages))
@@ -163,79 +162,6 @@ internal sealed class DeliveryTenant(
             messages,
             filter with { NowDate = GetUtcNow() },
             cancellationToken);
-    }
-
-    private LockRenewerHandle RenewerLocker<TMessage>(
-        IOutboxDeliveryManager manager,
-        OutboxConsumerSettings settings,
-        OutboxMessageFilter filter,
-        ReadOnlyMemory<IOutboxContextOperations<TMessage>> messages,
-        RenewalState renewal,
-        CancellationToken cancellationToken)
-        => LockRenewer.KeepLocked(settings.LockRenewal, async token =>
-        {
-            await renewal.Gate.WaitAsync(token).ConfigureAwait(false);
-            try
-            {
-                var current = filter with { NowDate = GetUtcNow() };
-                int renewed = manager is IBatchLeaseRenewer batch
-                    ? await batch.RenewBatchAsync(messages, settings.LockDuration, current, token).ConfigureAwait(false)
-                    : await manager.ExtendDeliveryAsync(settings.LockDuration, current, token).ConfigureAwait(false);
-
-                // During ReturnDelivery, completed rows legitimately leave Processing.
-                if (renewed < messages.Length && !renewal.Releasing && !token.IsCancellationRequested)
-                {
-                    metrics?.For(settings.ProviderKey).LeaseLost(filter);
-                    throw new LockRenewalException(
-                        $"Renewed {renewed} of {messages.Length} leases for group '{filter.ConsumerGroupId}' "
-                        + $"(tenant {filter.TenantId}, transaction '{filter.TransactId}').");
-                }
-            }
-            catch
-            {
-                if (!renewal.Releasing && !token.IsCancellationRequested)
-                    await renewal.CancelConsumerAsync().ConfigureAwait(false);
-                throw;
-            }
-            finally
-            {
-                renewal.Gate.Release();
-            }
-        }, cancellationToken: cancellationToken);
-
-    private sealed class RenewalState(CancellationTokenSource consumer)
-    {
-        public SemaphoreSlim Gate { get; } = new(1, 1);
-        public bool Releasing { get; private set; }
-
-        public Task CancelConsumerAsync() => consumer.CancelAsync();
-
-        public async ValueTask StopAsync(LockRenewerHandle locker)
-        {
-            try
-            {
-                await locker.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (LockRenewalException ex) when (Releasing)
-            {
-                // ReturnDelivery is authoritative for both confirmed counts and write failures.
-                Activity.Current?.AddException(ex);
-            }
-        }
-
-        public async Task BeginReleaseAsync(CancellationToken cancellationToken)
-        {
-            await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                consumer.Token.ThrowIfCancellationRequested();
-                Releasing = true;
-            }
-            finally
-            {
-                Gate.Release();
-            }
-        }
     }
 
     private static ClearingMemoryOwner<IOutboxContextOperations<TMessage>> RentMemory<TMessage>(int size)

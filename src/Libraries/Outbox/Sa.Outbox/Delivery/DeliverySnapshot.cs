@@ -1,31 +1,19 @@
-using Sa.Outbox.Delivery.Job;
 using Sa.Outbox.Metadata;
-using Sa.Schedule;
 
 namespace Sa.Outbox.Delivery;
 
 internal sealed class DeliverySnapshot(
-    IScheduleSettings scheduleSettings,
+    IEnumerable<DeliveryGroupSettingsRegistration> registrations,
     IOutboxConsumerManager consumerManager,
     IOutboxMessageMetadataProvider metadataProvider,
     string providerKey) : IDeliverySnapshot
 {
 
-    private readonly Lazy<IJobSettings[]> _lazyJobs = new(() => [.. scheduleSettings.GetJobSettings()]);
-
-
-    private readonly Lazy<string[]> _lazyParts = new(() =>
-    {
-        Type baseType = typeof(DeliveryJob<>);
-        string[] parts = [.. scheduleSettings.GetJobSettings()
-            .Select(c => GetMessageTypeIfInheritsFromDeliveryJob(c.JobType, baseType))
-            .Where(mt => mt != null)
-            .Cast<Type>()
-            .Select(mt => metadataProvider.GetMetadata(mt).PartName)
-            .Distinct()];
-
-        return parts;
-    });
+    // Manual readers have no scheduled job but need the same partition pre-creation.
+    private readonly Lazy<string[]> _lazyParts = new(() => [.. registrations
+        .Where(r => r.ProviderKey == providerKey && r.MessageType is not null)
+        .Select(r => metadataProvider.GetMetadata(r.MessageType!).PartName)
+        .Distinct()]);
 
     private readonly Lazy<OutboxConsumerSettings[]> _lazyDeliveries = new(() =>
     {
@@ -42,20 +30,6 @@ internal sealed class DeliverySnapshot(
     });
 
 
-    private static Type? GetMessageTypeIfInheritsFromDeliveryJob(Type jobType, Type baseType)
-    {
-        if (!baseType.IsGenericTypeDefinition) return null;
-
-        if (jobType.IsGenericType && jobType.GetGenericTypeDefinition() == baseType)
-            return jobType.GenericTypeArguments[0];
-
-        return jobType.BaseType != null
-            ? GetMessageTypeIfInheritsFromDeliveryJob(jobType.BaseType, baseType)
-            : null;
-    }
-
-
     public string[] Parts => _lazyParts.Value;
-    public IJobSettings[] JobSettings => _lazyJobs.Value;
     public OutboxConsumerSettings[] ConsumerSettings => _lazyDeliveries.Value;
 }

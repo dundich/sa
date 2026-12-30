@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.Partitional;
 using Sa.Outbox.PlugServices;
-using Sa.Schedule;
 
 namespace Sa.Outbox.Delivery;
 
@@ -59,10 +58,10 @@ internal static class Setup
         services.TryAddSingleton<IDeliveryLifetimeInvoker, DeliveryLifetimeInvoker>();
 
         // The snapshot and the partitional support are per provider: the snapshot reads the
-        // provider's own schedule and consumer groups, and the support enumerates the provider's own
+        // provider's own consumer groups, and the support enumerates the provider's own
         // tenants.
         services.TryAddKeyedSingleton<IDeliverySnapshot>(scopeKey, (sp, _) => new DeliverySnapshot(
-            sp.GetRequiredKeyedService<IScheduleSettings>(scopeKey),
+            sp.GetServices<DeliveryGroupSettingsRegistration>(),
             sp.GetRequiredService<IOutboxConsumerManager>(),
             sp.GetRequiredService<IOutboxMessageMetadataProvider>(),
             scopeKey));
