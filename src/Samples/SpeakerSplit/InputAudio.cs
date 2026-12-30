@@ -26,7 +26,7 @@ internal sealed class InputAudio : IDisposable
         {
             string decoded = Path.Combine(temporary.FullName, "input.wav");
             await FFmpegClient.Create().Encoder.Raw.ExecuteAsync(
-                ["-nostdin", "-n", "-v", "error", "-i", input, "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-c:a", "pcm_f64le", decoded],
+                ["-nostdin", "-n", "-v", "error", "-i", input, "-map", "0:a:0", "-ac", "1", "-c:a", "pcm_f64le", decoded],
                 throwOnError: true, cancellationToken: cancellationToken);
             return new InputAudio(decoded, temporary);
         }

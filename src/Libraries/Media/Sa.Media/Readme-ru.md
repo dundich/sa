@@ -102,17 +102,25 @@ MIT
 
 ## Два собеседника в монофоническом WAV
 
-`Sa.Media.Speakers.TwoSpeakerSeparator` обрабатывает моно 8 кГц в памяти.
+`Sa.Media.Speakers.TwoSpeakerSeparator` обрабатывает моно WAV от 4 до 384 кГц блоками.
 Передайте три реализации `ISpeakerModel` для разметки речи, сравнения голосов
 и разделения наложений. [Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme.md)
 содержит CPU-адаптер ONNX Runtime и инструкции по загрузке моделей.
+В [руководстве по разделению голосов](Speakers/Readme.md) приведены примеры
+для файлов, потоков и массивов, параметры запуска и расчёт ресурсов.
 
 ```csharp
 var separator = new Sa.Media.Speakers.TwoSpeakerSeparator(segmentation, embedding, separation);
 await separator.SeparateAsync("call.wav", "first.wav", "second.wav", ct);
-// Для нормализованного double[] можно вызвать separator.Separate(samples, ct).
+await separator.SeparateAsync(inputStream, firstStream, secondStream, ct);
+// Для нормализованного double[] можно вызвать separator.Separate(samples, sampleRate, ct).
 ```
 
 Обе дорожки имеют формат IEEE Float64 и длину исходной записи. Существующие файлы
 не перезаписываются. Номера голосов условны. Для каждого нужны отдельные реплики.
 Короткие вставки могут попасть на другую дорожку, а на наложениях возможны артефакты.
+
+Потоки остаются открытыми. Для входа без перемотки используется временный файл.
+Запись дорожек начинается после анализа всего разговора. В памяти хранятся
+рабочие окна, векторы голосов и разметка. Выходные файлы сохраняют частоту
+оригинала. На наложениях высокие частоты выше 4 кГц делятся поровну.

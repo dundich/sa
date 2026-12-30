@@ -1,5 +1,6 @@
 using Sa.Media;
 using Sa.Media.Speakers;
+using System.Runtime.InteropServices;
 
 namespace Sa.MediaTests.Speakers;
 
@@ -83,12 +84,16 @@ public sealed class TwoSpeakerSeparatorTests
         string source = folder.Combine("input.wav"), a = folder.Combine("a.wav"), b = folder.Combine("b.wav");
         var samples = Call(false);
         using (var stream = File.Create(source))
-            Wave.Write(stream, samples);
+        {
+            Wave.WriteHeader(stream, samples.Length, Wave.Rate);
+            stream.Write(MemoryMarshal.AsBytes(samples.AsSpan()));
+        }
+        var original = await File.ReadAllBytesAsync(source, TestToken);
 
         var separator = Create(false, false);
         await Assert.ThrowsAsync<IOException>(() => separator.SeparateAsync(source, a, source, TestToken));
         Assert.False(File.Exists(a));
-        Assert.Equal(samples, await Wave.ReadAsync(source, TestToken));
+        Assert.Equal(original, await File.ReadAllBytesAsync(source, TestToken));
         await separator.SeparateAsync(source, a, b, TestToken);
         foreach (var path in new[] { a, b })
         {
@@ -150,12 +155,15 @@ public sealed class TwoSpeakerSeparatorTests
         double[] samples = [.. Enumerable.Repeat(0.5, 6 * Wave.Rate + 7)];
         int[] masks = [.. Enumerable.Repeat(3, 601)];
         int calls = 0;
-        var (a, b) = Tracks.Render(samples, masks, (block, ct) =>
+        var input = new SampleSource(samples);
+        var writer = new TrackWriter(input);
+        Tracks.Render(new AnalysisSource(input), masks, (block, ct) =>
         {
             Assert.Equal(TestToken, ct);
             calls++;
-            return (block, block);
-        }, TestToken);
+            return (block.ToArray(), block.ToArray());
+        }, writer, TestToken);
+        var (a, b) = writer.Buffers;
         Assert.Equal(2, calls);
         Assert.Equal(0.5, a[5 * Wave.Rate]);
         Assert.Equal(0.5, b[5 * Wave.Rate]);
@@ -176,5 +184,110 @@ public sealed class TwoSpeakerSeparatorTests
         new PitchGuide(135, 210).Refine(samples, activity);
         Assert.Equal(1, activity[10]);
         Assert.Equal(2, activity[70]);
+    }
+
+    private sealed class ForwardStream : MemoryStream
+    {
+        public override bool CanSeek => false;
+        public override long Seek(long offset, SeekOrigin loc) => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public void Rewind() => base.Position = 0;
+    }
+
+    [Theory]
+    [InlineData(8000)]
+    [InlineData(16000)]
+    [InlineData(44100)]
+    [InlineData(48000)]
+    public async Task Stream_PreservesRateAndMatchesArrayWithoutSeekingOutputs(int rate)
+    {
+        var samples = new double[6 * rate + 7];
+        var random = new Random(7);
+        for (int i = 0; i < samples.Length; i++)
+            samples[i] = (i < 3 * rate ? 0.4 : -0.3) * random.NextDouble();
+        var separator = Create(true, true);
+        var (x, y) = separator.Separate(samples, rate, TestToken);
+        using var source = new ForwardStream();
+        Wave.WriteHeader(source, samples.Length, rate);
+        source.Write(MemoryMarshal.AsBytes(samples.AsSpan()));
+        source.Rewind();
+        using var a = new ForwardStream();
+        using var b = new ForwardStream();
+        await separator.SeparateAsync(source, a, b, TestToken);
+        Assert.True(source.CanRead);
+        Assert.True(a.CanWrite && b.CanWrite);
+        await VerifyTrackAsync(a, x, rate);
+        await VerifyTrackAsync(b, y, rate);
+        Assert.Equal(samples[rate], x[rate] + y[rate]);
+        Assert.Equal(samples[3 * rate], x[3 * rate] + y[3 * rate], 12);
+        Assert.Equal(samples[5 * rate], x[5 * rate] + y[5 * rate]);
+    }
+
+    private static async Task VerifyTrackAsync(ForwardStream track, double[] expected, int rate)
+    {
+        track.Rewind();
+        await using var reader = AsyncWavReader.Create(track);
+        var header = await reader.GetHeaderAsync(TestToken);
+        Assert.Equal((uint)rate, header.SampleRate);
+        Assert.Equal(expected.Length * sizeof(double), (int)header.DataSize);
+        Assert.True(MemoryMarshal.AsBytes(expected.AsSpan()).SequenceEqual(
+            track.GetBuffer().AsSpan((int)header.DataOffset, (int)track.Length - (int)header.DataOffset)));
+    }
+
+    [Fact]
+    public async Task Stream_RejectsAliasedStreamsAndHonorsCancellation()
+    {
+        var separator = Create(false, false);
+        using var input = new MemoryStream();
+        using var a = new MemoryStream();
+        using var b = new MemoryStream();
+        await Assert.ThrowsAsync<ArgumentException>(() => separator.SeparateAsync(input, a, a, TestToken));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => separator.SeparateAsync(input, a, b, cts.Token));
+        Assert.Equal(cts.Token, error.CancellationToken);
+        Assert.Equal(0, a.Length);
+        Assert.Equal(0, b.Length);
+    }
+
+    [Fact]
+    public async Task Stream_MultipleWindowsAndPartialTail_PreservePcm16()
+    {
+        const int length = 28 * Wave.Rate + 7;
+        using var input = new MemoryStream();
+        input.WriteByte(42);
+        using (var writer = new BinaryWriter(input, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write("RIFF"u8);
+            writer.Write(36 + 2 * length);
+            writer.Write("WAVEfmt "u8);
+            writer.Write(16);
+            writer.Write((ushort)1);
+            writer.Write((ushort)1);
+            writer.Write(Wave.Rate);
+            writer.Write(Wave.Rate * 2);
+            writer.Write((ushort)2);
+            writer.Write((ushort)16);
+            writer.Write("data"u8);
+            writer.Write(uint.MaxValue); // Unknown data size, nonzero starting position.
+            for (int i = 0; i < length; ++i)
+                writer.Write((short)(i % 3 == 0 ? 0 : i < Wave.Rate * 2 ? 4096 : -4096));
+        }
+        input.Position = 1;
+        using var a = new MemoryStream();
+        using var b = new MemoryStream();
+        await Create(false, false).SeparateAsync(input, a, b, TestToken);
+        Assert.Equal(58 + length * sizeof(double), a.Length);
+        Assert.Equal(a.Length, b.Length);
+        for (int i = 100; i < length - 100; i += 701)
+        {
+            double sample = BitConverter.ToDouble(a.GetBuffer(), 58 + i * 8) + BitConverter.ToDouble(b.GetBuffer(), 58 + i * 8);
+            Assert.Equal(i % 3 == 0 ? 0 : i < Wave.Rate * 2 ? 0.125 : -0.125, sample, 12);
+        }
     }
 }

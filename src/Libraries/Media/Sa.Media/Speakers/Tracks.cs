@@ -47,45 +47,35 @@ internal static class Tracks
         }
     }
 
-    public static (double[] First, double[] Second) Render(double[] input, int[] activity,
-        Func<double[], CancellationToken, (double[] First, double[] Second)> separate, CancellationToken cancellationToken)
+    private const int Chunk = 5 * Wave.Rate;
+    private const int Context = 75 * Wave.Frame;
+    internal const int MaxMixture = Chunk + 2 * Context;
+
+    public delegate (double[] First, double[] Second) Splitter(ReadOnlySpan<double> samples, CancellationToken cancellationToken);
+
+    public static void Render(AnalysisSource input, int[] activity, Splitter separate, TrackWriter writer,
+        CancellationToken cancellationToken)
     {
-        var first = new double[input.Length];
-        var second = new double[input.Length];
         foreach (var (start, end) in Runs(activity))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (activity[start] == 0) continue;
+            int mask = activity[start];
+            if (mask == 0) continue;
             int from = start * Wave.Frame, to = Math.Min(input.Length, end * Wave.Frame);
-
-            if (activity[start] == 3)
+            if (mask != 3)
             {
-                // Bound attention memory even on a long overlap.
-                for (int i = from; i < to; i += 5 * Wave.Rate)
-                {
-                    int stop = Math.Min(to, i + 5 * Wave.Rate);
-                    int contextStart = Math.Max(0, i - 75 * Wave.Frame);
-                    int contextEnd = Math.Min(input.Length, stop + 75 * Wave.Frame);
-                    var split = separate(input[contextStart..contextEnd], cancellationToken);
-                    Copy(split.First, contextStart, first, i, stop);
-                    Copy(split.Second, contextStart, second, i, stop);
-                }
+                writer.Add(from, to, mask, null, cancellationToken);
+                continue;
             }
-            else
+
+            for (int i = from; i < to; i += Chunk)
             {
-                Copy(input, 0, activity[start] == 1 ? first : second, from, to);
+                int stop = Math.Min(to, i + Chunk);
+                int left = Math.Max(0, i - Context), right = Math.Min(input.Length, stop + Context);
+                var (a, b) = separate(input.Read(left, right - left), cancellationToken);
+                writer.Add(i, stop, mask, new SeparatedBlock(a, b, left, right), cancellationToken);
             }
         }
-        return (first, second);
-    }
-
-    private static void Copy(double[] source, int offset, double[] target, int from, int to)
-    {
-        const int fade = Wave.Frame;
-        for (int i = Math.Max(0, from - fade); i < Math.Min(target.Length, to + fade); i++)
-        {
-            double gain = Math.Clamp(Math.Min(i - from + fade, to - i + fade) / (2.0 * fade), 0, 1);
-            target[i] = Math.Clamp(target[i] + gain * source[i - offset], -1, 1);
-        }
+        writer.Complete(cancellationToken);
     }
 }

@@ -1,7 +1,7 @@
 namespace Sa.Media.Speakers;
 
 /// <summary>
-/// Offline separation of an 8 kHz mono conversation into two time-aligned tracks.
+/// Offline separation of a mono conversation into two time-aligned tracks.
 /// Both speakers must have some solo speech. Track order is arbitrary.
 /// </summary>
 public sealed class TwoSpeakerSeparator
@@ -21,52 +21,108 @@ public sealed class TwoSpeakerSeparator
         _separation = separation ?? throw new ArgumentNullException(nameof(separation));
     }
 
-    /// <summary>
-    /// Separates normalized mono samples at 8 kHz. Each output has the original sample count.
-    /// Speech detection and voice assignment are estimates. Pauses can be silent in both tracks.
-    /// </summary>
+    /// <summary>Separates normalized mono samples at 8 kHz.</summary>
     public (double[] First, double[] Second) Separate(double[] samples, CancellationToken cancellationToken)
+        => Separate(samples, Wave.Rate, cancellationToken);
+
+    /// <summary>
+    /// Separates normalized mono samples at 4000–384000 Hz, preserving sample rate and length.
+    /// Speech assignment is estimated. Pauses can be silent in both tracks.
+    /// </summary>
+    public (double[] First, double[] Second) Separate(double[] samples, int sampleRate, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(samples);
         cancellationToken.ThrowIfCancellationRequested();
         if (samples.Length == 0 || Array.Exists(samples, x => !double.IsFinite(x) || Math.Abs(x) > 1))
             throw new ArgumentException("Expected normalized samples in [-1, 1].", nameof(samples));
 
-        var (activity, profiles) = Diarizer.Analyze(samples, _segmentation, _embedding, cancellationToken);
-        var splitter = new OverlapSeparator(_separation, _embedding, profiles);
-        return Tracks.Render(samples, activity, splitter.Split, cancellationToken);
+        var input = new SampleSource(samples, sampleRate);
+        var writer = new TrackWriter(input);
+        Process(input, writer, cancellationToken);
+        return writer.Buffers;
     }
 
     /// <summary>
-    /// Reads an 8 kHz mono WAV into memory and creates two new mono IEEE Float64 WAV files.
-    /// Existing files are never overwritten. Inference is CPU-bound and runs synchronously.
+    /// Processes a mono WAV in blocks and creates two new Float64 WAV files at the input rate.
+    /// Existing files are never overwritten. The recording is analyzed before rendering starts.
     /// </summary>
     public async Task SeparateAsync(string inputPath, string firstPath, string secondPath, CancellationToken cancellationToken)
     {
-        var samples = await Wave.ReadAsync(inputPath, cancellationToken).ConfigureAwait(false);
-        var (first, second) = Separate(samples, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        using var a = File.Open(firstPath, FileMode.CreateNew);
+        using var input = File.OpenRead(inputPath);
+        using var first = File.Open(firstPath, FileMode.CreateNew);
         try
         {
-            using var b = File.Open(secondPath, FileMode.CreateNew);
+            using var second = File.Open(secondPath, FileMode.CreateNew);
             try
             {
-                Wave.Write(a, first);
-                Wave.Write(b, second);
+                await SeparateAsync(input, first, second, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
-                b.Dispose();
+                second.Dispose();
                 File.Delete(secondPath);
                 throw;
             }
         }
         catch
         {
-            a.Dispose();
+            first.Dispose();
             File.Delete(firstPath);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Reads a mono WAV at the current position. Writes two complete Float64 WAVs sequentially
+    /// without seeking the outputs. A non-seekable input is spooled to a temporary file.
+    /// Streams remain open. On failure discard any partial output. Inference and block I/O
+    /// are synchronous. The streams must support synchronous reads or writes respectively.
+    /// </summary>
+    public Task SeparateAsync(Stream input, Stream first, Stream second, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        if (!input.CanRead || !first.CanWrite || !second.CanWrite)
+            throw new ArgumentException("Expected readable input and two writable outputs.");
+        if (ReferenceEquals(input, first) || ReferenceEquals(input, second) || ReferenceEquals(first, second))
+            throw new ArgumentException("Three distinct streams are required.");
+        return SeparateCoreAsync(input, first, second, cancellationToken);
+    }
+
+    private async Task SeparateCoreAsync(Stream input, Stream first, Stream second, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var spool = input.CanSeek ? null : CreateSpool();
+        if (spool != null)
+        {
+            await input.CopyToAsync(spool, cancellationToken).ConfigureAwait(false);
+            spool.Position = 0;
+        }
+        var source = await SampleSource.OpenAsync(spool ?? input, cancellationToken).ConfigureAwait(false);
+        Process(source, new TrackWriter(source, first, second), cancellationToken);
+    }
+
+    private static FileStream CreateSpool()
+    {
+        FileStreamOptions options = new()
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            Options = FileOptions.DeleteOnClose | FileOptions.Asynchronous
+        };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
+    }
+
+    private void Process(SampleSource source, TrackWriter writer, CancellationToken cancellationToken)
+    {
+        var input = new AnalysisSource(source);
+        var tensor = new ModelInput();
+        var (activity, profiles) = Diarizer.Analyze(input, tensor, _segmentation, _embedding, cancellationToken);
+        var splitter = new OverlapSeparator(_separation, _embedding, profiles, tensor);
+        Tracks.Render(input, activity, splitter.Split, writer, cancellationToken);
     }
 }

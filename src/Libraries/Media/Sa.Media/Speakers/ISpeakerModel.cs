@@ -11,4 +11,11 @@ public interface ISpeakerModel
     /// See <see cref="TwoSpeakerSeparator"/> for the three model contracts.
     /// </summary>
     float[] Run(float[] input, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs on a borrowed input buffer. Implementations must not retain it after returning.
+    /// Override this method to avoid copying variable-length input into a new array.
+    /// </summary>
+    float[] RunBuffered(Memory<float> input, CancellationToken cancellationToken)
+        => Run(input.ToArray(), cancellationToken);
 }

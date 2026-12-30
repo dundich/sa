@@ -1,19 +1,17 @@
 namespace Sa.Media.Speakers;
 
-internal sealed class OverlapSeparator(ISpeakerModel separator, ISpeakerModel embedding, VoiceProfiles profiles)
+internal sealed class OverlapSeparator(ISpeakerModel separator, ISpeakerModel embedding, VoiceProfiles profiles, ModelInput tensor)
 {
-    public (double[] First, double[] Second) Split(double[] mixture, CancellationToken cancellationToken)
-    {
-        // The encoder has stride eight. Pad even the last partial frame.
-        var padded = new float[(mixture.Length + 7) / 8 * 8];
-        for (int i = 0; i < mixture.Length; ++i)
-            padded[i] = (float)mixture[i];
-        var sources = separator.Run(padded, cancellationToken);
-        if (sources.Length != 2 * padded.Length)
-            throw new InvalidDataException("Unexpected SepFormer shape.");
+    private double[]? _first;
+    private double[]? _second;
 
-        var first = new double[mixture.Length];
-        var second = new double[mixture.Length];
+    public (double[] First, double[] Second) Split(ReadOnlySpan<double> mixture, CancellationToken cancellationToken)
+    {
+        var sources = tensor.Separate(separator, mixture, cancellationToken);
+        _first ??= new double[Tracks.MaxMixture];
+        _second ??= new double[Tracks.MaxMixture];
+        var first = _first.AsSpan(0, mixture.Length);
+        var second = _second.AsSpan(0, mixture.Length);
         for (int i = 0; i < mixture.Length; ++i)
         {
             first[i] = sources[2 * i];
@@ -22,18 +20,18 @@ internal sealed class OverlapSeparator(ISpeakerModel separator, ISpeakerModel em
 
         RestoreLevels(mixture, first, second);
         float score = Score(first, cancellationToken) - Score(second, cancellationToken);
-        return score >= 0 ? (first, second) : (second, first);
+        return score >= 0 ? (_first, _second) : (_second, _first);
     }
 
-    private float Score(double[] source, CancellationToken cancellationToken)
+    private float Score(ReadOnlySpan<double> source, CancellationToken cancellationToken)
     {
-        var vector = embedding.Run(Wave.Upsample(source), cancellationToken);
+        var vector = tensor.Analyze(embedding, source, cancellationToken);
         return profiles.Score(VoiceProfiles.Normalize(vector));
     }
 
     // SepFormer may invert polarity and rescale either source. Solve the two-variable
     // least-squares fit to the original before comparing or crossfading waveforms.
-    internal static void RestoreLevels(double[] mixture, double[] a, double[] b)
+    internal static void RestoreLevels(ReadOnlySpan<double> mixture, Span<double> a, Span<double> b)
     {
         double aa = 0, ab = 0, bb = 0, ax = 0, bx = 0;
         for (int i = 0; i < mixture.Length; ++i)

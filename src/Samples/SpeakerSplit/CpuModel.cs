@@ -1,59 +1,99 @@
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using Microsoft.ML.OnnxRuntime;
 using Sa.Media.Speakers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace SpeakerSplit;
 
 internal sealed class CpuModel : ISpeakerModel, IDisposable
 {
-    private readonly InferenceSession _session;
-    private readonly string? _cache;
+    private readonly Lazy<InferenceSession> _session;
+    private readonly Lazy<string>? _cache;
+    private readonly string _path;
     private readonly string _name;
     private int _calls;
 
-    public CpuModel(string directory, string name, string? cache)
+    internal static int DefaultThreads => Math.Min(2, Environment.ProcessorCount);
+
+    public CpuModel(string directory, string name, string? cache, int? threads = null)
     {
         _name = name;
-        string path = Path.Combine(directory, name + ".onnx");
+        _path = Path.Combine(directory, name + ".onnx");
         if (cache != null)
         {
-            using var model = File.OpenRead(path);
-            _cache = Directory.CreateDirectory(Path.Combine(cache, Convert.ToHexString(SHA256.HashData(model)))).FullName;
+            _cache = new Lazy<string>(() =>
+            {
+                using var model = File.OpenRead(_path);
+                return Directory.CreateDirectory(Path.Combine(cache, Convert.ToHexString(SHA256.HashData(model)))).FullName;
+            });
         }
 
-        using SessionOptions options = new() { IntraOpNumThreads = Math.Min(2, Environment.ProcessorCount) };
+        // Many calls have no overlap. Do not load SepFormer unless it is needed.
+        _session = new Lazy<InferenceSession>(() => Open(_path, threads ?? DefaultThreads));
+    }
+
+    private static InferenceSession Open(string path, int threads)
+    {
+        using SessionOptions options = new()
+        {
+            IntraOpNumThreads = threads
+        };
         options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
-        _session = new InferenceSession(path, options);
+        options.AddSessionConfigEntry("session.disable_prepacking", "1");
+        return new InferenceSession(path, options);
     }
 
     public float[] Run(float[] input, CancellationToken cancellationToken)
+        => RunBuffered(input, cancellationToken);
+
+    public float[] RunBuffered(Memory<float> input, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (_calls == 0 && !File.Exists(_path))
+            throw new FileNotFoundException($"Missing model: {_path}. Run bash src/Samples/SpeakerSplit/models/download-models.sh", _path);
         ++_calls;
         if (_name == "sepformer" || _calls % 25 == 0) Console.WriteLine($"{_name} {_calls}");
         if (_cache == null) return Infer(input);
 
-        string key = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(input.AsSpan())));
-        string path = Path.Combine(_cache, key + ".bin");
-        if (File.Exists(path)) return MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(path)).ToArray();
+        string key = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(input.Span)));
+        string path = Path.Combine(_cache.Value, key + ".bin");
+        if (File.Exists(path))
+        {
+            using var cached = File.OpenRead(path);
+            if (cached.Length == 0 || cached.Length % sizeof(float) != 0)
+                throw new InvalidDataException($"Invalid cached model output: {path}");
+            var result = new float[checked((int)(cached.Length / sizeof(float)))];
+            cached.ReadExactly(MemoryMarshal.AsBytes(result.AsSpan()));
+            return result;
+        }
 
         var output = Infer(input);
         string temporary = path + $".{Guid.NewGuid():N}.tmp";
-        File.WriteAllBytes(temporary, MemoryMarshal.AsBytes(output.AsSpan()));
-        File.Move(temporary, path, overwrite: true);
+        try
+        {
+            File.WriteAllBytes(temporary, MemoryMarshal.AsBytes(output.AsSpan()));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
         return output;
     }
 
-    private float[] Infer(float[] input)
+    private float[] Infer(Memory<float> input)
     {
-        long[] shape = _session.InputMetadata.Single().Value.Dimensions.Length == 3
+        var session = _session.Value;
+        long[] shape = session.InputMetadata.Single().Value.Dimensions.Length == 3
             ? [1, 1, input.Length] : [1, input.Length];
-        using var value = OrtValue.CreateTensorValueFromMemory(input, shape);
+        using var value = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, input, shape);
         using RunOptions options = new();
-        using var results = _session.Run(options, _session.InputNames, [value], _session.OutputNames);
+        using var results = session.Run(options, session.InputNames, [value], session.OutputNames);
         return results.Single().GetTensorDataAsSpan<float>().ToArray();
     }
 
-    public void Dispose() => _session.Dispose();
+    public void Dispose()
+    {
+        if (_session.IsValueCreated) _session.Value.Dispose();
+    }
 }

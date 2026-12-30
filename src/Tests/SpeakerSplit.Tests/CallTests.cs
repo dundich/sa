@@ -1,5 +1,7 @@
 using Sa.Media;
+using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
+using System.Globalization;
 
 namespace SpeakerSplit.Tests;
 
@@ -78,5 +80,80 @@ public sealed class CallTests
         Assert.Equal(64, header.BitsPerSample);
         Assert.Equal(2_494_656u * sizeof(double), header.DataSize);
         return header.DataOffset;
+    }
+
+    [Theory]
+    [InlineData(8000, "pcm_s16le")]
+    [InlineData(16000, "pcm_s24le")]
+    [InlineData(44100, "pcm_f32le")]
+    [InlineData(48000, "pcm_f64le")]
+    public async Task ConvertedCall_PreservesNativeSamplesAcrossBlocks(int rate, string codec)
+    {
+        var temp = Directory.CreateTempSubdirectory("SpeakerSplit-test-");
+        try
+        {
+            string source = Path.Combine(temp.FullName, "source.wav");
+            string a = Path.Combine(temp.FullName, "first.wav");
+            string b = Path.Combine(temp.FullName, "second.wav");
+            await FFmpegClient.Create().Encoder.Raw.ExecuteAsync(
+                ["-nostdin", "-v", "error", "-i", Call, "-ss", "19", "-t", "8", "-ac", "1",
+                    "-ar", rate.ToString(CultureInfo.InvariantCulture), "-c:a", codec, source],
+                throwOnError: true, cancellationToken: TestToken);
+
+            // Fix the turns so this checks the actual decoder and resampler without downloading models.
+            var model = new TwoTurns();
+            await new TwoSpeakerSeparator(model, model, model).SeparateAsync(source, a, b, TestToken);
+            await using var reader = AsyncWavReader.CreateFromFile(source);
+            var header = await reader.GetHeaderAsync(TestToken);
+            Assert.Equal((uint)rate, header.SampleRate);
+            using var first = new BinaryReader(File.OpenRead(a));
+            using var second = new BinaryReader(File.OpenRead(b));
+            int length = (int)header.DataSize / header.BlockAlign;
+            await CheckOutputAsync(first.BaseStream, rate, length);
+            await CheckOutputAsync(second.BaseStream, rate, length);
+            int position = 0;
+            await foreach (var chunk in reader.ReadChannelChunksAsync(0, 4096, AudioEncoding.IeeeFloat64Bit, TestToken))
+            {
+                for (int i = 0; i < chunk.Samples.Length; i += sizeof(double))
+                {
+                    double sum = first.ReadDouble() + second.ReadDouble();
+                    if (position % 101 == 0 && position > rate / 100 && position < length - rate / 100)
+                        Assert.Equal(BitConverter.ToDouble(chunk.Samples.Span[i..]), sum, 12);
+                    ++position;
+                }
+            }
+            Assert.Equal(length, position);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    private static async Task CheckOutputAsync(Stream stream, int rate, int length)
+    {
+        await using var reader = AsyncWavReader.Create(stream);
+        var header = await reader.GetHeaderAsync(TestToken);
+        Assert.Equal((uint)rate, header.SampleRate);
+        Assert.Equal(length * sizeof(double), (int)header.DataSize);
+        Assert.True(header.IsIeeeFloat);
+        Assert.Equal(64, header.BitsPerSample);
+        stream.Position = header.DataOffset;
+    }
+
+    private sealed class TwoTurns : ISpeakerModel
+    {
+        private int _calls;
+
+        public float[] Run(float[] input, CancellationToken cancellationToken)
+        {
+            if (++_calls > 1) return _calls % 2 == 0 ? [1, 0] : [0, 1];
+            Assert.Equal(160000, input.Length);
+            Assert.Contains(input, v => Math.Abs(v) > 0.01);
+            float[] scores = new float[589 * 7];
+            for (int i = 0; i < 589; ++i)
+                scores[i * 7 + (i < 235 ? 1 : 2)] = 1;
+            return scores;
+        }
     }
 }
