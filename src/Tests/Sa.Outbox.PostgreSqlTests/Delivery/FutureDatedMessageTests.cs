@@ -79,7 +79,7 @@ public class FutureDatedMessageTests(FutureDatedMessageTests.Fixture fixture)
             initialBuffer, TimeSpan.FromSeconds(30), todayFilter, Ct);
 
         // The normal message is delivered; future tasks exist but are held back by the batching
-        // window checked at rent time (msg_created_at <= @rty_at).
+        // window checked at rent time (msg_created_at <= retry cutoff).
         Assert.Equal(1, todayRented);
         Assert.Equal("normal", initialBuffer[0].Payload.PayloadId);
 

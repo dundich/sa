@@ -7,6 +7,9 @@ namespace Sa.Outbox.PostgreSql.Commands;
 
 internal static class NpgsqlCommandExtension
 {
+    public static void AddPositional<T>(this NpgsqlCommand command, T value)
+        => command.Parameters.Add(new NpgsqlParameter<T> { TypedValue = value });
+
     public static NpgsqlCommand AddParamTenantId(this NpgsqlCommand command, int value)
     {
         command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, value));

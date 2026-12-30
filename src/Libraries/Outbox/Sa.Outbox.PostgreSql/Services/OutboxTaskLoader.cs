@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using NpgsqlTypes;
 using Sa.Data.PostgreSql;
 using Sa.Extensions;
 using Sa.Outbox.PostgreSql.Commands;
@@ -170,18 +171,20 @@ internal sealed partial class OutboxTaskLoader(
     {
         await using var command = new NpgsqlCommand(sql.SqlLoadConsumerGroup, conn, tx);
 
-        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.SafeSequence, window.Cap));
-        command
-            .AddParamTenantId(filter.TenantId)
-            .AddParamMsgPart(filter.Part)
-            .AddParamConsumerGroupId(filter.ConsumerGroupId)
-            .AddParamOffset(window.Offset)
-            .AddParamLimit(batchSize)
-            .AddParamNowDate(filter.NowDate)
-            .AddParamWindowFrom(filter.FromDate)
-            .AddParamFloorDate(ResolveDateFloor(filter.ConsumerGroupId))
-            .AddParamTypeId(typeCode)
-            ;
+        command.AddPositional(filter.TenantId);
+        command.AddPositional(filter.ConsumerGroupId);
+        command.AddPositional(filter.Part);
+        command.AddPositional(typeCode);
+        command.AddPositional(filter.FromDate.ToUnixTimeSeconds());
+        command.AddPositional(filter.NowDate.ToUnixTimeSeconds());
+        command.AddPositional(batchSize);
+        command.AddPositional(window.Offset);
+        command.AddPositional(window.Cap);
+        command.Parameters.Add(new NpgsqlParameter<long?>
+        {
+            NpgsqlDbType = NpgsqlDbType.Bigint,
+            TypedValue = ResolveDateFloor(filter.ConsumerGroupId)?.ToUnixTimeSeconds(),
+        });
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
 

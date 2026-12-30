@@ -24,7 +24,7 @@ This folder holds the types responsible for generating and parameterising all SQ
 | File | Responsibility |
 |---|---|
 | `SqlOutboxBuilder.cs` | SQL templates and the dynamic list of values for error inserts. |
-| `SqlParam.cs` | Static class with named constants for every SQL parameter placeholder (e.g. `@tnt`, `@gr`, `@frm`). Ensures consistency across all queries. |
+| `SqlParam.cs` | Constants for named SQL parameters. |
 | `Setup.cs` | DI extension method (`AddOutboxSqlBuilder`) that registers a keyed `SqlOutboxBuilder` per provider key. |
 
 ## Templates
@@ -59,7 +59,13 @@ The error insert uses a `StringBuilder` with initial capacity `count * 48`. The 
 
 ## Parameter naming convention
 
-Every parameter follows a short mnemonic alias stored in `SqlParam`:
+Three queries use PostgreSQL positional parameters. Commands add unnamed, typed parameters in numeric order.
+
+- `SqlLoadConsumerGroup` — `$1`…`$10` (the optional date floor in `$10` is typed as `bigint` even when null).
+- `SqlLockAndSelect` — `$1`…`$9`.
+- `SqlFinishDelivery` — `$1`…`$8` for arrays and `$9`…`$12` for shared values.
+
+The table lists examples of named parameters from `SqlParam`.
 
 | Constant | Placeholder | Meaning |
 |---|---|---|
@@ -67,18 +73,17 @@ Every parameter follows a short mnemonic alias stored in `SqlParam`:
 | `ConsumerGroupId` | `@gr` | Consumer group identity |
 | `MsgPart` | `@prt` | Message partition/part index |
 | `TypeId` / `TypeName` | `@tp_id` / `@tp_nm` | Type registry key and name |
-| `FromDate` / `ToDate` | `@frm` / `@to` | Time-range boundaries |
+| `WindowFrom` / `WindowTo` | `@win_from` / `@win_to` | Window boundaries |
 | `NowDate` | `@now` | Server-side `NOW()` substitute |
 | `TransactId` | `@trn` | Transaction/session identifier |
 | `Offset` | `@offset` | `msg_seq` cursor position (BIGINT, database-assigned insertion order) |
 | `Limit` | `@lim` | Max rows per batch |
 | `LockOffset` | `@lck_id` | Advisory-lock numeric ID |
 | `LockExpiresOn` | `@lck_on` | Lock expiry timestamp |
-| `StatusCode` / `StatusMessage` | `@st_c` / `@st_m` | Delivery outcome code and text |
+| `StatusMessage` | `@st_m` | Delivery outcome text |
 | `CreatedAt` | `@cr_at` | Row creation timestamp |
 | `PayloadId` | `@p_id` | Message payload identifier |
 | `TaskId` | `@tsk` | Task queue primary key |
-| `TaskCreatedAt` | `@tsk_at` | Task record creation time |
 | `ErrorId` | `@err_id` | Error record identifier |
 
 ## DI registration

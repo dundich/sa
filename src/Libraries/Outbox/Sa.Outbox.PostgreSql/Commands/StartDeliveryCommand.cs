@@ -130,17 +130,18 @@ internal sealed class StartDeliveryCommand(
                 writeBuffer.Span[written] = context;
                 written++;
             }
-            , cmd => cmd
-                .AddParamTenantId(filter.TenantId)
-                .AddParamMsgPart(filter.Part)
-                .AddParamWindowFrom(filter.FromDate)
-                .AddParamRetryAfter(filter.ToDate)
-                .AddParamConsumerGroupId(filter.ConsumerGroupId)
-                .AddParamTypeId(typeCode)
-                .AddParamTransactId(filter.TransactId)
-                .AddParamLimit(batchSize)
-                .AddParamLockExpiresOn(state.Clock.GetUtcNow() + lockDuration)
-
+            , cmd =>
+            {
+                cmd.AddPositional(filter.TenantId);
+                cmd.AddPositional(filter.ConsumerGroupId);
+                cmd.AddPositional(filter.Part);
+                cmd.AddPositional(typeCode);
+                cmd.AddPositional(filter.FromDate.ToUnixTimeSeconds());
+                cmd.AddPositional(filter.ToDate.ToUnixTimeSeconds());
+                cmd.AddPositional(batchSize);
+                cmd.AddPositional(filter.TransactId);
+                cmd.AddPositional((state.Clock.GetUtcNow() + lockDuration).ToUnixTimeSeconds());
+            }
             , cancellationToken);
 
         return written;

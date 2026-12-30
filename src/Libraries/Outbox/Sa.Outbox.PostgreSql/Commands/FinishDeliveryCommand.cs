@@ -93,17 +93,17 @@ internal sealed partial class FinishDeliveryCommand(
             errorIds[i] = persisted ? error.ErrorId : 0;
         }
 
-        cmd.Parameters.Add(new NpgsqlParameter<int[]>(SqlParam.StatusCode, codes));
-        cmd.Parameters.Add(new NpgsqlParameter<string[]>(SqlParam.StatusMessage, texts));
-        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.CreatedAt, created));
-        cmd.Parameters.Add(new NpgsqlParameter<string[]>(SqlParam.PayloadId, payloadIds));
-        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.TaskId, taskIds));
-        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.LockExpiresOn, expires));
-        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.TaskCreatedAt, taskCreated));
-        cmd.Parameters.Add(new NpgsqlParameter<long[]>(SqlParam.ErrorId, errorIds));
-        cmd.AddParamTenantId(filter.TenantId)
-            .AddParamConsumerGroupId(filter.ConsumerGroupId)
-            .AddParamFromDate(filter.FromDate)
-            .AddParamTransactId(filter.TransactId);
+        cmd.AddPositional(codes);
+        cmd.AddPositional(texts);
+        cmd.AddPositional(created);
+        cmd.AddPositional(payloadIds);
+        cmd.AddPositional(taskIds);
+        cmd.AddPositional(expires);
+        cmd.AddPositional(taskCreated);
+        cmd.AddPositional(errorIds);
+        cmd.AddPositional(filter.TenantId);
+        cmd.AddPositional(filter.ConsumerGroupId);
+        cmd.AddPositional(filter.FromDate.ToUnixTimeSeconds());
+        cmd.AddPositional(filter.TransactId);
     }
 }

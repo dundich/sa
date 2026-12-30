@@ -21,7 +21,7 @@ namespace Sa.Outbox.PostgreSqlTests.Commands;
 /// one back. The two differ on purpose: the log table's key is BIGSERIAL and cannot conflict,
 /// the error table's key is a hash of the message and conflicts deliberately.</item>
 /// <item>The <c>@to</c> placeholder is gone, replaced by three separately named parameters. A
-/// future change that points <c>@rty_at</c> at <c>filter.NowDate</c> would look like a cleanup
+/// future change that points the retry cutoff at <c>filter.NowDate</c> would look like a cleanup
 /// and would quietly remove the batching-window delay before an un-backoffed retry.</item>
 /// </list>
 ///
@@ -134,12 +134,14 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void SqlLockAndSelect_UsesNamedWindowParameters()
+    public void SqlLockAndSelect_KeepsLookbackAndRetryCutoffSeparate()
     {
-        var sql = Create().SqlLockAndSelect;
+        var sql = ExecutableSql(Create().SqlLockAndSelect).Replace(" ", string.Empty);
 
-        Assert.Contains(SqlParam.WindowFrom, sql, StringComparison.Ordinal);
-        Assert.Contains(SqlParam.RetryAfter, sql, StringComparison.Ordinal);
+        Assert.Contains("task_created_at>=$5", sql, StringComparison.Ordinal);
+        Assert.Contains("msg_created_at>=$5", sql, StringComparison.Ordinal);
+        Assert.Contains("task_lock_expires_on<$6", sql, StringComparison.Ordinal);
+        Assert.Contains("msg_created_at<=$6", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -148,13 +150,11 @@ public class SqlOutboxBuilderTests
         // Upper time bound must NOT gate cursor advancement: a message with a lower msg_seq and
         // a future msg_created_at would otherwise be skipped forever once a newer eligible row
         // advances the cursor. Batching is enforced by SqlLockAndSelect instead.
-        var load = ExecutableSql(Create().SqlLoadConsumerGroup);
-        var rent = ExecutableSql(Create().SqlLockAndSelect);
+        var load = ExecutableSql(Create().SqlLoadConsumerGroup).Replace(" ", string.Empty);
 
-        Assert.Contains(SqlParam.WindowFrom, load, StringComparison.Ordinal);
-        Assert.DoesNotContain(SqlParam.WindowTo, load, StringComparison.Ordinal);
-        Assert.Contains(SqlParam.RetryAfter, rent, StringComparison.Ordinal);
-        Assert.Contains("msg_created_at<=" + SqlParam.RetryAfter, rent.Replace(" ", string.Empty), StringComparison.Ordinal);
+        Assert.Contains("msg_created_at>=$5", load, StringComparison.Ordinal);
+        Assert.Contains("($10ISNULLORmsg_created_at>=$10)", load, StringComparison.Ordinal);
+        Assert.DoesNotContain("msg_created_at<", load, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public class SqlOutboxBuilderTests
         string load = ExecutableSql(Create().SqlLoadConsumerGroup).Replace(" ", string.Empty);
         string future = ExecutableSql(Create().SqlSelectFutureLoadDays).Replace(" ", string.Empty);
 
-        Assert.Contains($"GREATEST({SqlParam.NowDate},msg_created_at)", load, StringComparison.Ordinal);
+        Assert.Contains("GREATEST($6,msg_created_at)", load, StringComparison.Ordinal);
         Assert.Contains("current_offset", future, StringComparison.Ordinal);
         Assert.Contains($"msg_seq>current_offset.seq", future, StringComparison.Ordinal);
         Assert.Contains($"msg_created_at>{SqlParam.NowDate}", future, StringComparison.Ordinal);
@@ -229,8 +229,8 @@ public class SqlOutboxBuilderTests
         // msg_id reopens the skewed-clock message loss the column exists to prevent.
         var sql = ExecutableSql(Create().SqlLoadConsumerGroup);
 
-        Assert.DoesNotContain("msg_id>@offset", sql, StringComparison.Ordinal);
-        Assert.Contains("msg_seq>@offset", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("msg_id>$8", sql, StringComparison.Ordinal);
+        Assert.Contains("msg_seq>$8", sql, StringComparison.Ordinal);
         Assert.Contains("ORDER BY msg_seq", sql, StringComparison.Ordinal);
         Assert.Contains("RETURNING msg_seq", sql, StringComparison.Ordinal);
     }
@@ -326,12 +326,7 @@ public class SqlOutboxBuilderTests
     [Fact]
     public void NoTemplateUsesTheAmbiguousToDateParameter()
     {
-        // @to meant three different things depending on which statement was running. It must
-        // not come back: window bounds are @win_from/@win_to, the re-rent cutoff is @rty_at.
-        // (@frm deliberately survives — it is a genuine lookback floor in SqlExtendDelivery
-        // and SqlFinishDelivery, where the lower bound is a retention horizon rather than a
-        // window edge. Only the three-way ambiguity is gone.)
-        // Asserted against the literal because the constant itself is gone — that is the point.
+        // Keep the overloaded @to placeholder out of all templates.
         foreach (var (name, sql) in AllTemplates(Create()))
         {
             var executable = ExecutableSql(sql);
@@ -343,19 +338,38 @@ public class SqlOutboxBuilderTests
     [Fact]
     public void WindowParametersAreNamedAsDocumented()
     {
-        // C8: the semantics table in the SqlOutboxBuilder header must match the actual SQL.
-        // Each name here is asserted because each one tempted a "cleanup" — collapsing two
-        // of them back into @to/@frm reintroduces the ambiguity the rename removed.
-        // Concatenating every template (not a hand-picked subset) keeps the window names
-        // pinned wherever they actually appear — @win_to lives in SqlLoadConsumerGroup,
-        // @win_from in the lock/load selects, @rty_at in SqlLockAndSelect.
+        // Backlog tracking shares the rental predicate but still binds by name.
+        var backlog = ExecutableSql(Create().SqlTrackBacklog);
+        Assert.Contains("task_created_at>=" + SqlParam.WindowFrom, backlog, StringComparison.Ordinal);
+        Assert.DoesNotContain("$5", backlog, StringComparison.Ordinal);
         var distinct = new StringBuilder();
         foreach (var (_, sql) in AllTemplates(Create())) distinct.Append(ExecutableSql(sql));
 
         Assert.Contains("@win_from", distinct.ToString(), StringComparison.Ordinal);
         Assert.Contains("@win_to", distinct.ToString(), StringComparison.Ordinal);
-        Assert.Contains("@rty_at", distinct.ToString(), StringComparison.Ordinal);
+        Assert.Contains("@rty_at", backlog, StringComparison.Ordinal);
         Assert.DoesNotContain("@to", distinct.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DeliveryStatements_UseOnlyContiguousPositionalParameters()
+    {
+        var builder = Create();
+        foreach (var (sql, count) in new[]
+        {
+            (builder.SqlFinishDelivery, 12),
+            (builder.SqlLockAndSelect, 9),
+            (builder.SqlLoadConsumerGroup, 10)
+        })
+        {
+            var executable = ExecutableSql(sql);
+            Assert.DoesNotContain("@", executable, StringComparison.Ordinal);
+            var positions = ParameterTokens(executable)
+                .Where(token => token.StartsWith('$'))
+                .Select(token => int.Parse(token.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture))
+                .Distinct().Order();
+            Assert.Equal(Enumerable.Range(1, count), positions);
+        }
     }
 
     [Fact]
@@ -363,8 +377,9 @@ public class SqlOutboxBuilderTests
     {
         var builder = Create();
         string sql = ExecutableSql(builder.SqlFinishDelivery);
-        Assert.Contains("FROM unnest(", sql, StringComparison.Ordinal);
-        Assert.Equal(12, CountDistinctParams(sql));
+        Assert.Contains("FROM unnest($1, $2, $3, $4,", sql, StringComparison.Ordinal);
+        Assert.Contains("$5, $6, $7, $8)", sql, StringComparison.Ordinal);
+        Assert.Contains("task_transact_id=$12", sql, StringComparison.Ordinal);
         Assert.Equal(2048, CountDistinctParams(ExecutableSql(builder.SqlError(512))));
     }
 
@@ -386,7 +401,7 @@ public class SqlOutboxBuilderTests
         Assert.True(sql.IndexOf("pg_locks", StringComparison.Ordinal) > sequence);
         Assert.Contains("GROUP BY pid", sql, StringComparison.Ordinal);
         Assert.Contains(SqlParam.PartKey, sql, StringComparison.Ordinal);
-        Assert.Contains("msg_seq<=" + SqlParam.SafeSequence, builder.SqlLoadConsumerGroup, StringComparison.Ordinal);
+        Assert.Contains("msg_seq<=$9", builder.SqlLoadConsumerGroup, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -460,10 +475,12 @@ public class SqlOutboxBuilderTests
         (nameof(b.SqlRequeueByTaskId), b.SqlRequeueByTaskId.Insert),
     };
 
+    private static string[] ParameterTokens(string sql) => sql.Split(' ', ',', '(', ')', '=', '<', '>', ';', '\n', '\r');
+
     private static int CountDistinctParams(string sql)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var token in sql.Split(' ', ',', '(', ')', '=', '<', '>', ';', '\n', '\r'))
+        foreach (var token in ParameterTokens(sql))
         {
             if (token.StartsWith('@')) names.Add(token);
         }

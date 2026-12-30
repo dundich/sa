@@ -53,19 +53,9 @@ FROM STDIN (FORMAT BINARY)
     // handed to the consumer. `msg_created_at` is denormalized in the task table, so the
     // message-side predicate can be mirrored here.
     //
-    // NB: date parameter semantics. These three placeholders used to be `@frm` / `@to` / `@now`
-    // and were shared with queries that meant something different by them. Current meanings:
-    //
-    //   @win_from  lower bound of the window this batch is drawn from (task and message side).
-    //   @rty_at    a task is re-rentable only if its lock expired *before* this instant. Fed
-    //              `now - BatchingWindow`, not `now` — that widening is deliberate, it is what
-    //              makes an un-backoffed `Warn` wait out the batching window instead of retrying
-    //              immediately (see Sa.Outbox/Delivery/Readme §4). Do not "fix" this to @now.
-    //   @now       wall clock at call time.
-    //
-    // By contrast `@frm` in SqlExtendDelivery / SqlFinishDelivery is a *lookback* floor, and
-    // `@now` in SqlLoadConsumerGroup is the value stamped as task_created_at. Same constants,
-    // different meanings — which is exactly why the window parameters got their own names.
+    // StartDeliveryCommand binds $1 tenant, $2 group, $3 part, $4 type, $5 lookback,
+    // $6 retry cutoff, $7 limit, $8 transaction, $9 lease expiry. The retry cutoff is
+    // now - BatchingWindow, so an un-backoffed Warn still waits out the window.
     public readonly string SqlLockAndSelect =
 $"""
 WITH locked_tasks AS (
@@ -76,26 +66,26 @@ WITH locked_tasks AS (
     t.{settings.TaskQueue.Fields.TaskCreatedAt}
   FROM {settings.GetQualifiedTaskTableName()} t
   WHERE
-    t.{settings.TaskQueue.Fields.TenantId} = {SqlParam.TenantId}
-    AND t.{settings.TaskQueue.Fields.ConsumerGroup} = {SqlParam.ConsumerGroupId}
-    AND {RentalWindow(settings)}
-    AND t.{settings.TaskQueue.Fields.MsgCreatedAt} <= {SqlParam.RetryAfter}
+    t.{settings.TaskQueue.Fields.TenantId} = $1
+    AND t.{settings.TaskQueue.Fields.ConsumerGroup} = $2
+    AND {RentalWindow(settings, "$5")}
+    AND t.{settings.TaskQueue.Fields.MsgCreatedAt} <= $6
     AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN (
       {LockAndSelectStatusCodes}
     )
-    AND t.{settings.TaskQueue.Fields.TaskLockExpiresOn} < {SqlParam.RetryAfter}
-    AND t.{settings.TaskQueue.Fields.MsgPart} = {SqlParam.MsgPart}
-    AND t.{settings.TaskQueue.Fields.MsgPayloadType}={SqlParam.TypeId}
+    AND t.{settings.TaskQueue.Fields.TaskLockExpiresOn} < $6
+    AND t.{settings.TaskQueue.Fields.MsgPart} = $3
+    AND t.{settings.TaskQueue.Fields.MsgPayloadType}=$4
   ORDER BY t.{settings.TaskQueue.Fields.TaskId}
-  LIMIT {SqlParam.Limit}
+  LIMIT $7
   FOR UPDATE SKIP LOCKED
 ),
 updated_tasks AS (
   UPDATE {settings.GetQualifiedTaskTableName()} t
   SET
     {settings.TaskQueue.Fields.DeliveryStatusCode} = {(int)DeliveryStatusCode.Processing},
-    {settings.TaskQueue.Fields.TaskTransactId} = {SqlParam.TransactId},
-    {settings.TaskQueue.Fields.TaskLockExpiresOn} = {SqlParam.LockExpiresOn}
+    {settings.TaskQueue.Fields.TaskTransactId} = $8,
+    {settings.TaskQueue.Fields.TaskLockExpiresOn} = $9
   FROM locked_tasks nt
   WHERE
     t.{settings.TaskQueue.Fields.TaskId} = nt.{settings.TaskQueue.Fields.TaskId}
@@ -126,10 +116,10 @@ SELECT
 FROM updated_tasks ut
 LEFT JOIN {settings.GetQualifiedMsgTableName()} m
   ON ut.{settings.TaskQueue.Fields.MsgSeq} = m.{settings.Message.Fields.MsgSeq}
-  AND m.{settings.Message.Fields.TenantId} = {SqlParam.TenantId}
-  AND m.{settings.Message.Fields.MsgPart} = {SqlParam.MsgPart}
+  AND m.{settings.Message.Fields.TenantId} = $1
+  AND m.{settings.Message.Fields.MsgPart} = $3
   AND m.{settings.Message.Fields.MsgCreatedAt}=ut.{settings.TaskQueue.Fields.MsgCreatedAt}
-  AND m.{settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
+  AND m.{settings.Message.Fields.MsgPayloadType}=$4
 
 ORDER BY ut.{settings.TaskQueue.Fields.TaskId}
 """;
@@ -494,7 +484,7 @@ FROM {settings.GetQualifiedTaskTableName()} t
 WHERE
   t.{settings.TaskQueue.Fields.TenantId}=ANY({SqlParam.TenantIds})
   AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
-  AND {RentalWindow(settings)}
+  AND {RentalWindow(settings, SqlParam.WindowFrom)}
   AND t.{settings.TaskQueue.Fields.MsgCreatedAt}>={SqlParam.BacklogFrom}
   AND t.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.BacklogFrom}
   AND t.{settings.TaskQueue.Fields.MsgCreatedAt}<={SqlParam.RetryAfter}
@@ -779,10 +769,10 @@ WHERE
     }
 
 
-    private static string RentalWindow(PgOutboxTableSettings settings)
+    private static string RentalWindow(PgOutboxTableSettings settings, string windowFrom)
     {
         var t = settings.TaskQueue.Fields;
-        return $"(t.{t.ParentTaskId} IS NOT NULL OR (t.{t.TaskCreatedAt}>={SqlParam.WindowFrom} AND t.{t.MsgCreatedAt}>={SqlParam.WindowFrom}))";
+        return $"(t.{t.ParentTaskId} IS NOT NULL OR (t.{t.TaskCreatedAt}>={windowFrom} AND t.{t.MsgCreatedAt}>={windowFrom}))";
     }
 
     internal sealed record RequeueTemplate(string Groups, string Insert);
@@ -862,8 +852,10 @@ ORDER BY 1
 """;
 
 
+    // OutboxTaskLoader binds $1 tenant, $2 group, $3 part, $4 type, $5 lookback,
+    // $6 current time, $7 limit, $8 offset, $9 safe sequence, $10 optional date floor.
     // The leading msg_seq in the primary key supports both cursor scans and message lookups.
-    // `task_created_at` is @now for an ordinary message; for a future-dated one it is the
+    // `task_created_at` is $6 for an ordinary message; for a future-dated one it is the
     // message's availability instant, so the task stays inside the lookback window and its task
     // partition survives until rent time.
     public readonly string SqlLoadConsumerGroup = $"""
@@ -878,25 +870,25 @@ WITH inserted_rows AS(
     {settings.TaskQueue.Fields.MsgCreatedAt},
     {settings.TaskQueue.Fields.TaskCreatedAt})
   SELECT
-    {SqlParam.ConsumerGroupId}
+    $2
     ,{settings.Message.Fields.MsgSeq}
-    ,{SqlParam.MsgPart}
-    ,{SqlParam.TenantId}
+    ,$3
+    ,$1
     ,{settings.Message.Fields.MsgPayloadId}
     ,{settings.Message.Fields.MsgPayloadType}
     ,{settings.Message.Fields.MsgCreatedAt}
-    ,GREATEST({SqlParam.NowDate}, {settings.Message.Fields.MsgCreatedAt})
+    ,GREATEST($6, {settings.Message.Fields.MsgCreatedAt})
   FROM {settings.GetQualifiedMsgTableName()}
   WHERE
-    {settings.Message.Fields.MsgPart}={SqlParam.MsgPart}
-    AND {settings.Message.Fields.TenantId}={SqlParam.TenantId}
-    AND {settings.Message.Fields.MsgCreatedAt}>={SqlParam.WindowFrom}
-    AND ({SqlParam.FloorDate} IS NULL OR {settings.Message.Fields.MsgCreatedAt}>={SqlParam.FloorDate})
-    AND {settings.Message.Fields.MsgSeq}>{SqlParam.Offset}
-    AND {settings.Message.Fields.MsgSeq}<={SqlParam.SafeSequence}
-    AND {settings.Message.Fields.MsgPayloadType}={SqlParam.TypeId}
+    {settings.Message.Fields.MsgPart}=$3
+    AND {settings.Message.Fields.TenantId}=$1
+    AND {settings.Message.Fields.MsgCreatedAt}>=$5
+    AND ($10 IS NULL OR {settings.Message.Fields.MsgCreatedAt}>=$10)
+    AND {settings.Message.Fields.MsgSeq}>$8
+    AND {settings.Message.Fields.MsgSeq}<=$9
+    AND {settings.Message.Fields.MsgPayloadType}=$4
   ORDER BY {settings.Message.Fields.MsgSeq}
-  LIMIT {SqlParam.Limit}
+  LIMIT $7
   RETURNING {settings.TaskQueue.Fields.MsgSeq}
 )
 SELECT
@@ -1076,6 +1068,8 @@ ON CONFLICT DO NOTHING
     // Error/Error5xx (terminal) or start failing, at which point MaxDeliveryAttempts takes over.
     // This is a design decision, not an oversight — do not "fix" it by incrementing for 103 as well.
 
+    // FinishDeliveryCommand binds $1..$8 in unnest column order, then $9 tenant,
+    // $10 group, $11 lookback and $12 transaction.
     // Bound the leading task PK column to this ACK batch. On a fresh partition PostgreSQL
     // can otherwise estimate one leased task and rescan inserted for every task in the rent.
     // Keep the exact join and ownership checks: IDs may have gaps.
@@ -1095,10 +1089,10 @@ WITH inserted AS (
     ,{settings.Delivery.Fields.TaskCreatedAt}
     ,{settings.Delivery.Fields.ErrorId}
   )
-  SELECT r.code, r.message, r.created, r.payload, {SqlParam.TenantId}, {SqlParam.ConsumerGroupId},
-         r.task_id, {SqlParam.TransactId}, r.expires, r.task_created, r.error_id
-  FROM unnest({SqlParam.StatusCode}, {SqlParam.StatusMessage}, {SqlParam.CreatedAt}, {SqlParam.PayloadId},
-              {SqlParam.TaskId}, {SqlParam.LockExpiresOn}, {SqlParam.TaskCreatedAt}, {SqlParam.ErrorId})
+  SELECT r.code, r.message, r.created, r.payload, $9, $10,
+         r.task_id, $12, r.expires, r.task_created, r.error_id
+  FROM unnest($1, $2, $3, $4,
+              $5, $6, $7, $8)
     AS r(code, message, created, payload, task_id, expires, task_created, error_id)
   -- No ON CONFLICT clause here on purpose. The primary key of the log table is
   -- (delivery_id, ...) and `delivery_id` is BIGSERIAL, so a conflict is not merely unlikely,
@@ -1124,14 +1118,14 @@ SET
 FROM
   inserted
 WHERE
-  task.{settings.TaskQueue.Fields.TenantId}={SqlParam.TenantId}
-  AND task.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
+  task.{settings.TaskQueue.Fields.TenantId}=$9
+  AND task.{settings.TaskQueue.Fields.ConsumerGroup}=$10
   AND task.{settings.TaskQueue.Fields.TaskId}=inserted.{settings.Delivery.Fields.TaskId}
   AND task.{settings.TaskQueue.Fields.TaskId} BETWEEN
       (SELECT min({settings.Delivery.Fields.TaskId}) FROM inserted)
       AND (SELECT max({settings.Delivery.Fields.TaskId}) FROM inserted)
-  AND (task.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.FromDate} OR task.{settings.TaskQueue.Fields.ParentTaskId} IS NOT NULL)
-  AND task.{settings.TaskQueue.Fields.TaskTransactId}={SqlParam.TransactId}
+  AND (task.{settings.TaskQueue.Fields.TaskCreatedAt}>=$11 OR task.{settings.TaskQueue.Fields.ParentTaskId} IS NOT NULL)
+  AND task.{settings.TaskQueue.Fields.TaskTransactId}=$12
   AND task.{settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}
 ;
 """;

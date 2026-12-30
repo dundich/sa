@@ -1,7 +1,7 @@
 namespace Sa.Outbox.PostgreSql.SqlBuilder;
 
 /// <summary>
-/// Named constants for every SQL parameter placeholder used across the SqlBuilder templates.
+/// Constants for named SQL parameter placeholders used across the SqlBuilder templates.
 /// Each constant is a short mnemonic alias (e.g. <c>@tnt</c> for tenant id) that is injected
 /// into interpolated SQL strings at construction time and later resolved to real values by
 /// Npgsql parameter-adding extension methods.
@@ -22,7 +22,7 @@ internal static class SqlParam
     //   WindowFrom  — lower bound of the time window a batch is drawn from.
     //   WindowTo    — upper bound of that same window.
     //   RetryAfter  — the instant before which a task is *not* yet re-rentable. This one is
-    //                 fed `now - BatchingWindow` on purpose; see SqlOutboxBuilder.SqlLockAndSelect.
+    //                 fed `now - BatchingWindow` on purpose; see the matching $6 in SqlLockAndSelect.
     public const string BacklogFrom = "@backlog_from";
     public const string WindowFrom = "@win_from";
     public const string WindowTo = "@win_to";
@@ -33,15 +33,12 @@ internal static class SqlParam
     public const string Limit = "@lim";
     public const string LockOffset = "@lck_id";
     public const string PartKey = "@part_key";
-    public const string SafeSequence = "@safe_seq";
     public const string LockExpiresOn = "@lck_on";
     public const string PayloadId = "@p_id";
     public const string TraceId = "@trc_id";
     public const string TaskId = "@tsk";
-    public const string StatusCode = "@st_c";
     public const string StatusMessage = "@st_m";
     public const string CreatedAt = "@cr_at";
-    public const string TaskCreatedAt = "@tsk_at";
     public const string ErrorId = "@err_id";
     public const string ErrorCreatedAt = "@err_at";
     public const string MsgSeq = "@msg_seq";
