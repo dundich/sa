@@ -76,7 +76,7 @@ WITH locked_tasks AS (
     AND t.{settings.TaskQueue.Fields.TaskLockExpiresOn} < $6
     AND t.{settings.TaskQueue.Fields.MsgPart} = $3
     AND t.{settings.TaskQueue.Fields.MsgPayloadType}=$4
-  ORDER BY t.{settings.TaskQueue.Fields.TaskId}
+  ORDER BY t.{settings.TaskQueue.Fields.TaskId} ASC
   LIMIT $7
   FOR UPDATE SKIP LOCKED
 ),
@@ -121,7 +121,7 @@ LEFT JOIN {settings.GetQualifiedMsgTableName()} m
   AND m.{settings.Message.Fields.MsgCreatedAt}=ut.{settings.TaskQueue.Fields.MsgCreatedAt}
   AND m.{settings.Message.Fields.MsgPayloadType}=$4
 
-ORDER BY ut.{settings.TaskQueue.Fields.TaskId}
+ORDER BY ut.{settings.TaskQueue.Fields.TaskId} ASC
 """;
 
 
@@ -1103,9 +1103,8 @@ ON CONFLICT DO NOTHING
 
     // FinishDeliveryCommand binds $1..$8 in unnest column order, then $9 tenant,
     // $10 group, $11 lookback and $12 transaction.
-    // Bound the leading task PK column to this ACK batch. On a fresh partition PostgreSQL
-    // can otherwise estimate one leased task and rescan inserted for every task in the rent.
-    // Keep the exact join and ownership checks: IDs may have gaps.
+    // Match the full task key so each inserted row can target its own daily partition.
+    // A min/max range can make PostgreSQL rescan the entire CTE for every rented row.
     public readonly string SqlFinishDelivery =
 $"""
 WITH inserted AS (
@@ -1154,9 +1153,7 @@ WHERE
   task.{settings.TaskQueue.Fields.TenantId}=$9
   AND task.{settings.TaskQueue.Fields.ConsumerGroup}=$10
   AND task.{settings.TaskQueue.Fields.TaskId}=inserted.{settings.Delivery.Fields.TaskId}
-  AND task.{settings.TaskQueue.Fields.TaskId} BETWEEN
-      (SELECT min({settings.Delivery.Fields.TaskId}) FROM inserted)
-      AND (SELECT max({settings.Delivery.Fields.TaskId}) FROM inserted)
+  AND task.{settings.TaskQueue.Fields.TaskCreatedAt}=inserted.{settings.Delivery.Fields.TaskCreatedAt}
   AND (task.{settings.TaskQueue.Fields.TaskCreatedAt}>=$11 OR task.{settings.TaskQueue.Fields.ParentTaskId} IS NOT NULL)
   AND task.{settings.TaskQueue.Fields.TaskTransactId}=$12
   AND task.{settings.TaskQueue.Fields.DeliveryStatusCode}={(int)DeliveryStatusCode.Processing}

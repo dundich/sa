@@ -157,6 +157,7 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
         var filter = TestOutboxHost.Filter("g1", "sparse", _clock.Now);
         Assert.Equal(buffer.Length, await manager.RentDelivery<TestMessage>(buffer, Lease, filter, Ct));
 
+        Assert.Equal(buffer.Select(x => x.DeliveryInfo.TaskId).Order(), buffer.Select(x => x.DeliveryInfo.TaskId));
         foreach (var item in buffer) item.Ok();
         var selected = buffer.Where((_, i) => i % 8 == 0).Reverse().ToArray();
         var remaining = buffer.Where((_, i) => i % 8 != 0).ToArray();
@@ -190,6 +191,52 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
         Array.Reverse(buffer);
         foreach (var item in buffer) item.Ok();
         Assert.Equal(buffer.Length, await manager.ReturnDelivery<TestMessage>(buffer, mixed, Ct));
+    }
+
+    [Fact]
+    public async Task ReplayAck_MatchesOnlyItsPartitionWhenAnotherDayHasTheSameIdAndOwner()
+    {
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, "ack_partition", _clock);
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        var maintenance = services.GetRequiredService<IPgOutboxMessageMaintenance>();
+        string tasks = services.GetRequiredService<PgOutboxTableSettings>().GetQualifiedTaskTableName();
+        var batch = new IOutboxContextOperations<TestMessage>[2];
+        await PublishAsync(services, 1, "original");
+        var first = TestOutboxHost.Filter("g1", "first", _clock.Now);
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(batch, Lease, first, Ct));
+        long id = batch[0].DeliveryInfo.TaskId;
+        batch[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), first, Ct));
+
+        _clock.Now = _clock.Now.AddDays(1);
+        Assert.Equal(1, (await maintenance.RequeueTaskAsync(id, 1, cancellationToken: Ct)).Created);
+        _clock.Now = _clock.Now.AddDays(1);
+        await PublishAsync(services, 1, "fresh");
+        var filter = TestOutboxHost.Filter("g1", "mixed", _clock.Now);
+        Assert.Equal(2, await manager.RentDelivery<TestMessage>(batch, Lease, filter, Ct));
+        Assert.Equal("original-0", batch[0].PayloadId);
+        Assert.True(batch[0].DeliveryInfo.TaskId < batch[1].DeliveryInfo.TaskId);
+        Assert.NotEqual(batch[0].DeliveryInfo.PartInfo.CreatedAt, batch[1].DeliveryInfo.PartInfo.CreatedAt);
+
+        // A sequence normally gives distinct IDs. Force a collision allowed by the partitioned PK.
+        await using var db = new NpgsqlConnection(fixture.ConnectionString);
+        await db.OpenAsync(Ct);
+        await using var cmd = new NpgsqlCommand($"UPDATE {tasks} SET task_id=$1 WHERE task_id=$2", db);
+        cmd.Parameters.AddWithValue(batch[0].DeliveryInfo.TaskId);
+        cmd.Parameters.AddWithValue(batch[1].DeliveryInfo.TaskId);
+        Assert.Equal(1, await cmd.ExecuteNonQueryAsync(Ct));
+        cmd.Parameters.RemoveAt(1);
+        cmd.CommandText = $"SELECT count(DISTINCT tableoid) FROM {tasks} WHERE task_id=$1";
+        Assert.Equal(2L, await cmd.ExecuteScalarAsync(Ct));
+
+        batch[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), filter, Ct));
+        cmd.CommandText = $"SELECT delivery_status_code FROM {tasks} WHERE task_id=$1 ORDER BY task_created_at";
+        await using var rows = await cmd.ExecuteReaderAsync(Ct);
+        Assert.True(await rows.ReadAsync(Ct));
+        Assert.Equal((int)DeliveryStatusCode.Ok, rows.GetInt32(0));
+        Assert.True(await rows.ReadAsync(Ct));
+        Assert.Equal((int)DeliveryStatusCode.Processing, rows.GetInt32(0));
     }
 
     [Fact]
@@ -237,6 +284,14 @@ public sealed class FinishDeliveryRangeTests(PgDataSourceFixture fixture) : ICla
 
         foreach (var item in batch) item.Ok();
         Assert.Equal(batch.Length - reclaimed.Length, await manager.ReturnDelivery<TestMessage>(batch, first, Ct));
+        await using var db = new NpgsqlConnection(fixture.ConnectionString);
+        await db.OpenAsync(Ct);
+        string tasks = services.GetRequiredService<PgOutboxTableSettings>().GetQualifiedTaskTableName();
+        await using var cmd = new NpgsqlCommand(
+            $"SELECT count(*) FROM {tasks} WHERE task_transact_id=$1 AND delivery_status_code=$2", db);
+        cmd.Parameters.AddWithValue(second.TransactId);
+        cmd.Parameters.AddWithValue((int)DeliveryStatusCode.Processing);
+        Assert.Equal((long)reclaimed.Length, await cmd.ExecuteScalarAsync(Ct));
         foreach (var item in reclaimed) item.Ok();
         Assert.Equal(reclaimed.Length, await manager.ReturnDelivery<TestMessage>(reclaimed, second, Ct));
     }

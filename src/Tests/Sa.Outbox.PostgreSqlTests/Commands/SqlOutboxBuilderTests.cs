@@ -98,18 +98,29 @@ public class SqlOutboxBuilderTests
     }
 
     [Fact]
-    public void SqlFinishDelivery_BoundsTheTaskScanByTheCurrentBatch()
+    public void SqlFinishDelivery_MatchesTheFullTaskKeyWithoutRangeScans()
     {
         var settings = new PgOutboxTableSettings();
         settings.TaskQueue.Fields.TaskId = "queue_id";
         settings.Delivery.Fields.TaskId = "logged_id";
+        settings.TaskQueue.Fields.TaskCreatedAt = "queue_created";
+        settings.Delivery.Fields.TaskCreatedAt = "logged_created";
 
         var sql = ExecutableSql(new SqlOutboxBuilder(settings).SqlFinishDelivery);
 
         Assert.Contains("task.queue_id=inserted.logged_id", sql, StringComparison.Ordinal);
-        Assert.Contains("task.queue_id BETWEEN", sql, StringComparison.Ordinal);
-        Assert.Contains("(SELECT min(logged_id) FROM inserted)", sql, StringComparison.Ordinal);
-        Assert.Contains("(SELECT max(logged_id) FROM inserted)", sql, StringComparison.Ordinal);
+        Assert.Contains("task.queue_created=inserted.logged_created", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("BETWEEN", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SELECT min(", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SELECT max(", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SqlLockAndSelect_SelectsAndReturnsAscendingTaskIds()
+    {
+        var sql = ExecutableSql(Create().SqlLockAndSelect);
+        Assert.Contains("ORDER BY t.task_id ASC", sql, StringComparison.Ordinal);
+        Assert.Contains("ORDER BY ut.task_id ASC", sql, StringComparison.Ordinal);
     }
 
     [Fact]

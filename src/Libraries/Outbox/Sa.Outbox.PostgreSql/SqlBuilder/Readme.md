@@ -43,12 +43,12 @@ All templates are built at construction time using column/table names resolved f
 | `SqlSelectOffset` / `SqlUpdateOffset` / `SqlInitOffset` | Read, advance and initialize the cursor. |
 | `SqlLockOffset` | Locks the group cursor and reads the sequence and active publisher bounds. |
 | `SqlSharedPublish` / `SqlLockPublishPart` | Register a pre-COPY mark or lock the part exclusively for an external transaction. |
-| `SqlLockAndSelect` | CTE-based lock-and-fetch: selects pending/recoverable tasks, marks them `Processing`, joins with the message table, and returns payloads. Uses `FOR UPDATE SKIP LOCKED` for safe concurrent consumption |
+| `SqlLockAndSelect` | CTE-based lock-and-fetch: selects pending/recoverable tasks, marks them `Processing`, joins with the message table, and returns payloads. Uses `FOR UPDATE SKIP LOCKED` for safe concurrent consumption Selects and returns available tasks in ascending `task_id` order within each batch. |
 | `SqlExtendDelivery` | Extends the lock TTL on a currently-processing task |
 | `SqlExtendDuringRelease` | Renews available rows during ACK with `FOR NO KEY UPDATE SKIP LOCKED`. This avoids waiting on rows that ACK may lock in a different order. The ACK row count still determines ownership. |
 | `SqlLoadConsumerGroup` | Copies `msg_seq` into tasks and returns the count and maximum sequence. |
 | `SqlResolveDateFloor` | Resolve `WithMinOffset` within one tenant and part. Use the first qualifying `msg_seq` minus one, falling back to the local maximum or 0. |
-| `SqlFinishDelivery` | Expands arrays with `unnest`, inserts log rows and updates leased tasks. |
+| `SqlFinishDelivery` | Expands arrays with `unnest`, inserts log rows and updates leased tasks. Matches the full task key including `task_created_at` and verifies ownership and status. |
 
 ### Dynamic templates (generated per-call)
 
