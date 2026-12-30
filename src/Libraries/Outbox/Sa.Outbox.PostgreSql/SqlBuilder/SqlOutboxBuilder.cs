@@ -1,5 +1,6 @@
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.Tracking;
 using System.Text;
 
@@ -56,10 +57,11 @@ FROM STDIN (FORMAT BINARY)
     // StartDeliveryCommand binds $1 tenant, $2 group, $3 part, $4 type, $5 lookback,
     // $6 retry cutoff, $7 limit, $8 transaction, $9 lease expiry. The retry cutoff is
     // now - BatchingWindow, so an un-backoffed Warn still waits out the window.
-    // $10 is a committed lower bound for all unfinished tasks in the group.
-    public readonly string SqlLockAndSelect =
-$"""
-WITH locked_tasks AS (
+    // $10 bounds the tail. $11, when present, covers every unfinished ID below $10.
+    public readonly string SqlLockAndSelect = BuildRent(settings, withRetries: false);
+    public readonly string SqlLockAndSelectWithRetries = BuildRent(settings, withRetries: true);
+
+    private static string RentCandidates(PgOutboxTableSettings settings, string predicate, string limit) => $"""
   SELECT
     t.{settings.TaskQueue.Fields.TaskId},
     t.{settings.TaskQueue.Fields.TenantId},
@@ -69,7 +71,7 @@ WITH locked_tasks AS (
   WHERE
     t.{settings.TaskQueue.Fields.TenantId} = $1
     AND t.{settings.TaskQueue.Fields.ConsumerGroup} = $2
-    AND t.{settings.TaskQueue.Fields.TaskId} >= $10
+    AND {predicate}
     AND {RentalWindow(settings, "$5")}
     AND t.{settings.TaskQueue.Fields.MsgCreatedAt} <= $6
     AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN (
@@ -79,9 +81,36 @@ WITH locked_tasks AS (
     AND t.{settings.TaskQueue.Fields.MsgPart} = $3
     AND t.{settings.TaskQueue.Fields.MsgPayloadType}=$4
   ORDER BY t.{settings.TaskQueue.Fields.TaskId} ASC
-  LIMIT $7
+  LIMIT {limit}
   FOR UPDATE SKIP LOCKED
+""";
+
+    private static string BuildRent(PgOutboxTableSettings settings, bool withRetries)
+    {
+        string id = $"t.{settings.TaskQueue.Fields.TaskId}";
+        string tail = RentCandidates(settings, $"{id} >= $10",
+            withRetries ? "($7 - (SELECT count(*) FROM older))" : "$7");
+        // Separate index ranges even on a generic plan. Only lock the remaining quota
+        // in the tail so no row outside the returned batch is reserved.
+        string candidates = withRetries ? $"""
+older AS MATERIALIZED (
+{RentCandidates(settings, $"{id} < $10 AND {id} = ANY($11)", "$7")}
 ),
+tail AS (
+{tail}
+),
+locked_tasks AS (
+  SELECT * FROM older
+  UNION ALL
+  SELECT * FROM tail
+)
+""" : $"""
+locked_tasks AS (
+{tail}
+)
+""";
+        return $"""
+WITH {candidates},
 updated_tasks AS (
   UPDATE {settings.GetQualifiedTaskTableName()} t
   SET
@@ -125,7 +154,7 @@ LEFT JOIN {settings.GetQualifiedMsgTableName()} m
 
 ORDER BY ut.{settings.TaskQueue.Fields.TaskId} ASC
 """;
-
+    }
 
     // NB: no `task_lock_expires_on > now` guard here, deliberately — ownership of a rented batch
     // is `task_transact_id` (+ status Processing), not the clock. The old guard was a false
@@ -287,18 +316,42 @@ ON CONFLICT ({settings.Offset.Fields.ConsumerGroup},{settings.Offset.Fields.Tena
     private static string ReplayLock(PgOutboxTableSettings tables)
         => $"hashtextextended('{QuoteLiteral(tables.GetQualifiedMsgTableName())}',{SqlParam.TenantId}::bigint)";
 
-    // Include delayed retries, replay, future messages and leases held by other workers.
-    // Time windows, SKIP LOCKED and part filters here would make the bound unsafe.
-    public readonly string SqlTaskFloor = $"""
-SELECT {settings.TaskQueue.Fields.TaskId} AS first_pending_task_id
+    // Recheck old exceptions regardless of their current nonterminal status: another
+    // consumer may have rented a Retry and lost the lease. Only NEW exceptions must
+    // be delayed retries. Never apply lookback, part or SKIP LOCKED to this probe.
+    public readonly string SqlTaskFloor = BuildTaskFloor(settings);
+
+    private static string BuildTaskFloor(PgOutboxTableSettings settings)
+    {
+        var t = settings.TaskQueue.Fields;
+        const int probeLimit = TaskCursor.MaxRetryIds + 1;
+        string pending = $"""
 FROM {settings.GetQualifiedTaskTableName()}
-WHERE {settings.TaskQueue.Fields.TenantId}=$1
-  AND {settings.TaskQueue.Fields.ConsumerGroup}=$2
-  AND {settings.TaskQueue.Fields.TaskId}>=$3
-  AND {settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
-ORDER BY {settings.TaskQueue.Fields.TaskId} ASC
-LIMIT 1
+WHERE {t.TenantId}=$1 AND {t.ConsumerGroup}=$2
+  AND {t.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
 """;
+        // The extra row is always covered by the inclusive tail, even on overflow.
+        // LEAST ignores NULL aggregates and caps an empty queue at the sampled high.
+        return $"""
+WITH pending AS MATERIALIZED (
+  SELECT {t.TaskId} AS id, true AS keep
+  {pending}
+    AND {t.TaskId} < $3 AND {t.TaskId} = ANY($4)
+  UNION ALL
+  (SELECT {t.TaskId}, {t.DeliveryStatusCode} = {(int)DeliveryStatusCode.Retry} AND {t.TaskLockExpiresOn} >= $6
+   {pending}
+     AND {t.TaskId} >= $3
+   ORDER BY {t.TaskId} ASC LIMIT {probeLimit})
+  ORDER BY id ASC LIMIT {probeLimit}
+), boundary AS (
+  SELECT LEAST($5, min(id) FILTER (WHERE NOT keep),
+               CASE WHEN count(*) = {probeLimit} THEN max(id) END) AS floor
+  FROM pending
+)
+SELECT floor, (SELECT array_agg(id ORDER BY id) FROM pending WHERE id < floor)
+FROM boundary
+""";
+    }
 
     // Capture H before sampling locks. A publisher registering after the snapshot
     // cannot have allocated a number <= H. Read messages in a fresh READ COMMITTED

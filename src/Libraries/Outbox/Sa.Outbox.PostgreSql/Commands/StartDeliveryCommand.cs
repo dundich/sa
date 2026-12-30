@@ -53,7 +53,7 @@ internal sealed class StartDeliveryCommand(
         bool haveOrdinals = false;
         int written = 0;
 
-        await dataSource.ExecuteReaderAsync(sql.SqlLockAndSelect
+        await dataSource.ExecuteReaderAsync(state.Cursor.RetryIds is null ? sql.SqlLockAndSelect : sql.SqlLockAndSelectWithRetries
             , (reader, i) =>
             {
                 if (!haveOrdinals)
@@ -130,24 +130,27 @@ internal sealed class StartDeliveryCommand(
                 writeBuffer.Span[written] = context;
                 written++;
             }
-            , cmd =>
-            {
-                cmd.AddPositional(filter.TenantId);
-                cmd.AddPositional(filter.ConsumerGroupId);
-                cmd.AddPositional(filter.Part);
-                cmd.AddPositional(typeCode);
-                cmd.AddPositional(filter.FromDate.ToUnixTimeSeconds());
-                cmd.AddPositional(filter.ToDate.ToUnixTimeSeconds());
-                cmd.AddPositional(batchSize);
-                cmd.AddPositional(filter.TransactId);
-                cmd.AddPositional((state.Clock.GetUtcNow() + lockDuration).ToUnixTimeSeconds());
-                cmd.AddPositional(state.TaskFloor);
-            }
+            , cmd => BindRent(cmd, state, filter, typeCode, batchSize, lockDuration)
             , cancellationToken);
 
         return written;
     }
 
+    private static void BindRent(NpgsqlCommand cmd, RentState state, OutboxMessageFilter filter,
+        long typeCode, int batchSize, TimeSpan lockDuration)
+    {
+        cmd.AddPositional(filter.TenantId);
+        cmd.AddPositional(filter.ConsumerGroupId);
+        cmd.AddPositional(filter.Part);
+        cmd.AddPositional(typeCode);
+        cmd.AddPositional(filter.FromDate.ToUnixTimeSeconds());
+        cmd.AddPositional(filter.ToDate.ToUnixTimeSeconds());
+        cmd.AddPositional(batchSize);
+        cmd.AddPositional(filter.TransactId);
+        cmd.AddPositional((state.Clock.GetUtcNow() + lockDuration).ToUnixTimeSeconds());
+        cmd.AddPositional(state.Cursor.Floor);
+        if (state.Cursor.RetryIds is { } retryIds) cmd.AddPositional(retryIds);
+    }
 
     private static OutboxDeliveryMessage<TMessage> Read<TMessage>(
         NpgsqlDataReader reader,

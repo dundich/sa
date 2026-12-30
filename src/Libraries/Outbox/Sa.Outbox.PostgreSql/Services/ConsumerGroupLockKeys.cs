@@ -56,35 +56,35 @@ internal sealed class ConsumerGroupLockKeys(int maxKeys = ConsumerGroupLockKeys.
         internal readonly LinkedListNode<OutboxTaskLoader.ConsumerGroupIdentifier> Node = new(group);
         private const int RefreshInterval = 8;
         private uint _generation;
-        private long _floor;
+        private TaskCursor _cursor;
         private int _remaining;
 
-        internal (long Floor, bool Refresh) BeginPoll(uint generation, long high, bool replaying)
+        internal (TaskCursor Cursor, bool Refresh) BeginPoll(uint generation, long high, bool replaying)
         {
             lock (sync)
             {
                 // A sequence restart rewrites its relfilenode. Disable the hint for
                 // unsupported sequences and forget it if the counter moved backwards.
-                if (generation != _generation || high < _floor)
+                if (generation != _generation || high < _cursor.Floor)
                 {
                     _generation = generation;
-                    _floor = 0;
+                    _cursor = default;
                     _remaining = 0;
                 }
 
-                bool refresh = !replaying && high > _floor && _remaining == 0;
+                bool refresh = !replaying && _remaining == 0 && (high > _cursor.Floor || _cursor.RetryIds is not null);
                 if (_remaining > 0) _remaining--;
-                return (_floor, refresh);
+                return (_cursor, refresh);
             }
         }
 
-        internal void Advance(uint generation, long next)
+        internal void Advance(uint generation, TaskCursor next)
         {
             lock (sync)
             {
                 // COMMIT can resume its caller after another worker has advanced.
-                if (generation != _generation || next < _floor) return;
-                _floor = next;
+                if (generation != _generation || next.Floor < _cursor.Floor) return;
+                _cursor = next;
                 _remaining = RefreshInterval - 1;
             }
         }

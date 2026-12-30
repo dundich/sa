@@ -111,9 +111,9 @@ internal sealed partial class OutboxTaskLoader(
         var entry = _lockKeys.Get(consumerGroup);
         var window = await GetCurrentOffsetAsync(consumerGroup, entry.Key, filter.Part, conn, tx, cancellationToken);
         var tasks = window.Tasks;
-        var (floor, refresh) = entry.BeginPoll(tasks.Generation, tasks.High, tasks.Replaying);
+        var (cursor, refresh) = entry.BeginPoll(tasks.Generation, tasks.High, tasks.Replaying);
         if (refresh)
-            floor = await ResolveTaskFloorAsync(consumerGroup, floor, tasks.High, conn, tx, cancellationToken);
+            cursor = await ResolveTaskFloorAsync(filter, cursor, tasks.High, conn, tx, cancellationToken);
 
         var batchResult = window.Offset >= window.Cap
             ? LoadGroupResult.Empty
@@ -126,23 +126,28 @@ internal sealed partial class OutboxTaskLoader(
 
         // COMMIT — unlock advisory lock!
         await tx.CommitAsync(cancellationToken);
-        if (refresh) entry.Advance(tasks.Generation, floor);
-        return batchResult with { TaskFloor = floor };
+        if (refresh) entry.Advance(tasks.Generation, cursor);
+        return batchResult with { Cursor = cursor };
     }
 
     // The group lock serializes normal loads. Replay takes its shared lock before
     // allocating an ID. After sampling that lock, use a fresh READ COMMITTED snapshot:
     // finished replays are visible, later ones must allocate above the sampled high.
-    private async Task<long> ResolveTaskFloorAsync(
-        ConsumerGroupIdentifier group, long floor, long high, NpgsqlConnection conn,
+    private async Task<TaskCursor> ResolveTaskFloorAsync(
+        OutboxMessageFilter filter, TaskCursor cursor, long high, NpgsqlConnection conn,
         NpgsqlTransaction tx, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(sql.SqlTaskFloor, conn, tx);
-        command.AddPositional(group.TenantId);
-        command.AddPositional(group.ConsumerGroupId);
-        command.AddPositional(floor);
-        var first = await command.ExecuteScalarAsync(cancellationToken);
-        return first is long id ? Math.Min(id, high) : high;
+        command.AddPositional(filter.TenantId);
+        command.AddPositional(filter.ConsumerGroupId);
+        command.AddPositional(cursor.Floor);
+        command.AddPositional(cursor.RetryIds ?? Array.Empty<long>());
+        command.AddPositional(high);
+        command.AddPositional(filter.ToDate.ToUnixTimeSeconds());
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            throw new InvalidOperationException("Missing outbox task cursor.");
+        return new TaskCursor(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetFieldValue<long[]>(1));
     }
 
     private async Task EnsureFutureTaskPartsAsync(

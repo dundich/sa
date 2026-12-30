@@ -370,7 +370,8 @@ public class SqlOutboxBuilderTests
         {
             (builder.SqlFinishDelivery, 12),
             (builder.SqlLockAndSelect, 10),
-            (builder.SqlTaskFloor, 3),
+            (builder.SqlLockAndSelectWithRetries, 11),
+            (builder.SqlTaskFloor, 6),
             (builder.SqlLoadConsumerGroup, 10)
         })
         {

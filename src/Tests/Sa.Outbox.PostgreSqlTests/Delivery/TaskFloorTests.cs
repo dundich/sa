@@ -25,9 +25,12 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
     }
 
     private async Task<long> PollAsync(IServiceProvider services)
+        => (await CursorAsync(services)).Floor;
+
+    private async Task<TaskCursor> CursorAsync(IServiceProvider services)
     {
         var loader = services.GetRequiredKeyedService<IOutboxTaskLoader>(OutboxScope.DefaultKey);
-        return (await loader.LoadNewTasksAsync(Filter("poll"), 16, Ct)).TaskFloor;
+        return (await loader.LoadNewTasksAsync(Filter("poll"), 16, Ct)).Cursor;
     }
 
     [Theory]
@@ -57,7 +60,18 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
         Assert.Equal("new", batch[0].PayloadId);
         batch[0].Ok();
         Assert.Equal(1, await next.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), other, Ct));
-        for (int i = 0; i < 10; i++) Assert.Equal(old, await PollAsync(b));
+        for (int i = 0; i < 8; i++) await PollAsync(b);
+        var cursor = await CursorAsync(b);
+        if (retry)
+        {
+            Assert.True(cursor.Floor > old);
+            Assert.Equal(old, Assert.Single(cursor.RetryIds!));
+        }
+        else
+        {
+            Assert.Equal(old, cursor.Floor);
+            Assert.Null(cursor.RetryIds);
+        }
 
         _clock.Now += Lease;
         await PublishAsync(a, "tail");
@@ -125,14 +139,17 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
         var first = a.GetRequiredService<IOutboxDeliveryManager>();
         var second = b.GetRequiredService<IOutboxDeliveryManager>();
         var batch = new IOutboxContextOperations<TestMessage>[2];
-        await PublishAsync(a, "initial");
+        await PublishAsync(a, "delayed", "initial");
         var owner = Filter("a");
-        Assert.Equal(1, await first.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
-        long original = batch[0].DeliveryInfo.TaskId;
-        batch[0].Ok();
-        Assert.Equal(1, await first.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), owner, Ct));
+        Assert.Equal(2, await first.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
+        long delayed = batch[0].DeliveryInfo.TaskId;
+        long original = batch[1].DeliveryInfo.TaskId;
+        batch[0].Retry(Lease);
+        batch[1].Ok();
+        Assert.Equal(2, await first.ReturnDelivery<TestMessage>(batch, owner, Ct));
         Assert.Equal(0, await second.RentDelivery<TestMessage>(batch, Lease, Filter("warm"), Ct));
 
+        Assert.Equal(delayed, Assert.Single((await CursorAsync(b)).RetryIds!));
         await PublishAsync(a, "later");
         await using var db = new NpgsqlConnection(fixture.ConnectionString);
         await db.OpenAsync(Ct);
@@ -168,5 +185,62 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
         foreach (var item in batch.Take(count)) item.Ok();
         Assert.Equal(count, await second.ReturnDelivery<TestMessage>(batch.AsMemory(0, count), filter, Ct));
         Assert.Equal(0, await first.RentDelivery<TestMessage>(batch, Lease, Filter("empty"), Ct));
+        _clock.Now += Lease;
+        var due = Filter("due");
+        Assert.Equal(1, await second.RentDelivery<TestMessage>(batch, Lease, due, Ct));
+        Assert.Equal(delayed, batch[0].DeliveryInfo.TaskId);
+        batch[0].Ok();
+        Assert.Equal(1, await second.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), due, Ct));
+    }
+
+    [Fact]
+    public async Task Overflow_OtherInstanceRentsAcrossBoundaryAndRecoversCachedLease()
+    {
+        const int cap = TaskCursor.MaxRetryIds;
+        await using var a = TestOutboxHost.Build(fixture.ConnectionString, "floor_overflow", _clock);
+        await using var b = TestOutboxHost.Build(fixture.ConnectionString, "floor_overflow", _clock);
+        var first = a.GetRequiredService<IOutboxDeliveryManager>();
+        var second = b.GetRequiredService<IOutboxDeliveryManager>();
+        await PublishAsync(a, [.. Enumerable.Range(0, cap + 2).Select(i => $"item-{i}")]);
+        var batch = new IOutboxContextOperations<TestMessage>[cap + 2];
+        var owner = Filter("initial");
+        Assert.Equal(batch.Length, await first.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
+        var ids = batch.Select(item => item.DeliveryInfo.TaskId).ToArray();
+        foreach (var item in batch.Take(cap + 1)) item.Retry(Lease);
+        batch[^1].Ok();
+        Assert.Equal(batch.Length, await first.ReturnDelivery<TestMessage>(batch, owner, Ct));
+
+        var cursor = await CursorAsync(b);
+        Assert.Equal(ids[..cap], cursor.RetryIds);
+        Assert.Equal(ids[cap], cursor.Floor);
+        Assert.Equal(ids[..cap], (await CursorAsync(a)).RetryIds);
+
+        _clock.Now += Lease;
+        await PublishAsync(a, "tail");
+        var one = new IOutboxContextOperations<TestMessage>[1];
+        Assert.Equal(1, await first.RentDelivery<TestMessage>(one, Lease, Filter("lost"), Ct));
+        Assert.Equal(ids[0], one[0].DeliveryInfo.TaskId);
+
+        // A refresh must retain the old exception even after it changed to Processing.
+        for (int i = 0; i < 8; i++) await PollAsync(b);
+        Assert.Equal(ids[..cap], (await CursorAsync(b)).RetryIds);
+        var other = Filter("other");
+        int count = await second.RentDelivery<TestMessage>(batch, Lease, other, Ct);
+        Assert.Equal(cap + 1, count);
+        Assert.Equal(ids[1..(cap + 1)], batch.Take(cap).Select(item => item.DeliveryInfo.TaskId));
+        Assert.Equal("tail", batch[cap].PayloadId);
+        foreach (var item in batch.Take(count)) item.Ok();
+        Assert.Equal(count, await second.ReturnDelivery<TestMessage>(batch.AsMemory(0, count), other, Ct));
+
+        _clock.Now += Lease + TimeSpan.FromSeconds(1);
+        var recovered = Filter("recovered");
+        Assert.Equal(1, await second.RentDelivery<TestMessage>(batch, Lease, recovered, Ct));
+        Assert.Equal(ids[0], batch[0].DeliveryInfo.TaskId);
+        batch[0].Ok();
+        Assert.Equal(1, await second.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), recovered, Ct));
+        for (int i = 0; i < 8; i++) await PollAsync(b);
+        var empty = await CursorAsync(b);
+        Assert.Null(empty.RetryIds);
+        Assert.True(empty.Floor > ids[cap]);
     }
 }

@@ -1,3 +1,5 @@
+using Sa.Outbox.PostgreSql.Services;
+
 namespace Sa.Outbox.PostgreSql.Commands;
 
 internal interface IStartDeliveryCommand
@@ -14,7 +16,7 @@ internal sealed class RentState(
     TimeProvider clock,
     System.Runtime.CompilerServices.ConditionalWeakTable<IOutboxContext, byte[]>? originals)
 {
-    public long TaskFloor { get; init; }
+    public TaskCursor Cursor { get; init; }
     public bool KeepOriginals => originals is not null;
     public TimeProvider Clock { get; } = clock;
     public List<RentFailure>? Failures { get; private set; }

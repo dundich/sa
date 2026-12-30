@@ -1,10 +1,17 @@
 namespace Sa.Outbox.PostgreSql.Services;
 
 
+// Publish the bound and its exceptions together. Never mutate the array after publication:
+// a concurrent rental may still be binding the previous snapshot to an Npgsql command.
+internal readonly record struct TaskCursor(long Floor, long[]? RetryIds = null)
+{
+    internal const int MaxRetryIds = 64;
+}
+
 /// <summary>Outcome of one task-queue load for a consumer group.</summary>
 internal readonly record struct LoadGroupResult
 {
-    internal long TaskFloor { get; init; }
+    internal TaskCursor Cursor { get; init; }
 
     /// <summary>Rows copied into the queue by the load.</summary>
     public int CopiedRows { get; init; }

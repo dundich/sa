@@ -81,24 +81,24 @@ public class ConsumerGroupLockKeysTests
         var keys = new ConsumerGroupLockKeys(maxKeys: 2);
         var group = new OutboxTaskLoader.ConsumerGroupIdentifier("orders", 1);
         var entry = keys.Get(group);
-        Assert.Equal((0L, false), entry.BeginPoll(1, 200, replaying: true));
-        Assert.Equal((0L, true), entry.BeginPoll(1, 200, replaying: false));
-        entry.Advance(1, 100);
-        entry.Advance(1, 50);
-        for (int i = 0; i < 7; i++) Assert.Equal((100L, false), entry.BeginPoll(1, 200, false));
-        Assert.Equal((100L, true), entry.BeginPoll(1, 200, false));
-        Assert.Equal((0L, true), entry.BeginPoll(2, 200, false));
-        entry.Advance(1, 199);
-        Assert.Equal((0L, true), entry.BeginPoll(2, 200, false));
-        entry.Advance(2, 100);
-        Assert.Equal((0L, true), entry.BeginPoll(2, 10, false));
-        Assert.Equal((0L, false), entry.BeginPoll(0, 0, false));
+        Assert.Equal((new TaskCursor(0), false), entry.BeginPoll(1, 200, replaying: true));
+        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(1, 200, replaying: false));
+        entry.Advance(1, new TaskCursor(100));
+        entry.Advance(1, new TaskCursor(50));
+        for (int i = 0; i < 7; i++) Assert.Equal((new TaskCursor(100), false), entry.BeginPoll(1, 200, false));
+        Assert.Equal((new TaskCursor(100), true), entry.BeginPoll(1, 200, false));
+        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 200, false));
+        entry.Advance(1, new TaskCursor(199));
+        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 200, false));
+        entry.Advance(2, new TaskCursor(100));
+        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 10, false));
+        Assert.Equal((new TaskCursor(0), false), entry.BeginPoll(0, 0, false));
 
-        Assert.Equal((0L, true), keys.Get(new("orders", 2)).BeginPoll(1, 200, false));
-        Assert.Equal((0L, true), keys.Get(new("other", 1)).BeginPoll(1, 200, false));
-        entry.Advance(0, 150);
+        Assert.Equal((new TaskCursor(0), true), keys.Get(new("orders", 2)).BeginPoll(1, 200, false));
+        Assert.Equal((new TaskCursor(0), true), keys.Get(new("other", 1)).BeginPoll(1, 200, false));
+        entry.Advance(0, new TaskCursor(150));
         Assert.NotSame(entry, keys.Get(group));
-        Assert.Equal((0L, true), keys.Get(group).BeginPoll(1, 200, false));
+        Assert.Equal((new TaskCursor(0), true), keys.Get(group).BeginPoll(1, 200, false));
     }
 
     [Fact]
