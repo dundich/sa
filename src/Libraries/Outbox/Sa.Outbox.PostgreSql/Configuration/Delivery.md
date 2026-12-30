@@ -2,6 +2,10 @@
 
 [← Configuration](Readme.md) · [Русский](Delivery-ru.md)
 
+PostgreSQL defaults to **1024 messages** per manual read or scheduled batch. A successful batch of this size fits in one finish statement. A limit of 4096 or 8192 requires four or eight statements for a full batch. Single-message consumers default to one. Publication settings are independent.
+
+Set `MaxBatchSize` in the group section or use `WithMaxBatchSize(n)` in code. The optional `batchSize` in `ReadAsync` overrides the limit for one call. Reduce the limit when processing large payloads, slow handlers or many tenants concurrently.
+
 ## PgOutboxConsumeSettings
 
 `WithMinOffset` sets the earliest timestamp for a group. On first load Outbox computes the boundary using only that tenant and message part. A higher sequence in another part may commit first and must not move this cursor.
@@ -40,7 +44,7 @@ Per-consumer-group delivery settings bound from a single `IConfiguration` sectio
 Each group's final `OutboxConsumerSettings` is composed in four layers, lowest → highest:
 
 ```
-OutboxDefaults  →  PgPollingSettings (only with WithPolling*)  →  the group's section  →  the configure callback
+OutboxDefaults  →  PostgreSQL MaxBatchSize  →  PgPollingSettings (only with WithPolling*)  →  the group's section  →  the configure callback
 ```
 
 **Which section.** By convention a group reads `Outbox:DeliveryGroups:{groupId}` (the prefix is changed by `IOutboxBuilder.WithDeliveryConfigurationSection`; `null` disables the convention). An explicit `configurationKey` on `AddBatchConsumerSingleton` wins over the convention, and an explicit empty string (`configurationKey: ""`) opts that group out. A missing section is a no-op.

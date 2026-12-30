@@ -10,9 +10,8 @@ namespace Sa.Outbox.Delivery;
 /// <remarks>
 /// <para>
 /// This is a storage-agnostic seam. <see cref="Sa.Outbox"/> ships a no-op provider, so a consumer
-/// group configured without a <c>configurationKey</c> (or with the base package only) is shaped
-/// purely by <see cref="OutboxDefaults"/> and the user <c>configure</c> callback — nothing implicit
-/// sits in between.
+/// group using the base package alone uses <see cref="OutboxDefaults"/> and the user callback.
+/// Storage providers can choose a batch size and supply additional group settings.
 /// </para>
 /// <para>
 /// A provider package (e.g. <c>Sa.Outbox.PostgreSql</c>) registers its own implementation that
@@ -27,6 +26,9 @@ namespace Sa.Outbox.Delivery;
 /// </remarks>
 public interface IDeliveryGroupOptionsProvider
 {
+    /// <summary>Initial size for batch consumers and manual readers, before group configuration.</summary>
+    int DefaultMaxBatchSize => OutboxDefaults.MaxBatchSize;
+
     /// <summary>
     /// Applies the group's configuration settings to <paramref name="builder"/>: the provider-wide
     /// defaults first, then the section addressed by <paramref name="configurationKey"/> (when one

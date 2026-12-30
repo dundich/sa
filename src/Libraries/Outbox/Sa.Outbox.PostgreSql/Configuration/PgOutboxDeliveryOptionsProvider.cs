@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Sa.Outbox.Delivery;
+using Sa.Outbox.PostgreSql.Commands;
 
 namespace Sa.Outbox.PostgreSql.Configuration;
 
@@ -13,7 +14,7 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// Registered (replacing the base no-op) by <c>AddSaOutboxUsingPostgreSql</c>. The
 /// <c>IConfiguration</c> is resolved once, at construction, as an optional service — a bare
 /// <c>IServiceCollection</c> with no configuration (e.g. some test fixtures) makes
-/// the provider a no-op instead of failing. When the <c>configurationKey</c> is empty or the
+/// the section binding a no-op. The PostgreSQL batch size still applies. When the <c>configurationKey</c> is empty or the
 /// section is absent nothing is bound from configuration, so the group is shaped by
 /// <see cref="OutboxDefaults"/>, the polling defaults and the user <c>configure</c> callback.
 /// <para>
@@ -32,6 +33,9 @@ internal sealed class PgOutboxDeliveryOptionsProvider : IDeliveryGroupOptionsPro
         _configuration = configuration;
         _polling = polling;
     }
+
+    // One full finish chunk per ACK. Group configuration can override this limit.
+    public int DefaultMaxBatchSize => SqlCacheSplitter.DefaultMaxLen;
 
     public bool TryApply(string consumerGroupId, string? configurationKey, OutboxConsumerSettingsBuilder builder)
     {

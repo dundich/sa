@@ -15,10 +15,10 @@ The explicit-`consumerGroupId` overloads of `AddBatchConsumerSingleton` / `AddBa
     configurationKey: "DeliveryGroups:cg_order_consumer")
 ```
 
-The group's settings are composed in three layers, lowest → highest:
+Group settings in order of increasing priority
 
 ```
-OutboxDefaults  →  configuration section  →  configure callback
+OutboxDefaults  →  PostgreSQL  →  configuration section  →  configure callback
 ```
 
 - **Which section** — by convention `Outbox:DeliveryGroups:{groupId}`; an explicit `configurationKey` wins over it, and `configurationKey: ""` opts the group out. The convention prefix is changed by `IOutboxBuilder.WithDeliveryConfigurationSection(...)`; `null` disables it.
@@ -40,7 +40,7 @@ The section just has to be part of the `IConfiguration` registered in DI (e.g. a
 | `StartImmediately()` | — | Start without waiting for the first interval |
 | `WithConcurrencyLimit(n)` | 1 | Concurrent jobs in the group |
 | `WithMaxConcurrency(n)` | 48 | Max simultaneously running jobs within the group (high — for cloud deployments with connection pooling; override for local/small deployments) |
-| `WithMaxBatchSize(n)` | 128 | Max messages per batch |
+| `WithMaxBatchSize(n)` | 1024 | Max messages per batch |
 | `WithMaxProcessingIterations(n)` | 10 | Iterations per cycle (`-1` = drain until empty) |
 | `WithSingleIteration()` | — | One iteration (testing) |
 | `WithUnlimitedIterations()` | — | Drain until empty |

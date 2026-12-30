@@ -139,12 +139,12 @@ internal static class Setup
                 .WithProviderKey(scopeKey)
                 .AsSingleton(isSingleton);
 
-            if (single) builder.WithMaxBatchSize(1);
             if (manual || single) builder.WithNoBatchingWindow();
 
             IDeliveryGroupOptionsProvider provider =
                 sp.GetKeyedService<IDeliveryGroupOptionsProvider>(scopeKey)
                 ?? sp.GetRequiredService<IDeliveryGroupOptionsProvider>();
+            builder.WithMaxBatchSize(single ? 1 : provider.DefaultMaxBatchSize);
             string? sectionKey = configurationKey
                 ?? sp.GetService<OutboxDeliveryConfiguration>()?.ResolveSection(consumerGroupId);
 

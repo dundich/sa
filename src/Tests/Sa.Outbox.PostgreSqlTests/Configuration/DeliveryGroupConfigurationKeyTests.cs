@@ -112,6 +112,23 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
     }
 
     [Fact]
+    public void PgBatchDefault_AppliesToReadersAndRespectsSingleAndExplicitSizes()
+    {
+        var services = new ServiceCollection();
+        services.AddSaOutboxUsingPostgreSql(pg => pg.WithMessageSerializer(_ => OutboxMessageSerializer.Instance),
+            b => b.WithDeliveries(d => d
+                .AddReader<PriorityMessage>("manual")
+                .AddReader<PriorityMessage>("custom", (_, settings) => settings.WithMaxBatchSize(37))
+                .AddConsumer<PriorityMessage>("single").Run((_, _) => ValueTask.CompletedTask)));
+        using var provider = services.BuildServiceProvider();
+        var groups = provider.GetRequiredService<IOutboxConsumerManager>();
+
+        Assert.Equal(1024, groups.GetSettings("manual")?.MaxBatchSize);
+        Assert.Equal(37, groups.GetSettings("custom")?.MaxBatchSize);
+        Assert.Equal(1, groups.GetSettings("single")?.MaxBatchSize);
+    }
+
+    [Fact]
     public void GroupWithKey_SectionOverridesDefaults_AndConfigureHasFinalWord()
     {
         // Resolving the manager runs its factory: the configured section lands
@@ -148,7 +165,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
 
         // The section exists, but under an explicit-key prefix — without a configurationKey the
         // group reads only Outbox:DeliveryGroups:{group}, so this one must not be consulted.
-        Assert.Equal(OutboxDefaults.MaxBatchSize, settings.MaxBatchSize);
+        Assert.Equal(1024, settings.MaxBatchSize);
         Assert.Equal(OutboxDefaults.InitialDelay, settings.InitialDelay);
 
         // The configure callback still applies, and AddBatchConsumer registers a scoped consumer.
@@ -178,7 +195,7 @@ public class DeliveryGroupConfigurationKeyTests(DeliveryGroupConfigurationKeyTes
             ?? throw new InvalidOperationException("Group 'opted_out' is not registered.");
 
         // An explicit empty configurationKey disables the convention for this group.
-        Assert.Equal(OutboxDefaults.MaxBatchSize, settings.MaxBatchSize);
+        Assert.Equal(1024, settings.MaxBatchSize);
         Assert.Equal(TimeSpan.FromMilliseconds(350), settings.Interval);
     }
 

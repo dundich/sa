@@ -15,10 +15,10 @@
     configurationKey: "DeliveryGroups:cg_order_consumer")
 ```
 
-Настройки группы складываются из трёх слоёв, от низшего к высшему:
+Настройки группы в порядке повышения приоритета
 
 ```
-OutboxDefaults  →  секция конфигурации  →  callback configure
+OutboxDefaults  →  PostgreSQL  →  секция конфигурации  →  callback configure
 ```
 
 - **Какая секция** — по умолчанию конвенция `Outbox:DeliveryGroups:{groupId}`; явный `configurationKey` её перекрывает, а `configurationKey: ""` отключает чтение секции для этой группы. Префикс конвенции меняется `IOutboxBuilder.WithDeliveryConfigurationSection(...)`, `null` выключает её.
@@ -37,7 +37,7 @@ OutboxDefaults  →  секция конфигурации  →  callback config
 |---|---|---|
 | `WithInterval(span)` | 1 мин | Период опроса |
 | `StartImmediately()` | — | Старт без ожидания первого интервала |
-| `WithMaxBatchSize(n)` | 128 | Макс. сообщений за батч |
+| `WithMaxBatchSize(n)` | 1024 | Макс. сообщений за батч |
 | `WithMaxDeliveryAttempts(n)` | 3 | Стоп-повторы после N попыток |
 | `WithLockDuration(span)` | 10 с | TTL блокировки сообщения |
 | `WithLockRenewal(span)` | 3 с | Период продления блокировки |
