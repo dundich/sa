@@ -17,8 +17,11 @@ public static class HybridStorageTelemetry
     private static readonly Counter<long> Bytes = Meter.CreateCounter<long>("sa.hybrid.bytes", "By");
     private static readonly Histogram<double> Duration = Meter.CreateHistogram<double>("sa.hybrid.duration", "s");
 
+    private static bool AttemptsEnabled => Source.HasListeners() || Operations.Enabled || Errors.Enabled || Duration.Enabled || Failovers.Enabled;
+    internal static bool Enabled => AttemptsEnabled || Bytes.Enabled;
+
     internal static Attempt? Begin(string operation, string provider, bool retry, CancellationToken token)
-        => Source.HasListeners() || Operations.Enabled || Errors.Enabled || Duration.Enabled || Failovers.Enabled
+        => AttemptsEnabled
             ? new Attempt(operation, provider, retry, token)
             : null;
 

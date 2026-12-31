@@ -68,21 +68,50 @@ A folder chain joins the relative path when executing the operation. Without an 
 S3 and FileSystem also need a full address string. Access checks, string interceptors, unique
 names, metadata, streams and I/O can still allocate.
 
-### InMemory measurements
+With a registered InMemory basket and no Access session, warmed `ExistsAsync` hits and
+misses use 0 managed bytes. Before passing `FilePath` through the provider pipeline a lookup
+used 1,200 bytes via a parsed key or 1,096 bytes via a basket.
 
-Pre-bound reference to `share/42/reports/2026/report.pdf`, one provider, no Access session or
-interceptors. Downloads copied three bytes into `Stream.Null`. The comparison covers the change
-to passing `FilePath` to the provider on .NET 10 x64 Release with tiered compilation disabled.
-Median of five alternating runs per build, each taking the median of seven warmed batches of
-2,000 operations. Timings depend on machine load and exclude disk and network latency.
+### Allocation-free downloads
 
-| Operation | Before, B | After, B | Before, ns | After, ns |
+Allocate the destination once with enough capacity for the entire file. When reusing the
+stream, truncate it before writing the next file.
+
+```csharp
+var file = storage.File(FilePath.Parse("share/42/reports/2026/report.pdf"));
+using var output = new MemoryStream(capacity: 128 * 1024);
+output.SetLength(0);
+await file.DownloadAsync(output, ct);
+output.Position = 0;
+```
+
+With a single matching provider, Hybrid delivers the data without the general retry loop.
+Tenant and basket checks still apply. Multiple matching providers, Access, interceptors,
+active telemetry or a supplied locator select the general pipeline.
+
+After warm-up, InMemory writes synchronously to `Stream.Null` or a writable `MemoryStream`
+with sufficient capacity using 0 managed bytes. Downloads start at the current position
+and leave the stream open. Growing the buffer, subclasses of `MemoryStream`, custom streams
+and the callback API can allocate. Public `ResolveAsync()` still returns `Task<FileId>`.
+A download needs no separate resolution call.
+
+### Download measurements
+
+Compared with the version before the download optimization. One provider, three bytes,
+.NET 10 x64 Release, tiered compilation disabled. Median of five alternating runs per build,
+each taking the median of seven warmed batches. InMemory used 2,000 operations per batch
+and the current thread allocation counter. FileSystem used 250 operations and the process
+allocation counter to include asynchronous I/O. Timings depend on machine load.
+
+| Scenario | Before, B | After, B | Before, ns | After, ns |
 |---|---:|---:|---:|---:|
-| `ExistsAsync` via parsed key | 1200 | 0 | 3637 | 605 |
-| `ExistsAsync` via basket | 1096 | 0 | 3683 | 657 |
-| Download via parsed key | 2512 | 1112 | 8130 | 3317 |
-| Download via basket | 2408 | 1112 | 9208 | 3356 |
-| Download via uploaded `FileId` | 1168 | 1040 | 2725 | 2784 |
+| InMemory, `Parse → File → DownloadAsync(Stream.Null)` | 1112 | 0 | 4192 | 1863 |
+| InMemory, bound reference → `Stream.Null` | 1112 | 0 | 4638 | 1102 |
+| InMemory, bound reference → `MemoryStream` | 1112 | 0 | 3591 | 1326 |
+| InMemory, `DownloadToAsync` via ID returned by upload | 1040 | 0 | 1869 | 394 |
+| InMemory, `DownloadToAsync` via pre-parsed ID | 1144 | 0 | 2906 | 209 |
+| InMemory, `DownloadAsync(id, callback)` with a cached delegate | 952 | 168 | 2054 | 684 |
+| FileSystem, bound reference → `MemoryStream` | 10465 | 8961 | 164716 | 157921 |
 
 ### Round-trip measurements
 

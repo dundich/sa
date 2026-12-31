@@ -7,8 +7,37 @@ using System.Diagnostics.Metrics;
 
 namespace Sa.HybridFileStorageTests;
 
+[Collection(nameof(StorageTelemetryTests))]
 public sealed class StorageTelemetryTests
 {
+    [Fact]
+    public async Task SingleMemoryDownload_WithOnlyByteMetricsEnabled_StillCountsDelivery()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var provider = new ServiceCollection().AddSaInMemoryFileStorage().AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var file = storage.File(FilePath.Parse("share/42/metrics.bin"));
+        using var input = new MemoryStream([1, 2, 3]);
+        await file.UploadAsync(input, ct);
+        await file.DownloadAsync(Stream.Null, ct);
+
+        using var root = new Activity("read").Start();
+        using var listener = new MeterListener();
+        long bytes = 0;
+        listener.InstrumentPublished = (instrument, set) =>
+        {
+            if (instrument.Meter.Name == HybridStorageTelemetry.Name && instrument.Name == "sa.hybrid.bytes")
+                set.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) =>
+        {
+            if (Activity.Current == root) bytes += value;
+        });
+        listener.Start();
+        await file.DownloadAsync(Stream.Null, ct);
+        Assert.Equal(3, bytes);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

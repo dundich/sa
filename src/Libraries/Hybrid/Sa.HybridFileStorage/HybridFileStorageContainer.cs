@@ -13,7 +13,7 @@ internal sealed class HybridFileStorageContainer : IDisposable
     private readonly List<IFileStorage> _storages;
     private readonly StorageTypeOrdering _ordering;
     private volatile Dictionary<string, IFileStorage[]>? _routes;
-
+    private volatile IFileStorage? _onlyStorage;
 
     // One configuration wrapper for the lifetime of the container: AddStorage hands the same
     // instance back on every call, as its contract promises.
@@ -26,6 +26,7 @@ internal sealed class HybridFileStorageContainer : IDisposable
         ArgumentNullException.ThrowIfNull(storages);
 
         _storages = [.. storages];
+        _onlyStorage = _storages.Count == 1 ? _storages[0] : null;
         _ordering = ordering ?? StorageTypeOrdering.Empty;
         _configuration = new HybridFileStorageContainerConfiguration(AddStorage);
     }
@@ -44,6 +45,7 @@ internal sealed class HybridFileStorageContainer : IDisposable
             if (!_storages.Contains(storage))
             {
                 _storages.Add(storage);
+                _onlyStorage = _storages.Count == 1 ? storage : null;
                 _routes = null;
             }
         }
@@ -88,6 +90,11 @@ internal sealed class HybridFileStorageContainer : IDisposable
 
         return Routes().TryGetValue(basket, out var chain) ? chain : [];
     }
+
+    // Raw IDs can be claimed outside the nominal basket. Only skip the general
+    // CanProcess scan when there is exactly one registration and no ordering filter.
+    internal IFileStorage? SingleUnorderedStorage(string basket)
+        => _ordering.GetOrder(basket) == null ? _onlyStorage : null;
 
     internal string BasketName(FilePath address)
     {

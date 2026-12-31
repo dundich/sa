@@ -30,16 +30,33 @@ public static class FileDownloads
         Stream destination, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        return storage.DownloadAsync(fileId, options, (source, ct) => source.CopyToAsync(destination, ct), cancellationToken);
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentNullException.ThrowIfNull(options);
+        return storage.DownloadToAsyncCore(fileId, options.Locator, destination, cancellationToken);
     }
+
+    internal static Task DownloadToAsyncCore(this IFileReader storage, FileId id, FileLocator? locator, Stream destination, CancellationToken ct)
+        => storage is HybridFileStorage hybrid
+            ? hybrid.DownloadToAsync(id, locator, destination, ct)
+            : storage.DownloadAsync(id, CopyTo(destination), ct);
 
     /// <summary>Copy to a caller-owned stream, returning false on a miss or confirmed expiry.</summary>
     public static Task<bool> TryDownloadToAsync(this IFileReader storage, FileId fileId, DownloadOptions options,
         Stream destination, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        return storage.TryDownloadAsync(fileId, options, (source, ct) => source.CopyToAsync(destination, ct), cancellationToken);
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentNullException.ThrowIfNull(options);
+        return storage.TryDownloadToAsyncCore(fileId, options.Locator, destination, cancellationToken);
     }
+
+    internal static Task<bool> TryDownloadToAsyncCore(this IFileReader storage, FileId id, FileLocator? locator, Stream destination, CancellationToken ct)
+        => storage is HybridFileStorage hybrid
+            ? hybrid.TryDownloadToAsync(id, locator, destination, ct)
+            : storage.TryDownloadAsync(id, CopyTo(destination), ct);
+
+    internal static Func<Stream, CancellationToken, Task> CopyTo(Stream destination)
+        => (source, token) => source.CopyToAsync(destination, token);
 
     /// <summary>Read metadata, including retained metadata for expired content.</summary>
     public static Task<FileMetadata> GetInfoAsync(this IFileInfoProvider storage, FileId fileId,

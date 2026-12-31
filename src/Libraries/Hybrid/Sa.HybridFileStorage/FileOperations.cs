@@ -25,7 +25,7 @@ public static class FileOperations
     {
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(destination);
-        return storage.TryDownloadAsync(fileId, (source, ct) => source.CopyToAsync(destination, ct), cancellationToken);
+        return storage.TryDownloadToAsyncCore(fileId, null, destination, cancellationToken);
     }
 
     /// <summary>Copies into a caller-owned stream. Throws FileNotFoundException on a miss.</summary>
@@ -33,7 +33,7 @@ public static class FileOperations
     {
         ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(destination);
-        return storage.DownloadAsync(fileId, (source, ct) => source.CopyToAsync(destination, ct), cancellationToken);
+        return storage.DownloadToAsyncCore(fileId, null, destination, cancellationToken);
     }
 
     /// <summary>Writes a new file without overwriting an existing path. A failed transfer can leave a partial file.</summary>

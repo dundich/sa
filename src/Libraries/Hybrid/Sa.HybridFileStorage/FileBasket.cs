@@ -85,7 +85,7 @@ public readonly partial struct FileBasket : IEquatable<FileBasket>
     internal async Task DownloadCoreAsync(FilePath address, Stream destination, DownloadOptions? options, CancellationToken ct)
     {
         var id = await ResolveAsync(address, ct).ConfigureAwait(false);
-        await Storage.Nested.DownloadRequiredAsync(id, options?.Locator, (source, token) => source.CopyToAsync(destination, token), ct).ConfigureAwait(false);
+        await Storage.Nested.DownloadToAsync(id, options?.Locator, destination, ct).ConfigureAwait(false);
     }
 
     /// <summary>Returns false for missing files and confirmed expiry. Ambiguous paths and provider errors propagate.</summary>
@@ -119,7 +119,7 @@ public readonly partial struct FileBasket : IEquatable<FileBasket>
         await Storage.Nested.DeleteAsync(id, ct).ConfigureAwait(false);
     }
 
-    internal async Task<FileId> ResolveAsync(FilePath address, CancellationToken ct)
+    internal async ValueTask<FileId> ResolveAsync(FilePath address, CancellationToken ct)
         => await TryResolveAsync(address, StoragePermissions.Read, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("File not found.", address.Path);
 
     private async ValueTask<FileId?> TryResolveAsync(FilePath address, StoragePermissions permission, CancellationToken ct)

@@ -59,7 +59,7 @@ public readonly partial struct FileReference : IEquatable<FileReference>
     public Task<FileId> ResolveAsync(CancellationToken cancellationToken = default)
     {
         var address = Address;
-        return Scope(address).ResolveAsync(address, cancellationToken);
+        return Scope(address).ResolveAsync(address, cancellationToken).AsTask();
     }
 
     /// <summary>Uploads the caller's stream from its current position.</summary>

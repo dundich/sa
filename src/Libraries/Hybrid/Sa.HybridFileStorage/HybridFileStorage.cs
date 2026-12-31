@@ -59,8 +59,9 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         Access.EnsureActive();
         TenantPolicy.ValidateKey(id);
         var format = id.Timestamp.HasValue ? FileIdFormat.WithTimestamp : FileIdFormat.WithoutTimestamp;
-        if (ReadCandidates(id).Any(p => p.IdFormat != format))
+        foreach (var provider in ReadCandidates(id))
         {
+            if (provider.IdFormat == format) continue;
             Access.Record("key", StorageAuditOutcome.Denied, id.TenantId, basket: id.Basket, path: id.FileName);
             throw new UnauthorizedAccessException("File ID layout does not match the provider.");
         }
@@ -286,9 +287,13 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         Func<Stream, CancellationToken, Task> loadStream, bool returnFalseOnExpiry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileId);
-        CheckKey(fileId);
         ArgumentNullException.ThrowIfNull(loadStream);
+        return DispatchDownloadAsync(fileId, locator, loadStream, null, returnFalseOnExpiry, cancellationToken);
+    }
 
+    private Task<bool> DownloadWithPolicyAsync(FileId fileId, FileLocator? locator,
+        Func<Stream, CancellationToken, Task> loadStream, bool returnFalseOnExpiry, CancellationToken cancellationToken)
+    {
         return Access is null ? DownloadCoreAsync(fileId, locator, loadStream, returnFalseOnExpiry, cancellationToken)
             : Access.RunAsync(Action("download"), fileId.TenantId, StoragePermissions.Read, fileId.Basket, fileId.FileName,
                 token => DownloadCoreAsync(fileId, locator, loadStream, returnFalseOnExpiry, token), cancellationToken);

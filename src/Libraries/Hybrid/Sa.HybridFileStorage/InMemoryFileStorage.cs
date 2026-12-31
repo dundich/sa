@@ -216,6 +216,20 @@ public sealed class InMemoryFileStorage(
             ? DownloadCoreAsync(entry.Data, loadStream, cancellationToken) : Task.FromResult(false);
     }
 
+    // The stored array is immutable for the lifetime of a read, even after overwrite or deletion.
+    // Only the BCL destinations selected by the facade can receive it directly.
+    internal async Task<bool> CopyToAsync(FileId id, Stream destination, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        bool found = id.Address is { } address
+            ? Find(address, ct, out var entry)
+            : _storage.TryGetValue(id.ToString(), out entry);
+        if (!found) return false;
+        ct.ThrowIfCancellationRequested();
+        if (entry.Data.Length > 0) await destination.WriteAsync(entry.Data.AsMemory(), ct).ConfigureAwait(false);
+        return true;
+    }
+
     private static async Task<bool> DownloadCoreAsync(
         byte[] data,
         Func<Stream, CancellationToken, Task> loadStream,
