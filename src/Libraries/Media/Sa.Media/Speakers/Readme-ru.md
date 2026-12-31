@@ -23,7 +23,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
-using Sa.Media.Speakers.Onnx;
+using Sa.Media.Onnx;
 
 using var provider = new ServiceCollection()
     .AddSaFft()

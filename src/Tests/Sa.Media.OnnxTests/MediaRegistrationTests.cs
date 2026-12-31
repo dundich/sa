@@ -2,11 +2,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sa.Media.Echo;
+using Sa.Media.Onnx;
+using Sa.Media.Onnx.Configuration;
+using Sa.Media.Onnx.Core;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
-using Sa.Media.Speakers.Onnx;
-using Sa.Media.Speakers.Onnx.Configuration;
-using Sa.Media.Speakers.Onnx.Core;
 
 namespace Sa.Media.OnnxTests;
 

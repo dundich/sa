@@ -2,7 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
-namespace Sa.Media.Speakers.Onnx.Configuration;
+namespace Sa.Media.Onnx.Configuration;
 
 internal static class OnnxSpeakerConfigurator
 {

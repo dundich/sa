@@ -1,7 +1,7 @@
 using Sa.Media.Speakers.Shared;
 using System.Buffers;
 
-namespace Sa.Media.Speakers.Onnx.Core;
+namespace Sa.Media.Onnx.Core;
 
 internal static class Diarizer
 {

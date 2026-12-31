@@ -1,5 +1,5 @@
-using Sa.Media.Speakers.Onnx;
-using Sa.Media.Speakers.Onnx.Core;
+using Sa.Media.Onnx;
+using Sa.Media.Onnx.Core;
 
 namespace SpeakerSplit.Tests;
 

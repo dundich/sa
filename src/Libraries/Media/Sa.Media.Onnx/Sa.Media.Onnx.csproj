@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <RootNamespace>Sa.Media.Speakers.Onnx</RootNamespace>
         <Description>Two-speaker diarization and separation of mono WAV recordings using ONNX Runtime on CPU</Description>
         <PackageTags>audio wav speaker-separation diarization onnx</PackageTags>
         <!-- First published with 0.23. Keep package validation enabled and resume

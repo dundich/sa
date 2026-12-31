@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers.Onnx.Core;
+namespace Sa.Media.Onnx.Core;
 
 // Spherical k-means on isolated speech. A signed score compares cosine similarities
 // to the same two centroids for both the diarizer and the separator.

@@ -1,14 +1,14 @@
 #nullable enable
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.CacheDirectory.get -> string?
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.CacheDirectory.set -> void
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.MaxConcurrentSeparations.get -> int
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.MaxConcurrentSeparations.set -> void
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.ModelsDirectory.get -> string!
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.ModelsDirectory.set -> void
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.OnnxSpeakerOptions() -> void
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.Threads.get -> int
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.Threads.set -> void
-Sa.Media.Speakers.Onnx.Setup
-static Sa.Media.Speakers.Onnx.Setup.AddKeyedSaOnnxSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.Onnx.OnnxSpeakerOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Sa.Media.Speakers.Onnx.Setup.AddSaOnnxSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.Onnx.OnnxSpeakerOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Sa.Media.Onnx.OnnxSpeakerOptions
+Sa.Media.Onnx.OnnxSpeakerOptions.CacheDirectory.get -> string?
+Sa.Media.Onnx.OnnxSpeakerOptions.CacheDirectory.set -> void
+Sa.Media.Onnx.OnnxSpeakerOptions.MaxConcurrentSeparations.get -> int
+Sa.Media.Onnx.OnnxSpeakerOptions.MaxConcurrentSeparations.set -> void
+Sa.Media.Onnx.OnnxSpeakerOptions.ModelsDirectory.get -> string!
+Sa.Media.Onnx.OnnxSpeakerOptions.ModelsDirectory.set -> void
+Sa.Media.Onnx.OnnxSpeakerOptions.OnnxSpeakerOptions() -> void
+Sa.Media.Onnx.OnnxSpeakerOptions.Threads.get -> int
+Sa.Media.Onnx.OnnxSpeakerOptions.Threads.set -> void
+Sa.Media.Onnx.Setup
+static Sa.Media.Onnx.Setup.AddKeyedSaOnnxSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Onnx.OnnxSpeakerOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.Onnx.Setup.AddSaOnnxSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Onnx.OnnxSpeakerOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

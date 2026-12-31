@@ -27,7 +27,7 @@ covers model selection, CLI options, CPU and disk usage, and C# examples.
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onnx;
+using Sa.Media.Onnx;
 
 using var provider = new ServiceCollection().AddSaOnnxSpeakers().BuildServiceProvider();
 var separator = provider.GetRequiredService<ISpeakerSeparator>();

@@ -85,7 +85,7 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onnx;
+using Sa.Media.Onnx;
 
 services
     .AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"))

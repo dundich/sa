@@ -23,7 +23,7 @@ The library reads local files and does not download them.
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onnx;
+using Sa.Media.Onnx;
 
 using var provider = new ServiceCollection()
     .AddSaOnnxSpeakers(o => o.ModelsDirectory = "models")

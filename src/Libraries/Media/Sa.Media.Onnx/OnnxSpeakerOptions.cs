@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers.Onnx;
+namespace Sa.Media.Onnx;
 
 /// <summary>Settings for the registered separator and its model factories.</summary>
 public sealed class OnnxSpeakerOptions

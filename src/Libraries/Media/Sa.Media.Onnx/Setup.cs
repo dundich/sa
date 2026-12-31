@@ -1,8 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
-using Sa.Media.Speakers.Onnx.Configuration;
-using Sa.Media.Speakers.Onnx.Core;
+using Sa.Media.Onnx.Configuration;
+using Sa.Media.Onnx.Core;
+using Sa.Media.Speakers;
 
-namespace Sa.Media.Speakers.Onnx;
+namespace Sa.Media.Onnx;
 
 /// <summary>Registers two-speaker separation with local ONNX models.</summary>
 public static class Setup

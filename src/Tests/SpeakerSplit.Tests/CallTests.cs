@@ -1,10 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media;
 using Sa.Media.FFmpeg;
+using Sa.Media.Onnx;
+using Sa.Media.Onnx.Core;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
-using Sa.Media.Speakers.Onnx;
-using Sa.Media.Speakers.Onnx.Core;
 using System.Diagnostics;
 using System.Globalization;
 
