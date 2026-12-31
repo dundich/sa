@@ -16,23 +16,26 @@ public sealed partial class LayoutLoadTests
     private async Task RunCleanupCasesAsync(string connection, CancellationToken ct)
     {
         foreach (var (detach, hold) in new[] { (false, false), (true, false), (true, true), (false, true) })
+            await RunCleanupCaseAsync(connection, detach, hold, null, ct);
+    }
+
+    private async Task RunCleanupCaseAsync(string connection, bool detach, bool hold, DelayedDrop? delay, CancellationToken ct)
+    {
+        var options = new NpgsqlConnectionStringBuilder(connection)
         {
-            var options = new NpgsqlConnectionStringBuilder(connection)
-            {
-                SearchPath = "bench",
-                Timezone = "UTC",
-                CommandTimeout = 3600
-            };
-            await using var pool = NpgsqlDataSource.Create(options.ConnectionString);
-            await using var db = await pool.OpenConnectionAsync(ct);
-            Log($"detach={detach} hold={hold} pg={db.PostgreSqlVersion} months={Months} rows={Rows}");
-            await PrepareAsync(db, false, Months, ct);
-            Assert.Equal(Expired, await ScalarAsync(db, "SELECT count(*) FROM data_0", ct));
-            Assert.Equal(Expired, await ScalarAsync(db, "SELECT count(*) FROM meta_0", ct));
-            await ExecuteAsync(db, "SET lock_timeout='15s'; SET statement_timeout='60s'", ct);
-            await RunTrafficAsync(pool, db, detach, hold, ct);
-            await ExecuteAsync(db, "DROP SCHEMA bench CASCADE; CHECKPOINT", ct);
-        }
+            SearchPath = "bench",
+            Timezone = "UTC",
+            CommandTimeout = 3600
+        };
+        await using var pool = NpgsqlDataSource.Create(options.ConnectionString);
+        await using var db = await pool.OpenConnectionAsync(ct);
+        Log($"detach={detach} hold={hold} pg={db.PostgreSqlVersion} months={Months} rows={Rows}");
+        await PrepareAsync(db, false, Months, ct);
+        Assert.Equal(Expired, await ScalarAsync(db, "SELECT count(*) FROM data_0", ct));
+        Assert.Equal(Expired, await ScalarAsync(db, "SELECT count(*) FROM meta_0", ct));
+        await ExecuteAsync(db, "SET lock_timeout='15s'; SET statement_timeout='60s'", ct);
+        await RunTrafficAsync(pool, db, detach, hold, delay, ct);
+        await ExecuteAsync(db, "DROP SCHEMA bench CASCADE; CHECKPOINT", ct);
     }
 
     private readonly record struct Sample(double Start, double End)
@@ -40,7 +43,7 @@ public sealed partial class LayoutLoadTests
         internal double Duration => End - Start;
     }
 
-    private sealed class TrafficClient(NpgsqlConnection connection, int id)
+    private sealed class TrafficClient(NpgsqlConnection connection, int id, int first)
     {
         internal int Pid => connection.ProcessID;
         internal bool Writer => id >= ClientCount / 2;
@@ -52,12 +55,12 @@ public sealed partial class LayoutLoadTests
             // Reserve alternating groups of 100 keys for reads and writes.
             // Writers have disjoint lanes. Each newly inserted name is unique in its lane.
             int lane = id % (ClientCount / 2);
-            int capacity = (Rows - Expired) / ClientCount;
+            int capacity = (Rows - first) / ClientCount;
             while (!stop.IsCancellationRequested)
             {
                 int i = Samples.Count;
                 int pos = (int)(((long)i * 7919 % capacity) * (ClientCount / 2) + lane);
-                int n = Expired + pos / 100 * 200 + pos % 100 + (Writer ? 100 : 0);
+                int n = first + pos / 100 * 200 + pos % 100 + (Writer ? 100 : 0);
                 double start = clock.Elapsed.TotalMilliseconds;
                 if (Writer)
                 {
@@ -91,7 +94,7 @@ public sealed partial class LayoutLoadTests
         Assert.Equal(n, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data));
     }
 
-    private async Task RunTrafficAsync(NpgsqlDataSource pool, NpgsqlConnection db, bool detach, bool hold, CancellationToken ct)
+    private async Task RunTrafficAsync(NpgsqlDataSource pool, NpgsqlConnection db, bool detach, bool hold, DelayedDrop? delay, CancellationToken ct)
     {
         await using var observer = await pool.OpenConnectionAsync(ct);
         await using var reader = await pool.OpenConnectionAsync(ct);
@@ -105,7 +108,7 @@ public sealed partial class LayoutLoadTests
         try
         {
             for (int i = 0; i < ClientCount; i++)
-                clients.Add(new TrafficClient(await pool.OpenConnectionAsync(ct), i));
+                clients.Add(new TrafficClient(await pool.OpenConnectionAsync(ct), i, delay?.First ?? Expired));
             clock.Start();
             tasks.AddRange(clients.Select(c => c.RunAsync(clock, stop.Token, ct)));
             await Task.Delay(WindowMs + (Smoke ? 300 : 2000), ct);
@@ -117,9 +120,17 @@ public sealed partial class LayoutLoadTests
             }
             begin = clock.Elapsed.TotalMilliseconds;
             if (hold) tasks.Add(ReleaseAsync(reader, ct));
-            await RetireAsync(db, detach, ct);
-            end = clock.Elapsed.TotalMilliseconds;
-            await Task.Delay(WindowMs, ct);
+            if (delay is null)
+            {
+                await RetireAsync(db, detach, ct);
+                end = clock.Elapsed.TotalMilliseconds;
+                await Task.Delay(WindowMs, ct);
+            }
+            else
+            {
+                await delay.RunAsync(db, clock, begin, ct);
+                end = delay.Detached;
+            }
         }
         finally
         {
@@ -133,18 +144,25 @@ public sealed partial class LayoutLoadTests
                 foreach (var client in clients) await client.CloseAsync();
             }
         }
-        Log($"DDL_ms={end - begin:F1} {locks.Describe()}");
+        Log($"initial_ddl_ms={end - begin:F1} {locks.Describe()}");
         foreach (bool write in new[] { false, true })
         {
             var samples = clients.Where(c => c.Writer == write).SelectMany(c => c.Samples).ToArray();
             ReportTraffic(write, "base", samples.Where(s => s.Start >= begin - WindowMs && s.End <= begin));
+            if (delay is not null)
+            {
+                ReportDelay(delay, write, samples, begin);
+                continue;
+            }
             ReportTraffic(write, "overlap", samples.Where(s => s.Start <= end && s.End >= begin));
             ReportTraffic(write, "after", samples.Where(s => s.Start > end && s.End <= end + WindowMs));
         }
+        // The DDL timeout must not cancel the full-table verification on a busy disk.
+        await ExecuteAsync(db, "RESET statement_timeout", ct);
         long expected = Rows - Expired + clients.Sum(c => c.Added);
         Assert.Equal(expected, await ScalarAsync(db, "SELECT count(*) FROM files_data", ct));
         Assert.Equal(expected, await ScalarAsync(db, "SELECT count(*) FROM files_meta", ct));
-        Assert.Equal(0, await ScalarAsync(db, """
+        Assert.Equal(delay is { Seconds: null } ? 2 : 0, await ScalarAsync(db, """
             SELECT count(*) FROM pg_class WHERE relnamespace='bench'::regnamespace AND relname IN ('data_0','meta_0')
             """, ct));
         Log($"verified rows={expected}");
