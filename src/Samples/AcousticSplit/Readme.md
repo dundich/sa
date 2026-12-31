@@ -1,41 +1,33 @@
 # AcousticSplit
 
-Разделение двух собеседников на CPU средствами .NET 10. Пример принимает моно WAV.
-Пример получает `ISpeakerSeparator` из DI через `AddSaFft()`. Для FFT достаточно пакета `Sa.Media`. ONNX Runtime не требуется.
-Алгоритм Fft обходится без загрузки моделей, запуска ONNX, сети и GPU.
-Для каждого голоса желательно иметь несколько секунд одиночной речи.
+[← Samples](../README.md) · [Русский](Readme-ru.md)
 
-## Запуск из корня репозитория
+The AcousticSplit sample has moved to [SpeakerSplit](../SpeakerSplit/Readme.md).
+It uses FFT to split a mono WAV recording into two voice tracks on the CPU.
+The sample registers `ISpeakerSeparator` through `AddSaFft()` from `Sa.Media`.
+It runs offline without model weights or ONNX Runtime.
+
+## Run from the repository root
+
+Choose a recording where each speaker talks alone for at least a few seconds.
+Pass the input WAV and a new output directory.
 
 ```bash
-dotnet run -c Release --project src/Samples/AcousticSplit -- \
+dotnet run -c Release --project src/Samples/SpeakerSplit -- \
   "meeting.wav" "out/meeting"
 ```
 
-Первый аргумент указывает на WAV, второй задаёт каталог результата.
-Программа создаст его при необходимости. При повторном запуске выберите новый каталог.
-Файлы `speaker-1.wav` и `speaker-2.wav` имеют исходную частоту и одинаковую длительность.
-Первая дорожка соответствует более низкому диапазону основного тона, вторая более высокому.
+The sample creates the directory if needed. Both tracks retain the original sample
+rate and duration. `speaker-1.wav` contains the lower-pitched voice and
+`speaker-2.wav` the higher-pitched voice. The console reports elapsed time in seconds,
+managed allocations in bytes and peak process working set in bytes.
 
-## Пример на тестовом разговоре
+## Check the result
 
-Для декодирования MP3 командой ниже требуется `ffmpeg` в `PATH`.
-Разделителю достаточно полученного WAV. Файлы в `src/artifacts` исключены из Git.
+[Try the sample call](../SpeakerSplit/Readme.md#try-the-sample-call) for the MP3
+conversion command and audio files. Listen to both tracks at 19 and 27 seconds
+to compare individual turns. At 261 seconds the voices overlap and traces of
+the other speaker may be audible on each track.
 
-```bash
-dir=src/artifacts/AcousticSplit
-mkdir -p "$dir"
-ffmpeg -nostdin -n -v error -i src/Tests/SpeakerSplit.Tests/data/call.mp3 \
-  -map 0:a:0 -ac 1 -c:a pcm_f64le "$dir/input.wav"
-dotnet run -c Release --project src/Samples/AcousticSplit -- \
-  "$dir/input.wav" "$dir/result"
-```
-
-Пример выводит время вызова в секундах, объём управляемых аллокаций и пик
-резидентной памяти процесса в байтах. Распознавание слов не выполняется.
-Для проверки послушайте обе дорожки с 19-й секунды, с 27-й и с 261-й.
-На последнем участке голоса перекрываются, возможны слышимые остатки второго голоса.
-
-Пример использует стандартные параметры `Sa.Media.Speakers.Fft`. Для подключения через DI см.
-[Setup.cs](../../Libraries/Media/Sa.Media/Speakers/Fft/Setup.cs) и
-[примеры настройки профилей, замеры и ограничения](../../Libraries/Media/Sa.Media/Speakers/Fft/Readme-ru.md).
+See [FFT registration](../../Libraries/Media/Sa.Media/Speakers/Fft/Setup.cs)
+and [profile settings, measurements and limitations](../../Libraries/Media/Sa.Media/Speakers/Fft/Readme.md).
