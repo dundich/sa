@@ -10,7 +10,7 @@ using Testcontainers.PostgreSql;
 
 namespace Sa.HybridFileStorage.PostgresTests;
 
-public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server server) : IClassFixture<IndexedCrashRecoveryTests.Server>
+public sealed partial class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server server) : IClassFixture<IndexedCrashRecoveryTests.Server>
 {
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
@@ -20,6 +20,7 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
         private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:15")
             .WithAutoRemove(false).WithCommand("-c", "fsync=on", "-c", "full_page_writes=on", "-c", "synchronous_commit=on").Build();
         private bool _started;
+        internal string CurrentConnection { get; private set; } = "";
 
         public async Task<IPgDataSource> ConnectAsync()
         {
@@ -40,7 +41,8 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
                 {
                     await using var probe = new NpgsqlConnection(connection.ConnectionString);
                     await probe.OpenAsync(TestToken);
-                    return IPgDataSource.Create(connection.ConnectionString);
+                    CurrentConnection = connection.ConnectionString;
+                    return IPgDataSource.Create(CurrentConnection);
                 }
                 catch (NpgsqlException) when (i < 100)
                 {
@@ -72,7 +74,7 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
         public ValueTask DisposeAsync() => _container.DisposeAsync();
     }
 
-    private sealed class Clock : TimeProvider
+    internal sealed class Clock : TimeProvider
     {
         internal DateTimeOffset Now { get; set; } = new(2030, 1, 2, 12, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;
@@ -84,7 +86,7 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
     [InlineData("meta", true)]
     [InlineData("meta", false)]
     public Task RecoverAfterPostmasterKill(string kind, bool pending)
-        => RecoverAsync(kind, pending, false);
+        => RecoverAsync(kind, pending, Recovery.Single);
 
     [Theory(Explicit = true)]
     [InlineData("data", true)]
@@ -92,21 +94,26 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
     [InlineData("meta", true)]
     [InlineData("meta", false)]
     public Task ConcurrentRecoveryAfterPostmasterKill(string kind, bool pending)
-        => RecoverAsync(kind, pending, true);
+        => RecoverAsync(kind, pending, Recovery.Concurrent);
 
-    private async Task RecoverAsync(string kind, bool pending, bool concurrent)
+    private enum Recovery { Single, Concurrent, BeforeDrop, BeforeCommit }
+
+    internal static PostgresFileStorageOptions Settings(string table) => new()
     {
+        TableName = table,
+        PartitionMode = FilePartitionMode.Indexed,
+        DataRetention = new() { Days = 1 },
+        MetadataRetention = new() { Months = 1 },
+        RetirementStrategy = PartitionRetirementStrategy.DetachConcurrently,
+        DropDelay = TimeSpan.Zero
+    };
+
+    private async Task RecoverAsync(string kind, bool pending, Recovery mode)
+    {
+        bool concurrent = mode != Recovery.Single;
         var clock = new Clock();
-        string table = (concurrent ? "race_" : "crash_") + kind + (pending ? "_pending" : "_detached");
-        var options = new PostgresFileStorageOptions
-        {
-            TableName = table,
-            PartitionMode = FilePartitionMode.Indexed,
-            DataRetention = new() { Days = 1 },
-            MetadataRetention = new() { Months = 1 },
-            RetirementStrategy = PartitionRetirementStrategy.DetachConcurrently,
-            DropDelay = TimeSpan.Zero
-        };
+        string table = mode.ToString().ToLowerInvariant() + "_" + kind + (pending ? "_pending" : "_detached");
+        var options = Settings(table);
         await using var db = await server.ConnectAsync();
         const string identity = "SELECT system_identifier::text FROM pg_control_system() WHERE current_setting('fsync')='on' AND current_setting('full_page_writes')='on' AND current_setting('synchronous_commit')='on'";
         var cluster = await db.ExecuteScalarTypedAsync<string>(identity, cancellationToken: TestToken);
@@ -153,7 +160,7 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
         Assert.True(await recovered.ExecuteScalarTypedAsync<bool>(state, cancellationToken: TestToken));
         if (concurrent)
         {
-            await RaceAsync(recovered, options, clock, leaf, path);
+            await RaceAsync(recovered, options, clock, leaf, path, mode);
         }
         else
         {
@@ -179,20 +186,33 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
     }
 
     private async Task RaceAsync(IPgDataSource db, PostgresFileStorageOptions options, Clock clock,
-        string leaf, UploadFileInput path)
+        string leaf, UploadFileInput path, Recovery mode)
     {
+        bool beforeCommit = mode == Recovery.BeforeCommit;
+        string operation = beforeCommit ? "DELETE" : "UPDATE OF drop_after";
         // Count attempted DDL even on rollback. This database belongs exclusively to this test class.
         await db.ExecuteNonQueryAsync($"""
+            CREATE TABLE IF NOT EXISTS committed_drops (pid int);
+            TRUNCATE committed_drops;
             CREATE SEQUENCE IF NOT EXISTS drop_attempts;
             ALTER SEQUENCE drop_attempts RESTART WITH 1;
             CREATE OR REPLACE FUNCTION count_drops() RETURNS event_trigger LANGUAGE plpgsql AS $$
-            BEGIN PERFORM nextval('drop_attempts'); END $$;
+            BEGIN
+                PERFORM nextval('drop_attempts');
+                INSERT INTO committed_drops VALUES (pg_backend_pid());
+            END $$;
             DROP EVENT TRIGGER IF EXISTS count_drops;
             CREATE EVENT TRIGGER count_drops ON ddl_command_start WHEN TAG IN ('DROP TABLE')
                 EXECUTE FUNCTION count_drops();
             CREATE OR REPLACE FUNCTION pause_retirement() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN PERFORM pg_advisory_xact_lock(8101, 42); RETURN NEW; END $$;
-            CREATE OR REPLACE TRIGGER pause_retirement BEFORE UPDATE OF drop_after ON __sa_partition_retirements
+            BEGIN
+                -- Only the test barrier may outlive the production DDL lock timeout.
+                PERFORM set_config('lock_timeout', '0', true);
+                PERFORM pg_advisory_xact_lock(8101, 42);
+                IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+                RETURN NEW;
+            END $$;
+            CREATE OR REPLACE TRIGGER pause_retirement BEFORE {operation} ON __sa_partition_retirements
                 FOR EACH ROW WHEN (OLD.id='{leaf}') EXECUTE FUNCTION pause_retirement();
             """, TestToken);
         var storage = new PostgresFileStorage(db, options, clock);
@@ -201,14 +221,43 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
         await using var second = await server.ConnectAsync();
         await using var third = await server.ConnectAsync();
         await using var fourth = await server.ConnectAsync();
-        IPgDataSource[] pools = [db, second, third, fourth];
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
         var ct = timeout.Token;
+        var race = new Race(options, clock, storage, path);
+        var latest = mode == Recovery.Concurrent
+            ? await CompeteAsync(race, [db, second, third, fourth], ct)
+            : await KillOwnerAsync(race, db, [second, third, fourth], beforeCommit, ct);
+        Assert.True(await db.ExecuteScalarTypedAsync<bool>($"""
+            SELECT is_called AND last_value={(beforeCommit ? 2 : 1)}
+                AND (SELECT count(*) FROM committed_drops)=1 FROM drop_attempts
+            """, cancellationToken: ct));
+        await db.ExecuteNonQueryAsync("""
+            DROP EVENT TRIGGER count_drops;
+            DROP TRIGGER pause_retirement ON __sa_partition_retirements;
+            """, ct);
+        Assert.Equal(old.Id, latest.Id);
+        Assert.NotEqual(old.Locator, latest.Locator);
+        var current = Assert.IsType<FileMetadata>(await storage.GetMetadataAsync(old.Id.ToString(), ct));
+        Assert.Equal(latest.Locator, current.Locator);
+        var reader = (IFileLocatorSource)storage;
+        using var output = new MemoryStream();
+        Task CopyAsync(Stream source, CancellationToken token) => source.CopyToAsync(output, token);
+        Assert.False(await reader.TryDownloadAsync(old.Id, Assert.IsType<FileLocator>(old.Locator), CopyAsync, ct));
+        Assert.True(await reader.TryDownloadAsync(latest.Id, Assert.IsType<FileLocator>(latest.Locator), CopyAsync, ct));
+        Assert.Equal(new byte[] { 3 }, output.ToArray());
+    }
 
+    private sealed record Race(PostgresFileStorageOptions Options, Clock Clock, PostgresFileStorage Storage, UploadFileInput Path);
+
+    private static async Task<StorageResult> CompeteAsync(Race race, IPgDataSource[] pools, CancellationToken token)
+    {
+        var db = pools[0];
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var ct = timeout.Token;
         async Task SweepAsync(IPgDataSource pool, Task start)
         {
-            using var worker = new ExpiryWorker(pool, options, clock, null);
+            using var worker = new ExpiryWorker(pool, race.Options, race.Clock, null);
             await start;
             await worker.SweepAsync(ct);
         }
@@ -237,7 +286,7 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
             Assert.Equal(3, sweeps.Count(task => task.IsCompletedSuccessfully));
             Assert.False(await db.ExecuteScalarTypedAsync<bool>("SELECT is_called FROM drop_attempts", cancellationToken: ct));
             using var during = new MemoryStream([3]);
-            latest = await storage.UploadAsync(path, during, ct);
+            latest = await race.Storage.UploadAsync(race.Path, during, ct);
             gate.CommandText = "SELECT pg_advisory_unlock(8101, 42)";
             Assert.True(Assert.IsType<bool>(await gate.ExecuteScalarAsync(ct)));
         }
@@ -249,22 +298,7 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
         }
         await Task.WhenAll(sweeps);
         await Task.WhenAll(pools.Select(pool => SweepAsync(pool, Task.CompletedTask)));
-        Assert.True(await db.ExecuteScalarTypedAsync<bool>(
-            "SELECT is_called AND last_value=1 FROM drop_attempts", cancellationToken: ct));
-        await db.ExecuteNonQueryAsync("""
-            DROP EVENT TRIGGER count_drops;
-            DROP TRIGGER pause_retirement ON __sa_partition_retirements;
-            """, ct);
-        Assert.Equal(old.Id, latest.Id);
-        Assert.NotEqual(old.Locator, latest.Locator);
-        var current = Assert.IsType<FileMetadata>(await storage.GetMetadataAsync(old.Id.ToString(), ct));
-        Assert.Equal(latest.Locator, current.Locator);
-        var reader = (IFileLocatorSource)storage;
-        using var output = new MemoryStream();
-        Task CopyAsync(Stream source, CancellationToken token) => source.CopyToAsync(output, token);
-        Assert.False(await reader.TryDownloadAsync(old.Id, Assert.IsType<FileLocator>(old.Locator), CopyAsync, ct));
-        Assert.True(await reader.TryDownloadAsync(latest.Id, Assert.IsType<FileLocator>(latest.Locator), CopyAsync, ct));
-        Assert.Equal(new byte[] { 3 }, output.ToArray());
+        return latest;
     }
 
     private async Task CrashDuringSweepAsync(IPgDataSource db, PostgresFileStorageOptions options,
