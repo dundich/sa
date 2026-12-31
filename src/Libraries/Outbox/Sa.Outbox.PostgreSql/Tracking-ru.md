@@ -22,10 +22,11 @@ foreach (PgOutboxMessageTrace trace in traces)
 {
     Console.WriteLine($"seq={trace.MsgSeq} loaded={trace.IsLoaded}");
 
-    foreach (PgOutboxDeliveryState delivery in trace.Deliveries)   // по одной на consumer group
+    foreach (PgOutboxDeliveryState delivery in trace.Deliveries)   // по записи на каждую сохранившуюся задачу
     {
         Console.WriteLine(
-            $"  {delivery.ConsumerGroup}: {delivery.StatusCode} attempt={delivery.Attempt} " +
+            $"  {delivery.ConsumerGroup} task={delivery.TaskId} parent={delivery.ParentTaskId} " +
+            $"{delivery.StatusCode} attempt={delivery.Attempt} " +
             $"terminal={delivery.IsTerminal} stuck={delivery.IsStuck} " +
             $"error={delivery.ErrorType}: {delivery.ErrorMessage}");
     }
@@ -40,25 +41,27 @@ IReadOnlyList<PgOutboxMessageTrace> traced = await tracker.GetByTraceIdAsync(
     traceId: orderTraceId, tenantId: 1, cancellationToken: ct);
 ```
 
-`GetByTraceIdAsync` — прямой ответ на «что случилось с сообщением, которое я только что опубликовал»,
-когда publish-сторона передала trace id: все сообщения с этим id, каждое со своим состоянием по
-каждой consumer group. Trace id не обязательно уникален для сообщения — bulk-публикация или request
-activity ставит один id на все произведённые сообщения, — поэтому результат может содержать несколько
-сообщений в порядке публикации. Чтение ограничено `TrackingLimits.MaxRows` строками (по строке на
-сообщение и группу) и падает вместо усечения, если трейс больше; для большого трейса используйте
-`SearchAsync` с `PgOutboxTaskQuery.TraceId`. Для поиска нужен непустой `Guid`. `PgOutboxMessageTrace.TraceId` возвращает id и во всех
-остальных результатах трекинга.
+`GetByTraceIdAsync` возвращает в порядке публикации все сообщения с указанным непустым Trace ID.
+Один запрос или пакет может присвоить общий ID нескольким сообщениям. Каждая сохранившаяся
+задача занимает одну строку в лимите `TrackingLimits.MaxRows`, сообщение без задач тоже занимает
+одну строку. При превышении лимита метод выдаёт ошибку. Для больших трейсов используйте
+постраничный поиск задач через `SearchAsync` с `PgOutboxTaskQuery.TraceId`.
+
+`Deliveries` содержит состояние каждой сохранившейся задачи. Записи отсортированы по ID группы.
+Ручной перезапуск создаёт новую задачу в той же группе. Задачу можно найти по `TaskId`,
+а её непосредственного предшественника по `ParentTaskId`. Очистка могла уже удалить предшественника.
+ID группы может повторяться, и порядок записей внутри группы не определяет, какая задача выполнялась последней.
 
 Что означает результат:
 
 | Поле | Смысл |
 |---|---|
-| `Deliveries` пуст | сообщение сохранено, но ни одна группа его ещё не забирала — это **не** `Pending` |
+| `Deliveries` пуст | ни одна группа ещё не забирала сообщение или очистка уже удалила все задачи |
 | `StatusCode` + `StatusMessage` | последний статус от потребителя (`Pending` = загружено, но не арендовано) |
 | `Attempt` | `delivery_attempt`; `Postpone` намеренно его не увеличивает |
 | `LockExpiresOn` | когда задача снова станет доступна; `null` — аренды ещё не было |
 | `IsStuck` | `Processing` с истёкшей арендой — упавший воркер, а не ошибка |
-| `IsTerminal` | без ручного перезапуска доставки больше не будет |
+| `IsTerminal` | эта задача завершена независимо от состояния повторных задач |
 | `ErrorType` / `ErrorMessage` | строка `__error$`; `Warn` её не пишет |
 | `GetHistoryAsync` | все завершённые попытки, от старых к новым — единственный взгляд «как менялось» |
 
@@ -126,10 +129,10 @@ IReadOnlyList<PgOutboxTaskEntry> traced = await tracker.SearchAsync(new PgOutbox
 request activity делят один id) — именно поэтому для большого трейса нужна постраничная выборка
 задач.
 
-`trace.Stage` — задокументированный worst-of по группам, которые загрузили сообщение: `Failed`,
-если хоть одна группа закончила неустранимой ошибкой; иначе `InFlight`, если у какой-то группы ещё
-есть запланированная работа; иначе `Settled`; `NotLoaded`, если никто ещё не забрал. Группы, которые
-сообщение **не** загружали, в нём не видны — сверяйте с реестром хранилища:
+`trace.Stage` учитывает все сохранившиеся задачи. Пока видна хотя бы одна задача с окончательной
+ошибкой, статус остаётся `Failed` даже после успешного перезапуска. Если ошибок нет, незавершённые
+задачи дают статус `InFlight`, а завершённые — `Settled`. Пустому списку соответствует `NotLoaded`.
+Чтобы найти группы без видимых задач, сравните результат с реестром хранилища.
 
 ```csharp
 IReadOnlyList<PgOutboxConsumerGroup> groups = await tracker.GetConsumerGroupsAsync(tenantId: 1, ct);

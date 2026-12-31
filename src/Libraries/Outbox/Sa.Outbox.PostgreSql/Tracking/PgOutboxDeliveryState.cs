@@ -3,8 +3,7 @@ using Sa.Outbox.Delivery;
 namespace Sa.Outbox.PostgreSql.Tracking;
 
 /// <summary>
-/// The state of one message inside one consumer group: the task row's current status, attempts and
-/// error reference.
+/// The current status, attempts and error reference of one delivery task.
 /// </summary>
 /// <remarks>
 /// The status is the last outcome the consumer reported (or <see cref="DeliveryStatusCode.Pending"/>
@@ -72,7 +71,7 @@ public sealed record PgOutboxDeliveryState
     public bool IsStuck { get; init; }
 
     /// <summary>
-    /// Whether no further delivery is expected for this group without a manual requeue. Mirrors the
+    /// Whether this task has finished. A manual requeue creates a separate task. Mirrors the
     /// set the provider's lock-and-select query skips: everything except
     /// <c>Pending</c>/<c>Processing</c>/<c>Postpone</c>/<c>Retry</c>/<c>Warn</c>.
     /// </summary>

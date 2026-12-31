@@ -22,10 +22,11 @@ foreach (PgOutboxMessageTrace trace in traces)
 {
     Console.WriteLine($"seq={trace.MsgSeq} loaded={trace.IsLoaded}");
 
-    foreach (PgOutboxDeliveryState delivery in trace.Deliveries)   // one per consumer group
+    foreach (PgOutboxDeliveryState delivery in trace.Deliveries)   // one per retained task
     {
         Console.WriteLine(
-            $"  {delivery.ConsumerGroup}: {delivery.StatusCode} attempt={delivery.Attempt} " +
+            $"  {delivery.ConsumerGroup} task={delivery.TaskId} parent={delivery.ParentTaskId} " +
+            $"{delivery.StatusCode} attempt={delivery.Attempt} " +
             $"terminal={delivery.IsTerminal} stuck={delivery.IsStuck} " +
             $"error={delivery.ErrorType}: {delivery.ErrorMessage}");
     }
@@ -40,25 +41,26 @@ IReadOnlyList<PgOutboxMessageTrace> traced = await tracker.GetByTraceIdAsync(
     traceId: orderTraceId, tenantId: 1, cancellationToken: ct);
 ```
 
-`GetByTraceIdAsync` is the direct answer to "what happened to the message I just published" when
-the publish side supplied a trace id: every message carrying that id, each with one state per
-consumer group. A trace id is not necessarily unique per message — a bulk publish or a request
-activity stamps one id on every message it produces — so the result can contain several messages in
-publish order. The read is capped at `TrackingLimits.MaxRows` rows (one row per message and group)
-and fails rather than truncating when a trace is larger; use `SearchAsync` with
-`PgOutboxTaskQuery.TraceId` and page through the tasks when the trace can be big. Trace lookups require a nonempty `Guid`.
-`PgOutboxMessageTrace.TraceId` carries the id in every other tracking result as well.
+`GetByTraceIdAsync` returns all messages carrying the supplied nonempty trace ID in publish order.
+A batch or request can share a trace ID. Each retained task counts towards `TrackingLimits.MaxRows`,
+and a message with no tasks counts as one row. The read fails if it exceeds the limit.
+For large traces, page through tasks with `SearchAsync` and `PgOutboxTaskQuery.TraceId`.
+
+`Deliveries` contains one state per retained task, ordered by group ID. A manual requeue creates
+a new task in the same group. Use `TaskId` to identify a task and `ParentTaskId` to link a replay
+to its immediate source. The source may have expired. Group IDs can repeat, and the order within
+a group does not indicate which task ran last.
 
 What the result means:
 
 | Field | Meaning |
 |---|---|
-| `Deliveries` empty | stored, but no consumer group has loaded it yet — **not** `Pending` |
+| `Deliveries` empty | no group has loaded the message yet or retention has removed all tasks |
 | `StatusCode` + `StatusMessage` | the last outcome the consumer reported (`Pending` = loaded, not rented) |
 | `Attempt` | `delivery_attempt`; `Postpone` deliberately does not increase it |
 | `LockExpiresOn` | when the task becomes rentable again; `null` = no lease taken yet |
 | `IsStuck` | `Processing` with an expired lease — a crashed worker, not a failure |
-| `IsTerminal` | no further delivery without a manual requeue |
+| `IsTerminal` | this task has finished, independent of any replay |
 | `ErrorType` / `ErrorMessage` | the `__error$` row; `Warn` does not write one |
 | `GetHistoryAsync` | every finished attempt, oldest first — the only view of change over time |
 
@@ -125,10 +127,10 @@ The trace filter is read from the message table, so this query joins it; the oth
 the task table. A trace can cover many messages (a bulk publish or a request activity shares one id),
 which is exactly why the paged task view is the right shape for a large trace.
 
-`trace.Stage` is the documented worst-of over the groups that loaded the message: `Failed` if any group
-ended in a permanent error, otherwise `InFlight` if any group still has work scheduled, otherwise
-`Settled`; `NotLoaded` when no group has taken it yet. Groups that have **not** loaded the message are
-invisible to it, so match it against the storage's registry:
+`trace.Stage` includes every retained task. Any permanent failure keeps the stage at `Failed`,
+even after a successful replay. Without failures, unfinished work yields `InFlight` and completed
+work yields `Settled`. An empty list yields `NotLoaded`. To find groups with no visible tasks,
+compare the trace with the storage registry.
 
 ```csharp
 IReadOnlyList<PgOutboxConsumerGroup> groups = await tracker.GetConsumerGroupsAsync(tenantId: 1, ct);

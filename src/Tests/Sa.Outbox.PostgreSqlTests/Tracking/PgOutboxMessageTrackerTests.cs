@@ -13,7 +13,7 @@ namespace Sa.Outbox.PostgreSqlTests.Tracking;
 
 /// <summary>
 /// Verifies the read-only tracking surface against the real storage: the message row, one state per
-/// consumer group from the task table, the exception detail from <c>__error$</c> and the attempt
+/// retained task, the exception detail from <c>__error$</c> and the attempt
 /// timeline from <c>__log$</c>.
 /// </summary>
 public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fixture)
@@ -499,6 +499,30 @@ public class PgOutboxMessageTrackerTests(PgOutboxMessageTrackerTests.Fixture fix
 
         Assert.Equal(2, history.Count);
         Assert.Equal(DeliveryStatusCode.Ok, history[1].StatusCode);
+    }
+
+    [Fact]
+    public async Task SuccessfulReplayRetainsFailedParentAndItsStageInTheSameGroup()
+    {
+        string payloadId = PayloadId(nameof(SuccessfulReplayRetainsFailedParentAndItsStageInTheSameGroup));
+        Guid traceId = Guid.NewGuid();
+        await DrainAsync();
+        await PublishAsync(payloadId, traceId);
+        Assert.Equal(1L, await ProcessAsync(Groups.Error));
+        Assert.Equal(1, (await Maintenance.RequeueAsync(payloadId, TenantId, Groups.Error, cancellationToken: Ct)).Created);
+
+        Plans.Set(payloadId, new Plan(PlanKind.Ok, TimeSpan.Zero));
+        Assert.Equal(1L, await ProcessAsync(Groups.Error));
+
+        var trace = Assert.Single(await Tracker.GetByTraceIdAsync(traceId, TenantId, cancellationToken: Ct));
+        Assert.Equal(2, trace.Deliveries.Count);
+        Assert.All(trace.Deliveries, delivery => Assert.Equal(Groups.Error, delivery.ConsumerGroup));
+        var parent = Assert.Single(trace.Deliveries, delivery => delivery.ParentTaskId is null);
+        var replay = Assert.Single(trace.Deliveries, delivery => delivery.ParentTaskId is not null);
+        Assert.Equal(parent.TaskId, replay.ParentTaskId);
+        Assert.Equal(DeliveryStatusCode.Error501, parent.StatusCode);
+        Assert.Equal(DeliveryStatusCode.Ok, replay.StatusCode);
+        Assert.Equal(PgOutboxMessageStage.Failed, trace.Stage);
     }
 
     [Fact]

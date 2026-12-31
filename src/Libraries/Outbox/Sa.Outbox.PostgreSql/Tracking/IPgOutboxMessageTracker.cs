@@ -6,14 +6,15 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// <remarks>
 /// <para>
 /// The tracker is a diagnostic API, not part of the delivery path. It reads the same tables the
-/// provider writes — <c>__msg$</c> for the message itself, the task table for the per-group state,
+/// provider writes — <c>__msg$</c> for the message itself, the task table for each task's state,
 /// <c>__log$</c> for the delivery history and <c>__error$</c> for the exception detail — and never
 /// changes anything.
 /// </para>
 /// <para>
-/// A message does not have one state: each consumer group that loads it gets its own task row, and
-/// each delivery attempt appends a row to the log. <see cref="GetAsync(string, int, string?, DateTimeOffset?, DateTimeOffset?, CancellationToken)"/>
-/// therefore returns every message stored under the payload id, each with one state per group.
+/// Each group creates a task when it loads a message. A manual requeue creates another task
+/// in the same group. <see cref="PgOutboxMessageTrace.Deliveries"/> includes each retained task.
+/// Use <see cref="PgOutboxDeliveryState.TaskId"/> and <see cref="PgOutboxDeliveryState.ParentTaskId"/>
+/// to relate a replay to its source. Delivery attempts are recorded in the log.
 /// </para>
 /// <para>
 /// Every method requires a tenant and applies a time window: the message table is list-partitioned
@@ -27,7 +28,7 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 public interface IPgOutboxMessageTracker
 {
     /// <summary>
-    /// Returns every message stored under <paramref name="payloadId"/> with a state per consumer group.
+    /// Returns every message stored under <paramref name="payloadId"/> with a state per retained task.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -36,10 +37,8 @@ public interface IPgOutboxMessageTracker
     /// provider uses it for messages without a payload id, and matching all of them would be useless.
     /// </para>
     /// <para>
-    /// A message whose <see cref="PgOutboxMessageTrace.Deliveries"/> is empty has been stored but not
-    /// loaded by any consumer group yet — that is not the same as <c>Pending</c>, which means
-    /// "loaded and not rented". A state is only visible once its group's loader has created a task
-    /// row, and a task row disappears only with the partition it lives in (retention cleanup).
+    /// An empty <see cref="PgOutboxMessageTrace.Deliveries"/> means no task is visible yet or
+    /// retention has removed all tasks. A <c>Pending</c> task is visible and awaits its first rental.
     /// </para>
     /// </remarks>
     /// <param name="payloadId">The caller-supplied payload id to look up.</param>
@@ -48,7 +47,7 @@ public interface IPgOutboxMessageTracker
     /// <param name="fromDate">Start of the data window (inclusive). Defaults to seven days before <paramref name="toDate"/>.</param>
     /// <param name="toDate">End of the data window (inclusive). Defaults to the current time.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The messages in publish order, each with its per-group states.</returns>
+    /// <returns>The messages in publish order, each with its task states.</returns>
     /// <exception cref="ArgumentException"><paramref name="payloadId"/> or <paramref name="part"/> is empty or whitespace.</exception>
     /// <exception cref="InvalidOperationException">The read would return more than
     /// <see cref="TrackingLimits.MaxRows"/> rows. Narrow the window or pass a part — a trace larger
@@ -79,7 +78,7 @@ public interface IPgOutboxMessageTracker
     /// <param name="fromDate">Start of the data window (inclusive). Defaults to seven days before <paramref name="toDate"/>.</param>
     /// <param name="toDate">End of the data window (inclusive). Defaults to the current time.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The matching messages in publish order, each with its per-group states.</returns>
+    /// <returns>The matching messages in publish order, each with its task states.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="payloadIds"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="part"/> is empty or whitespace.</exception>
     /// <exception cref="InvalidOperationException">The read would return more than
@@ -111,9 +110,9 @@ public interface IPgOutboxMessageTracker
     /// <param name="fromDate">Start of the data window (inclusive). Defaults to seven days before <paramref name="toDate"/>.</param>
     /// <param name="toDate">End of the data window (inclusive). Defaults to the current time.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The message with its per-group states, or <see langword="null"/>.</returns>
+    /// <returns>The message with its task states, or <see langword="null"/>.</returns>
     /// <exception cref="InvalidOperationException">The message has more than
-    /// <see cref="TrackingLimits.MaxRows"/> consumer groups.</exception>
+    /// <see cref="TrackingLimits.MaxRows"/> visible tasks.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The resolved window is empty: <paramref name="fromDate"/>
     /// (or the default seven-day lookback from <paramref name="toDate"/>) is not earlier than
     /// <paramref name="toDate"/> (or the current time). The parameter named in the exception is the
@@ -127,7 +126,7 @@ public interface IPgOutboxMessageTracker
 
     /// <summary>
     /// Returns every message stored under the given trace id (<c>msg_trace_id</c>), each with a state
-    /// per consumer group.
+    /// per retained task.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -144,8 +143,8 @@ public interface IPgOutboxMessageTracker
     /// and the task-level page is what you need.
     /// </para>
     /// <para>
-    /// The read is capped at <see cref="TrackingLimits.MaxRows"/> rows (one row per
-    /// message and consumer group) and fails rather than truncating when the trace is larger.
+    /// The read counts one row per retained task or one row for a message with no tasks.
+    /// It fails when the result exceeds <see cref="TrackingLimits.MaxRows"/> rows.
     /// </para>
     /// </remarks>
     /// <param name="traceId">The trace id to look up. <see cref="Guid.Empty"/> is rejected.</param>
@@ -153,7 +152,7 @@ public interface IPgOutboxMessageTracker
     /// <param name="fromDate">Start of the data window (inclusive). Defaults to seven days before <paramref name="toDate"/>.</param>
     /// <param name="toDate">End of the data window (inclusive). Defaults to the current time.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The matching messages, each with its per-group states; empty when none is in the window.</returns>
+    /// <returns>The matching messages, each with its task states, or an empty list.</returns>
     /// <exception cref="ArgumentException"><paramref name="traceId"/> is <see cref="Guid.Empty"/>.</exception>
     /// <exception cref="InvalidOperationException">The read would return more than
     /// <see cref="TrackingLimits.MaxRows"/> rows.</exception>

@@ -3,12 +3,12 @@ using Sa.Outbox.Delivery;
 namespace Sa.Outbox.PostgreSql.Tracking;
 
 /// <summary>
-/// One stored message and the state of its delivery in every consumer group that loaded it.
+/// One stored message and the state of each retained delivery task.
 /// </summary>
 /// <remarks>
-/// An empty <see cref="Deliveries"/> list means the message has been stored but no consumer group has
-/// loaded it yet. The provider creates a task row per <c>(message, consumer group)</c> when the group
-/// pulls the message, so a state cannot exist before that.
+/// A group creates a task when it loads the message. Each manual requeue creates a new task
+/// linked to its source by <see cref="PgOutboxDeliveryState.ParentTaskId"/>.
+/// Retention can remove older tasks independently of the message.
 /// </remarks>
 public sealed record PgOutboxMessageTrace
 {
@@ -41,19 +41,19 @@ public sealed record PgOutboxMessageTrace
     /// <summary>When the message was stored.</summary>
     public required DateTimeOffset CreatedAt { get; init; }
 
-    /// <summary>One state per consumer group that has loaded the message, ordered by group id.</summary>
+    /// <summary>One state per retained task, ordered by group id. A group can have multiple tasks after a requeue.</summary>
     public required IReadOnlyList<PgOutboxDeliveryState> Deliveries { get; init; }
 
-    /// <summary>Whether at least one consumer group has loaded the message.</summary>
+    /// <summary>Whether at least one delivery task is visible for this message.</summary>
     public bool IsLoaded => Deliveries.Count > 0;
 
     /// <summary>
-    /// The worst-of summary over the groups that loaded the message.
+    /// The aggregate state of all retained tasks, including manual replays.
     /// </summary>
     /// <remarks>
-    /// A permanent error in any group outranks an in-flight retry in another: the error is the state
-    /// that needs attention. Groups that have not loaded the message yet are invisible here — see
-    /// <see cref="GetMissingGroups"/>.
+    /// A failed task keeps the stage at <see cref="PgOutboxMessageStage.Failed"/> even after
+    /// a successful replay, for as long as that failed task is visible.
+    /// Use <see cref="GetMissingGroups"/> to find groups with no visible tasks.
     /// </remarks>
     public PgOutboxMessageStage Stage
     {

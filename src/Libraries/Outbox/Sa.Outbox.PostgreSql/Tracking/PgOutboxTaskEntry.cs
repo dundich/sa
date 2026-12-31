@@ -59,7 +59,7 @@ public sealed record PgOutboxTaskEntry
     public bool IsStuck { get; init; }
 
     /// <summary>
-    /// Whether no further delivery is expected for this group without a manual requeue. Mirrors the
+    /// Whether this task has finished. A manual requeue creates a separate task. Mirrors the
     /// set the provider's lock-and-select query skips: everything except
     /// <c>Pending</c>/<c>Processing</c>/<c>Postpone</c>/<c>Retry</c>/<c>Warn</c>.
     /// </summary>
@@ -78,7 +78,7 @@ public sealed record PgOutboxTaskEntry
 /// The position after which a search continues, as <c>(msg_seq, task_id)</c> of the last returned task.
 /// </summary>
 /// <remarks>
-/// A message has one task per group, so <c>msg_seq</c> alone is not unique in the result. The pair is
+/// A message can have multiple tasks, even in one group, so <c>msg_seq</c> alone is not unique. The pair is
 /// ordered lexicographically by PostgreSQL's row comparison, which matches the
 /// <c>ORDER BY msg_seq, task_id</c> of the query.
 /// </remarks>
