@@ -1,20 +1,23 @@
-# Sa.Media.Speakers.Fft · разделение двух голосов на CPU
+# Sa.Media.Speakers.Fft · Two-speaker separation on CPU
 
-[ISpeakerSeparator](../ISpeakerSeparator.cs) делит монофоническую запись двух голосов
-на два синхронных WAV. Работает локально на CPU. Признаки обоих голосов рассчитываются
-из самого разговора. Веса, ONNX Runtime, словари и образцы речи для запуска не нужны.
+[← Speakers](../Readme.md) · [Русский](Readme-ru.md)
 
-**Подходит для** диалога с разными диапазонами основного тона и отдельными репликами
-каждого собеседника. Короткие наложения допустимы. Количество спикеров фиксировано.
-Если голоса похожи или большую часть времени звучат одновременно, проверьте результат
-на слух. Для сложных разговоров в [соседнем разделе](../Readme-ru.md) описан вариант с ONNX.
+[ISpeakerSeparator](../ISpeakerSeparator.cs) splits a mono recording of two speakers
+into two time-aligned WAV files. The FFT implementation in `Sa.Media` estimates both
+voices from the conversation itself. It runs locally on CPU without model weights,
+ONNX Runtime, dictionaries or reference recordings.
 
-## Быстрый запуск
+**Best fit.** Choose FFT when the speakers have distinct pitch ranges and each has
+some solo speech. Short overlaps are fine. The speaker count is fixed at two.
+Listen to the result if the voices sound similar or overlap for much of the recording.
+For more complex conversations, see the [ONNX option](../Readme.md).
 
-[Setup.cs](Setup.cs) регистрирует `ISpeakerSeparator`.
-Контейнер передаёт [внутренней реализации](Core/AcousticSeparator.cs) настройки `IOptions<FftOptions>`.
-Минимальный пример с `Microsoft.Extensions.DependencyInjection` без файла конфигурации
-создаёт разделитель со стандартными параметрами.
+## Quick start
+
+[Setup.cs](Setup.cs) registers `ISpeakerSeparator`. The container passes
+`IOptions<FftOptions>` to the [implementation](Core/AcousticSeparator.cs).
+This example uses `Microsoft.Extensions.DependencyInjection` and the default
+settings without a configuration file. Pass your cancellation token as `ct`.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
@@ -26,14 +29,14 @@ var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
-## Регистрация и настройки
+## Registration and settings
 
-В [FftOptions.cs](FftOptions.cs) заданы значения и диапазоны.
-`AddSaFft()` автоматически читает раздел `Sa:Media:Speakers:Fft`, если в DI
-доступна `IConfiguration`. У каждого ключа своя вложенная секция.
-Например, `AddKeyedSaFft("phone")` читает `Sa:Media:Speakers:Fft:phone`.
+[FftOptions.cs](FftOptions.cs) defines the defaults and valid ranges.
+When `IConfiguration` is available through DI, `AddSaFft()` automatically reads
+`Sa:Media:Speakers:Fft`. Each key has its own subsection. For example,
+`AddKeyedSaFft("phone")` reads `Sa:Media:Speakers:Fft:phone`.
 
-Пример `appsettings.json` для обычных и телефонных записей
+This `appsettings.json` defines profiles for general and telephone recordings.
 
 ```json
 {
@@ -76,42 +79,42 @@ await phone.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 await host.StopAsync(ct);
 ```
 
-Для каждого ключа сначала действуют значения по умолчанию, затем секция и последним
-делегат из кода. У `phone` получатся `SwitchPenalty = 6` и `GateDepthDb = 35`.
-Профиль без ключа получит `GateDepthDb = 40`. Именованные профили используют
-собственные значения по умолчанию. Вызов `AddKeyedSaFft("phone", sectionPath: "Audio:Phone")`
-заменяет автоматический путь на `Audio:Phone`. При явном пути требуется `IConfiguration`.
-При отсутствии секции остаются исходные значения и настройки из кода.
+Each profile starts from the defaults, applies its configuration section, then
+applies the delegate supplied in code. The example gives `phone` a
+`SwitchPenalty` of 6 and a `GateDepthDb` of 35. The unkeyed profile gets a
+`GateDepthDb` of 40. Named profiles start with their own defaults.
+Use `AddKeyedSaFft("phone", sectionPath: "Audio:Phone")` to read `Audio:Phone`
+instead. An explicit path requires `IConfiguration`. If the section is missing,
+defaults and code overrides still apply.
 
-Ключ DI чувствителен к регистру и совпадает с именем в `IOptionsMonitor<FftOptions>.Get("phone")`.
-Пути в стандартном провайдере JSON регистронезависимы. Для разных настроек
-используйте имена, которые различаются и без учёта регистра.
-Настройки без ключа доступны через `IOptions<FftOptions>.Value`. Каждому профилю
-соответствует один экземпляр разделителя. Он копирует настройки при создании.
-При перезагрузке конфигурации уже созданный экземпляр сохраняет свою копию.
-Хост проверяет профили при старте. Вне хоста ошибка диапазона приводит к
-`OptionsValidationException` при первом получении настроек либо создании разделителя.
+DI keys are case-sensitive and match the name passed to
+`IOptionsMonitor<FftOptions>.Get("phone")`. The standard JSON provider ignores
+case in paths, so choose names that remain distinct when lowercased.
+Use `IOptions<FftOptions>.Value` for the unkeyed profile. Each profile has one
+separator instance, which snapshots its options at creation and retains them
+across configuration reloads. The host validates profiles at startup. Outside
+a host, invalid values cause `OptionsValidationException` when you first resolve
+the settings or create the separator.
 
-| Параметр | По умолчанию | Как настроить |
+| Setting | Default | Tuning |
 |---|---:|---|
-| `MinPitchHz` | 72 Гц | Нижняя граница основного тона для обоих голосов. Обе границы чётные, в пределах 72–360 Гц. |
-| `MaxPitchHz` | 360 Гц | Верхняя граница. Нижняя должна составлять не более 78% верхней. |
-| `GateDepthDb` | 35 дБ | 12–120. Увеличьте для тихих реплик, уменьшите для отсечения шума. |
-| `TimbreWeight` | 0,30 | 0–1. Ноль отключает вычисление и хранение признаков тембра. |
-| `SwitchPenalty` | 7 | 0–100. Увеличение сокращает ложные смены голоса, но повышает риск пропустить короткую реплику. |
-| `SeparateOverlaps` | `true` | При `false` пропускается поиск второго тона, совместная речь попадает к одному спикеру. |
+| `MinPitchHz` | 72 Hz | Lower pitch bound for both speakers. Both bounds must be even and within 72–360 Hz. |
+| `MaxPitchHz` | 360 Hz | Upper bound. The lower bound must be at most 78% of this value. |
+| `GateDepthDb` | 35 dB | 12–120. Raise it to retain quiet speech or lower it to suppress noise. |
+| `TimbreWeight` | 0.30 | 0–1. Zero skips computation and storage of timbre features. |
+| `SwitchPenalty` | 7 | 0–100. Higher values reduce false speaker switches but can hide short turns. |
+| `SeparateOverlaps` | `true` | Set to `false` to skip the second pitch search and assign overlapping speech to one speaker. |
 
-Настроить разделитель в коде можно при регистрации.
+You can also configure the separator at registration time.
 
 ```csharp
 services.AddSaFft(o => o.GateDepthDb = 40);
 ```
 
-## Файлы и потоки
+## Files and streams
 
-Каталоги должны существовать. Метод создаёт новые файлы и сохраняет существующие.
-Если во время разделения возникает исключение или отмена, метод удаляет созданные
-им незаконченные файлы. `ct` — токен отмены вызывающего кода.
+Output directories must exist. The file overload creates new files and preserves
+existing ones. On failure or cancellation, it removes incomplete files it created.
 
 ```csharp
 await using var input = File.OpenRead("call.wav");
@@ -120,86 +123,85 @@ await using var high = new FileStream("second.wav", FileMode.CreateNew, FileAcce
 await separator.SeparateAsync(input, low, high, ct);
 ```
 
-- Входной WAV должен содержать один канал, 4000–384000 Гц. Поддерживаются
-  PCM 8/16/24/32 и IEEE Float32/64. Вещественные отсчёты должны быть конечными в [−1, 1].
-- Выходы — моно RIFF WAV IEEE Float64 с тем же числом отсчётов и исходной частотой.
-  Первая дорожка соответствует более низкому голосу. Номера относятся только к текущей записи.
-- Все три потока остаются у вызывающего кода. Передайте разные потоки, вход на начале WAV,
-  выходы пустые. Для входа без перемотки используется временная копия на диске.
-  Выходы перемотки не требуют. Частичный результат при ошибке следует отбросить.
-- Обработка идёт блоками. Чтение заголовка и копирование входа без перемотки асинхронны.
-  Блочный ввод-вывод и вычисления синхронны. Перед записью дорожек анализируется весь
-  разговор. Такой режим подходит для файлов и завершённых потоков.
-- [Консольный пример](../../../../../Samples/AcousticSplit/Readme.md) содержит команды для WAV и MP3.
+- Input must be mono WAV at 4,000–384,000 Hz. Supported formats are PCM 8/16/24/32
+  and IEEE Float32/64. Floating-point samples must be finite and within [−1, 1].
+- Outputs are mono IEEE Float64 RIFF WAV files with the original sample count and rate.
+  The first track carries the lower voice. Track assignments apply only to this recording.
+- The caller owns all three streams. Supply distinct streams, with the input positioned
+  at the WAV header and both outputs empty. Non-seekable input is spooled to a temporary
+  file. Outputs need no seeking. Discard partial output on failure.
+- Reading the header and spooling non-seekable input are asynchronous. Block I/O and
+  computation are synchronous. Analysis covers the entire conversation before rendering
+  starts, so use files or completed streams.
+- The [console sample](../../../../../Samples/AcousticSplit/Readme.md) includes commands for WAV and MP3.
 
-## Как это работает
+## How it works
 
-1. [SampleSource](../Shared/SampleSource.cs) читает WAV через общий код `Sa.Media`.
-   [AnalysisSource](../Shared/AnalysisSource.cs) подготавливает рабочую копию на сетке 8 кГц
-   с фильтрацией при смене частоты. Исходная волна остаётся доступной для записи реплик.
-2. [Spectrum](Core/Spectrum.cs) применяет окно Ханна 50 мс с шагом 20 мс.
-   [Быстрое преобразование Фурье](../../Shared/Fourier.cs) на 512 точках используется также в `Echo`.
-   [PitchDetector](Core/PitchDetector.cs) уточняет частоты локальных пиков параболической
-   интерполяцией. Для каждой гипотезы основного тона от 72 до 360 Гц с шагом 2 Гц
-   он оценивает совпадение пиков с гармониками. Повторный поиск по оставшимся пикам
-   даёт кандидата на второй голос.
-3. [PitchRange](Core/PitchRange.cs) находит два максимума сглаженной гистограммы
-   уверенных оценок. Порог тишины привязан к 90-му процентилю уровня сигнала.
-   Поиск второго максимума исключает частоты вблизи первого. Если двух максимумов
-   с достаточной поддержкой нет, метод выдаёт `InvalidDataException`.
-4. [VoicePrint](Core/VoicePrint.cs) собирает для каждой группы средние относительные
-   уровни в 12 полосах по 125 Гц в диапазоне 2–3,5 кГц. [Turns](Core/Turns.cs) объединяет
-   сходство этих спектров и высоту тона. Алгоритм Витерби с двумя состояниями
-   уменьшает число переключений внутри реплики. В тихих местах смена голоса проще.
-5. [HarmonicMask](Core/HarmonicMask.cs) ищет устойчивые пары частот на соседних кадрах.
-   На наложении каждому частотному отсчёту присваивается доля сигнала в зависимости
-   от расстояния до гармоник обоих голосов. Обратное БПФ и сложение перекрывающихся
-   окон восстанавливают первую оценку. Вторая получается вычитанием первой из смеси.
-   Одно вычитание без этой оценки невозможно, поскольку в моно нет чистого опорного канала.
-6. [TrackWriter](../Shared/TrackWriter.cs) переносит одиночную речь из оригинала,
-   сглаживает переходы и записывает обе дорожки. При наложении для частот дискретизации
-   выше 8 кГц верхняя часть спектра выше 4 кГц распределяется поровну. Из-за обработки
-   пауз и ограничения амплитуды сумма дорожек может отличаться от исходной волны.
+1. [SampleSource](../Shared/SampleSource.cs) reads WAV through the shared `Sa.Media` code.
+   [AnalysisSource](../Shared/AnalysisSource.cs) prepares an 8 kHz analysis signal,
+   filtering when the rate changes. The original waveform remains available for rendering.
+2. [Spectrum](Core/Spectrum.cs) applies a 50 ms Hann window every 20 ms.
+   The 512-point [FFT](../../Shared/Fourier.cs) is shared with Echo.
+   [PitchDetector](Core/PitchDetector.cs) refines spectral peaks by parabolic interpolation.
+   It scores harmonic matches for candidate pitches in 2 Hz steps between 72 and 360 Hz.
+   A second search over the remaining peaks yields a candidate for the other voice.
+3. [PitchRange](Core/PitchRange.cs) finds two peaks in a smoothed histogram of confident
+   estimates. The silence threshold follows the 90th percentile of signal level.
+   The second search excludes frequencies near the first peak. If the evidence for
+   two peaks is insufficient, the separator throws `InvalidDataException`.
+4. [VoicePrint](Core/VoicePrint.cs) averages relative levels for each group across
+   twelve 125 Hz bands from 2 to 3.5 kHz. [Turns](Core/Turns.cs) combines spectral
+   similarity with pitch. A two-state Viterbi algorithm discourages switches within
+   a turn and makes them easier during quiet intervals.
+5. [HarmonicMask](Core/HarmonicMask.cs) looks for persistent pitch pairs in adjacent
+   frames. During overlap, it weights each frequency bin by its distance from the
+   harmonics of both voices. An inverse FFT and overlap-add reconstruct the first
+   estimate. Subtracting it from the mixture gives the second. Mono recordings lack
+   an isolated reference channel, so this estimate is necessary.
+6. [TrackWriter](../Shared/TrackWriter.cs) copies solo speech from the original,
+   smooths transitions and writes both tracks. During overlap at sample rates above
+   8 kHz, the tracks share frequencies above 4 kHz equally. Silence handling and
+   amplitude limiting can cause the sum of the tracks to differ from the input.
 
-## Скорость и память
+## Performance and memory
 
-Пример одного запуска на Intel Core i7-7700HQ, Linux x64, .NET 10 Release.
-Длительность тестового звонка 311,832 с. Оба входных файла получены через FFmpeg
-из одного MP3. Время подготовки WAV и сборки приложения в замер не входит.
+One run on an Intel Core i7-7700HQ, Linux x64, .NET 10 Release used a 311.832-second
+call. FFmpeg converted the same MP3 to both input formats. Timing excludes WAV
+preparation and the application build.
 
-| Вход | Время обработки | Аллокации .NET за вызов | Пик памяти процесса |
+| Input | Processing time | .NET allocations per call | Peak process memory |
 |---|---:|---:|---:|
-| 8 кГц, Float64 | 0,67 с | 1,70 МиБ | 38,4 МиБ |
-| 16 кГц, PCM16 | 0,97 с | 2,37 МиБ | 39,2 МиБ |
+| 8 kHz, Float64 | 0.67 s | 1.70 MiB | 38.4 MiB |
+| 16 kHz, PCM16 | 0.97 s | 2.37 MiB | 39.2 MiB |
 
-Время зависит от нагрузки, частоты дискретизации и доли наложений. Измерения —
-`Stopwatch`, разность `GC.GetTotalAllocatedBytes(true)` и `Process.PeakWorkingSet64`.
-В пик процесса входят среда .NET и загруженные библиотеки. Это не лимит памяти.
+Results depend on system load, sample rate and the amount of overlap. Measurements
+used `Stopwatch`, the change in `GC.GetTotalAllocatedBytes(true)` and
+`Process.PeakWorkingSet64`. Peak memory includes the runtime and loaded libraries
+and varies between runs.
 
-- На кадр хранятся 8 байт параметров и 12 байт спектральных признаков.
-  При 50 кадрах в секунду это около **3,43 МиБ на час** сверх рабочих буферов.
-  При `TimbreWeight = 0` остаётся 8 байт на кадр, около **1,37 МиБ на час**.
-- Таблица совпадения гармоник занимает около 508 КиБ один раз на процесс.
-  Суммирование использует `Vector<float>`. Буферы БПФ, окна и массивы для записи используются
-  повторно. Буферы разделения наложений создаются только при необходимости.
-- Одна дорожка занимает `58 + 8 × N` байт, где `N` — число отсчётов.
-  За час при 16 кГц два выхода занимают около 879 МиБ. Каждая дорожка
-  ограничена размером RIFF, максимум 536 870 905 отсчётов.
+- Each frame stores 8 bytes of parameters and 12 bytes of spectral features.
+  At 50 frames per second, this adds about **3.43 MiB per hour** beyond the
+  working buffers. With `TimbreWeight = 0`, only 8 bytes per frame remain,
+  about **1.37 MiB per hour**.
+- The harmonic matching table uses about 508 KiB per process. Summation uses
+  `Vector<float>`. FFT buffers, windows and output arrays are reused.
+  Overlap separation buffers are allocated on demand.
+- Each track takes `58 + 8 × N` bytes for `N` samples. At 16 kHz, both tracks
+  together take about 879 MiB per hour. RIFF limits each track to 536,870,905 samples.
 
-## Качество и проверка
+## Quality and verification
 
-[Тесты на синтетических волнах](../../../../../Tests/Sa.MediaTests/Speakers/Fft/AcousticSeparatorTests.cs)
-проверяют одиночные реплики и две секунды совместного звучания. На наложении проверяется
-проекция каждого выхода на обе известные исходные волны. Используются пары 126/217,
-141/196 и 185/283 Гц на разных частотах дискретизации. Отдельно проверяется октавная
-неоднозначность, отмена и сохранность существующих файлов.
+[Synthetic tests](../../../../../Tests/Sa.MediaTests/Speakers/Fft/AcousticSeparatorTests.cs)
+cover solo turns and two seconds of overlap. During overlap, they project each
+output onto both known source waveforms. The pitch pairs are 126/217, 141/196
+and 185/283 Hz at different sample rates. Other tests cover octave ambiguity,
+cancellation and preservation of existing files.
 
-[Тест разговора](../../../../../Tests/SpeakerSplit.Tests/CallTests.cs) временно декодирует
-`call.mp3` через FFmpeg. В восьми выбранных интервалах одиночной речи энергия
-нужной дорожки должна более чем в 20 раз превышать энергию другой. На участке
-04:21–04:23 проверяется наличие сигнала на обоих выходах. Эти интервалы использовались
-при разработке. Проверка не оценивает точность на других записях и не гарантирует
-чистоту разделения одновременной речи.
+The [call test](../../../../../Tests/SpeakerSplit.Tests/CallTests.cs) uses FFmpeg
+to decode `call.mp3` temporarily. In eight selected solo intervals, the intended
+track must have more than 20 times the energy of the other track. Both tracks
+must contain signal at 04:21–04:23. These intervals were used during development.
+They cannot establish accuracy on other recordings or guarantee clean overlap separation.
 
 ```bash
 dotnet run --project src/Tests/Sa.MediaTests -f net10.0 -c Release -- \
@@ -208,8 +210,8 @@ dotnet run --project src/Tests/SpeakerSplit.Tests -f net10.0 -c Release -- \
   -method SpeakerSplit.Tests.CallTests.AcousticSplit_FromMp3_RoutesSoloTurnsAndKeepsBothVoicesDuringOverlap
 ```
 
-**Ограничения.** Алгоритм может спутать интонацию с другим голосом и пропустить
-короткий ответ, шёпот или смех. Разница высоты менее примерно 28% затрудняет
-поиск двух групп. Вблизи октавы гармоники одного голоса могут совпасть с другим,
-поэтому такие пары сами по себе не запускают разделение наложения. На музыке,
-шуме и записи одного человека возможно ложное выделение двух групп.
+**Limitations.** The algorithm may mistake a pitch change for a speaker switch
+or miss a short reply, whisper or laugh. A pitch difference below roughly 28%
+makes the groups harder to distinguish. Near an octave, harmonics can coincide,
+so such pairs alone do not trigger overlap separation. Music, noise and recordings
+of a single speaker can produce two false groups.

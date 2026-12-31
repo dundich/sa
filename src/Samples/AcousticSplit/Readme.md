@@ -38,4 +38,4 @@ dotnet run -c Release --project src/Samples/AcousticSplit -- \
 
 Пример использует стандартные параметры `Sa.Media.Speakers.Fft`. Для подключения через DI см.
 [Setup.cs](../../Libraries/Media/Sa.Media/Speakers/Fft/Setup.cs) и
-[примеры настройки профилей, замеры и ограничения](../../Libraries/Media/Sa.Media/Speakers/Fft/Readme.md).
+[примеры настройки профилей, замеры и ограничения](../../Libraries/Media/Sa.Media/Speakers/Fft/Readme-ru.md).
