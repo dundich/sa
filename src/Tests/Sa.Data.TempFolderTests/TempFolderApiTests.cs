@@ -1050,4 +1050,59 @@ public sealed class TempFolderApiTests : IDisposable
         folder.Dispose(); // idempotent — a second Dispose is a no-op
         provider.Dispose();
     }
+
+    [Theory]
+    [InlineData("dir/*.txt")]
+    [InlineData(@"dir\*.txt")]
+    [InlineData("/file")]
+    [InlineData("..")]
+    public void Enumerate_RejectsDirectoryInPattern(string pattern)
+    {
+        using var provider = Build();
+        Assert.Throws<ArgumentException>(() => Resolve(provider).EnumerateFilesAsync(pattern, cancellationToken: TestTemp.Token));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("missing")]
+    public async Task Enumerate_NoMatchesStillObservesCancellation(string? subfolder)
+    {
+        using var provider = Build();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestTemp.Token);
+        var files = Resolve(provider).EnumerateFilesAsync("*.txt", subfolder, cancellationToken: cancel.Token);
+        cancel.Cancel();
+        await using var iterator = files.GetAsyncEnumerator(TestTemp.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => iterator.MoveNextAsync().AsTask());
+    }
+
+    [Fact]
+    public async Task Enumerate_CancelledAfterLastItem_ThrowsWithCallerToken()
+    {
+        using var provider = Build();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestTemp.Token);
+        var folder = Resolve(provider);
+        await folder.WriteAsync(Stream.Null, "item.txt", TestTemp.Token);
+        await using var iterator = folder.EnumerateFilesAsync("*.txt", cancellationToken: cancel.Token).GetAsyncEnumerator(cancel.Token);
+        Assert.True(await iterator.MoveNextAsync());
+        cancel.Cancel();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => iterator.MoveNextAsync().AsTask());
+        Assert.Equal(cancel.Token, error.CancellationToken);
+    }
+
+    [Fact]
+    public async Task DeleteFile_ConcurrentCallersOnlyOneReportsDeletion()
+    {
+        using var provider = Build();
+        var folder = Resolve(provider);
+        await folder.WriteAsync(Stream.Null, "item.txt", TestTemp.Token);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<bool> DeleteAsync()
+        {
+            await start.Task;
+            return await folder.DeleteFileAsync("item.txt", TestTemp.Token);
+        }
+        var results = Task.WhenAll(DeleteAsync(), DeleteAsync());
+        start.SetResult();
+        Assert.Single(await results, deleted => deleted);
+    }
 }

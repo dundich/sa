@@ -458,4 +458,26 @@ public class FilePathResolverTests
     /// <summary>Converts a '/'-separated path literal to the platform's separators.</summary>
     private static string Platform(string path)
         => path.Replace('/', Path.DirectorySeparatorChar);
+
+    [Theory]
+    [InlineData("jobs/sample.mp3")]
+    [InlineData("/archive/jobs/sample.mp3")]
+    public void ExtensionFallback_PreservesDirectoryOnFirstAndCachedLookup(string path)
+    {
+        var disk = new FakeFileSystem("/mikopbx/sample.wav", "/mikopbx/jobs/sample.wav");
+        var resolver = new FilePathResolver(disk, FakeRoot).WithMap("/archive").WithPossibleExtensions("wav");
+        var expected = Platform("/mikopbx/jobs/sample.wav");
+        Assert.Equal(expected, resolver.ResolvePath(path));
+        Assert.Equal(expected, resolver.ResolvePath(path));
+    }
+
+    [Fact]
+    public void Reconfigure_ExplicitMapTakesPrecedenceOverCachedDirectHit()
+    {
+        var disk = new FakeFileSystem("/archive/sample.wav", "/mikopbx/sample.wav");
+        var resolver = new FilePathResolver(disk, FakeRoot);
+        Assert.Equal(Platform("/archive/sample.wav"), resolver.ResolvePath("/archive/sample.wav"));
+        resolver.WithMap("/archive");
+        Assert.Equal(Platform("/mikopbx/sample.wav"), resolver.ResolvePath("/archive/sample.wav"));
+    }
 }

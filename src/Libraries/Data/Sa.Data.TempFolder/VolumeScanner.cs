@@ -55,6 +55,7 @@ internal sealed partial class VolumeScanner : IDisposable
     /// </summary>
     private readonly SemaphoreSlim _scanGate = new(1, 1);
 
+    private volatile bool _disposed;
     private bool? _exceeded;
 
     public VolumeScanner(string name, string rootPath, ILogger logger)
@@ -71,10 +72,12 @@ internal sealed partial class VolumeScanner : IDisposable
     /// </summary>
     public async Task<long> ScanAsync(TempFolderOptions options, CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await _scanGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             return await RunLowPriorityAsync(() => ScanCore(options, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -409,7 +412,8 @@ internal sealed partial class VolumeScanner : IDisposable
     private readonly record struct CachedFolder(DateTimeOffset Stamp, long Size);
 
     /// <summary>Releases the scan semaphore.</summary>
-    public void Dispose() => _scanGate.Dispose();
+    // A queued scan must still acquire and release the gate after the active walk exits.
+    public void Dispose() => _disposed = true;
 
     private static partial class Log
     {

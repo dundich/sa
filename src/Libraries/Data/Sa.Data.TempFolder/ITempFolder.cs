@@ -160,8 +160,8 @@ public interface ITempFolder : IDisposable
     /// ages it out. Transient failures (<see cref="IOException"/>,
     /// <see cref="UnauthorizedAccessException"/>) are retried linearly (3 attempts, 100 ms step,
     /// like <see cref="CleanupExpiredAsync"/>); if the retries are exhausted the last exception is
-    /// rethrown for the caller to decide. The delete itself is idempotent — a file that vanishes
-    /// under it counts as deleted.
+    /// rethrown for the caller to decide. Each attempt checks for the file under the publication lock.
+    /// If it is already absent, the operation returns false.
     /// </remarks>
     /// <param name="path">
     /// File path, including the file name: relative to the root or absolute — an absolute path
@@ -170,7 +170,7 @@ public interface ITempFolder : IDisposable
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
     /// <see langword="true"/> when a file existed at the path and was deleted;
-    /// <see langword="false"/> when there is no file there (or it vanished concurrently).
+    /// <see langword="false"/> when there is no file there (including when another caller already deleted it).
     /// </returns>
     /// <exception cref="ArgumentException"><paramref name="path"/> is empty or whitespace.</exception>
     /// <exception cref="InvalidOperationException">The instance is read-only, or the path points at a directory.</exception>
@@ -194,7 +194,8 @@ public interface ITempFolder : IDisposable
     /// returned path really lives under <see cref="RootPath"/> and a link cycle cannot hang the walk.
     /// </remarks>
     /// <param name="pattern">File pattern, e.g. <c>"*.dat"</c> or <c>"report_?.csv"</c> — the
-    /// pattern is a pattern, not a path, so <c>*</c>/<c>?</c> are allowed there.</param>
+    /// pattern accepts <c>*</c> and <c>?</c>.</param>
+    /// <exception cref="ArgumentException">The pattern is blank or contains a directory component.</exception>
     /// <param name="subfolder">Subfolder to search — relative or absolute (when absolute
     /// it must still land inside the root); <see langword="null"/> or blank searches the root.</param>
     /// <param name="recursive">Whether to descend into nested subfolders. Defaults to <see langword="false"/>.</param>

@@ -3,7 +3,19 @@ using System.Runtime.InteropServices;
 namespace Sa.Data.TempFolder;
 
 /// <summary>Atomic publication was refused because the destination exists.</summary>
-public sealed class DestinationExistsException : IOException;
+public sealed class DestinationExistsException : IOException
+{
+    /// <summary>Creates a conflict exception for the specified destination.</summary>
+    public DestinationExistsException(string destinationPath)
+        : base($"Destination '{destinationPath}' already exists.")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+        DestinationPath = destinationPath;
+    }
+
+    /// <summary>Absolute path of the existing destination.</summary>
+    public string DestinationPath { get; }
+}
 
 // File.Move can fall back to copy/delete across volumes. Never permit that on a guarded move.
 internal static class AtomicRename
@@ -13,7 +25,7 @@ internal static class AtomicRename
         if (TryRename(source, destination, overwrite)) return;
         int error = Marshal.GetLastPInvokeError();
         if (!overwrite && (OperatingSystem.IsWindows() ? error is 80 or 183 : error == 17))
-            throw new DestinationExistsException();
+            throw new DestinationExistsException(destination);
         throw new IOException($"Atomic rename failed (OS error {error}).");
     }
 

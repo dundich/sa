@@ -1,27 +1,45 @@
 #nullable enable
 Sa.Data.TempFolder.DestinationExistsException
-Sa.Data.TempFolder.DestinationExistsException.DestinationExistsException() -> void
-Sa.Data.TempFolder.FileTransferGuard
-Sa.Data.TempFolder.FileTransferGuard.Check.get -> System.Action!
-Sa.Data.TempFolder.FileTransferGuard.Check.init -> void
-Sa.Data.TempFolder.FileTransferGuard.CreateOnly.get -> bool
-Sa.Data.TempFolder.FileTransferGuard.CreateOnly.init -> void
-Sa.Data.TempFolder.FileTransferGuard.Deconstruct(out long Size, out System.DateTimeOffset Modified, out bool Move, out bool CreateOnly, out System.Action! Check) -> void
-Sa.Data.TempFolder.FileTransferGuard.Equals(Sa.Data.TempFolder.FileTransferGuard other) -> bool
-Sa.Data.TempFolder.FileTransferGuard.FileTransferGuard() -> void
-Sa.Data.TempFolder.FileTransferGuard.FileTransferGuard(long Size, System.DateTimeOffset Modified, bool Move, bool CreateOnly, System.Action! Check) -> void
-Sa.Data.TempFolder.FileTransferGuard.Modified.get -> System.DateTimeOffset
-Sa.Data.TempFolder.FileTransferGuard.Modified.init -> void
-Sa.Data.TempFolder.FileTransferGuard.Move.get -> bool
-Sa.Data.TempFolder.FileTransferGuard.Move.init -> void
-Sa.Data.TempFolder.FileTransferGuard.Size.get -> long
-Sa.Data.TempFolder.FileTransferGuard.Size.init -> void
+Sa.Data.TempFolder.DestinationExistsException.DestinationExistsException(string! destinationPath) -> void
+Sa.Data.TempFolder.DestinationExistsException.DestinationPath.get -> string!
+Sa.Data.TempFolder.FileStamp
+Sa.Data.TempFolder.FileStamp.Deconstruct(out long Size, out System.DateTimeOffset LastModifiedAt) -> void
+Sa.Data.TempFolder.FileStamp.Equals(Sa.Data.TempFolder.FileStamp other) -> bool
+Sa.Data.TempFolder.FileStamp.FileStamp() -> void
+Sa.Data.TempFolder.FileStamp.FileStamp(long Size, System.DateTimeOffset LastModifiedAt) -> void
+Sa.Data.TempFolder.FileStamp.LastModifiedAt.get -> System.DateTimeOffset
+Sa.Data.TempFolder.FileStamp.LastModifiedAt.init -> void
+Sa.Data.TempFolder.FileStamp.Size.get -> long
+Sa.Data.TempFolder.FileStamp.Size.init -> void
+Sa.Data.TempFolder.FileTransferMode
+Sa.Data.TempFolder.FileTransferMode.Copy = 0 -> Sa.Data.TempFolder.FileTransferMode
+Sa.Data.TempFolder.FileTransferMode.Move = 1 -> Sa.Data.TempFolder.FileTransferMode
+Sa.Data.TempFolder.FileTransferOptions
+Sa.Data.TempFolder.FileTransferOptions.<Clone>$() -> Sa.Data.TempFolder.FileTransferOptions!
+Sa.Data.TempFolder.FileTransferOptions.CheckAccess.get -> System.Action?
+Sa.Data.TempFolder.FileTransferOptions.CheckAccess.init -> void
+Sa.Data.TempFolder.FileTransferOptions.Equals(Sa.Data.TempFolder.FileTransferOptions? other) -> bool
+Sa.Data.TempFolder.FileTransferOptions.ExpectedSource.get -> Sa.Data.TempFolder.FileStamp?
+Sa.Data.TempFolder.FileTransferOptions.ExpectedSource.init -> void
+Sa.Data.TempFolder.FileTransferOptions.FileTransferOptions() -> void
+Sa.Data.TempFolder.FileTransferOptions.Mode.get -> Sa.Data.TempFolder.FileTransferMode
+Sa.Data.TempFolder.FileTransferOptions.Mode.init -> void
+Sa.Data.TempFolder.FileTransferOptions.WriteMode.get -> Sa.Data.TempFolder.FileTransferWriteMode
+Sa.Data.TempFolder.FileTransferOptions.WriteMode.init -> void
+Sa.Data.TempFolder.FileTransferWriteMode
+Sa.Data.TempFolder.FileTransferWriteMode.CreateNew = 1 -> Sa.Data.TempFolder.FileTransferWriteMode
+Sa.Data.TempFolder.FileTransferWriteMode.Default = 0 -> Sa.Data.TempFolder.FileTransferWriteMode
 Sa.Data.TempFolder.ITempFolderTransfers
-Sa.Data.TempFolder.ITempFolderTransfers.CreateNewAsync(System.IO.Stream! source, string! path, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<(string! RelativePath, string! AbsolutePath)>
-Sa.Data.TempFolder.ITempFolderTransfers.TransferGuardedAsync(string! source, Sa.Data.TempFolder.ITempFolderTransfers! destinationFolder, string! destination, Sa.Data.TempFolder.FileTransferGuard guard, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
-Sa.Data.TempFolder.ITempFolderTransfers.TransferWithinAsync(string! source, string! destination, bool move, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<string!>
-override Sa.Data.TempFolder.FileTransferGuard.GetHashCode() -> int
-static Sa.Data.TempFolder.FileTransferGuard.operator !=(Sa.Data.TempFolder.FileTransferGuard left, Sa.Data.TempFolder.FileTransferGuard right) -> bool
-static Sa.Data.TempFolder.FileTransferGuard.operator ==(Sa.Data.TempFolder.FileTransferGuard left, Sa.Data.TempFolder.FileTransferGuard right) -> bool
-~override Sa.Data.TempFolder.FileTransferGuard.Equals(object obj) -> bool
-~override Sa.Data.TempFolder.FileTransferGuard.ToString() -> string
+Sa.Data.TempFolder.ITempFolderTransfers.CanTransferTo(Sa.Data.TempFolder.ITempFolder! destination) -> bool
+Sa.Data.TempFolder.ITempFolderTransfers.CreateNewAsync(System.IO.Stream! source, string! path, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<(string! RelativePath, string! AbsolutePath)>
+Sa.Data.TempFolder.ITempFolderTransfers.TransferAsync(string! source, Sa.Data.TempFolder.ITempFolder! destinationFolder, string! destination, Sa.Data.TempFolder.FileTransferOptions! options, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<(string! RelativePath, string! AbsolutePath)>
+override Sa.Data.TempFolder.FileStamp.GetHashCode() -> int
+override Sa.Data.TempFolder.FileTransferOptions.GetHashCode() -> int
+static Sa.Data.TempFolder.FileStamp.operator !=(Sa.Data.TempFolder.FileStamp left, Sa.Data.TempFolder.FileStamp right) -> bool
+static Sa.Data.TempFolder.FileStamp.operator ==(Sa.Data.TempFolder.FileStamp left, Sa.Data.TempFolder.FileStamp right) -> bool
+static Sa.Data.TempFolder.FileTransferOptions.operator !=(Sa.Data.TempFolder.FileTransferOptions? left, Sa.Data.TempFolder.FileTransferOptions? right) -> bool
+static Sa.Data.TempFolder.FileTransferOptions.operator ==(Sa.Data.TempFolder.FileTransferOptions? left, Sa.Data.TempFolder.FileTransferOptions? right) -> bool
+~override Sa.Data.TempFolder.FileStamp.Equals(object obj) -> bool
+~override Sa.Data.TempFolder.FileStamp.ToString() -> string
+override Sa.Data.TempFolder.FileTransferOptions.Equals(object? obj) -> bool
+override Sa.Data.TempFolder.FileTransferOptions.ToString() -> string!

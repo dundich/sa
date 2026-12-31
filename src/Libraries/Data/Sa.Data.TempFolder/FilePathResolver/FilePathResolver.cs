@@ -175,6 +175,7 @@ public sealed class FilePathResolver : IFilePathResolver
     /// <summary>Sets the file extensions used to disambiguate files during fuzzy search.</summary>
     public FilePathResolver WithPossibleExtensions(params string[] possibleExtensions)
     {
+        _cache.Clear();
         _possibleExtensions = [.. possibleExtensions
             .Where(e => !string.IsNullOrWhiteSpace(e))
             .Select(e => e.StartsWith('.') ? e : $".{e}")
@@ -190,6 +191,7 @@ public sealed class FilePathResolver : IFilePathResolver
     public FilePathResolver WithMap(string map)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(map);
+        _cache.Clear();
         _externalMap = new Resolution(ResolvedPathType.Map, Normalize(map), string.Empty);
         RaiseResolvedIfNeeded();
         return this;
@@ -402,10 +404,9 @@ public sealed class FilePathResolver : IFilePathResolver
         if (ext is null || ext.Count == 0)
             return null;
 
-        var stem = Path.GetFileNameWithoutExtension(fileName);
         foreach (var candidate in ext)
         {
-            var full = Path.Combine(dir, stem + candidate);
+            var full = Path.Combine(dir, Path.ChangeExtension(fileName, candidate));
             if (_fileSystem.FileExists(full))
                 return full;
         }

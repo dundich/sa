@@ -443,4 +443,31 @@ public sealed class VolumeTests : IDisposable
         Assert.True(single.Exceeded);
         Assert.Equal(5000, single.TotalSize);
     }
+
+    [Fact]
+    public async Task Dispose_QueuedScanExitsAndActiveScanCanReleaseGate()
+    {
+        MakeSizedFolder("full", 2);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = new TempFolderOptions
+        {
+            MaxTotalSize = 1,
+            TrackVolume = true,
+            OnVolumeExceeded = _ =>
+            {
+                entered.SetResult();
+                release.Wait(TestTemp.Token);
+            }
+        };
+        using var scanner = new VolumeScanner(Key, _root, NullLogger.Instance);
+        var first = scanner.ScanAsync(options, TestTemp.Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token);
+        var second = scanner.ScanAsync(options, TestTemp.Token);
+        scanner.Dispose();
+        release.Set();
+        Assert.Equal(2, await first);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => second.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => scanner.ScanAsync(options, TestTemp.Token));
+    }
 }

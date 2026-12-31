@@ -27,7 +27,7 @@ internal sealed partial class TempFolder : ITempFolderTransfers
     private readonly TouchDebouncer _debouncer;
     private readonly VolumeScanner _volumeScanner;
     private readonly FreeSpaceMonitor _freeSpaceMonitor;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public TempFolder(
         string name,
@@ -113,13 +113,13 @@ internal sealed partial class TempFolder : ITempFolderTransfers
     }
 
     public ValueTask<(string RelativePath, string AbsolutePath)> CreateNewAsync(
-        Stream source, string path, CancellationToken ct)
+        Stream source, string path, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
         ThrowIfReadOnly(nameof(CreateNewAsync));
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return WriteInActivityAsync(source, path, true, ct);
+        return WriteInActivityAsync(source, path, true, cancellationToken);
     }
 
     private async ValueTask<(string RelativePath, string AbsolutePath)> WriteInActivityAsync(
@@ -315,25 +315,18 @@ internal sealed partial class TempFolder : ITempFolderTransfers
         // neither take the folder's contents mid-delete nor be taken by surprise.
         using var lease = await _cleanupGate.EnterActivityAsync(cancellationToken).ConfigureAwait(false);
 
-        if (!File.Exists(full))
-        {
-            return false;
-        }
-
         try
         {
-            await Retry.Linear(
+            var deleted = await Retry.Linear(
                 static (string target, CancellationToken token) =>
                 {
-                    // Re-check per attempt: a concurrent cleaner or caller may have removed it
-                    // already — and File.Delete is a no-op on a missing file, so a vanish under
-                    // the attempt reads as success, not as a retryable failure.
-                    if (File.Exists(target))
+                    lock (Publication)
                     {
-                        lock (Publication) File.Delete(target);
+                        token.ThrowIfCancellationRequested();
+                        if (!File.Exists(target)) return ValueTask.FromResult(false);
+                        File.Delete(target);
+                        return ValueTask.FromResult(true);
                     }
-
-                    return ValueTask.FromResult(true);
                 },
                 full,
                 retryCount: 3,
@@ -344,9 +337,8 @@ internal sealed partial class TempFolder : ITempFolderTransfers
             // The delete does not move the top-level folder's stamp — drop the cached size so the
             // next scan re-measures instead of serving the pre-delete total (deep deletes would
             // otherwise never reach the recovery edge of the volume event).
-            _volumeScanner.Invalidate(full);
-
-            return true;
+            if (deleted) _volumeScanner.Invalidate(full);
+            return deleted;
         }
         catch (OperationCanceledException)
         {
@@ -370,9 +362,10 @@ internal sealed partial class TempFolder : ITempFolderTransfers
     {
         ThrowIfDisposed();
 
-        if (string.IsNullOrWhiteSpace(pattern))
+        if (string.IsNullOrWhiteSpace(pattern) || Path.IsPathRooted(pattern) ||
+            pattern.AsSpan().ContainsAny('/', '\\') || pattern is "." or "..")
         {
-            throw new ArgumentException("A file pattern is required.", nameof(pattern));
+            throw new ArgumentException("A file name pattern without directory components is required.", nameof(pattern));
         }
 
         var directory = string.IsNullOrWhiteSpace(subfolder)
@@ -396,15 +389,15 @@ internal sealed partial class TempFolder : ITempFolderTransfers
         bool recursive,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var lease = await _cleanupGate.EnterActivityAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        ThrowIfDisposed();
+        PathGuard.AssertNoSymlinkComponents(RootPath, directory);
         if (!Directory.Exists(directory))
         {
             yield break;
         }
-
-        // The whole enumeration is one activity: no cleanup pass can delete folders out from under
-        // the walk, so the caller always sees a consistent tree. Like every activity it cancels a
-        // running pass (and waits for it to unwind) instead of racing it.
-        using var lease = await _cleanupGate.EnterActivityAsync(cancellationToken).ConfigureAwait(false);
 
         var enumerationOptions = new EnumerationOptions
         {
@@ -422,6 +415,8 @@ internal sealed partial class TempFolder : ITempFolderTransfers
             yield return file;
             await Task.Yield();
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     /// <inheritdoc />

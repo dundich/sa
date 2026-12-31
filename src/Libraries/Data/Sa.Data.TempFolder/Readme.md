@@ -44,9 +44,22 @@ The `configure` callback receives the `ITempFolderBuilder`: the section comes fr
 
 Check `folder is ITempFolderTransfers transfers` on the keyed `ITempFolder`.
 `CreateNewAsync` preserves an existing destination and leaves the input stream open.
-`TransferWithinAsync` respects the folder overwrite policy. For a transfer between compatible folders,
-pass the expected source size and UTC modification time in `FileTransferGuard`. Its callback can run
-more than once and should throw to veto publication. A guarded move requires an atomic rename.
+Use `transfers.CanTransferTo(target)` to check implementation compatibility. For a transfer within one folder, pass that folder as `target`. The result contains both destination paths.
+
+```csharp
+var options = new FileTransferOptions
+{
+    Mode = FileTransferMode.Move,
+    WriteMode = FileTransferWriteMode.CreateNew,
+    ExpectedSource = new FileStamp(size, lastModifiedAt)
+};
+var (relative, absolute) = await transfers.TransferAsync(
+    "incoming/item.bin", target, "ready/item.bin", options, cancellationToken);
+```
+
+The default operation copies using the target folder's overwrite policy. If overwrites are disabled, a conflict throws `DestinationExistsException` with the absolute `DestinationPath`. Moves require an atomic rename and can fail across volumes.
+
+The optional `CheckAccess` callback runs before copying and before final validation and publication, outside the publication lock. It may run more than once. Throw to veto publication. When supplied, `ExpectedSource` checks the length and UTC modification time again before rename. Changes preserving both values are undetectable by this check.
 
 ## Guides
 

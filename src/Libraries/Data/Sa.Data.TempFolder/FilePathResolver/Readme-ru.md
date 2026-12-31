@@ -10,6 +10,8 @@
 | `FilePathResolver.cs` | `IFilePathResolver` (контракт), `IFileSystemService` (шов к файловой системе), `DefaultFileSystemService` (внутренняя дисковая реализация шва) и класс `FilePathResolver` — сам резолвер. |
 | `Setup.cs` | `Setup.AddFilePathResolver(...)` — регистрация в DI по ключу. |
 
+Завершите настройку перед параллельными вызовами `ResolvePath`. Изменение `WithMap` или `WithPossibleExtensions` очищает кеш. При подборе расширения сохраняется каталог исходного пути.
+
 ## Назначение
 
 Резолвер превращает нечёткие / неточные пути, которые хранятся в базе данных

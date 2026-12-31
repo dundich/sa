@@ -10,6 +10,8 @@ its own folder, made of two files.
 | `FilePathResolver.cs` | `IFilePathResolver` (the contract), `IFileSystemService` (the file-system seam), `DefaultFileSystemService` (the internal disk-backed seam) and the `FilePathResolver` class — the resolver itself. |
 | `Setup.cs` | `Setup.AddFilePathResolver(...)` — the keyed DI registration. |
 
+Finish configuring the resolver before concurrent calls to `ResolvePath`. Calling `WithMap` or `WithPossibleExtensions` clears the cache. Extension fallback preserves the original directory.
+
 ## Purpose
 
 The resolver turns the fuzzy / imprecise paths that legacy databases store

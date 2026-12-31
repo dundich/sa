@@ -44,9 +44,22 @@ var removed = await temp.CleanupExpiredAsync(ct);
 
 Проверьте поддержку операций у именованного `ITempFolder` через `folder is ITempFolderTransfers transfers`.
 `CreateNewAsync` сохраняет существующий файл и оставляет входной поток открытым.
-`TransferWithinAsync` учитывает политику перезаписи папки. Для переноса между совместимыми папками
-передайте в `FileTransferGuard` размер и время изменения источника в UTC. Проверка может вызываться несколько раз.
-Чтобы остановить публикацию, выбросьте исключение из проверки. Для перемещения с проверкой требуется атомарное переименование.
+Проверьте совместимость реализаций через `transfers.CanTransferTo(target)`. Для операции внутри одной папки передайте её же в качестве `target`. Метод возвращает относительный и абсолютный пути в папке назначения.
+
+```csharp
+var options = new FileTransferOptions
+{
+    Mode = FileTransferMode.Move,
+    WriteMode = FileTransferWriteMode.CreateNew,
+    ExpectedSource = new FileStamp(size, lastModifiedAt)
+};
+var (relative, absolute) = await transfers.TransferAsync(
+    "incoming/item.bin", target, "ready/item.bin", options, cancellationToken);
+```
+
+По умолчанию операция копирует файл с учётом политики перезаписи целевой папки. При запрете перезаписи конфликт вызывает `DestinationExistsException` с абсолютным путём `DestinationPath`. Перемещение требует атомарного переименования и может завершиться ошибкой между томами.
+
+Необязательная проверка `CheckAccess` выполняется до копирования и перед финальной проверкой и публикацией, вне общей блокировки. Она может вызываться несколько раз. Для отказа выбросьте исключение. Если задан `ExpectedSource`, библиотека повторно сверяет длину и время изменения в UTC перед переименованием. Изменения содержимого с сохранением обоих значений такая проверка не обнаружит.
 
 ## Оглавление
 
