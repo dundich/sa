@@ -33,8 +33,9 @@ internal sealed partial class OutboxMessagePublisher
             {
                 tenant = getTenantId(results[i].Input);
             }
-            catch (Exception error) when (error is not OperationCanceledException)
+            catch (Exception error)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 results[i] = results[i] with { Reason = OutboxRejectionReason.InvalidInput, Error = error };
                 return MarkSkipped(results, error);
             }
@@ -110,8 +111,9 @@ internal sealed partial class OutboxMessagePublisher
                     items[i] = item;
                     results[index] = results[index] with { PayloadId = item.PayloadId, TraceId = item.TraceId };
                 }
-                catch (Exception error) when (error is not OperationCanceledException)
+                catch (Exception error)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     results[index] = results[index] with { Reason = OutboxRejectionReason.InvalidInput, Error = error };
                     return error;
                 }

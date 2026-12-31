@@ -130,6 +130,54 @@ public sealed class DetailedPublishTests
         });
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task CallbackCancellationUsesCallerTokenOrPreservesResults(bool tenant, bool cancelCaller)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
+        var failure = new OperationCanceledException(linked.Token);
+        void Fail()
+        {
+            if (cancelCaller) caller.Cancel();
+            else linked.Cancel();
+            throw failure;
+        }
+
+        var metadata = new MetadataConfiguration();
+        metadata.AddMetadata<string>("part", value =>
+        {
+            if (!tenant && value == "bad") Fail();
+            return value;
+        });
+        var writer = new CountWriter(false);
+        var publisher = new OutboxMessagePublisher(TimeProvider.System, new OutboxIdGenerator(), writer,
+            new OutboxPublishSettings { MaxBatchSize = 1 }, metadata);
+        var publish = publisher.PublishBatchDetailedAsync(new[] { "ok", "bad", "later" }, value =>
+        {
+            if (tenant && value == "bad") Fail();
+            return 1;
+        }, cancellationToken: caller.Token);
+
+        if (cancelCaller)
+        {
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => publish.AsTask());
+            Assert.Equal(caller.Token, error.CancellationToken);
+        }
+        else
+        {
+            var results = await publish;
+            Assert.Equal(tenant ? OutboxPublishStatus.Rejected : OutboxPublishStatus.Accepted, results[0].Status);
+            Assert.Equal(OutboxRejectionReason.InvalidInput, results[1].Reason);
+            Assert.Same(failure, results[1].Error);
+            Assert.Equal(OutboxRejectionReason.NotAttempted, results[2].Reason);
+        }
+        Assert.Equal(tenant ? 0 : 1, writer.Calls);
+    }
+
     [Fact]
     public async Task CancellationDuringStorageKeepsCallerToken()
     {
