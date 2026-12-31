@@ -40,6 +40,7 @@
   <Folder Name="/Libraries/Media/">
     <Project Path="Libraries/Media/Sa.Media/Sa.Media.csproj" />
     <Project Path="Libraries/Media/Sa.Media.FFmpeg/Sa.Media.FFmpeg.csproj" />
+    <Project Path="Libraries/Media/Sa.Media.Onnx/Sa.Media.Onnx.csproj" />
   </Folder>
   <Folder Name="/Libraries/Misc/">
     <Project Path="Libraries/Misc/Sa.Partitional.PostgreSql/Sa.Partitional.PostgreSql.csproj" />
@@ -82,6 +83,7 @@
     <Project Path="Tests/Sa.HybridFileStorage.S3Tests/Sa.HybridFileStorage.S3Tests.csproj" />
     <Project Path="Tests/Sa.HybridFileStorageTests/Sa.HybridFileStorageTests.csproj" />
     <Project Path="Tests/Sa.Media.FFmpegTests/Sa.Media.FFmpegTests.csproj" />
+    <Project Path="Tests/Sa.Media.OnnxTests/Sa.Media.OnnxTests.csproj" />
     <Project Path="Tests/Sa.MediaTests/Sa.MediaTests.csproj" />
     <Project Path="Tests/Sa.Outbox.MultiProviderTests/Sa.Outbox.MultiProviderTests.csproj" />
     <Project Path="Tests/Sa.Outbox.PostgreSqlTests/Sa.Outbox.PostgreSqlTests.csproj" />

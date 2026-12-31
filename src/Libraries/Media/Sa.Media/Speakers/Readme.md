@@ -1,45 +1,45 @@
-# Sa.Media.Speakers · два голоса из одной записи
+# Sa.Media.Speakers
 
-[← Sa.Media](../Readme.md) · [English](Readme-en.md)
+[← Sa.Media](../Readme.md) · [Русский](Readme-ru.md)
 
-Оба разделителя принимают моно WAV и формируют две синхронные дорожки Float64.
-Частота дискретизации и длительность исходной записи сохраняются.
-
-- [Разделитель с моделями ONNX](Onnx/Core/Readme.md) сопоставляет голоса по всей записи
-  и применяет SepFormer на участках одновременной речи.
-  [Инструкция по загрузке моделей](Onnx/models/Readme.md).
-- [FFT без моделей](Fft/Readme.md) использует высоту тона и спектральные признаки.
-  Лучше всего работает при различимых диапазонах голосов.
-
-## Выбор алгоритма
-
-Оба алгоритма реализуют [ISpeakerSeparator](ISpeakerSeparator.cs). В DI можно
-зарегистрировать один алгоритм без ключа и дополнительные профили с разными ключами.
+For voices with distinct pitch ranges, [FFT](Fft/Readme.md)
+uses C# signal processing on the CPU. It requires no trained weights or inference runtime.
+Use `AddSaFft()` or `AddKeyedSaFft("phone")` from `Sa.Media.Speakers.Fft`
+for configurable profiles. The default configuration section is `Sa:Media:Speakers:Fft`.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
-using Sa.Media.Speakers.Onnx;
 
-using var provider = new ServiceCollection()
-    .AddSaFft()
-    .AddKeyedSaOnnxSpeakers("model", o => o.ModelsDirectory = "models")
-    .BuildServiceProvider();
-
-var fft = provider.GetRequiredService<ISpeakerSeparator>();
-var onnx = provider.GetRequiredKeyedService<ISpeakerSeparator>("model");
+using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
+await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
-Обе перегрузки `SeparateAsync` читают частоту дискретизации из заголовка WAV.
-Можно передать три пути к файлам или три потока. Потоки остаются открытыми.
-FFT выводит более низкий голос первым. При использовании моделей ONNX порядок голосов произвольный.
+The ONNX separator implements the same `ISpeakerSeparator` and processes mono WAV files from 4 to 384 kHz in blocks.
+To use it alongside FFT, register it under a distinct key with `AddKeyedSaOnnxSpeakers("model")`.
+Install [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme.md) for ONNX Runtime support. The [SpeakerSplit sample](../../../../Samples/SpeakerSplit/Readme.md)
+includes a model download script.
+The [speaker separation guide (Russian)](../../Sa.Media.Onnx/Core/Readme.md)
+covers model selection, CLI options, CPU and disk usage, and C# examples.
 
-[Примеры для файлов и потоков](Examples-ru.md) · [Регистрация в DI](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di)
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers;
+using Sa.Media.Speakers.Onnx;
 
-## Общий код
+using var provider = new ServiceCollection().AddSaOnnxSpeakers().BuildServiceProvider();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
+await separator.SeparateAsync("call.wav", "first.wav", "second.wav", ct);
+await separator.SeparateAsync(inputStream, firstStream, secondStream, ct);
+```
 
-[SeparationIO](Shared/SeparationIO.cs) управляет файлами и потоками.
-[SampleSource](Shared/SampleSource.cs) читает WAV блоками, [AnalysisSource](Shared/AnalysisSource.cs)
-готовит сигнал для анализа при 8 кГц. [TrackWriter](Shared/TrackWriter.cs) записывает
-дорожки на исходной частоте, а [Wave](Shared/Wave.cs) формирует заголовки WAV.
+Both tracks are IEEE Float64 WAV files with the original duration. Existing files
+are preserved. Speaker order is arbitrary. Each speaker needs solo speech.
+Short turns may be misassigned and overlapping speech can have artifacts.
+
+The stream overload leaves streams open and spools non-seekable input to disk.
+Rendering starts after whole-call analysis. Memory includes bounded audio windows
+plus voice vectors and activity labels proportional to duration. Output retains
+the input sample rate. During overlap, frequencies above 4 kHz are shared equally.

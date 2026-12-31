@@ -1,7 +1,7 @@
 using Sa.Media.Speakers.Onnx.Core;
 using System.Buffers.Binary;
 
-namespace Sa.MediaTests.Speakers;
+namespace Sa.Media.OnnxTests;
 
 public sealed class ModelStreamTests
 {

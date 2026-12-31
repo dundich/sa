@@ -1,6 +1,6 @@
 # Sa.Media · WAV
 
-[← Sa.Media](../Readme.md) · [English](Readme.md)
+[← Sa.Media](../Readme-ru.md) · [English](Readme.md)
 
 Асинхронное чтение WAV в .NET 10+. Публичные типы доступны в пространстве имён `Sa.Media`.
 

@@ -3,18 +3,11 @@
     <PropertyGroup>
         <Description>Async WAV reader, stereo cross-feed suppression and two-speaker separation for .NET</Description>
         <PackageTags>audio wav pcm fft speaker-separation</PackageTags>
-        <!-- ONNX Runtime 1.32.0 lacks trim and AOT assembly annotations. Its dependency
-             System.Numerics.Tensors 9.0.0 lacks the AOT annotation. Keep the analyzers
-             for our own code enabled and skip reference metadata checks in this project. -->
-        <VerifyReferenceTrimCompatibility>false</VerifyReferenceTrimCompatibility>
-        <VerifyReferenceAotCompatibility>false</VerifyReferenceAotCompatibility>
     </PropertyGroup>
 
     <ItemGroup>
-        <None Remove="Speakers/Onnx/models/**" />
+        <None Update="Readme-ru.md" Pack="true" PackagePath="/" />
         <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
-        <PackageReference Include="Microsoft.ML.OnnxRuntime" />
-        <InternalsVisibleTo Include="SpeakerSplit.Tests" />
         <InternalsVisibleTo Include="Sa.MediaTests" />
     </ItemGroup>
 

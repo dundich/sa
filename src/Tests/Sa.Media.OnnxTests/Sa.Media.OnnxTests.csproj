@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Libraries/Media/Sa.Media.Onnx/Sa.Media.Onnx.csproj" />
+    <Compile Include="../Sa.MediaTests/TempDirectory.cs" Link="TempDirectory.cs" />
+  </ItemGroup>
+</Project>

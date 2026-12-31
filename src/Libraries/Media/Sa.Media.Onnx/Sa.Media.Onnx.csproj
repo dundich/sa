@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <RootNamespace>Sa.Media.Speakers.Onnx</RootNamespace>
+        <Description>Two-speaker diarization and separation of mono WAV recordings using ONNX Runtime on CPU</Description>
+        <PackageTags>audio wav speaker-separation diarization onnx</PackageTags>
+        <!-- First published with 0.23. Keep package validation enabled and resume
+             baseline comparisons automatically once the family baseline advances. -->
+        <PackageValidationBaselineVersion Condition="'$(PackageValidationBaselineVersion)' == '0.22.0'" />
+        <!-- ONNX Runtime 1.32.0 lacks trim and AOT assembly annotations. Its dependency
+             System.Numerics.Tensors 9.0.0 lacks the AOT annotation. Keep the analyzers
+             for our own code enabled and skip reference metadata checks in this project. -->
+        <VerifyReferenceTrimCompatibility>false</VerifyReferenceTrimCompatibility>
+        <VerifyReferenceAotCompatibility>false</VerifyReferenceAotCompatibility>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Update="Readme-ru.md" Pack="true" PackagePath="/" />
+        <None Remove="models/**" />
+        <ProjectReference Include="../Sa.Media/Sa.Media.csproj" />
+        <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+        <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+        <InternalsVisibleTo Include="Sa.Media.OnnxTests" />
+        <InternalsVisibleTo Include="SpeakerSplit.Tests" />
+    </ItemGroup>
+
+    <!-- Share the internal windowing and stream helpers without publishing DSP internals. -->
+    <ItemGroup>
+        <Compile Include="../Sa.Media/Speakers/Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+        <Compile Include="../Sa.Media/Wav/MediaRegistration.cs" Link="Shared/MediaRegistration.cs" />
+        <Compile Include="../Sa.Media/Wav/WaveSpool.cs" Link="Shared/WaveSpool.cs" />
+    </ItemGroup>
+
+</Project>

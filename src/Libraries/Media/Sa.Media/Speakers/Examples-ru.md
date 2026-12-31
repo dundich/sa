@@ -1,6 +1,6 @@
 # Примеры разделения голосов
 
-[← Speakers](Readme.md)
+[← Speakers](Readme-ru.md)
 
 ## Два собеседника в монофоническом WAV
 
@@ -23,7 +23,7 @@ await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 Для совместного использования с FFT задайте отдельный ключ через `AddKeyedSaOnnxSpeakers("model")`.
 [Пример SpeakerSplit](../../../../Samples/SpeakerSplit/Readme.md)
 содержит инструкции по загрузке моделей. CPU-адаптер и зависимость от
-Microsoft.ML.OnnxRuntime входят в Sa.Media.
+`Microsoft.ML.OnnxRuntime` входят в отдельный пакет [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme-ru.md).
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;

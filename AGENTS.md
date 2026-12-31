@@ -6,8 +6,8 @@ Compact guidance for OpenCode. The root `README.md` / `README-ru.md` are the hum
 A monorepo of independent **Native AOT-compatible** .NET libraries (`Sa.*`) for distributed-systems infrastructure. Not a single app — each package builds/packs/publishes on its own.
 
 - Root solution: `src/Sa.slnx` (XML `.slnx`, not `.sln`).
-- `src/Libraries/` holds 18 projects: **17 packable packages** grouped by domain in `Configuration/`, `Data/`, `Hybrid/`, `Media/`, `Misc/`, `Outbox/`, plus the shared-source base `Sa` (not packed). The packaging list itself is `PROJECTS` in `build-sh/tasks.sh`.
-- `src/Samples/` — 10 runnable examples; `src/Tests/` — 19 test projects + 3 fixture projects; `src/Benchmarks/` — 2 benchmark projects. Shared props/config files stay directly in `src/` (MSBuild/NuGet discover them by walking up from each project).
+- `src/Libraries/` holds 19 projects: **18 packable packages** grouped by domain in `Configuration/`, `Data/`, `Hybrid/`, `Media/`, `Misc/`, `Outbox/`, plus the shared-source base `Sa` (not packed). The packaging list itself is `PROJECTS` in `build-sh/tasks.sh`.
+- `src/Samples/` — 10 runnable examples; `src/Tests/` — 21 test projects + 3 fixture projects; `src/Benchmarks/` — 2 benchmark projects. Shared props/config files stay directly in `src/` (MSBuild/NuGet discover them by walking up from each project).
 - Install **.NET SDK 11.0.100** (or a newer patch in the same feature band) and **SDK 10.0.404** as in CI. Libraries, samples and benchmarks target `net10.0`. Tests and fixtures target both `net10.0` and `net11.0`. The MTP runner executes both by default.
 - **Central Package Management**: all versions live in `src/Directory.Packages.props`. In a `.csproj`, add `<PackageReference Include="X" />` with **no `<Version/>`**.
 
@@ -69,7 +69,7 @@ It now sits at the repository root, so it is discovered from any directory insid
 MTP CLI args go after `--`: simple filters `-class "FQN"`, `-method "FQN.Type.Method"`, `-namespace "name"`, `-displayName "name"`, `-trait "name=value"` (append `-` to exclude, e.g. `-class-`; wildcard `*` at start/end of the value OK). Repeating one filter type = OR, mixing different types = AND; you cannot mix simple and query filtering. Query filter: `-filter "/assembly/namespace/class/method[trait=value]"` (xunit query filter language). `-list <option>` lists tests/assembly info; `--help` shows the full list. Non-zero exit code on failure.
 
 ### ⚠️ Test load is capped on purpose — do not "optimize" it away
-Every integration test class gets its own Testcontainers PostgreSQL (and SeaweedFS for the S3 suites), so the *unlimited* default is a dozen-plus live databases inside a single assembly and 19 assemblies' worth across the solution. On a 16 GB dev box that exhausts RAM, and the Testcontainers assemblies start failing with resource errors that look like product bugs.
+Every integration test class gets its own Testcontainers PostgreSQL (and SeaweedFS for the S3 suites), so the *unlimited* default is a dozen-plus live databases inside a single assembly and 21 assemblies' worth across the solution. On a 16 GB dev box that exhausts RAM, and the Testcontainers assemblies start failing with resource errors that look like product bugs.
 
 Two independent caps, one per level:
 
@@ -124,7 +124,7 @@ MSBUILDDISABLENODEREUSE=1 dotnet test --max-parallel-test-modules 2 --solution s
   - `src/Samples/Directory.Build.props` / `src/Benchmarks/Directory.Build.props` — executable, non-packable, not test modules. Most sample `.csproj` files additionally set `PublishAot=true`.
 - Nested `Directory.Build.props` files must import the parent explicitly via `$([MSBuild]::GetPathOfFileAbove(...))` — MSBuild only auto-imports the nearest one.
 - Central Package Management: `src/Directory.Packages.props` holds shared versions (`MicrosoftExtensionsVersion` property for the family), `src/Tests/Directory.Packages.props` imports it and adds test-only packages. `CentralPackageVersionOverrideEnabled=false` — do not use `VersionOverride`; add/change the version centrally.
-- `GeneratePackageOnBuild` is **off**: `dotnet build` never produces `.nupkg`. Packaging happens only through `./build-sh/do-package.sh` → `dotnet pack` (17 `.nupkg` + 17 `.snupkg` into `dist/`).
+- `GeneratePackageOnBuild` is **off**: `dotnet build` never produces `.nupkg`. Packaging happens only through `./build-sh/do-package.sh` → `dotnet pack` (18 `.nupkg` + 18 `.snupkg` into `dist/`).
 
 ### ⚠️ Shared source is *linked*, not referenced
 `src/Libraries/Sa/Classes/*.cs` and `src/Libraries/Sa/Extensions/*.cs` are pulled into 10 packages via `<Compile Include="..\..\Sa\...cs" Link="..." />` — Sa.Configuration, Sa.Data.PostgreSql, Sa.Data.TempFolder, Sa.HybridFileStorage.Postgres, Sa.HybridFileStorage.S3, Sa.Partitional.PostgreSql, Sa.Schedule, Sa.Outbox, Sa.Outbox.PostgreSql, Sa.Outbox.Redis. Consequences:
@@ -132,7 +132,9 @@ MSBUILDDISABLENODEREUSE=1 dotnet test --max-parallel-test-modules 2 --solution s
 - A new shared type must be **link-`Include`d into each consuming project** or it won't be visible there (it is *not* a normal project reference).
 - Don't also glob/`Compile` the same file directly, or you'll get duplicate-type errors.
 
-Dependency graph (who references whom): `Sa.Utils.WorkQueue` → `Sa.Schedule` → `Sa.Outbox` → `Sa.Outbox.PostgreSql`; `Sa.Partitional.PostgreSql` → `Sa.Schedule` + `Sa.Data.PostgreSql`; `Sa.HybridFileStorage.S3` → `Sa.Data.S3` + base.
+`Sa.Media.Onnx` also links the shared speaker source files, `WaveSpool.cs` and `MediaRegistration.cs` from `Sa.Media`. Test both projects after changing them.
+
+Dependency graph (who references whom): `Sa.Media.Onnx` → `Sa.Media`; `Sa.Utils.WorkQueue` → `Sa.Schedule` → `Sa.Outbox` → `Sa.Outbox.PostgreSql`; `Sa.Partitional.PostgreSql` → `Sa.Schedule` + `Sa.Data.PostgreSql`; `Sa.HybridFileStorage.S3` → `Sa.Data.S3` + base.
 
 ## Skills and tooling
 - Skills live in `.opencode/skills/<name>/SKILL.md` and are **git-ignored**. The local `dotnet-conventions` skill covers unsafe compilation, C# parameter order and cancellation. The four upstream skills are `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, vendored from <https://github.com/mattpocock/skills> (MIT, upstream commit and local deltas pinned in `.opencode/skills/_upstream.md`). There is no `xunit3`/migration skill here — use the official xUnit v3 docs instead.
@@ -149,7 +151,7 @@ requested. The full-gate commands above are for CI and on-demand verification. L
 SpeakerSplit model inference uses xUnit `[Fact(Explicit = true)]` and `[Trait("kind", "live")]`.
 An ordinary test run must never invoke the download script, even with `SA_SPEAKER_MODELS` set.
 For an explicitly requested live run, use this command from the repository root. It runs the
-script in `src/Libraries/Media/Sa.Media/Speakers/Onnx/models` to verify or download weights.
+script in `src/Libraries/Media/Sa.Media.Onnx/models` to verify or download weights.
 
 ```bash
 dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"

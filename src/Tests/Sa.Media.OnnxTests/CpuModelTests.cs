@@ -3,7 +3,7 @@ using Sa.Media.Speakers.Onnx.Core;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
-namespace SpeakerSplit.Tests;
+namespace Sa.Media.OnnxTests;
 
 public sealed class CpuModelTests
 {

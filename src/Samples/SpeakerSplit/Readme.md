@@ -6,16 +6,16 @@
 В обеих дорожках сохраняется время начала реплик. В паузах может быть тишина
 на обеих дорожках, при наложении могут звучать обе.
 
-[Руководство по разделению голосов](../../Libraries/Media/Sa.Media/Speakers/Onnx/Core/Readme.md)
+[Руководство по разделению голосов](../../Libraries/Media/Sa.Media.Onnx/Core/Readme.md)
 содержит характеристики CPU, замеры памяти, расчёт места на диске,
 примеры C# и контрольные интервалы разговора.
-[Файлы моделей и прямые ссылки](../../Libraries/Media/Sa.Media/Speakers/Onnx/models/Readme.md) собраны отдельно.
+[Файлы моделей и прямые ссылки](../../Libraries/Media/Sa.Media.Onnx/models/Readme.md) собраны отдельно.
 
 ## Запуск из корня репозитория
 
-Пример читает установленные веса из `src/Libraries/Media/Sa.Media/Speakers/Onnx/models/`.
+Пример читает установленные веса из `src/Libraries/Media/Sa.Media.Onnx/models/`.
 Если весов ещё нет, один раз вручную выполните
-`bash src/Libraries/Media/Sa.Media/Speakers/Onnx/models/download-models.sh`.
+`bash src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh`.
 Скрипт скачивает 124,1 МиБ и сверяет SHA-256. Ему нужны Bash, curl и sha256sum.
 Для программы достаточно обычного CPU. Сеть и GPU для разделения не требуются.
 
@@ -61,7 +61,7 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
       "Onnx": {
         "Threads": 1,
         "MaxConcurrentSeparations": 1,
-        "ModelsDirectory": "src/Libraries/Media/Sa.Media/Speakers/Onnx/models",
+        "ModelsDirectory": "src/Libraries/Media/Sa.Media.Onnx/models",
         "CacheDirectory": null
       }
     }
@@ -74,11 +74,11 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
 Без `IConfiguration` используйте настройки из кода и не указывайте явную секцию.
 
 Относительные пути вычисляются от рабочего каталога. Здесь предполагается запуск
-из корня репозитория. Если `ModelsDirectory` пропустить, пример найдёт `Speakers/Onnx/models`
-в Sa.Media. Явно переданные параметры CLI имеют приоритет над JSON.
+из корня репозитория. Если `ModelsDirectory` пропустить, пример найдёт `Sa.Media.Onnx/models`
+в дереве исходников. Явно переданные параметры CLI имеют приоритет над JSON.
 
-[Регистрация разделителя ONNX](../../Libraries/Media/Sa.Media/Speakers/Onnx/Setup.cs)
-создаёт три адаптера CPU из библиотеки Sa.Media. Пример для приложения
+[Регистрация разделителя ONNX](../../Libraries/Media/Sa.Media.Onnx/Setup.cs)
+создаёт три адаптера CPU из пакета `Sa.Media.Onnx`. Пример для приложения
 с зарегистрированным `IConfiguration` и локальными весами.
 
 ```csharp
@@ -116,8 +116,8 @@ public sealed class CallProcessor(ISpeakerSeparator separator)
 
 ## Устройство
 
-Код [Sa.Media.Speakers](../../Libraries/Media/Sa.Media/Speakers) выполняет
-обработку блоками. [CpuModel](../../Libraries/Media/Sa.Media/Speakers/Onnx/CpuModel.cs) связывает интерфейс
+Код [Sa.Media.Speakers](../../Libraries/Media/Sa.Media/Speakers/Readme-ru.md) выполняет
+обработку блоками. [CpuModel](../../Libraries/Media/Sa.Media.Onnx/CpuModel.cs) связывает интерфейс
 `ISpeakerModel` с нативным CPU-движком Microsoft.ML.OnnxRuntime.
 В проекте-потребителе можно использовать другой движок с теми же контрактами.
 

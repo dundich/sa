@@ -1,10 +1,10 @@
 # Sa.Media.Echo
 
-[← Sa.Media](../Readme.md) · [English](Readme.md)
+[← Sa.Media](../Readme-ru.md) · [English](Readme.md)
 
 [IEchoSeparator](IEchoSeparator.cs) подавляет взаимные помехи двух микрофонов.
 На вход подайте стерео WAV. На выходе получите один стерео WAV в PCM16
-с исходной частотой дискретизации. Для моно используйте [Speakers](../Speakers/Readme.md).
+с исходной частотой дискретизации. Для моно используйте [Speakers](../Speakers/Readme-ru.md).
 
 ## Файлы и потоки
 

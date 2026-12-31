@@ -4,12 +4,11 @@ using Microsoft.Extensions.Options;
 using Sa.Media.Echo;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
-using Sa.Media.Speakers.Fft.Core;
 using Sa.Media.Speakers.Onnx;
 using Sa.Media.Speakers.Onnx.Configuration;
 using Sa.Media.Speakers.Onnx.Core;
 
-namespace Sa.MediaTests;
+namespace Sa.Media.OnnxTests;
 
 public sealed class MediaRegistrationTests
 {
@@ -51,13 +50,26 @@ public sealed class MediaRegistrationTests
         .UseSeparation((_, _) => new Model("split"));
 
     [Fact]
+    public void Onnx_IsAnOptionalDependencyOfTheApplication()
+    {
+        var media = typeof(ISpeakerSeparator).Assembly;
+        var onnx = typeof(OnnxSpeakerOptions).Assembly;
+        Assert.Equal("Sa.Media", media.GetName().Name);
+        Assert.Equal("Sa.Media.Onnx", onnx.GetName().Name);
+        Assert.Same(onnx, typeof(TwoSpeakerSeparator).Assembly);
+        Assert.DoesNotContain(media.GetReferencedAssemblies(),
+            reference => reference.Name is "Sa.Media.Onnx" or "Microsoft.ML.OnnxRuntime");
+        Assert.Contains(onnx.GetReferencedAssemblies(), reference => reference.Name == "Microsoft.ML.OnnxRuntime");
+    }
+
+    [Fact]
     public void Speakers_ShareOneServiceAndRequireDistinctKeys()
     {
         var services = new ServiceCollection().AddSaFft().AddKeyedSaOnnxSpeakers("model");
         Assert.Throws<InvalidOperationException>(() => services.AddSaOnnxSpeakers());
         Assert.Throws<InvalidOperationException>(() => services.AddKeyedSaFft("model"));
         using var provider = services.BuildServiceProvider();
-        Assert.IsType<AcousticSeparator>(provider.GetRequiredService<ISpeakerSeparator>());
+        Assert.Same(typeof(ISpeakerSeparator).Assembly, provider.GetRequiredService<ISpeakerSeparator>().GetType().Assembly);
         Assert.IsType<TwoSpeakerSeparator>(provider.GetRequiredKeyedService<ISpeakerSeparator>("model"));
         Assert.Null(provider.GetService<TwoSpeakerSeparator>());
     }

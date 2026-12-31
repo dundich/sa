@@ -16,21 +16,8 @@ Sa.Media.Echo.EchoOptions.SpectralMaskPower.set -> void
 Sa.Media.Echo.IEchoSeparator
 Sa.Media.Echo.IEchoSeparator.SeparateAsync(string! inputPath, string? outputPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Sa.Media.Echo.Setup
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.CacheDirectory.get -> string?
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.CacheDirectory.set -> void
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.MaxConcurrentSeparations.get -> int
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.MaxConcurrentSeparations.set -> void
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.ModelsDirectory.get -> string!
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.ModelsDirectory.set -> void
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.OnnxSpeakerOptions() -> void
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.Threads.get -> int
-Sa.Media.Speakers.Onnx.OnnxSpeakerOptions.Threads.set -> void
 static Sa.Media.Echo.Setup.AddKeyedSaEcho(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Echo.EchoOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Sa.Media.Echo.Setup.AddSaEcho(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Echo.EchoOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-Sa.Media.Speakers.Onnx.Setup
-static Sa.Media.Speakers.Onnx.Setup.AddKeyedSaOnnxSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.Onnx.OnnxSpeakerOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Sa.Media.Speakers.Onnx.Setup.AddSaOnnxSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.Onnx.OnnxSpeakerOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Sa.Media.Speakers.Fft.FftOptions
 Sa.Media.Speakers.Fft.FftOptions.FftOptions() -> void
 Sa.Media.Speakers.Fft.FftOptions.GateDepthDb.get -> int

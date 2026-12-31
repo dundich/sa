@@ -4,7 +4,7 @@
 
 [IEchoSeparator](IEchoSeparator.cs) reduces leakage between two microphones.
 It reads a stereo WAV and writes one stereo PCM16 WAV at the original sample rate.
-For mono recordings see [Speakers](../Speakers/Readme-en.md).
+For mono recordings see [Speakers](../Speakers/Readme.md).
 
 ## Files and streams
 

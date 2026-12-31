@@ -32,7 +32,7 @@ internal sealed class SampleSource : IDisposable
         _stream = stream;
         _dataStart = origin + header.DataOffset;
         _stride = header.BlockAlign;
-        long bytes = header.ResolveDataSize(stream.Length - origin);
+        long bytes = header.HasDataSize ? header.DataSize : stream.Length - _dataStart;
         if (header.NumChannels != 1)
             throw new InvalidDataException("Expected a mono WAV.");
         if (bytes <= 0 || bytes % _stride != 0 || bytes > stream.Length - _dataStart)

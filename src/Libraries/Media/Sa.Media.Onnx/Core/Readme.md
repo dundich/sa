@@ -1,5 +1,7 @@
 # Разделение голосов с помощью ONNX на CPU
 
+[← Sa.Media.Onnx](../Readme-ru.md) · [English overview](../Readme.md)
+
 [TwoSpeakerSeparator](TwoSpeakerSeparator.cs) делит разговор на два синхронных моно WAV.
 Если открыть их в редакторе с одной начальной отметкой, реплики останутся на своих местах.
 Во время паузы обе дорожки могут молчать, при наложении могут звучать обе.
@@ -9,7 +11,7 @@
 несколько секунд самостоятельной речи. Количество спикеров фиксировано.
 Профили строятся заново для каждой записи. Номер дорожки условный и может поменяться
 между запусками на разных записях. Если микрофоны уже записаны раздельно в левый и
-правый каналы, сохраните каналы и рассмотрите [Echo](../../../Echo) для подавления взаимного проникновения.
+правый каналы, сохраните каналы и рассмотрите [Echo](../../Sa.Media/Echo) для подавления взаимного проникновения.
 
 [Запуск](#запуск) · [Модели](#модели) · [CPU и память](#cpu-и-память) ·
 [Диск](#диск) · [API](#api) · [Проверка результата](#проверка-результата) ·
@@ -18,19 +20,19 @@
 ## Запуск
 
 Команды выполняются из корня репозитория в Bash. Для сборки смотрите
-[global.json](../../../../../../../global.json). Здесь использованы SDK 11.0.100 и
+[global.json](../../../../../global.json). Здесь использованы SDK 11.0.100 и
 10.0.404, пример запускается на .NET 10. Для скачивания весов нужны `curl` и
-`sha256sum`. [SpeakerSplit](../../../../../../Samples/SpeakerSplit/Readme.md) использует
-[встроенный FFmpeg](../../../../Sa.Media.FFmpeg/Readme-ru.md) для MP3 на Linux x64 и Windows x64.
+`sha256sum`. [SpeakerSplit](../../../../Samples/SpeakerSplit/Readme.md) использует
+[встроенный FFmpeg](../../Sa.Media.FFmpeg/Readme-ru.md) для MP3 на Linux x64 и Windows x64.
 Для готового моно WAV конвертация пропускается.
 
 ```bash
-models=src/Libraries/Media/Sa.Media/Speakers/Onnx/models
+models=src/Libraries/Media/Sa.Media.Onnx/models
 out=src/artifacts/SpeakerSplit/demo
 sample=src/Tests/SpeakerSplit.Tests/data/call.mp3
 
 # Выполните вручную один раз, если весов ещё нет
-bash src/Libraries/Media/Sa.Media/Speakers/Onnx/models/download-models.sh
+bash src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh
 dotnet run -c Release --project src/Samples/SpeakerSplit -- --help
 dotnet run -c Release --project src/Samples/SpeakerSplit -- \
   "$sample" "$out" --stats
@@ -54,7 +56,7 @@ SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
 | Аргумент или флаг | Что делает | По умолчанию |
 |---|---|---|
 | `input.mp3` или `mono.wav` | Читает файл. Для MP3 выбирает первый аудиопоток, сводит в моно и сохраняет частоту | Обязательный |
-| `model-directory` | Каталог с локальными весами ONNX | `src/Libraries/Media/Sa.Media/Speakers/Onnx/models` в репозитории или `models` рядом с приложением при автономном развёртывании |
+| `model-directory` | Каталог с локальными весами ONNX | `src/Libraries/Media/Sa.Media.Onnx/models` в репозитории или `models` рядом с приложением при автономном развёртывании |
 | `output-directory` | Создаёт каталог, если его ещё нет | Обязательный |
 | `--threads N` | Число потоков внутри операции ONNX Runtime. Допустимо целое от 1 до `Environment.ProcessorCount` | Меньшее из 2 и числа доступных логических процессоров |
 | `--cache DIR` | Сохраняет результаты вызовов моделей на диске для повторных прогонов | Выключен |
@@ -79,8 +81,8 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 ## Модели
 
 ONNX хранит граф вычислений и обученные веса. [CPU-адаптер](../CpuModel.cs)
-в Sa.Media открывает их через [ONNX Runtime для C#](https://onnxruntime.ai/docs/get-started/with-csharp.html).
-Пакет `Sa.Media` включает зависимость от Microsoft.ML.OnnxRuntime.
+в Sa.Media.Onnx открывает их через [ONNX Runtime для C#](https://onnxruntime.ai/docs/get-started/with-csharp.html).
+Пакет `Sa.Media.Onnx` подключает `Sa.Media` и `Microsoft.ML.OnnxRuntime`.
 
 Заранее положите веса в [папку models](../models/Readme.md).
 Пример работает локально и ничего не скачивает. Скрипт запускается вручную.
@@ -104,7 +106,7 @@ ONNX хранит граф вычислений и обученные веса. 
 
 ### Как волна делится на две дорожки
 
-1. [AnalysisSource](../../Shared/AnalysisSource.cs) строит сигнал для анализа на сетке 8 кГц.
+1. [AnalysisSource](../../Sa.Media/Speakers/Shared/AnalysisSource.cs) строит сигнал для анализа на сетке 8 кГц.
    [ModelInput](ModelInput.cs) подаёт его на первые две модели при 16 кГц.
    Оригинал сохраняется для вывода. [Diarizer](Diarizer.cs) сдвигает окно
    на 2 секунды, переводит оценки на сетку 10 мс и объединяет решения соседних окон.
@@ -114,7 +116,7 @@ ONNX хранит граф вычислений и обученные веса. 
    от 800 мс в два профиля методом сферических k-средних. Сходство с профилями
    определяет соответствие голосов дорожкам. [Высота тона](PitchGuide.cs)
    помогает на коротких спорных вставках, если голоса достаточно различаются.
-3. При одиночной речи [TrackWriter](../../Shared/TrackWriter.cs) копирует исходные отсчёты
+3. При одиночной речи [TrackWriter](../../Sa.Media/Speakers/Shared/TrackWriter.cs) копирует исходные отсчёты
    на выбранную дорожку. Вторая остаётся тихой. На границах применяется
    плавное изменение уровня по 10 мс с каждой стороны.
 4. На наложениях [OverlapSeparator](OverlapSeparator.cs) запускает SepFormer
@@ -131,7 +133,7 @@ ONNX хранит граф вычислений и обученные веса. 
 | CPU | Intel Core i7-7700HQ, 4 ядра, 8 логических процессоров, 2,8 ГГц, AVX2 | Движок CPU, GPU не требуется. Начните с `--threads 2`, при ограниченной квоте используйте `--threads 1` |
 | RAM | 15,5 ГиБ доступно системе | Проверьте пик на самой сложной записи и оставьте запас под ОС, модель наложений и другие задания |
 | Диск | SSD LITEON CV3-8D128, 119,2 ГиБ, ext4. Временная папка и результат на одном диске | Вход читается несколько раз. Локальный SSD удобен при частой перемотке и большом числе файлов кэша |
-| Среда | Linux Mint 22.3 x64, .NET 10 Release, Microsoft.ML.OnnxRuntime 1.32.0 | Нужна нативная библиотека ONNX Runtime для своей платформы. Версия задаётся в [Directory.Packages.props](../../../../../../Directory.Packages.props) |
+| Среда | Linux Mint 22.3 x64, .NET 10 Release, Microsoft.ML.OnnxRuntime 1.32.0 | Нужна нативная библиотека ONNX Runtime для своей платформы. Версия задаётся в [Directory.Packages.props](../../../../Directory.Packages.props) |
 
 Это конфигурация замера. Минимальный процессор и объём RAM экспериментально не определялись.
 `--threads` задаёт `IntraOpNumThreads` для каждой сессии. У процесса также есть
@@ -141,7 +143,7 @@ ONNX хранит граф вычислений и обученные веса. 
 
 ### Что занимают буферы
 
-- [SampleSource](../../Shared/SampleSource.cs) читает заголовок через [AsyncWavReader](../../../Wav/AsyncWavReader.cs)
+- [SampleSource](../../Sa.Media/Speakers/Shared/SampleSource.cs) читает заголовок через [AsyncWavReader](../../Sa.Media/Wav/AsyncWavReader.cs)
   и хранит до 80 000 исходных отсчётов `double` (625 КиБ). Для частот, отличных от
   8 кГц, добавляются окно анализа до 625 КиБ и коэффициенты фильтра.
 - На одну обработку выделяется общий входной тензор до 160 000 `float` (625 КиБ).
@@ -250,7 +252,7 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 - **Веса** занимают около 124,1 МиБ один раз. Репозиторий, пакеты NuGet,
   файлы сборки, встроенный FFmpeg и сам исходник в таблицу не входят.
 - **Входной WAV с перемоткой** читается напрямую. Для MP3
-  [InputAudio](../../../../../../Samples/SpeakerSplit/InputAudio.cs) создаёт во временной
+  [InputAudio](../../../../Samples/SpeakerSplit/InputAudio.cs) создаёт во временной
   папке системы один WAV Float64 и удаляет при освобождении объекта.
   Для WAV-потока без перемотки разделитель делает временную копию в исходной кодировке
   до конца потока и удаляет при закрытии. Проверьте свободное место также
@@ -272,12 +274,12 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 `AddKeyedSaOnnxSpeakers` читают `Media:Speakers:Onnx`, если в DI доступен
 `IConfiguration`. Параметр `sectionPath` заменяет путь. Настройки из кода
 применяются после привязки секции.
-См. [полный пример регистрации с appsettings.json](../../../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
+См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
 Проверки выполняются при запуске хоста или первом получении настроек.
 
 ### Файлы WAV
 
-Для консольного приложения добавьте `Sa.Media` и `Microsoft.Extensions.DependencyInjection`.
+Для консольного приложения добавьте `Sa.Media.Onnx` и `Microsoft.Extensions.DependencyInjection`.
 В хосте используйте его коллекцию сервисов и внедрите `ISpeakerSeparator`
 через конструктор. В примере `ct` обозначает токен вызывающего кода.
 
@@ -289,7 +291,7 @@ using Sa.Media.Speakers.Onnx;
 using var provider = new ServiceCollection()
     .AddSaOnnxSpeakers(o =>
     {
-        o.ModelsDirectory = "src/Libraries/Media/Sa.Media/Speakers/Onnx/models";
+        o.ModelsDirectory = "src/Libraries/Media/Sa.Media.Onnx/models";
         o.Threads = 1;
     })
     .BuildServiceProvider();
@@ -362,17 +364,17 @@ done
 ### Автоматические тесты
 
 ```bash
-dotnet test --project src/Tests/Sa.MediaTests -c Release
+dotnet test --project src/Tests/Sa.Media.OnnxTests -c Release
 dotnet test --project src/Tests/SpeakerSplit.Tests -c Release
 
 # Только по отдельному запросу, с проверкой и загрузкой недостающих весов
 dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"
 ```
 
-- [Тесты разделителя](../../../../../../Tests/Sa.MediaTests/Speakers/TwoSpeakerSeparatorTests.cs)
+- [Тесты разделителя](../../../../Tests/Sa.Media.OnnxTests/TwoSpeakerSeparatorTests.cs)
   проверяют, в частности, совпадение файлов, потоков и массивов, хвост неполного
   блока и отмену.
-- [Тесты примера](../../../../../../Tests/SpeakerSplit.Tests/CallTests.cs) через
+- [Тесты примера](../../../../Tests/SpeakerSplit.Tests/CallTests.cs) через
   `Sa.Media.FFmpeg` создают во временной папке PCM16 при 8 кГц, PCM24 при
   16 кГц, Float32 при 44,1 кГц и Float64 при 48 кГц. Фиксированная разметка
   позволяет проверить преобразование вне зависимости от наличия весов.

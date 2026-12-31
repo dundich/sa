@@ -13,7 +13,7 @@ public sealed class SplitOptionsTests
         Assert.True(options.Stats);
         Assert.Equal("out", options.Output);
         Assert.Equal("models", Path.GetFileName(SplitOptions.DefaultModels()));
-        Assert.Equal("Onnx", Directory.GetParent(SplitOptions.DefaultModels())!.Name);
+        Assert.Equal("Sa.Media.Onnx", Directory.GetParent(SplitOptions.DefaultModels())!.Name);
     }
 
     [Fact]

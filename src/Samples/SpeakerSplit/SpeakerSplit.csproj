@@ -3,7 +3,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
-    <ProjectReference Include="..\..\Libraries\Media\Sa.Media\Sa.Media.csproj" />
+    <ProjectReference Include="..\..\Libraries\Media\Sa.Media.Onnx\Sa.Media.Onnx.csproj" />
     <ProjectReference Include="..\..\Libraries\Media\Sa.Media.FFmpeg\Sa.Media.FFmpeg.csproj" />
     <InternalsVisibleTo Include="SpeakerSplit.Tests" />
   </ItemGroup>

@@ -1,9 +1,9 @@
-using Sa.Media;
 using Sa.Media.Speakers.Onnx.Core;
 using Sa.Media.Speakers.Shared;
+using Sa.MediaTests;
 using System.Runtime.InteropServices;
 
-namespace Sa.MediaTests.Speakers;
+namespace Sa.Media.OnnxTests;
 
 public sealed class TwoSpeakerSeparatorTests
 {

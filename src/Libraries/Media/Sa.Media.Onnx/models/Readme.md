@@ -10,7 +10,7 @@
 Из корня репозитория запустите в Bash с установленными `curl` и `sha256sum`.
 
 ```bash
-bash src/Libraries/Media/Sa.Media/Speakers/Onnx/models/download-models.sh
+bash src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh
 ```
 
 Из этой папки достаточно `bash ./download-models.sh`.
@@ -58,5 +58,5 @@ dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -expl
 SHA-256 сеть не нужна. Переменная `SA_SPEAKER_MODELS` меняет папку назначения,
 `SA_SPEAKER_CACHE` задаёт необязательный кэш. Сами переменные тест не включают.
 
-[Параметры запуска](../../../../../../Samples/SpeakerSplit/Readme.md) ·
+[Параметры запуска](../../../../Samples/SpeakerSplit/Readme.md) ·
 [Требования к CPU, памяти и диску, алгоритм и примеры C#](../Core/Readme.md)
