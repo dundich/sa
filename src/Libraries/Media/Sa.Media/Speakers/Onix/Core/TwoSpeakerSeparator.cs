@@ -47,8 +47,8 @@ internal sealed class TwoSpeakerSeparator : ISpeakerSeparator
         _limit?.Wait(cancellationToken);
         try
         {
-            var input = new SampleSource(samples, sampleRate);
-            var writer = new TrackWriter(input);
+            using var input = new SampleSource(samples, sampleRate);
+            using var writer = new TrackWriter(input);
             Process(input, writer, cancellationToken);
             return writer.Buffers;
         }
@@ -76,10 +76,10 @@ internal sealed class TwoSpeakerSeparator : ISpeakerSeparator
 
     private void Process(SampleSource source, TrackWriter writer, CancellationToken cancellationToken)
     {
-        var input = new AnalysisSource(source);
-        var tensor = new ModelInput();
+        using var input = new AnalysisSource(source);
+        using var tensor = new ModelInput();
         var (activity, profiles) = Diarizer.Analyze(input, tensor, _segmentation, _embedding, cancellationToken);
-        var splitter = new OverlapSeparator(_separation, _embedding, profiles, tensor);
+        using var splitter = new OverlapSeparator(_separation, _embedding, profiles, tensor);
         Tracks.Render(input, activity, splitter.Split, writer, cancellationToken);
     }
 }

@@ -1,12 +1,15 @@
+using System.Buffers;
+
 namespace Sa.Media.Speakers.Shared;
 
 // Keep the native waveform for rendering. Only the model input is band-limited
 // and resampled onto the 8 kHz timeline. Use absolute positions to avoid drift.
-internal sealed class AnalysisSource
+internal sealed class AnalysisSource : IDisposable
 {
     private const int Phases = 128;
-    private readonly double[]? _window;
-    private readonly double[]? _kernel;
+    private readonly IMemoryOwner<double>? _owner;
+    private readonly Memory<double> _window;
+    private readonly Memory<double> _kernel;
     private readonly int _radius;
     private int _start;
     private int _valid;
@@ -22,18 +25,23 @@ internal sealed class AnalysisSource
         Length = checked((int)(((long)source.Length * Wave.Rate + rate - 1) / rate));
         if (rate == Wave.Rate) return;
 
-        _window = new double[Math.Min(Length, SampleSource.Capacity)];
+        int size = Math.Min(Length, SampleSource.Capacity);
         double cutoff = Math.Min(1, (double)Wave.Rate / rate);
         _radius = (int)Math.Ceiling(10 / cutoff);
-        _kernel = CreateKernel(_radius, cutoff);
+        int taps = Phases * _radius * 2;
+        _owner = MemoryPool<double>.Shared.Rent(size + taps);
+        _window = _owner.Memory[..size];
+        _kernel = _owner.Memory.Slice(size, taps);
+        InitializeKernel(_kernel.Span, _radius, cutoff);
     }
 
-    private static double[] CreateKernel(int radius, double cutoff)
+    public void Dispose() => _owner?.Dispose();
+
+    private static void InitializeKernel(Span<double> kernel, int radius, double cutoff)
     {
-        var kernel = new double[Phases * radius * 2];
         for (int phase = 0; phase < Phases; phase++)
         {
-            var taps = kernel.AsSpan(phase * 2 * radius, 2 * radius);
+            var taps = kernel.Slice(phase * 2 * radius, 2 * radius);
             double sum = 0;
             for (int i = 0; i < taps.Length; i++)
             {
@@ -45,21 +53,20 @@ internal sealed class AnalysisSource
             }
             for (int i = 0; i < taps.Length; i++) taps[i] /= sum;
         }
-        return kernel;
     }
 
     public ReadOnlySpan<double> Read(int position, int count)
     {
-        if (_window == null) return Native.Read(position, count);
+        if (_owner == null) return Native.Read(position, count);
         if (position < _start || position + count > _start + _valid)
         {
             int keep = position < _start ? 0 : Math.Max(0, _start + _valid - position);
-            if (keep > 0) _window.AsSpan(position - _start, keep).CopyTo(_window);
+            if (keep > 0) _window.Span.Slice(position - _start, keep).CopyTo(_window.Span);
             _start = position;
             _valid = Math.Min(_window.Length, Length - position);
-            for (int i = keep; i < _valid; i++) _window[i] = Resample(position + i);
+            for (int i = keep; i < _valid; i++) _window.Span[i] = Resample(position + i);
         }
-        return _window.AsSpan(position - _start, count);
+        return _window.Span.Slice(position - _start, count);
     }
 
     private double Resample(int index)
@@ -70,7 +77,7 @@ internal sealed class AnalysisSource
         int left = center - _radius + 1, start = Math.Max(0, left);
         int count = Math.Min(Native.Length, center + _radius + 1) - start;
         var samples = Native.Read(start, count);
-        var taps = _kernel.AsSpan(phase * 2 * _radius + start - left, count);
+        var taps = _kernel.Span.Slice(phase * 2 * _radius + start - left, count);
         double value = 0;
         for (int i = 0; i < count; ++i) value += samples[i] * taps[i];
         return Math.Clamp(value, -1, 1);

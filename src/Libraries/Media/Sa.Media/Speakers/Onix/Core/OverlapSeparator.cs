@@ -1,15 +1,24 @@
+using System.Buffers;
+
 namespace Sa.Media.Speakers.Onix.Core;
 
-internal sealed class OverlapSeparator(ISpeakerModel separator, ISpeakerModel embedding, VoiceProfiles profiles, ModelInput tensor)
+internal sealed class OverlapSeparator(ISpeakerModel separator, ISpeakerModel embedding, VoiceProfiles profiles, ModelInput tensor) : IDisposable
 {
     private double[]? _first;
     private double[]? _second;
 
+    public void Dispose()
+    {
+        if (_first != null) ArrayPool<double>.Shared.Return(_first);
+        if (_second != null) ArrayPool<double>.Shared.Return(_second);
+        _first = _second = null;
+    }
+
     public (double[] First, double[] Second) Split(ReadOnlySpan<double> mixture, CancellationToken cancellationToken)
     {
         var sources = tensor.Separate(separator, mixture, cancellationToken);
-        _first ??= new double[Tracks.MaxMixture];
-        _second ??= new double[Tracks.MaxMixture];
+        _first ??= ArrayPool<double>.Shared.Rent(Tracks.MaxMixture);
+        _second ??= ArrayPool<double>.Shared.Rent(Tracks.MaxMixture);
         var first = _first.AsSpan(0, mixture.Length);
         var second = _second.AsSpan(0, mixture.Length);
         for (int i = 0; i < mixture.Length; ++i)

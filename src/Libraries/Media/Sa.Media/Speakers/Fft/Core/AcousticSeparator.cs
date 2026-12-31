@@ -31,7 +31,7 @@ internal sealed class AcousticSeparator : ISpeakerSeparator
 
     private void Process(SampleSource source, TrackWriter writer, CancellationToken cancellationToken)
     {
-        var input = new AnalysisSource(source);
+        using var input = new AnalysisSource(source);
         var spectrum = new Spectrum();
         var detector = new PitchDetector(spectrum, _options);
         var frames = new VoiceFrame[(input.Length + Spectrum.Hop - 1) / Spectrum.Hop];

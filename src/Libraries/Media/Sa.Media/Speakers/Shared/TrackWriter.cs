@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 
 namespace Sa.Media.Speakers.Shared;
@@ -22,7 +23,7 @@ internal readonly record struct SeparatedBlock(double[] A, double[] B, int Start
 
 // Input turns arrive in order. Only the two sides of the next fade can still
 // change, so all earlier samples can be written even to a non-seekable stream.
-internal sealed class TrackWriter
+internal sealed class TrackWriter : IDisposable
 {
     private const int Block = 8192;
     private readonly SampleSource _input;
@@ -31,6 +32,7 @@ internal sealed class TrackWriter
     private readonly int _fade;
     private readonly double[] _a;
     private readonly double[] _b;
+    private bool _returned;
     private int _origin;
     private int _used;
 
@@ -40,14 +42,29 @@ internal sealed class TrackWriter
         _first = first;
         _second = second;
         _fade = input.SampleRate / 100;
-        int capacity = first == null ? input.Length : Block + 2 * _fade;
-        _a = new double[capacity];
-        _b = new double[capacity];
-        if (first != null && second != null)
+        if (first == null || second == null)
         {
-            Wave.WriteHeader(first, input.Length, input.SampleRate);
-            Wave.WriteHeader(second, input.Length, input.SampleRate);
+            _a = new double[input.Length];
+            _b = new double[input.Length];
+            return;
         }
+
+        Wave.WriteHeader(first, input.Length, input.SampleRate);
+        Wave.WriteHeader(second, input.Length, input.SampleRate);
+        int capacity = Block + 2 * _fade;
+        _a = ArrayPool<double>.Shared.Rent(capacity);
+        _b = ArrayPool<double>.Shared.Rent(capacity);
+        // Fades accumulate into both tracks, including silent regions.
+        Array.Clear(_a);
+        Array.Clear(_b);
+    }
+
+    public void Dispose()
+    {
+        if (_first == null || _second == null || _returned) return;
+        _returned = true;
+        ArrayPool<double>.Shared.Return(_a);
+        ArrayPool<double>.Shared.Return(_b);
     }
 
     public (double[] First, double[] Second) Buffers => (_a, _b);

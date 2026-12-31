@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -11,8 +12,11 @@ internal static class ModelStream
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var window = new float[windowSamples];
-        var bytes = new byte[Math.Min(windowSamples, 4096) * sizeof(float)];
+        int byteCount = Math.Min(windowSamples, 4096) * sizeof(float);
+        using var sampleBuffer = MemoryPool<float>.Shared.Rent(windowSamples);
+        using var byteBuffer = MemoryPool<byte>.Shared.Rent(byteCount);
+        var window = sampleBuffer.Memory[..windowSamples];
+        var bytes = byteBuffer.Memory[..byteCount];
         int kept = 0;
         while (true)
         {
@@ -21,21 +25,21 @@ internal static class ModelStream
             while (filled < windowSamples)
             {
                 int size = Math.Min(bytes.Length / sizeof(float), windowSamples - filled) * sizeof(float);
-                int read = await input.ReadAtLeastAsync(bytes.AsMemory(0, size), size,
+                int read = await input.ReadAtLeastAsync(bytes[..size], size,
                     throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
                 if (read % sizeof(float) != 0) throw new InvalidDataException("Incomplete Float32 sample.");
-                Decode(bytes.AsSpan(0, read), window.AsSpan(filled));
+                Decode(bytes.Span[..read], window.Span[filled..]);
                 filled += read / sizeof(float);
                 if (read < size) break;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             if (filled == kept) yield break;
-            window.AsSpan(filled).Clear();
+            window.Span[filled..].Clear();
             yield return model.InferWindow(window, cancellationToken);
             if (filled < windowSamples) yield break;
             kept = windowSamples - hopSamples;
-            window.AsSpan(hopSamples).CopyTo(window);
+            window.Span[hopSamples..].CopyTo(window.Span);
         }
     }
 

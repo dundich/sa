@@ -67,7 +67,8 @@ internal static class SeparationIO
             await input.CopyToAsync(spool, cancellationToken).ConfigureAwait(false);
             spool.Position = 0;
         }
-        var source = await SampleSource.OpenAsync(spool ?? input, cancellationToken).ConfigureAwait(false);
-        process(source, new TrackWriter(source, first, second), cancellationToken);
+        using var source = await SampleSource.OpenAsync(spool ?? input, cancellationToken).ConfigureAwait(false);
+        using var writer = new TrackWriter(source, first, second);
+        process(source, writer, cancellationToken);
     }
 }

@@ -19,6 +19,18 @@ public sealed class TwoSpeakerSeparatorTests
         }
     }
 
+    [Fact]
+    public void ModelInput_InterpolatesThroughPaddingAndClearsPreviousWindow()
+    {
+        var echo = new Model(samples => samples.ToArray());
+        using var tensor = new ModelInput();
+        double[] full = [1, 1, 1, 1];
+        Assert.Equal(new float[] { 1, 1, 1, 1, 1, 1, 1, 1 }, tensor.Analyze(echo, full, TestToken));
+        double[] tail = [1, -0.5];
+        Assert.Equal(new float[] { 1, .25f, -.5f, -.25f, 0, 0, 0, 0 }, tensor.Analyze(echo, tail, 4, TestToken));
+        Assert.Equal(new float[] { 1, .25f, -.5f, -.5f }, tensor.Analyze(echo, tail, TestToken));
+    }
+
     // Different signs encode the two speakers for the fake embedding. Alternate pulses
     // are orthogonal, so the separator can return the exact sources in arbitrary order.
     private static double[] Call(bool overlap)
@@ -162,9 +174,10 @@ public sealed class TwoSpeakerSeparatorTests
         double[] samples = [.. Enumerable.Repeat(0.5, 6 * Wave.Rate + 7)];
         int[] masks = [.. Enumerable.Repeat(3, 601)];
         int calls = 0;
-        var input = new SampleSource(samples);
-        var writer = new TrackWriter(input);
-        Tracks.Render(new AnalysisSource(input), masks, (block, ct) =>
+        using var input = new SampleSource(samples);
+        using var writer = new TrackWriter(input);
+        using var analysis = new AnalysisSource(input);
+        Tracks.Render(analysis, masks, (block, ct) =>
         {
             Assert.Equal(TestToken, ct);
             calls++;

@@ -1,4 +1,5 @@
 using Sa.Media.Speakers.Shared;
+using System.Buffers;
 
 namespace Sa.Media.Speakers.Onix.Core;
 
@@ -14,22 +15,16 @@ internal static class Diarizer
     {
         int count = (input.Length + Wave.Frame - 1) / Wave.Frame;
         List<Window> windows = [];
-        var solo = new double[SampleSource.Capacity];
+        using var solo = MemoryPool<double>.Shared.Rent(Math.Min(count, WindowFrames) * Wave.Frame);
         for (int start = 0; ; start += Step)
         {
             cancellationToken.ThrowIfCancellationRequested();
             start = Math.Min(start, Math.Max(0, count - WindowFrames));
             int offset = start * Wave.Frame;
             var block = input.Read(offset, Math.Min(input.Length - offset, SampleSource.Capacity));
-            if (block.Length < SampleSource.Capacity)
-            {
-                var padded = new double[SampleSource.Capacity];
-                block.CopyTo(padded);
-                block = padded;
-            }
-            var logits = tensor.Analyze(segmentation, block, cancellationToken);
+            var logits = tensor.Analyze(segmentation, block, SampleSource.Capacity, cancellationToken);
             var labels = Decode(logits, Math.Min(count, WindowFrames));
-            windows.Add(new Window(start, labels, ExtractVoices(block, labels, solo, tensor, embedding, cancellationToken)));
+            windows.Add(new Window(start, labels, ExtractVoices(block, labels, solo.Memory.Span, tensor, embedding, cancellationToken)));
             if (start + WindowFrames >= count) break;
         }
 
@@ -42,7 +37,7 @@ internal static class Diarizer
         return (activity, profiles);
     }
 
-    private static Voice[] ExtractVoices(ReadOnlySpan<double> block, byte[] labels, double[] solo,
+    private static Voice[] ExtractVoices(ReadOnlySpan<double> block, byte[] labels, Span<double> solo,
         ModelInput tensor, ISpeakerModel embedding, CancellationToken cancellationToken)
     {
         List<Voice> voices = [];
@@ -55,10 +50,13 @@ internal static class Diarizer
             for (int i = 0; i < labels.Length; ++i)
             {
                 if (labels[i] != label) continue;
-                block.Slice(i * Wave.Frame, Wave.Frame).CopyTo(solo.AsSpan(position));
+                int offset = i * Wave.Frame;
+                int length = Math.Min(Wave.Frame, block.Length - offset);
+                block.Slice(offset, length).CopyTo(solo[position..]);
+                solo.Slice(position + length, Wave.Frame - length).Clear();
                 position += Wave.Frame;
             }
-            var vector = tensor.Analyze(embedding, solo.AsSpan(0, position), cancellationToken);
+            var vector = tensor.Analyze(embedding, solo[..position], cancellationToken);
             voices.Add(new Voice(label, frames, VoiceProfiles.Normalize(vector)));
         }
         return [.. voices.OrderByDescending(x => x.Frames)];
