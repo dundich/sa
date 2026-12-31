@@ -1,7 +1,7 @@
 using Sa.Media.Speakers.Shared;
 using System.Numerics;
 
-namespace Sa.Media.Speakers.Fft;
+namespace Sa.Media.Speakers.Fft.Core;
 
 internal struct VoiceFrame
 {

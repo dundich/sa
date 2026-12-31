@@ -1,4 +1,4 @@
-namespace Sa.Media.Echo;
+namespace Sa.Media.Echo.Core;
 
 // Delay file creation until analysis has succeeded. Caller streams are borrowed.
 internal sealed class EchoOutput

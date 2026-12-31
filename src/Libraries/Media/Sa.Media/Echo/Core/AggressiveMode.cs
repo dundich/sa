@@ -1,9 +1,9 @@
-using Sa.Media.Speakers.Fft;
+using Sa.Media.Shared;
 using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
-namespace Sa.Media.Echo;
+namespace Sa.Media.Echo.Core;
 
 
 internal static class AggressiveMode

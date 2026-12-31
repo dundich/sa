@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Echo.Configuration;
+using Sa.Media.Echo.Core;
 
 namespace Sa.Media.Echo;
 

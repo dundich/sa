@@ -1,6 +1,6 @@
 using System.Buffers;
 
-namespace Sa.Media.Echo;
+namespace Sa.Media.Echo.Core;
 
 // ───────────────────────────────────────────────────────────────────
 // Общие операции ввода-вывода WAV

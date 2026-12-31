@@ -1,4 +1,4 @@
-namespace Sa.Media.Echo;
+namespace Sa.Media.Echo.Core;
 
 /// <summary>Processes stereo recordings using the registered Echo settings.</summary>
 internal sealed class EchoSeparator : IEchoSeparator

@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 
-namespace Sa.Media.Echo;
+namespace Sa.Media.Echo.Core;
 
 
 /// <summary>

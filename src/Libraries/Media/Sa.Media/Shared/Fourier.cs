@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers.Fft;
+namespace Sa.Media.Shared;
 
 internal static class Fourier
 {

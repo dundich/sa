@@ -1,4 +1,4 @@
-namespace Sa.Media.Echo;
+namespace Sa.Media.Echo.Core;
 
 internal static class AudioConstants
 {

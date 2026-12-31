@@ -1,6 +1,7 @@
+using Sa.Media.Shared;
 using Sa.Media.Speakers.Shared;
 
-namespace Sa.Media.Speakers.Fft;
+namespace Sa.Media.Speakers.Fft.Core;
 
 // Search for two persistent sets of peaks. A single residual peak can be a
 // consonant or an octave error, so require support from neighbouring frames.

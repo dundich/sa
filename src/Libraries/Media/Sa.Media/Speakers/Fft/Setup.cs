@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sa.Media.Speakers.Fft.Configuration;
+using Sa.Media.Speakers.Fft.Core;
 
 namespace Sa.Media.Speakers.Fft;
 

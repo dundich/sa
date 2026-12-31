@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers.Fft;
+namespace Sa.Media.Speakers.Fft.Core;
 
 internal static class Turns
 {

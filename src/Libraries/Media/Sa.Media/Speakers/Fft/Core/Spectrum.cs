@@ -1,6 +1,7 @@
+using Sa.Media.Shared;
 using Sa.Media.Speakers.Shared;
 
-namespace Sa.Media.Speakers.Fft;
+namespace Sa.Media.Speakers.Fft.Core;
 
 // 50 ms of Hann-windowed audio, zero padded for a radix-2 transform.
 // The same scratch space serves every analysis frame and the overlap renderer.

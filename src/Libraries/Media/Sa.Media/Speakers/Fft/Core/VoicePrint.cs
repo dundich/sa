@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers.Fft;
+namespace Sa.Media.Speakers.Fft.Core;
 
 // The 2–3.5 kHz spectral envelope supplements pitch cues independently
 // of gain. Store signed dB, not the waveform or the 512-bin magnitude spectrum.

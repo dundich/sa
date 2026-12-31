@@ -1,4 +1,5 @@
 using Sa.Media.Echo;
+using Sa.Media.Echo.Core;
 
 namespace Sa.MediaTests.Echo;
 

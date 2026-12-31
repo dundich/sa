@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Options;
 using Sa.Media.Speakers.Shared;
 
-namespace Sa.Media.Speakers.Fft;
+namespace Sa.Media.Speakers.Fft.Core;
 
 /// <summary>Offline separation of two voices with distinct pitch ranges, using only the supplied audio.</summary>
 internal sealed class AcousticSeparator : ISpeakerSeparator

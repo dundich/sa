@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers.Fft;
+namespace Sa.Media.Speakers.Fft.Core;
 
 internal readonly record struct PitchRange(int Low, int High, int Gate)
 {

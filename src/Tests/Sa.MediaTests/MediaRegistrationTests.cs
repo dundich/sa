@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Sa.Media.Echo;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
+using Sa.Media.Speakers.Fft.Core;
 using Sa.Media.Speakers.Onix;
 using Sa.Media.Speakers.Onix.Configuration;
 

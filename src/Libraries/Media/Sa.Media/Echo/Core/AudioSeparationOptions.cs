@@ -1,4 +1,4 @@
-namespace Sa.Media.Echo;
+namespace Sa.Media.Echo.Core;
 
 /// <summary>CLI options for the cross-feed audio separation pipeline.</summary>
 internal sealed record AudioSeparationOptions
