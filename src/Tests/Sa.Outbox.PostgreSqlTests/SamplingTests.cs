@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Data.PostgreSql.Fixture;
+using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Tracking;
 using Sa.Outbox.Telemetry;
@@ -89,5 +90,37 @@ public sealed class SamplingTests(PgDataSourceFixture fixture) : IClassFixture<P
         var tag = Assert.Single(observed);
         Assert.Equal("error.type", tag.Key);
         Assert.Equal("InvalidOperationException", tag.Value);
+    }
+
+    private sealed class Backlog : IOutboxBacklogProbe
+    {
+        public ValueTask<IReadOnlyList<OutboxBacklogEntry>> GetBacklogAsync(
+            IReadOnlyCollection<OutboxBacklogTarget> targets, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<IReadOnlyList<OutboxBacklogEntry>>([new("billing", 7, TimeSpan.Zero)]);
+    }
+
+    [Fact]
+    public async Task BrokenDurationListenerDoesNotDiscardSuccessfulSample()
+    {
+        using var services = new ServiceCollection().AddKeyedSingleton<IOutboxBacklogProbe>("one", new Backlog())
+            .BuildServiceProvider();
+        using var meter = new Meter(nameof(BrokenDurationListenerDoesNotDiscardSuccessfulSample));
+        var sampler = new PgSampler(services, "one", new PgOutboxSettings(), TimeProvider.System);
+        sampler.Bind(meter);
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter == meter) current.EnableMeasurementEvents(instrument);
+        };
+        bool recorded = false;
+        listener.SetMeasurementEventCallback<double>((_, _, _, _) =>
+        {
+            recorded = true;
+            throw new IOException("listener");
+        });
+        listener.Start();
+        await sampler.RefreshAsync(name => name == "backlog.messages", [], Ct);
+        Assert.True(recorded);
+        Assert.Equal(7, sampler.Current[new("backlog.messages", "one", "billing")]);
     }
 }

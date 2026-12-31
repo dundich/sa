@@ -98,6 +98,32 @@ internal sealed partial class OutboxMetrics
         if (_samplers.Count == 0) return;
         var targets = CollectTargets();
         foreach (var (provider, sampler) in _samplers)
-            await sampler.RefreshAsync(Observed, targets.GetValueOrDefault(provider) ?? [], _token).ConfigureAwait(false);
+        {
+            _token.ThrowIfCancellationRequested();
+            try
+            {
+                await sampler.RefreshAsync(Observed, targets.GetValueOrDefault(provider) ?? [], _token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!_token.IsCancellationRequested)
+            {
+                SamplerFailed(provider, "refresh", ex);
+            }
+        }
+    }
+
+    private async Task ReleaseSamplersAsync()
+    {
+        foreach (var (provider, sampler) in _samplers)
+        {
+            try { await sampler.ReleaseAsync().ConfigureAwait(false); }
+            catch (Exception ex) { SamplerFailed(provider, "release", ex); }
+        }
+    }
+
+    private void SamplerFailed(string provider, string operation, Exception error)
+    {
+        if (_logger is null) return;
+        try { OutboxMetricsLogMessages.SamplerFailed(_logger, provider, operation, error); }
+        catch (Exception) { /* A broken logger must not interrupt the remaining providers. */ }
     }
 }

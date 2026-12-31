@@ -546,4 +546,46 @@ public sealed class OutboxMetricsTests
 
         Assert.Equal([2103, 2104], logger.EventIds);
     }
+
+    private sealed class Sampler(bool failRefresh, bool failRelease) : IOutboxSampler
+    {
+        public TaskCompletionSource Refreshed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Released { get; private set; }
+        public IReadOnlyDictionary<OutboxMetricSeries, long> Current { get; } = new Dictionary<OutboxMetricSeries, long>();
+        public void Bind(Meter meter) { }
+
+        public Task RefreshAsync(Func<string, bool> observed, IReadOnlyCollection<OutboxBacklogTarget> groups,
+            CancellationToken ct)
+        {
+            Refreshed.TrySetResult();
+            return failRefresh ? Task.FromException(new IOException()) : Task.CompletedTask;
+        }
+
+        public ValueTask ReleaseAsync()
+        {
+            Released = true;
+            return failRelease ? ValueTask.FromException(new IOException()) : ValueTask.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task SamplerFailureDoesNotSkipLaterProviders(bool refresh, bool release)
+    {
+        var first = new Sampler(refresh, release);
+        var second = new Sampler(false, false);
+        using var services = new ServiceCollection()
+            .AddKeyedSingleton<IOutboxSampler>("a", first)
+            .AddKeyedSingleton<IOutboxSampler>("b", second)
+            .BuildServiceProvider();
+        using var metrics = CreateMetrics(services, null, Registration("a"), Registration("b"));
+        using var collector = new Collector(MeterName);
+        collector.Scrape();
+        await second.Refreshed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+        await metrics.StopAsync(TestToken);
+        Assert.True(first.Refreshed.Task.IsCompletedSuccessfully);
+        Assert.True(first.Released);
+        Assert.True(second.Released);
+    }
 }

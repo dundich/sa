@@ -35,4 +35,8 @@ internal static partial class OutboxMetricsLogMessages
         Level = LogLevel.Warning,
         Message = "An outbox metric listener failed while recording '{Instrument}'.")]
     public static partial void ListenerFailed(ILogger logger, string instrument, Exception exception);
+
+    [LoggerMessage(EventId = 2107, Level = LogLevel.Warning,
+        Message = "Outbox sampler {Operation} failed for provider '{ProviderKey}'.")]
+    public static partial void SamplerFailed(ILogger logger, string providerKey, string operation, Exception exception);
 }

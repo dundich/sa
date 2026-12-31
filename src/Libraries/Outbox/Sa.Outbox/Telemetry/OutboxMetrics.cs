@@ -517,7 +517,7 @@ internal sealed partial class OutboxMetrics : IDisposable
         }
         finally
         {
-            foreach (var sampler in _samplers.Values) await sampler.ReleaseAsync().ConfigureAwait(false);
+            await ReleaseSamplersAsync().ConfigureAwait(false);
         }
     }
 

@@ -116,7 +116,8 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
             }
             finally
             {
-                _duration?.Record(Stopwatch.GetElapsedTime(start).TotalSeconds, Tags(request.Name));
+                try { _duration?.Record(Stopwatch.GetElapsedTime(start).TotalSeconds, Tags(request.Name)); }
+                catch (Exception) { /* A listener failure must not invalidate the sample or lease. */ }
             }
         }
         if (sample == null || sample.Values.Count == 0) return;
