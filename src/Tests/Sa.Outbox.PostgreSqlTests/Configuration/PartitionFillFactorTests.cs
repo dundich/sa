@@ -4,12 +4,37 @@ using Sa.Data.PostgreSql.Fixture;
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Tracking;
 using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSqlTests.Configuration;
 
 public sealed class PartitionFillFactorTests(PgDataSourceFixture fixture) : IClassFixture<PgDataSourceFixture>
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData(45)]
+    public async Task Migration_AppliesLostFillFactorOnlyWhenConfigured(int? fillFactor)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql(pg => pg.WithConnectionString(fixture.ConnectionString)
+            .WithSchema(fillFactor.HasValue ? "lost_custom" : "lost_default")
+            .WithPartitions(p =>
+            {
+                p.Message.TrackLosses();
+                if (fillFactor.HasValue) p.Lost.WithFillFactor(fillFactor.Value);
+            }));
+        await using var provider = services.BuildServiceProvider();
+        var migration = provider.GetRequiredKeyedService<IPartitionMigrationService>(OutboxScope.DefaultKey);
+        var result = await migration.MigrateAsync([DateTimeOffset.UtcNow], token);
+        Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
+
+        var settings = provider.GetRequiredService<PgOutboxSettings>();
+        await AssertLeavesAsync(OutboxLossReader.Name(settings), fillFactor, token);
+    }
+
     [Theory]
     [InlineData(null, null, 40)]
     [InlineData(65, null, 65)]
@@ -39,22 +64,26 @@ public sealed class PartitionFillFactorTests(PgDataSourceFixture fixture) : ICla
         Assert.Equal(PartitionMigrationStatus.Completed, result.Status);
 
         var tables = provider.GetRequiredService<PgOutboxTableSettings>();
-        await AssertLeavesAsync(tables.GetQualifiedTaskTableName(), expected);
-        await AssertLeavesAsync(tables.GetQualifiedMsgTableName(), 100);
-        await AssertLeavesAsync(tables.GetQualifiedDeliveryTableName(), 100);
-        await AssertLeavesAsync(tables.GetQualifiedErrorTableName(), 100);
+        await AssertLeavesAsync(tables.GetQualifiedTaskTableName(), expected, token);
+        await AssertLeavesAsync(tables.GetQualifiedMsgTableName(), 100, token);
+        await AssertLeavesAsync(tables.GetQualifiedDeliveryTableName(), 100, token);
+        await AssertLeavesAsync(tables.GetQualifiedErrorTableName(), 100, token);
+    }
 
-        async Task AssertLeavesAsync(string root, int fillFactor)
+    private async Task AssertLeavesAsync(string root, int? fillFactor, CancellationToken token)
+    {
+        string sql = $"""
+            SELECT COALESCE(c.reloptions, ARRAY[]::text[])
+            FROM pg_partition_tree('{root}'::regclass) t
+            JOIN pg_class c ON c.oid = t.relid
+            WHERE t.isleaf
+            """;
+        var leaves = await fixture.DataSource.ExecuteReaderListAsync(sql, r => r.GetFieldValue<string[]>(0), token);
+        Assert.NotEmpty(leaves);
+        foreach (var options in leaves)
         {
-            string sql = $"""
-                SELECT c.reloptions
-                FROM pg_partition_tree('{root}'::regclass) t
-                JOIN pg_class c ON c.oid = t.relid
-                WHERE t.isleaf
-                """;
-            var leaves = await fixture.DataSource.ExecuteReaderListAsync(sql, r => r.GetFieldValue<string[]>(0), token);
-            Assert.NotEmpty(leaves);
-            Assert.All(leaves, options => Assert.Contains($"fillfactor={fillFactor}", options));
+            if (fillFactor.HasValue) Assert.Contains($"fillfactor={fillFactor}", options);
+            else Assert.DoesNotContain(options, option => option.StartsWith("fillfactor=", StringComparison.Ordinal));
         }
     }
 }

@@ -146,8 +146,9 @@ internal static class Setup
         {
             throw new InvalidOperationException("The loss table must have its own name.");
         }
-        schema.AddTable(name, OutboxLossGuard.Fields)
+        var lost = schema.AddTable(name, OutboxLossGuard.Fields)
             .PartitionByRange("detected_at", partitions.Lost.Period)
             .Apply(partitions.Lost);
+        if (partitions.Lost.FillFactor is { } fillFactor) lost.WithFillFactor(fillFactor);
     }
 }
