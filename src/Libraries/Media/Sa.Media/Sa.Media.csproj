@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <Description>Async WAV reader for .NET with stereo cross-feed suppression (Echo)</Description>
-        <PackageTags>audio wav pcm</PackageTags>
+        <Description>Async WAV reader, stereo cross-feed suppression and two-speaker separation for .NET</Description>
+        <PackageTags>audio wav pcm fft speaker-separation</PackageTags>
         <!-- ONNX Runtime 1.32.0 lacks trim and AOT assembly annotations. Its dependency
              System.Numerics.Tensors 9.0.0 lacks the AOT annotation. Keep the analyzers
              for our own code enabled and skip reference metadata checks in this project. -->

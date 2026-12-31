@@ -51,3 +51,27 @@ Sa.Media.Speakers.ISpeakerModel.RunStreamAsync(System.IO.Stream! input, int wind
 Sa.Media.Speakers.Onix.CpuModel
 Sa.Media.Speakers.Onix.CpuModel.CpuModel(string! modelPath, int? threads = null, string? cache = null) -> void
 Sa.Media.Speakers.Onix.CpuModel.Dispose() -> void
+Sa.Media.Speakers.Acoustic.AcousticSeparator
+static Sa.Media.Speakers.Acoustic.AcousticSeparator.SeparateAsync(string! inputPath, string! firstPath, string! secondPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+static Sa.Media.Speakers.Acoustic.AcousticSeparator.SeparateAsync(System.IO.Stream! input, System.IO.Stream! first, System.IO.Stream! second, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Sa.Media.Speakers.Fft.FftOptions
+Sa.Media.Speakers.Fft.FftOptions.FftOptions() -> void
+Sa.Media.Speakers.Fft.FftOptions.GateDepthDb.get -> int
+Sa.Media.Speakers.Fft.FftOptions.GateDepthDb.set -> void
+Sa.Media.Speakers.Fft.FftOptions.MaxPitchHz.get -> int
+Sa.Media.Speakers.Fft.FftOptions.MaxPitchHz.set -> void
+Sa.Media.Speakers.Fft.FftOptions.MinPitchHz.get -> int
+Sa.Media.Speakers.Fft.FftOptions.MinPitchHz.set -> void
+Sa.Media.Speakers.Fft.FftOptions.SeparateOverlaps.get -> bool
+Sa.Media.Speakers.Fft.FftOptions.SeparateOverlaps.set -> void
+Sa.Media.Speakers.Fft.FftOptions.SwitchPenalty.get -> double
+Sa.Media.Speakers.Fft.FftOptions.SwitchPenalty.set -> void
+Sa.Media.Speakers.Fft.FftOptions.TimbreWeight.get -> double
+Sa.Media.Speakers.Fft.FftOptions.TimbreWeight.set -> void
+Sa.Media.Speakers.Fft.FftSeparator
+Sa.Media.Speakers.Fft.FftSeparator.FftSeparator(Microsoft.Extensions.Options.IOptions<Sa.Media.Speakers.Fft.FftOptions!>! options) -> void
+Sa.Media.Speakers.Fft.FftSeparator.SeparateAsync(System.IO.Stream! input, System.IO.Stream! first, System.IO.Stream! second, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Sa.Media.Speakers.Fft.FftSeparator.SeparateAsync(string! inputPath, string! firstPath, string! secondPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Sa.Media.Speakers.Fft.Setup
+static Sa.Media.Speakers.Fft.Setup.AddKeyedSaFft(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.Fft.FftOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.Speakers.Fft.Setup.AddSaFft(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.Fft.FftOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

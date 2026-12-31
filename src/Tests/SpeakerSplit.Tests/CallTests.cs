@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Sa.Media;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
+using Sa.Media.Speakers.Acoustic;
 using Sa.Media.Speakers.Onix;
 using System.Diagnostics;
 using System.Globalization;
@@ -33,6 +34,23 @@ public sealed class CallTests
         using (var input = await InputAudio.OpenAsync(decoded.WavePath, TestToken))
             Assert.Equal(decoded.WavePath, input.WavePath);
         Assert.True(File.Exists(decoded.WavePath));
+    }
+
+    [Fact]
+    public async Task AcousticSplit_FromMp3_RoutesSoloTurnsAndKeepsBothVoicesDuringOverlap()
+    {
+        using var input = await InputAudio.OpenAsync(Call, TestToken);
+        string low = Path.ChangeExtension(input.WavePath, "low.wav");
+        string high = Path.ChangeExtension(input.WavePath, "high.wav");
+        await AcousticSeparator.SeparateAsync(input.WavePath, low, high, TestToken);
+        long offset = await CheckWaveAsync(low);
+        Assert.Equal(offset, await CheckWaveAsync(high));
+        foreach (var (start, end) in new[] { (19, 22), (83, 87), (224, 228), (283, 286) })
+            Assert.True(Energy(low, offset, start, end) > 20 * Energy(high, offset, start, end));
+        foreach (var (start, end) in new[] { (27, 31), (52, 54), (182, 185), (272, 276) })
+            Assert.True(Energy(high, offset, start, end) > 20 * Energy(low, offset, start, end));
+        Assert.True(Energy(low, offset, 261, 263) > 0);
+        Assert.True(Energy(high, offset, 261, 263) > 0);
     }
 
     [Fact(Explicit = true)]

@@ -59,32 +59,8 @@ public sealed class TwoSpeakerSeparator
     /// Processes a mono WAV in blocks and creates two new Float64 WAV files at the input rate.
     /// Existing files are never overwritten. The recording is analyzed before rendering starts.
     /// </summary>
-    public async Task SeparateAsync(string inputPath, string firstPath, string secondPath, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        using var input = File.OpenRead(inputPath);
-        using var first = File.Open(firstPath, FileMode.CreateNew);
-        try
-        {
-            using var second = File.Open(secondPath, FileMode.CreateNew);
-            try
-            {
-                await SeparateAsync(input, first, second, cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                second.Dispose();
-                File.Delete(secondPath);
-                throw;
-            }
-        }
-        catch
-        {
-            first.Dispose();
-            File.Delete(firstPath);
-            throw;
-        }
-    }
+    public Task SeparateAsync(string inputPath, string firstPath, string secondPath, CancellationToken cancellationToken)
+        => SeparationIO.SeparateAsync(inputPath, firstPath, secondPath, Process, _limit, cancellationToken);
 
     /// <summary>
     /// Reads a mono WAV at the current position. Writes two complete Float64 WAVs sequentially
@@ -93,55 +69,7 @@ public sealed class TwoSpeakerSeparator
     /// are synchronous. The streams must support synchronous reads or writes respectively.
     /// </summary>
     public Task SeparateAsync(Stream input, Stream first, Stream second, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(first);
-        ArgumentNullException.ThrowIfNull(second);
-        if (!input.CanRead || !first.CanWrite || !second.CanWrite)
-            throw new ArgumentException("Expected readable input and two writable outputs.");
-        if (ReferenceEquals(input, first) || ReferenceEquals(input, second) || ReferenceEquals(first, second))
-            throw new ArgumentException("Three distinct streams are required.");
-        return SeparateCoreAsync(input, first, second, cancellationToken);
-    }
-
-    private async Task SeparateCoreAsync(Stream input, Stream first, Stream second, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (_limit != null) await _limit.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await ProcessStreamsAsync(input, first, second, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _limit?.Release();
-        }
-    }
-
-    private async Task ProcessStreamsAsync(Stream input, Stream first, Stream second, CancellationToken cancellationToken)
-    {
-        using var spool = input.CanSeek ? null : CreateSpool();
-        if (spool != null)
-        {
-            await input.CopyToAsync(spool, cancellationToken).ConfigureAwait(false);
-            spool.Position = 0;
-        }
-        var source = await SampleSource.OpenAsync(spool ?? input, cancellationToken).ConfigureAwait(false);
-        Process(source, new TrackWriter(source, first, second), cancellationToken);
-    }
-
-    private static FileStream CreateSpool()
-    {
-        FileStreamOptions options = new()
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.None,
-            Options = FileOptions.DeleteOnClose | FileOptions.Asynchronous
-        };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
-    }
+        => SeparationIO.SeparateAsync(input, first, second, Process, _limit, cancellationToken);
 
     private void Process(SampleSource source, TrackWriter writer, CancellationToken cancellationToken)
     {

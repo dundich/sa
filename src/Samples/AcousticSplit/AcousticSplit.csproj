@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Libraries/Media/Sa.Media/Sa.Media.csproj" />
+  </ItemGroup>
+</Project>
