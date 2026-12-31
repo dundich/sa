@@ -18,8 +18,11 @@ internal sealed partial class PartRepository : IMaintenanceStore
         if (table.Layout.Range == null) yield break;
         long from = long.MinValue;
         string after = "";
+        // The live view intentionally excludes pending and detached leaves. The concurrent
+        // path also needs their registry rows, but never trusts a row as proof of ownership.
+        string source = Concurrent(table) ? await ConcurrentSourceAsync(table, ct).ConfigureAwait(false) : table.Leaves();
         string sql = $"""
-            SELECT id,root,part_values,part_by,from_date,leaf_oid FROM {table.Leaves()} m
+            SELECT id,root,part_values,part_by,from_date,leaf_oid FROM {source} m
             WHERE root=@root AND from_date<@until AND to_date<=@until AND (from_date,id)>(@from,@after)
             ORDER BY from_date,id LIMIT 32
             """;
@@ -52,6 +55,7 @@ internal sealed partial class PartRepository : IMaintenanceStore
     {
         try
         {
+            if (Concurrent(table)) return await InspectConcurrentAsync(table, part, run, ct).ConfigureAwait(false);
             if (await PrepareAsync(table, part, run, ct).ConfigureAwait(false) is { } stop) return stop;
             if (run.TimedOut) return new(table.FullName, part.Id, null, PartitionCleanupAction.Skip, "time_limit");
             var item = await InspectCoreAsync(table, part, run, ct).ConfigureAwait(false);

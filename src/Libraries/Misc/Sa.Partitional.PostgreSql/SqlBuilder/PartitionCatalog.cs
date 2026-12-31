@@ -128,6 +128,19 @@ internal static class PartitionCatalog
         return string.Join(" AND ", conditions);
     }
 
+    internal static string CheckRetiringTree(ITableSettings t, StrOrNum[] values, DateTimeOffset date)
+    {
+        if (!t.Layout.NestedHash)
+            return "c.relkind='r' AND NOT EXISTS (SELECT FROM pg_inherits WHERE inhparent=c.oid)";
+        var conditions = new List<string>
+        {
+            Key(t, t.Layout.HashLevel, "c"),
+            FormattableString.Invariant($"(SELECT count(*) FROM pg_inherits WHERE inhparent=c.oid)={t.Layout.HashModulus}")
+        };
+        for (int i = 0; i < t.Layout.HashModulus; i++) conditions.Add(CheckNode(t, Resolve(t, values, date, i)));
+        return string.Join(" AND ", conditions);
+    }
+
     // Compare every level with the same keys and fingerprints used by ordinary creation.
     internal static string LegacyNodes(ITableSettings t)
     {

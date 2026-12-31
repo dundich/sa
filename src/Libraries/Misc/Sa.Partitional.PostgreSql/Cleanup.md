@@ -51,3 +51,45 @@ Console.WriteLine($"{result.Failed} {result.LimitReached} {result.FreedBytes} {r
 `FreedBytes` estimates the pre-drop size of removed objects. Archives still occupy storage. On failure check `PartitionCleanupResult.FromException(ex)` for a partial report. Call `CleanAsync(ct)` once for a shared budget across all tables. Each targeted call starts a separate run.
 
 Attach a custom check with `.GuardWith(guard)`. In `IPartitionCleanupGuard.EvaluateAsync` use `context.Transaction` without committing it. Only read when `context.IsPlan` is true. Recheck eligibility in the DDL transaction during execution.
+
+## Concurrent detach before drop
+
+For unguarded `DropAfter` ranges, opt in to reduce contention on the live parent.
+
+```csharp
+pg.WithCleanup(c =>
+{
+    c.RetirementStrategy = PartitionRetirementStrategy.DetachConcurrently;
+    c.DropDelay = TimeSpan.FromSeconds(5);
+});
+```
+
+The existing transactional `PartitionRetirementStrategy.Drop` remains the default.
+When using `DetachConcurrently`, the delay defaults to five seconds per range.
+Use `TimeSpan.Zero` to drop immediately after detach. Archives and ranges with a
+local or module-wide `IPartitionCleanupGuard` keep their existing transactional
+checks and DDL. The standalone `PartitionDdl.DropRangeSql` generator is unchanged.
+
+Use PostgreSQL 14+, a session-affine connection outside an ambient transaction,
+DDL privileges and permission to create a journal table in the schema. A DEFAULT
+partition on the parent produces `Blocked` with reason `default_partition`.
+See [ALTER TABLE](https://www.postgresql.org/docs/15/sql-altertable.html).
+
+1. Cleanup verifies the range and records intent in `__sa_partition_retirements`.
+   `PlanCleanupAsync` is read-only.
+2. `DETACH PARTITION CONCURRENTLY` runs as a standalone command. A detached table
+   disappears from parent queries but continues to occupy space until `DROP TABLE`.
+3. The worker persists a deadline using the database clock. During the delay it
+   holds one connection and a session advisory lock without an open transaction.
+   Competing concurrent retirements in the same database return `Blocked` with
+   reason `retirement_busy`.
+4. Under a lock on the detached table, cleanup rechecks the OID, ownership stamp
+   and tree structure. The drop and both registry deletions commit atomically.
+   Only a committed drop counts toward `Dropped`.
+
+After cancellation or restart, repeat `CleanAsync` with the same strategy and
+retention policy, or let the next scheduled cleanup run. A pending detach resumes
+with `FINALIZE`. A detached table waits only until the stored deadline. If no
+deadline was recorded yet, the full delay applies. Cleanup refuses unrelated
+detached tables and replacements. Keep the journal intact and finish outstanding
+retirements before switching strategies.

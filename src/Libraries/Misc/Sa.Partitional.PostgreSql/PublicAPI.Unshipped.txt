@@ -586,3 +586,10 @@ Sa.Partitional.PostgreSql.PartitionDdl.CreateRangeSql(System.DateTimeOffset date
 Sa.Partitional.PostgreSql.PartitionDdl.CreateRootSql() -> string!
 Sa.Partitional.PostgreSql.PartitionDdl.DropRangeSql(System.DateTimeOffset date, System.DateTimeOffset cutoff) -> string!
 Sa.Partitional.PostgreSql.PartitionDdl.PartitionDdl(string! schema, string! table, System.Action<Sa.Partitional.PostgreSql.ITableBuilder!>! configure) -> void
+Sa.Partitional.PostgreSql.PartitionRetirementStrategy
+Sa.Partitional.PostgreSql.PartitionRetirementStrategy.Drop = 0 -> Sa.Partitional.PostgreSql.PartitionRetirementStrategy
+Sa.Partitional.PostgreSql.PartitionRetirementStrategy.DetachConcurrently = 1 -> Sa.Partitional.PostgreSql.PartitionRetirementStrategy
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.RetirementStrategy.get -> Sa.Partitional.PostgreSql.PartitionRetirementStrategy
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.RetirementStrategy.set -> void
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.DropDelay.get -> System.TimeSpan
+Sa.Partitional.PostgreSql.PartitionCleanupSettings.DropDelay.set -> void

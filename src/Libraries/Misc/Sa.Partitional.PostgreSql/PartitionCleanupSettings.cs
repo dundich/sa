@@ -21,6 +21,13 @@ public sealed class PartitionCleanupSettings
     /// </summary>
     public bool AsBackgroundJob { get; set; }
 
+    /// <summary>Strategy for unguarded DropAfter ranges. Defaults to transactional drop.
+    /// Guarded ranges and archives always retain their transactional behavior.</summary>
+    public PartitionRetirementStrategy RetirementStrategy { get; set; }
+
+    /// <summary>Minimum wait after concurrent detach. Defaults to five seconds. Zero disables the wait.</summary>
+    public TimeSpan DropDelay { get; set; } = TimeSpan.FromSeconds(5);
+
     /// <summary>Maximum total drops and archives per run. Null means unlimited.</summary>
     public int? MaxPartitionsPerRun { get; set; }
     /// <summary>Stop starting operations after this elapsed time. Null means unlimited.</summary>
@@ -75,6 +82,9 @@ public sealed class PartitionCleanupSettings
 
     internal void ValidateModes()
     {
+        if (!Enum.IsDefined(RetirementStrategy)) throw new ValidationException("Invalid RetirementStrategy.");
+        if (DropDelay < TimeSpan.Zero || DropDelay.TotalMilliseconds > uint.MaxValue - 1)
+            throw new ValidationException("DropDelay is outside the supported timer range.");
         if (MaxPartitionsPerRun <= 0 || MaxBytesPerRun is <= 0 || MaxRunDuration <= TimeSpan.Zero)
             throw new ValidationException("Cleanup limits must be positive.");
         if (!Enum.IsDefined(ArchiveCollisionMode)) throw new ValidationException($"Invalid ArchiveCollisionMode: {ArchiveCollisionMode}.");

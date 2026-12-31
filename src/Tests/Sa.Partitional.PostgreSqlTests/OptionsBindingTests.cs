@@ -78,6 +78,31 @@ public sealed class OptionsBindingTests
 
         PartitionCleanupSettings cleanup = sp.GetRequiredService<PartitionCleanupSettings>();
         Assert.Equal(TimeSpan.FromMinutes(1), cleanup.InitialDelay);
+        Assert.Equal(PartitionRetirementStrategy.Drop, cleanup.RetirementStrategy);
+        Assert.Equal(TimeSpan.FromSeconds(5), cleanup.DropDelay);
+    }
+
+    [Fact]
+    public void ConcurrentRetirementBindsAndValidatesTimerBounds()
+    {
+        var services = NewServices(new Dictionary<string, string?>
+        {
+            ["Partitional:Cleanup:RetirementStrategy"] = "DetachConcurrently",
+            ["Partitional:Cleanup:DropDelay"] = "00:00:00"
+        });
+        AddModule(services).AddPartCleanupSchedule(b => b.FromConfiguration("Partitional:Cleanup"));
+        using var provider = services.BuildServiceProvider();
+        var cleanup = provider.GetRequiredService<PartitionCleanupSettings>();
+        Assert.Equal(PartitionRetirementStrategy.DetachConcurrently, cleanup.RetirementStrategy);
+        Assert.Equal(TimeSpan.Zero, cleanup.DropDelay);
+        cleanup.Validate();
+        cleanup.DropDelay = TimeSpan.FromTicks(-1);
+        Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(cleanup.Validate);
+        cleanup.DropDelay = TimeSpan.MaxValue;
+        Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(cleanup.Validate);
+        cleanup.DropDelay = TimeSpan.Zero;
+        cleanup.RetirementStrategy = (PartitionRetirementStrategy)42;
+        Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(cleanup.Validate);
     }
 
     [Fact]

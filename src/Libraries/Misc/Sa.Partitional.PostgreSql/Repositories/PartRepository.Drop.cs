@@ -77,6 +77,14 @@ internal sealed partial class PartRepository
         return pruned;
     }
 
+    private static async Task<bool> HasRetirementAsync(PgTransaction tx, ITableSettings table, uint parent, CancellationToken ct)
+    {
+        string journal = Journal(table);
+        string exists = $"SELECT to_regclass({SqlTemplate.QuoteLiteral(journal)}) IS NOT NULL";
+        return await ScalarBoolInTransactionAsync(tx, exists, ct).ConfigureAwait(false)
+            && await ScalarBoolInTransactionAsync(tx, $"SELECT EXISTS(SELECT FROM {journal} WHERE parent_oid={parent}::oid)", ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Drops <paramref name="part"/> when its subtree holds no rows.
     /// </summary>
@@ -136,6 +144,11 @@ internal sealed partial class PartRepository
                 // Disposing the transaction rolls back the no-op unit of work and releases the lock.
                 return false;
             }
+
+            // A detached leaf no longer appears in pg_inherits, but recovery still needs
+            // this parent's original OID. Do not prune it during a delay or after a crash.
+            if (Concurrent(settings) && await HasRetirementAsync(tx, settings, part.Oid, cancellationToken).ConfigureAwait(false))
+                return false;
 
             if (!await ScalarBoolInTransactionAsync(tx, $"""
                 SELECT {PartitionCatalog.Lookup(settings, part.Path, null)}
