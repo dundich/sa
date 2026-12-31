@@ -20,11 +20,12 @@ internal readonly struct PathSegments
     internal int Length { get; }
     internal bool IsDefault => _count == 0;
 
-    internal PathSegments(string path)
+    // Only a single-fragment file may refer to a suffix of a parsed key.
+    internal PathSegments(string path, int offset = 0)
     {
         _parts[0] = path;
         _count = 1;
-        Length = path.Length;
+        Length = path.Length - offset;
     }
 
     private PathSegments(in PathSegments parent, string child)
@@ -49,7 +50,7 @@ internal readonly struct PathSegments
     internal string Materialize()
     {
         if (IsDefault) throw new InvalidOperationException("Uninitialized reference.");
-        if (_count == 1) return _parts[0];
+        if (_count == 1) return _parts[0][^Length..];
         if (_count == 2) return string.Concat(_parts[0], "/", _parts[1]);
         return string.Create(Length, this, static (span, path) => path.WriteTo(span));
     }
@@ -63,18 +64,20 @@ internal readonly struct PathSegments
                 destination[0] = '/';
                 destination = destination[1..];
             }
-            string part = _parts[i];
+            var part = _count == 1 ? Single : _parts[i].AsSpan();
             part.CopyTo(destination);
             destination = destination[part.Length..];
         }
     }
 
+    private ReadOnlySpan<char> Single => _parts[0].AsSpan()[^Length..];
+
     internal bool Matches(in PathSegments other)
     {
         if (Length != other.Length) return false;
-        if (_count == 1 && other._count == 1) return _parts[0] == other._parts[0];
-        var left = new Components(_parts[.._count]);
-        var right = new Components(other._parts[..other._count]);
+        if (_count == 1 && other._count == 1) return Single.SequenceEqual(other.Single);
+        var left = new Components(_parts[.._count], Length);
+        var right = new Components(other._parts[..other._count], other.Length);
         while (left.Next(out var part))
         {
             if (!right.Next(out var candidate) || !part.SequenceEqual(candidate)) return false;
@@ -85,17 +88,17 @@ internal readonly struct PathSegments
     internal int PathHashCode()
     {
         var hash = new HashCode();
-        var components = new Components(_parts[.._count]);
+        var components = new Components(_parts[.._count], Length);
         while (components.Next(out var part))
             hash.Add(string.GetHashCode(part, StringComparison.Ordinal));
         return hash.ToHashCode();
     }
 
     // Equality and hashing must ignore how callers grouped components across calls.
-    private ref struct Components(ReadOnlySpan<string> parts)
+    private ref struct Components(ReadOnlySpan<string> parts, int length)
     {
-        private ReadOnlySpan<string> _parts = parts;
-        private ReadOnlySpan<char> _remaining;
+        private ReadOnlySpan<string> _parts = parts.Length == 1 ? default : parts;
+        private ReadOnlySpan<char> _remaining = parts.Length == 1 ? parts[0].AsSpan()[^length..] : default;
 
         internal bool Next(out ReadOnlySpan<char> component)
         {

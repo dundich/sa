@@ -25,6 +25,49 @@ Path lookup requires listing support from each provider in the basket. If multip
 use `SearchStreamAsync` to select a `FileId` for direct access. A move changes the address.
 An overwrite can change the content behind an existing address.
 
+## Parsing without copying
+
+For a canonical key, `Parse` and successful `TryParse` retain the input string and component offsets.
+Use `BasketSpan` and `PathSpan` to read characters without allocating substrings.
+The built-in storage checks the tenant when binding the address.
+
+```csharp
+string key = "documents/42/reports/2026/report.pdf";
+FilePath parsed = FilePath.Parse(key);
+bool isReport = parsed.BasketSpan.SequenceEqual("documents")
+    && parsed.PathSpan.StartsWith("reports/", StringComparison.Ordinal);
+
+FileReference bound = storage.File(parsed);
+string savedAgain = bound.ToAddressString();
+System.Diagnostics.Debug.Assert(object.ReferenceEquals(key, savedAgain));
+```
+
+In default MultiTenant mode without an Access session, this round trip allocates 0 bytes
+on the managed heap. `parsed.ToString()` and `bound.Address.ToString()` also return the original
+string. The address and reference keep that string alive. Across awaits, keep the `FilePath`
+value and obtain spans where you need them.
+
+Reading `parsed.Basket`, `parsed.Path`, `bound.Path` or `bound.Basket` can allocate substrings
+on each access. Provider I/O still uses strings. Third-party implementations of
+`IHybridFileStorage` may require strings when binding. JSON retains the three original
+properties `Basket`, `TenantId` and `Path`, excluding the span views.
+
+### Round-trip measurements
+
+`storage.File(FilePath.Parse(key)).ToAddressString()` on .NET 10 x64 Release without I/O.
+Depth 4 uses `share/42/part1/part2/part3/report.pdf`. The previous version copied substrings.
+The two builds ran in alternating order with tiered compilation disabled. Values are medians
+of seven runs, each taking the median of seven batches of 20,000 operations after warm-up.
+Timings depend on hardware and machine load.
+
+| Depth | Before, bytes | After, bytes | Before, ns | After, ns |
+|---:|---:|---:|---:|---:|
+| 1 | 144 | 0 | 311 | 203 |
+| 2 | 160 | 0 | 442 | 223 |
+| 4 | 208 | 0 | 541 | 288 |
+| 8 | 304 | 0 | 753 | 472 |
+| 16 | 528 | 0 | 1270 | 969 |
+
 ## Relative paths and chained folders
 
 `File` selects a file and `Folder` selects a folder. Both accept one or more path segments
@@ -65,12 +108,10 @@ FilePath address = FilePath.Parse(key);
 var restored = storage.File(address);
 ```
 
-If you already have the complete relative path, pass it to `docs.File(relative)`.
-For one normalized fragment, `Path` returns the original string. For several, each read of
-`Path` or `Address` creates a relative path string. Keep the result in a local for repeated use.
-`ToAddressString()` writes the full address in one allocation. `FilePath.Parse` creates basket
-and path strings. In process, pass the `FilePath` value directly and bind it with
-`storage.File(address)` without allocating.
+For a reference created with `docs.File(relative)`, `Path` returns the original normalized string.
+With several fragments, each read of `Path` or `Address` creates a relative path string.
+Keep the result in a local for repeated use. `ToAddressString()` joins the fragments into
+a full address in one allocation. For a reference bound from a parsed key, it returns that key directly.
 
 Each fragment is validated immediately. Normalizing backslashes or trimming trailing
 separators may create strings. Equality and hashing traverse fragments without joining them.

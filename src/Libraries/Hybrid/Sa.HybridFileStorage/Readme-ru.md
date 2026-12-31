@@ -27,10 +27,14 @@ string saved = file.ToAddressString(); // share/42/reports/report.pdf
 В другом запросе привяжите сохранённый [логический адрес](Baskets-ru.md) к текущему экземпляру хранилища.
 
 ```csharp
-var restored = storage.File(FilePath.Parse(saved));
+var address = FilePath.Parse(saved);
+var restored = storage.File(address);
 var info = await restored.GetInfoAsync(ct);
 await restored.DeleteAsync(ct);
 ```
+
+`FilePath.Parse` сохраняет строку целиком. Для чтения без копирования используйте
+`address.BasketSpan` и `address.PathSpan`. `restored.ToAddressString()` вернёт исходный ключ.
 
 Путь указывает на текущий файл. При нескольких совпадениях возникает `InvalidOperationException`. Выберите конкретный ключ `FileId`.
 

@@ -78,13 +78,14 @@ public readonly partial struct FileBasket
         access.Demand(target._tenantId, StoragePermissions.Write, operation, target._basket, destination);
     }
 
-    private string CheckDestination(string path, FileReference destination, bool move)
+    private (FileBasket Basket, string Path) CheckDestination(string path, FileReference destination, bool move)
     {
+        var target = destination.Basket;
         string targetPath = destination.Path;
-        if (SharesScope(destination.Basket) && path.Equals(targetPath, StringComparison.OrdinalIgnoreCase))
+        if (SharesScope(target) && path.Equals(targetPath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Source and destination must be different.");
-        CheckTransfer(destination.Basket, path, targetPath, move);
-        return targetPath;
+        CheckTransfer(target, path, targetPath, move);
+        return (target, targetPath);
     }
 
     private UploadFileInput Target(string path, FileMetadata metadata)
@@ -106,9 +107,8 @@ public readonly partial struct FileBasket
             var result = await TransferAsync(path, destination, new TransferOptions(), false, ct).ConfigureAwait(false);
             return result.Destination ?? throw new IOException("Copy returned no destination.");
         }
-        var targetPath = CheckDestination(path, destination, false);
+        var (target, targetPath) = CheckDestination(path, destination, false);
         var id = await ResolveAsync(path, ct).ConfigureAwait(false);
-        var target = destination.Basket;
         return await FileTransfers.CopyCoreAsync(Storage.Nested, id, target._basket,
             m => target.Target(targetPath, m), progress, ct).ConfigureAwait(false);
     }
@@ -129,9 +129,8 @@ public readonly partial struct FileBasket
             var result = await TransferAsync(path, destination, new TransferOptions(), true, ct).ConfigureAwait(false);
             return new(result.Destination ?? throw new IOException("Move returned no destination."), result.SourceDeleted);
         }
-        var targetPath = CheckDestination(path, destination, true);
+        var (target, targetPath) = CheckDestination(path, destination, true);
         var id = await ResolveAsync(path, ct).ConfigureAwait(false);
-        var target = destination.Basket;
         return await FileOperations.MoveAsync(Storage.Nested, id, target._basket,
             m => target.Target(targetPath, m), progress, ct).ConfigureAwait(false);
     }

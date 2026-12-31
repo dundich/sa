@@ -822,3 +822,5 @@ static Sa.HybridFileStorage.FileReference.operator ==(Sa.HybridFileStorage.FileR
 static Sa.HybridFileStorage.FolderReference.operator !=(Sa.HybridFileStorage.FolderReference left, Sa.HybridFileStorage.FolderReference right) -> bool
 static Sa.HybridFileStorage.FolderReference.operator ==(Sa.HybridFileStorage.FolderReference left, Sa.HybridFileStorage.FolderReference right) -> bool
 Sa.HybridFileStorage.FileReference.ToAddressString() -> string!
+Sa.HybridFileStorage.FilePath.BasketSpan.get -> System.ReadOnlySpan<char>
+Sa.HybridFileStorage.FilePath.PathSpan.get -> System.ReadOnlySpan<char>

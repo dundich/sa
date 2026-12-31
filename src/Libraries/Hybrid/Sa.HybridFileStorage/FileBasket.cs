@@ -7,7 +7,7 @@ namespace Sa.HybridFileStorage;
 public readonly partial struct FileBasket : IEquatable<FileBasket>
 {
     private readonly HybridFileStorage _storage;
-    private HybridFileStorage Storage => _storage ?? throw new InvalidOperationException("Uninitialized file basket.");
+    internal HybridFileStorage Storage => _storage ?? throw new InvalidOperationException("Uninitialized file basket.");
     private readonly string _basket;
     private readonly int _tenantId;
 

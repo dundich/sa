@@ -5,23 +5,33 @@ namespace Sa.HybridFileStorage;
 /// <summary>An immutable path in a basket. Operations resolve the current file each time.</summary>
 public readonly partial struct FileReference : IEquatable<FileReference>
 {
-    private readonly FileBasket _basket;
+    private readonly HybridFileStorage _storage;
+    private readonly PathOrigin _origin;
     private readonly PathSegments _path;
 
     internal FileReference(FileBasket basket, PathSegments path)
     {
-        _basket = basket;
+        _storage = basket.Storage;
+        _origin = new(basket.Name, basket.TenantId);
         _path = path;
     }
 
+    internal FileReference(HybridFileStorage storage, FilePath address)
+    {
+        _storage = storage;
+        _origin = address.Origin;
+        _path = new PathSegments(address.PathSource, _origin.PathOffset);
+    }
+
     /// <inheritdoc/>
-    public bool Equals(FileReference other) => _basket == other._basket && _path.Matches(other._path);
+    public bool Equals(FileReference other) =>
+        _storage == other._storage && _origin.SameScope(other._origin) && _path.Matches(other._path);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is FileReference other && Equals(other);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(_basket, _path.PathHashCode());
+    public override int GetHashCode() => HashCode.Combine(_storage, _origin.ScopeHashCode(), _path.PathHashCode());
 
     /// <summary>Compares values within the same storage scope.</summary>
     public static bool operator ==(FileReference left, FileReference right) => left.Equals(right);
@@ -30,16 +40,18 @@ public readonly partial struct FileReference : IEquatable<FileReference>
     public static bool operator !=(FileReference left, FileReference right) => !left.Equals(right);
 
     /// <summary>Basket and tenant of this file.</summary>
-    public FileBasket Basket => _path.IsDefault ? throw new InvalidOperationException("Uninitialized reference.") : _basket;
+    public FileBasket Basket => _path.IsDefault
+        ? throw new InvalidOperationException("Uninitialized reference.")
+        : new(_storage, _origin.Basket, _origin.TenantId);
 
     /// <summary>Normalized path relative to the tenant root.</summary>
     public string Path => _path.Materialize();
 
     /// <summary>Logical address independent of this storage instance and provider.</summary>
-    public FilePath Address => new(this);
+    public FilePath Address => new(_origin, _origin.Key is null ? Path : null);
 
     /// <summary>Formats basket/tenant/path directly without creating a separate relative path string.</summary>
-    public string ToAddressString() => FilePath.Format(Basket.Name, Basket.TenantId, _path);
+    public string ToAddressString() => _origin.Key ?? FilePath.Format(Basket.Name, _origin.TenantId, _path);
 
     /// <summary>Resolves the current unique file ID for persistence or direct storage operations.</summary>
     public Task<FileId> ResolveAsync(CancellationToken cancellationToken = default)

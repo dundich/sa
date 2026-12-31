@@ -10,14 +10,14 @@ public static class FileOperations
     public static FileReference File(this IHybridFileStorage storage, FilePath address)
     {
         ArgumentNullException.ThrowIfNull(storage);
-        if (address.Path is null) throw new ArgumentException("Uninitialized file path.", nameof(address));
+        if (address.Origin.IsDefault) throw new ArgumentException("Uninitialized file path.", nameof(address));
         if (storage is not HybridFileStorage hybrid)
             return storage.GetBasket(address.Basket).ForTenant(address.TenantId).File(address.Path);
 
         // The address is already normalized. Avoid creating a temporary default-tenant basket.
         hybrid.CheckTenant(address.TenantId);
         hybrid.Access?.EnsureActive();
-        return new(new FileBasket(hybrid, address.Basket, address.TenantId), new PathSegments(address.Path));
+        return new(hybrid, address);
     }
 
     /// <summary>Copies to the current position without closing the destination. Returns false on a miss.</summary>

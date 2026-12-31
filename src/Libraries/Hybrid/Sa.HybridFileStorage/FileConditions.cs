@@ -66,7 +66,7 @@ public readonly partial struct FileReference
         ArgumentNullException.ThrowIfNull(options);
         return Basket.WriteAsync(new UploadFileInput
         {
-            TenantId = Basket.TenantId,
+            TenantId = _origin.TenantId,
             FileName = Path,
             ContentType = options.ContentType,
             Mode = options.Mode,

@@ -10,8 +10,8 @@ public readonly partial struct FileBasket
     {
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
-        var targetPath = CheckDestination(path, destination, move);
-        return TransferResolvedAsync(path, destination.Basket, targetPath, options, move, ct);
+        var (target, targetPath) = CheckDestination(path, destination, move);
+        return TransferResolvedAsync(path, target, targetPath, options, move, ct);
     }
 
     private async Task<TransferResult> TransferResolvedAsync(string path, FileBasket target, string targetPath, TransferOptions options,

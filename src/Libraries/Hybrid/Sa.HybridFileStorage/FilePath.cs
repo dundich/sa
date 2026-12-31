@@ -13,38 +13,48 @@ public readonly record struct FilePath
         ArgumentNullException.ThrowIfNull(basket);
         if (basket.Length != 0) StorageNaming.ValidateBasket(basket, nameof(basket));
         ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
-        Basket = basket;
-        TenantId = tenantId;
-        Path = FileBasket.Normalize(path);
+        Origin = new(basket, tenantId);
+        _relativePath = FileBasket.Normalize(path);
     }
 
-    private FilePath(ReadOnlySpan<char> basket, int tenantId, ReadOnlySpan<char> path)
+    private readonly string? _relativePath;
+    internal PathOrigin Origin { get; }
+    internal string PathSource => _relativePath ?? Origin.Key ?? throw new InvalidOperationException("Uninitialized file path.");
+
+    internal FilePath(PathOrigin origin, string? path)
     {
-        Basket = basket.ToString();
-        TenantId = tenantId;
-        Path = path.ToString();
+        Origin = origin;
+        _relativePath = path;
     }
 
-    internal FilePath(FileReference file)
-    {
-        Basket = file.Basket.Name;
-        TenantId = file.Basket.TenantId;
-        Path = file.Path;
-    }
-
-    /// <summary>Logical basket name.</summary>
-    public string Basket { get; }
+    /// <summary>Logical basket name. Use BasketSpan to read a parsed name without copying it.</summary>
+    public string Basket => Origin.IsDefault ? throw new InvalidOperationException("Uninitialized file path.") : Origin.Basket;
 
     /// <summary>Tenant owning the path.</summary>
-    public int TenantId { get; }
+    public int TenantId => Origin.TenantId;
 
-    /// <summary>Normalized file path relative to the tenant root.</summary>
-    public string Path { get; }
+    /// <summary>Normalized relative path. Use PathSpan to read a parsed path without copying it.</summary>
+    public string Path => PathSource[Origin.PathOffset..];
+
+    /// <summary>View of the basket name without allocating a substring.</summary>
+    [JsonIgnore]
+    public ReadOnlySpan<char> BasketSpan => Origin.BasketSpan;
+
+    /// <summary>View of the relative path without allocating a substring.</summary>
+    [JsonIgnore]
+    public ReadOnlySpan<char> PathSpan => (_relativePath ?? Origin.Key).AsSpan(Origin.PathOffset);
+
+    /// <inheritdoc/>
+    public bool Equals(FilePath other) => Origin.SameScope(other.Origin) && PathSpan.SequenceEqual(other.PathSpan);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(Origin.ScopeHashCode(), string.GetHashCode(PathSpan, StringComparison.Ordinal));
 
     /// <summary>Formats the address as basket/tenant/path using invariant decimal digits.</summary>
     public override string ToString()
     {
-        if (Path is null) throw new InvalidOperationException("Uninitialized file path.");
+        if (Origin.Key is { } key) return key;
+        if (Origin.IsDefault) throw new InvalidOperationException("Uninitialized file path.");
         Span<char> middle = stackalloc char[12];
         middle[0] = '/';
         TenantId.TryFormat(middle[1..], out int written, provider: CultureInfo.InvariantCulture);
@@ -68,7 +78,7 @@ public readonly record struct FilePath
         });
     }
 
-    /// <summary>Parses a canonical basket/tenant/path address.</summary>
+    /// <summary>Parses a canonical basket/tenant/path address, retaining the original string without copying its components.</summary>
     public static FilePath Parse(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -79,6 +89,7 @@ public readonly record struct FilePath
     public static bool TryParse(string? value, out FilePath address)
     {
         address = default;
+        if (value is null) return false;
         var text = value.AsSpan();
         int first = text.IndexOf('/');
         if (first < 0) return false;
@@ -92,10 +103,10 @@ public readonly record struct FilePath
 
         var basket = text[..first];
         var path = rest[(second + 1)..];
-        if ((!basket.IsEmpty && StorageNaming.BasketError(basket) is not null) || text.Contains('\\') || !FileBasket.IsValidPath(path))
+        if ((!basket.IsEmpty && StorageNaming.BasketError(basket) is not null) || path.Contains('\\') || !FileBasket.IsValidPath(path))
             return false;
 
-        address = new FilePath(basket, tenantId, path);
+        address = new FilePath(new PathOrigin(value, tenantId, first, first + second + 2), null);
         return true;
     }
 }

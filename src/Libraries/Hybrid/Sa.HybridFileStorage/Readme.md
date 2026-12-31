@@ -27,10 +27,14 @@ string saved = file.ToAddressString(); // share/42/reports/report.pdf
 In another request, bind the saved [logical address](Baskets.md) to the current storage scope.
 
 ```csharp
-var restored = storage.File(FilePath.Parse(saved));
+var address = FilePath.Parse(saved);
+var restored = storage.File(address);
 var info = await restored.GetInfoAsync(ct);
 await restored.DeleteAsync(ct);
 ```
+
+`FilePath.Parse` keeps the original key. Read `address.BasketSpan` and `address.PathSpan`
+without copying. `restored.ToAddressString()` returns the same string.
 
 A path selects the current file. Multiple matches throw `InvalidOperationException`. Use a specific `FileId` to disambiguate.
 
