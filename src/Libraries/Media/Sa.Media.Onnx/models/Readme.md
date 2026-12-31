@@ -1,6 +1,6 @@
 # SpeakerSplitOnnx models
 
-[← Sa.Media.Onnx](../Readme.md) · [Русский](Readme-ru.md)
+[← Sa.Media.Onnx](../Readme.md) · [Русский](Readme-ru.md) · [Model authors, sources and licenses](THIRD-PARTY-NOTICES.md)
 
 The three ONNX files take about **124.1 MiB**. Git tracks the guides, the download script
 and a manifest with URLs and checksums. The sample runs locally on the CPU and reads

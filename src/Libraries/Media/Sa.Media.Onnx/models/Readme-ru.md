@@ -1,6 +1,6 @@
 # Модели SpeakerSplitOnnx
 
-[← Sa.Media.Onnx](../Readme-ru.md) · [English](Readme.md)
+[← Sa.Media.Onnx](../Readme-ru.md) · [English](Readme.md) · [Авторы, первоисточники и лицензии моделей](THIRD-PARTY-NOTICES.md)
 
 В Git хранятся инструкция, скрипт и список контрольных сумм с URL.
 Три локальных файла ONNX занимают около **124,1 МиБ**. Пример работает на CPU

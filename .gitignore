@@ -822,6 +822,7 @@ src/.vscode/
 /src/Tests/Sa.MediaTests/data/pcm_s16le.wav
 /src/Libraries/Media/Sa.Media.Onnx/models/*
 !/src/Libraries/Media/Sa.Media.Onnx/models/Readme.md
+!/src/Libraries/Media/Sa.Media.Onnx/models/THIRD-PARTY-NOTICES.md
 !/src/Libraries/Media/Sa.Media.Onnx/models/Readme-ru.md
 !/src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh
 !/src/Libraries/Media/Sa.Media.Onnx/models/manifest.txt

@@ -17,6 +17,7 @@
     <ItemGroup>
         <None Update="Readme-ru.md" Pack="true" PackagePath="/" />
         <None Remove="models/**" />
+        <None Include="models/THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
         <ProjectReference Include="../Sa.Media/Sa.Media.csproj" />
         <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
         <PackageReference Include="Microsoft.ML.OnnxRuntime" />
