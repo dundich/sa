@@ -48,7 +48,15 @@ Bounds cover active messages. Sequence gaps do not prove loss. Use `TrackLosses(
 
 Each PostgreSQL provider instance keeps a local `task_id` bound in the lock key cache for up to 1,024 tenant and group pairs. The stored `msg_seq` cursor still controls message loading. Eviction or a process restart lets the next search start from the beginning of history.
 
-On the first eligible poll and then every eight polls the loader refreshes the group bound. Up to 64 delayed `Retry` IDs can stay below it. The first ID that does not fit remains in the inclusive main range. Other unfinished tasks (`Pending`, `Processing`, `Postpone`, `Warn` and due retries) stop further advancement.
+On the first eligible poll and then every eight polls the loader refreshes the group bound. By default, up to 64 delayed `Retry` IDs can stay below it. The first ID that does not fit remains in the inclusive main range. Other unfinished tasks (`Pending`, `Processing`, `Postpone`, `Warn` and due retries) stop further advancement.
+
+Configure the limit at provider registration. It applies separately to each tenant and group pair. Use `Postgres:MaxCachedRetryIds` with `FromConfiguration`, or `MaxCachedRetryIds` in the section bound by `WithOutboxSettingsFromConfiguration`. In code:
+
+```csharp
+pg.WithOutboxSettings((_, settings) => settings.ConsumeSettings.MaxCachedRetryIds = 200);
+```
+
+Set the limit to `0` to keep all retries in the main scan. Negative values are rejected. This setting does not cap the queue or batch size. With 200 delayed retries and a limit of 64, the remaining 136 stay in the main scan even without new publications. Larger limits can increase memory use and the size of the ID array sent to PostgreSQL.
 
 When renting, PostgreSQL checks the cached IDs first and fills the remaining slots from the main range in the same statement. Both branches use the same filters and `FOR UPDATE SKIP LOCKED`. Available tasks are returned in ascending ID order. Each instance checks the current database state. When another instance rents an old retry, the ID stays in the list until completion or removal so an expired lease can be recovered.
 

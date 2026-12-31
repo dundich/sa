@@ -16,6 +16,24 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </remarks>
 public sealed class PgOutboxConsumeSettings
 {
+    internal const int DefaultMaxCachedRetryIds = 64;
+
+    /// <summary>
+    /// Maximum number of delayed retry IDs cached per tenant and consumer group.
+    /// Defaults to 64. Set to zero to keep all retries in the main scan.
+    /// Configure before starting the provider.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is negative.</exception>
+    public int MaxCachedRetryIds
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    } = DefaultMaxCachedRetryIds;
+
     /// <summary>Entries kept in the resolved-floor cache before the least recently used one is evicted.</summary>
     internal const int MaxResolvedFloors = 1024;
 

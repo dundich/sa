@@ -31,7 +31,7 @@ internal static class PgOutboxRoot
     {
         CheckKeys(root, "ConnectionStringName", "Postgres", "Metrics", "Partitions", "Telemetry");
         var postgres = root.GetSection("Postgres");
-        CheckKeys(postgres, "Schema", "UseDefaultPartition", "Tables", "Migration", "Cleanup");
+        CheckKeys(postgres, "Schema", "UseDefaultPartition", "MaxCachedRetryIds", "Tables", "Migration", "Cleanup");
         var cleanup = postgres.GetSection("Cleanup");
         CheckKeys(cleanup, "ExecutionInterval", "AsBackgroundJob", "MaxPartitionsPerRun", "MaxBytesPerRun", "MaxRunDuration");
         PgOutboxOptions options = new();

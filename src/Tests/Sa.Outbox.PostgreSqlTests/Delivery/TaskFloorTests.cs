@@ -193,10 +193,43 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
         Assert.Equal(1, await second.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), due, Ct));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(200)]
+    public async Task ConfiguredLimit_KeepsOverflowAndDrainsWithoutNewPublications(int limit)
+    {
+        await using var provider = TestOutboxHost.Build(fixture.ConnectionString,
+            $"floor_limit_{limit}", _clock, maxCachedRetryIds: limit);
+        var manager = provider.GetRequiredService<IOutboxDeliveryManager>();
+        const int count = 200;
+        await PublishAsync(provider, [.. Enumerable.Range(0, count + 1).Select(i => $"item-{i}")]);
+        var batch = new IOutboxContextOperations<TestMessage>[count + 1];
+        var owner = Filter("initial");
+        Assert.Equal(batch.Length, await manager.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
+        var ids = batch.Select(item => item.DeliveryInfo.TaskId).ToArray();
+        foreach (var item in batch.Take(count)) item.Retry(Lease);
+        batch[^1].Ok();
+        Assert.Equal(batch.Length, await manager.ReturnDelivery<TestMessage>(batch, owner, Ct));
+
+        var cursor = await CursorAsync(provider);
+        Assert.Equal(ids[limit], cursor.Floor);
+        if (limit == 0) Assert.Null(cursor.RetryIds);
+        else Assert.Equal(ids[..limit], cursor.RetryIds);
+
+        _clock.Now += Lease + TimeSpan.FromSeconds(1);
+        var due = Filter("due");
+        Assert.Equal(count, await manager.RentDelivery<TestMessage>(batch, Lease, due, Ct));
+        Assert.Equal(ids[..count], batch.Take(count).Select(item => item.DeliveryInfo.TaskId));
+        foreach (var item in batch.Take(count)) item.Ok();
+        Assert.Equal(count, await manager.ReturnDelivery<TestMessage>(batch.AsMemory(0, count), due, Ct));
+        Assert.Equal(0, await manager.RentDelivery<TestMessage>(batch, Lease, Filter("empty"), Ct));
+    }
+
     [Fact]
     public async Task Overflow_OtherInstanceRentsAcrossBoundaryAndRecoversCachedLease()
     {
-        const int cap = TaskCursor.MaxRetryIds;
+        const int cap = 64;
         await using var a = TestOutboxHost.Build(fixture.ConnectionString, "floor_overflow", _clock);
         await using var b = TestOutboxHost.Build(fixture.ConnectionString, "floor_overflow", _clock);
         var first = a.GetRequiredService<IOutboxDeliveryManager>();

@@ -293,6 +293,14 @@ public class PgConfigurationBindingTests
 
     #endregion
 
+    [Fact]
+    public void NegativeRetryCacheLimitIsRejected()
+    {
+        var settings = new PgOutboxConsumeSettings();
+        Assert.Throws<ArgumentOutOfRangeException>(() => settings.MaxCachedRetryIds = -1);
+        Assert.Equal(64, settings.MaxCachedRetryIds);
+    }
+
     #region WithOutboxSettingsFromConfiguration
 
     [Fact]
@@ -302,6 +310,7 @@ public class PgConfigurationBindingTests
         {
             ["Sa:Outbox:Pg:Schema"] = "messaging",
             ["Sa:Outbox:Pg:UseDefaultPartition"] = "true",
+            ["Sa:Outbox:Pg:MaxCachedRetryIds"] = "0",
             ["Sa:Outbox:Pg:Tables:TaskQueue:TableName"] = "orders_q",
             ["Sa:Outbox:Pg:Tables:TaskQueue:FillFactor"] = "70",
             ["Sa:Outbox:Pg:Tables:Message:TableName"] = "orders_msg$",
@@ -319,6 +328,7 @@ public class PgConfigurationBindingTests
 
         Assert.Equal("messaging", settings.TableSettings.DatabaseSchemaName);
         Assert.True(settings.TableSettings.UseDefaultPartition);
+        Assert.Equal(0, settings.ConsumeSettings.MaxCachedRetryIds);
         Assert.Equal("orders_q", settings.TableSettings.TaskQueue.TableName);
         Assert.Equal(70, settings.TableSettings.TaskQueue.FillFactor);
         Assert.Equal("orders_msg$", settings.TableSettings.Message.TableName);

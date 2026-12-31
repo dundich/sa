@@ -43,6 +43,9 @@ public sealed class PgOutboxOptions
     /// <summary>Creates a DEFAULT catch-all partition on every table (keeps rows with unmigrated keys).</summary>
     public bool? UseDefaultPartition { get; set; }
 
+    /// <summary>Maximum delayed retry IDs cached per tenant and consumer group. Zero disables caching.</summary>
+    public int? MaxCachedRetryIds { get; set; }
+
     /// <summary>Table names and fill factors. Omitted tables keep their code values.</summary>
     public PgOutboxTablesOptions? Tables { get; set; }
 
@@ -59,6 +62,7 @@ public sealed class PgOutboxOptions
 
         PgOutboxTableSettings tables = settings.TableSettings;
 
+        if (MaxCachedRetryIds is { } limit) settings.ConsumeSettings.MaxCachedRetryIds = limit;
         if (Schema is { } schema) tables.DatabaseSchemaName = schema;
         if (UseDefaultPartition is { } useDefault) tables.UseDefaultPartition = useDefault;
 

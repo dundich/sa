@@ -30,7 +30,8 @@ internal static class TestOutboxHost
         string? messageSequence = null,
         IFailRentedCommand? failRentedCommand = null,
         bool protectMessages = false,
-        bool expireMessages = false)
+        bool expireMessages = false,
+        int? maxCachedRetryIds = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -48,6 +49,7 @@ internal static class TestOutboxHost
                 .WithOutboxSettings((_, pg) =>
                 {
                     pg.TableSettings.WithSchema(schema);
+                    if (maxCachedRetryIds.HasValue) pg.ConsumeSettings.MaxCachedRetryIds = maxCachedRetryIds.Value;
                     if (messageSequence is not null) pg.TableSettings.Message.Fields.MsgSeq = messageSequence;
                     pg.MigrationSettings.AsBackgroundJob = automaticMigration;
                 });

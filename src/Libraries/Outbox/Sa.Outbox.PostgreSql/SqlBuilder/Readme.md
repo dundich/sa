@@ -43,7 +43,7 @@ All templates are built at construction time using column/table names resolved f
 | `SqlSelectOffset` / `SqlUpdateOffset` / `SqlInitOffset` | Read, advance and initialize the cursor. |
 | `SqlLockOffset` | Locks the group cursor and reads the sequence and active publisher bounds. |
 | `SqlSharedPublish` / `SqlLockPublishPart` | Register a pre-COPY mark or lock the part exclusively for an external transaction. |
-| `SqlTaskFloor` | Refreshes the group bound and checks up to 64 cached IDs. |
+| `SqlTaskFloor` | Refreshes the group bound and checks cached IDs up to `MaxCachedRetryIds` (default 64). |
 | `SqlLockAndSelectWithRetries` | Checks old IDs and fills the remaining slots from the main range. |
 | `SqlLockAndSelect` | CTE-based lock-and-fetch: selects pending/recoverable tasks, marks them `Processing`, joins with the message table, and returns payloads. Uses `FOR UPDATE SKIP LOCKED` for safe concurrent consumption. Selects and returns available tasks in ascending `task_id` order within each batch. |
 | `SqlExtendDelivery` | Extends the lock TTL on a currently-processing task |

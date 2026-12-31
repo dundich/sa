@@ -342,3 +342,7 @@ Sa.Outbox.PostgreSql.Tracking.PgOutboxDeliveryState.ParentTaskId.get -> long?
 Sa.Outbox.PostgreSql.Tracking.PgOutboxDeliveryState.ParentTaskId.init -> void
 Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.ParentTaskId.get -> long?
 Sa.Outbox.PostgreSql.Tracking.PgOutboxTaskEntry.ParentTaskId.init -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxConsumeSettings.MaxCachedRetryIds.get -> int
+Sa.Outbox.PostgreSql.Configuration.PgOutboxConsumeSettings.MaxCachedRetryIds.set -> void
+Sa.Outbox.PostgreSql.Configuration.PgOutboxOptions.MaxCachedRetryIds.get -> int?
+Sa.Outbox.PostgreSql.Configuration.PgOutboxOptions.MaxCachedRetryIds.set -> void

@@ -30,6 +30,7 @@ public sealed class RootSettingsTests
         using var provider = Build(new()
         {
             ["Domain:Orders:Postgres:Schema"] = "orders",
+            ["Domain:Orders:Postgres:MaxCachedRetryIds"] = "200",
             ["Domain:Orders:Postgres:Cleanup:MaxBytesPerRun"] = "1234",
             ["Domain:Orders:Postgres:Cleanup:MaxRunDuration"] = "00:00:20",
             ["Domain:Orders:Partitions:Message:Period"] = "Month",
@@ -49,6 +50,8 @@ public sealed class RootSettingsTests
         });
         var orders = provider.GetRequiredKeyedService<PgOutboxSettings>("orders");
         var audit = provider.GetRequiredKeyedService<PgOutboxSettings>("audit");
+        Assert.Equal(200, orders.ConsumeSettings.MaxCachedRetryIds);
+        Assert.Equal(64, audit.ConsumeSettings.MaxCachedRetryIds);
         Assert.True(orders.Partitions.TaskQueue.Losses);
         Assert.False(orders.Partitions.Message.Losses);
         Assert.False(audit.Partitions.UseLost);

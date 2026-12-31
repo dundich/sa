@@ -17,7 +17,9 @@ internal static class Setup
         // now one per provider key. The keyed registration uses an explicit factory: a keyed
         // registration of a concrete type would resolve its parameter unkeyed.
         services.TryAddKeyedSingleton<SqlOutboxBuilder>(providerKey, (sp, _) =>
-            new SqlOutboxBuilder(sp.GetRequiredKeyedService<PgOutboxTableSettings>(providerKey)));
+            new SqlOutboxBuilder(
+                sp.GetRequiredKeyedService<PgOutboxTableSettings>(providerKey),
+                sp.GetRequiredKeyedService<PgOutboxConsumeSettings>(providerKey).MaxCachedRetryIds));
 
         return services;
     }

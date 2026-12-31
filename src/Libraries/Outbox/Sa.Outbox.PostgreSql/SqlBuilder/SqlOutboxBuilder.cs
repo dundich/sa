@@ -1,6 +1,5 @@
 using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql.Configuration;
-using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.Tracking;
 using System.Text;
 
@@ -16,7 +15,8 @@ namespace Sa.Outbox.PostgreSql.SqlBuilder;
 /// templates static and keyed by (schema, table) names. (M9)
 /// </remarks>
 internal sealed class SqlOutboxBuilder(
-    PgOutboxTableSettings settings)
+    PgOutboxTableSettings settings,
+    int maxCachedRetryIds = PgOutboxConsumeSettings.DefaultMaxCachedRetryIds)
 {
     internal PgOutboxTableSettings TableSettings => settings;
 
@@ -319,12 +319,12 @@ ON CONFLICT ({settings.Offset.Fields.ConsumerGroup},{settings.Offset.Fields.Tena
     // Recheck old exceptions regardless of their current nonterminal status: another
     // consumer may have rented a Retry and lost the lease. Only NEW exceptions must
     // be delayed retries. Never apply lookback, part or SKIP LOCKED to this probe.
-    public readonly string SqlTaskFloor = BuildTaskFloor(settings);
+    public readonly string SqlTaskFloor = BuildTaskFloor(settings, maxCachedRetryIds);
 
-    private static string BuildTaskFloor(PgOutboxTableSettings settings)
+    private static string BuildTaskFloor(PgOutboxTableSettings settings, int maxCachedRetryIds)
     {
         var t = settings.TaskQueue.Fields;
-        const int probeLimit = TaskCursor.MaxRetryIds + 1;
+        long probeLimit = (long)maxCachedRetryIds + 1;
         string pending = $"""
 FROM {settings.GetQualifiedTaskTableName()}
 WHERE {t.TenantId}=$1 AND {t.ConsumerGroup}=$2
