@@ -83,10 +83,21 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
     [InlineData("data", false)]
     [InlineData("meta", true)]
     [InlineData("meta", false)]
-    public async Task RecoverAfterPostmasterKill(string kind, bool pending)
+    public Task RecoverAfterPostmasterKill(string kind, bool pending)
+        => RecoverAsync(kind, pending, false);
+
+    [Theory(Explicit = true)]
+    [InlineData("data", true)]
+    [InlineData("data", false)]
+    [InlineData("meta", true)]
+    [InlineData("meta", false)]
+    public Task ConcurrentRecoveryAfterPostmasterKill(string kind, bool pending)
+        => RecoverAsync(kind, pending, true);
+
+    private async Task RecoverAsync(string kind, bool pending, bool concurrent)
     {
         var clock = new Clock();
-        string table = "crash_" + kind + (pending ? "_pending" : "_detached");
+        string table = (concurrent ? "race_" : "crash_") + kind + (pending ? "_pending" : "_detached");
         var options = new PostgresFileStorageOptions
         {
             TableName = table,
@@ -104,8 +115,20 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
         var input = new UploadFileInput { TenantId = 42, FileName = "expired" };
         using var content = new MemoryStream([42]);
         await storage.UploadAsync(input, content, TestToken);
+        var path = input with { FileName = "replace" };
+        if (concurrent)
+        {
+            using var original = new MemoryStream([1]);
+            await storage.UploadAsync(path, original, TestToken);
+        }
+        var keep = input with { FileName = "keep", NeverExpire = true };
+        if (concurrent)
+        {
+            using var previous = new MemoryStream([72]);
+            await storage.UploadAsync(keep, previous, TestToken);
+        }
         using var permanent = new MemoryStream([73]);
-        var saved = await storage.UploadAsync(input with { FileName = "keep", NeverExpire = true }, permanent, TestToken);
+        var saved = await storage.UploadAsync(keep, permanent, TestToken);
         clock.Now = clock.Now.AddDays(4);
         if (kind == "meta")
         {
@@ -128,22 +151,120 @@ public sealed class IndexedCrashRecoveryTests(IndexedCrashRecoveryTests.Server s
         await using var recovered = await server.ConnectAsync();
         Assert.Equal(cluster, await recovered.ExecuteScalarTypedAsync<string>(identity, cancellationToken: TestToken));
         Assert.True(await recovered.ExecuteScalarTypedAsync<bool>(state, cancellationToken: TestToken));
-        using var restart = new ExpiryWorker(recovered, options, clock, null);
-        await restart.SweepAsync(TestToken);
-        await restart.SweepAsync(TestToken);
+        if (concurrent)
+        {
+            await RaceAsync(recovered, options, clock, leaf, path);
+        }
+        else
+        {
+            using var restart = new ExpiryWorker(recovered, options, clock, null);
+            await restart.SweepAsync(TestToken);
+            await restart.SweepAsync(TestToken);
+        }
+        int live = concurrent ? 2 : 1;
+        int catalog = kind == "meta" ? live : live + 1;
         Assert.True(await recovered.ExecuteScalarTypedAsync<bool>($"""
             SELECT to_regclass('{leaf}') IS NULL
               AND NOT EXISTS(SELECT FROM public.__sa_partition_retirements WHERE id='{leaf}')
               AND NOT EXISTS(SELECT FROM public.__sa_partitions WHERE id='{leaf}')
-              AND (SELECT count(*) FROM {table}_data)=1
-              AND (SELECT count(*) FROM {table}_meta)={(kind == "meta" ? 1 : 2)}
-              AND (SELECT count(*) FROM {table}_index)={(kind == "meta" ? 1 : 2)}
+              AND (SELECT count(*) FROM {table}_data)={live}
+              AND (SELECT count(*) FROM {table}_meta)={catalog}
+              AND (SELECT count(*) FROM {table}_index)={catalog}
             """, cancellationToken: TestToken));
         using var output = new MemoryStream();
         var reader = (IFileLocatorSource)new PostgresFileStorage(recovered, options, clock);
         Assert.True(await reader.TryDownloadAsync(saved.Id, Assert.IsType<FileLocator>(saved.Locator), CopyOutputAsync, TestToken));
         Assert.Equal(new byte[] { 73 }, output.ToArray());
         Task CopyOutputAsync(Stream source, CancellationToken token) => source.CopyToAsync(output, token);
+    }
+
+    private async Task RaceAsync(IPgDataSource db, PostgresFileStorageOptions options, Clock clock,
+        string leaf, UploadFileInput path)
+    {
+        // Count attempted DDL even on rollback. This database belongs exclusively to this test class.
+        await db.ExecuteNonQueryAsync($"""
+            CREATE SEQUENCE IF NOT EXISTS drop_attempts;
+            ALTER SEQUENCE drop_attempts RESTART WITH 1;
+            CREATE OR REPLACE FUNCTION count_drops() RETURNS event_trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM nextval('drop_attempts'); END $$;
+            DROP EVENT TRIGGER IF EXISTS count_drops;
+            CREATE EVENT TRIGGER count_drops ON ddl_command_start WHEN TAG IN ('DROP TABLE')
+                EXECUTE FUNCTION count_drops();
+            CREATE OR REPLACE FUNCTION pause_retirement() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM pg_advisory_xact_lock(8101, 42); RETURN NEW; END $$;
+            CREATE OR REPLACE TRIGGER pause_retirement BEFORE UPDATE OF drop_after ON __sa_partition_retirements
+                FOR EACH ROW WHEN (OLD.id='{leaf}') EXECUTE FUNCTION pause_retirement();
+            """, TestToken);
+        var storage = new PostgresFileStorage(db, options, clock);
+        using var before = new MemoryStream([2]);
+        var old = await storage.UploadAsync(path, before, TestToken);
+        await using var second = await server.ConnectAsync();
+        await using var third = await server.ConnectAsync();
+        await using var fourth = await server.ConnectAsync();
+        IPgDataSource[] pools = [db, second, third, fourth];
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+
+        async Task SweepAsync(IPgDataSource pool, Task start)
+        {
+            using var worker = new ExpiryWorker(pool, options, clock, null);
+            await start;
+            await worker.SweepAsync(ct);
+        }
+
+        // Hold the winner at UPDATE drop_after, after FINALIZE but before the physical DROP.
+        // A transaction holding the journal row would itself keep FINALIZE waiting for a snapshot.
+        await using var connection = await db.OpenDbConnectionAsync(ct);
+        await using var gate = new NpgsqlCommand("SELECT pg_advisory_lock(8101, 42)", connection);
+        await gate.ExecuteNonQueryAsync(ct);
+        int blocker = connection.ProcessID;
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sweeps = pools.Select(pool => SweepAsync(pool, start.Task)).ToArray();
+        start.SetResult();
+        StorageResult latest;
+        try
+        {
+            while (sweeps.Count(task => task.IsCompleted) < pools.Length - 1 ||
+                !await db.ExecuteScalarTypedAsync<bool>($"""
+                    SELECT count(*)=1 FROM pg_stat_activity WHERE {blocker}=ANY(pg_blocking_pids(pid))
+                    AND query LIKE '%UPDATE%__sa_partition_retirements%drop_after%'
+                    """, cancellationToken: ct))
+            {
+                if (sweeps.All(task => task.IsCompleted)) Assert.Fail("No worker resumed the journal entry.");
+                await Task.Delay(20, ct);
+            }
+            Assert.Equal(3, sweeps.Count(task => task.IsCompletedSuccessfully));
+            Assert.False(await db.ExecuteScalarTypedAsync<bool>("SELECT is_called FROM drop_attempts", cancellationToken: ct));
+            using var during = new MemoryStream([3]);
+            latest = await storage.UploadAsync(path, during, ct);
+            gate.CommandText = "SELECT pg_advisory_unlock(8101, 42)";
+            Assert.True(Assert.IsType<bool>(await gate.ExecuteScalarAsync(ct)));
+        }
+        catch
+        {
+            await timeout.CancelAsync();
+            await Record.ExceptionAsync(() => Task.WhenAll(sweeps));
+            throw;
+        }
+        await Task.WhenAll(sweeps);
+        await Task.WhenAll(pools.Select(pool => SweepAsync(pool, Task.CompletedTask)));
+        Assert.True(await db.ExecuteScalarTypedAsync<bool>(
+            "SELECT is_called AND last_value=1 FROM drop_attempts", cancellationToken: ct));
+        await db.ExecuteNonQueryAsync("""
+            DROP EVENT TRIGGER count_drops;
+            DROP TRIGGER pause_retirement ON __sa_partition_retirements;
+            """, ct);
+        Assert.Equal(old.Id, latest.Id);
+        Assert.NotEqual(old.Locator, latest.Locator);
+        var current = Assert.IsType<FileMetadata>(await storage.GetMetadataAsync(old.Id.ToString(), ct));
+        Assert.Equal(latest.Locator, current.Locator);
+        var reader = (IFileLocatorSource)storage;
+        using var output = new MemoryStream();
+        Task CopyAsync(Stream source, CancellationToken token) => source.CopyToAsync(output, token);
+        Assert.False(await reader.TryDownloadAsync(old.Id, Assert.IsType<FileLocator>(old.Locator), CopyAsync, ct));
+        Assert.True(await reader.TryDownloadAsync(latest.Id, Assert.IsType<FileLocator>(latest.Locator), CopyAsync, ct));
+        Assert.Equal(new byte[] { 3 }, output.ToArray());
     }
 
     private async Task CrashDuringSweepAsync(IPgDataSource db, PostgresFileStorageOptions options,
