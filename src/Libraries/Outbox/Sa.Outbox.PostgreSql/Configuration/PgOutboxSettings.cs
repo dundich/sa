@@ -60,7 +60,7 @@ public sealed class PgOutboxSettings
     /// <exception cref="ArgumentException">A table, schema, consumer group name or gauge window is unusable.</exception>
     internal void Validate(IReadOnlyCollection<string>? consumerGroupIds = null)
     {
-        TableSettings.Validate(consumerGroupIds);
+        TableSettings.Validate(consumerGroupIds, Partitions);
         Metrics.Validate();
         Partitions.Validate();
         if (CleanupSettings.MaxPartitionsPerRun <= 0 || CleanupSettings.MaxBytesPerRun <= 0 || CleanupSettings.MaxRunDuration <= TimeSpan.Zero)

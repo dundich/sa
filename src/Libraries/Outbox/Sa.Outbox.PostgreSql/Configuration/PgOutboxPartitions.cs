@@ -31,7 +31,7 @@ public sealed class PgOutboxPartitions
             throw new InvalidOperationException("Only Message and TaskQueue can track losses or require completion.");
         if (ProtectMessages && Message.Policy is { } messages && TaskQueue.Policy is { } tasks && tasks.After < messages.After)
             throw new InvalidOperationException("RequireCompletedDeliveries requires TaskQueue retention at least as long as Message retention.");
-        if (LostTableName != null) _ = LostTableName.EscapeIdentifier();
+        if (LostTableName != null) PgOutboxPartitionNames.ValidateRoot(LostTableName, 0, Lost.Period);
         if (TaskQueue.CheckDeliveries || Message.CheckTasks || Delivery.CheckTasks || Delivery.CheckDeliveries || Error.CheckTasks || Error.CheckDeliveries)
             throw new InvalidOperationException("RequireCompletedDeliveries applies to Message and RequireCompletedTasks to TaskQueue.");
     }

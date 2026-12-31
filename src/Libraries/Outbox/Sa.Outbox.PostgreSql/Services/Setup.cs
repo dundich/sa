@@ -23,7 +23,7 @@ internal static class Setup
         services.TryAddKeyedSingleton<IOutboxPartRepository>(scopeKey, (sp, _) =>
             new OutboxPartRepository(
                 sp.GetRequiredKeyedService<IPartitionManager>(scopeKey),
-                sp.GetRequiredKeyedService<PgOutboxTableSettings>(scopeKey)));
+                sp.GetRequiredKeyedService<PgOutboxSettings>(scopeKey)));
 
         services.TryAddKeyedSingleton<IOutboxMsgTypeRepository>(scopeKey, (sp, _) =>
             new OutboxMsgTypeRepository(

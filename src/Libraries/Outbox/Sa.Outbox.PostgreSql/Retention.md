@@ -4,6 +4,8 @@
 
 Add `Partitions` under `Outbox` in the [DI example](QuickConfig.md). Keep background cleanup disabled for the first run.
 
+Partitioned table names, message parts and consumer groups allow only A–Z, a–z, 0–9, underscore, hyphen and dollar sign. Message parts and groups cannot contain a double underscore. The 63-byte limit includes separators and the day, month or year suffix. Existing tables are never renamed automatically. PostgreSQL error messages may use any language.
+
 ```json
 {
   "Partitions": {

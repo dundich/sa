@@ -1,3 +1,5 @@
+using Sa.Partitional.PostgreSql;
+
 namespace Sa.Outbox.PostgreSql.Configuration;
 
 /// <summary>Represents the settings for configuring the Outbox tables in PostgreSQL.</summary>
@@ -93,30 +95,35 @@ public sealed class PgOutboxTableSettings
     /// deployments have none). A group id is half of a task- and delivery-partition name, so a group
     /// that cannot fit is a configuration error that has to be reported now.
     /// </param>
+    /// <param name="partitions">Configured range periods, daily by default.</param>
     /// <exception cref="ArgumentException">A table, schema or consumer group name is unusable.</exception>
-    internal void Validate(IReadOnlyCollection<string>? consumerGroupIds = null)
+    internal void Validate(IReadOnlyCollection<string>? consumerGroupIds = null, PgOutboxPartitions? partitions = null)
     {
+        partitions ??= new PgOutboxPartitions();
         ValidateName(DatabaseSchemaName, nameof(DatabaseSchemaName));
 
-        ValidateName(TaskQueue.TableName, nameof(TaskQueue.TableName));
-        ValidateName(Message.TableName, nameof(Message.TableName));
-        ValidateName(Delivery.TableName, nameof(Delivery.TableName));
-        ValidateName(Error.TableName, nameof(Error.TableName));
+        PgOutboxPartitionNames.ValidateRoot(TaskQueue.TableName, 2, partitions.TaskQueue.Period);
+        PgOutboxPartitionNames.ValidateRoot(Message.TableName, 2, partitions.Message.Period);
+        PgOutboxPartitionNames.ValidateRoot(Delivery.TableName, 2, partitions.Delivery.Period);
+        PgOutboxPartitionNames.ValidateRoot(Error.TableName, 0, partitions.Error.Period);
         ValidateName(Type.TableName, nameof(Type.TableName));
         ValidateName(Offset.TableName, nameof(Offset.TableName));
+
+        if (partitions.UseLost)
+            PgOutboxPartitionNames.ValidateRoot(partitions.LostName(this), 0, partitions.Lost.Period);
 
         if (consumerGroupIds is null) return;
 
         foreach (string groupId in consumerGroupIds)
         {
-            ValidateName(groupId, "Consumer group id");
+            PgOutboxPartitionNames.RequireKey(groupId);
 
             // The tenant id shares the same budget but is only known at runtime. Reserving its full
             // ten digits would reject group ids that work perfectly well with the one- or two-digit
             // tenants applications actually use, so a small allowance is reserved here and the exact
             // check (with the real tenant) runs in OutboxPartRepository before the DDL.
-            TryEnsurePartitionFits(TaskQueue.TableName, groupId);
-            TryEnsurePartitionFits(Delivery.TableName, groupId);
+            TryEnsurePartitionFits(TaskQueue.TableName, groupId, partitions.TaskQueue.Period);
+            TryEnsurePartitionFits(Delivery.TableName, groupId, partitions.Delivery.Period);
         }
     }
 
@@ -127,17 +134,17 @@ public sealed class PgOutboxTableSettings
     /// Startup version of the partition-name budget check: reports the group id (not a per-table
     /// exception) when it leaves no room for the tenant. See <see cref="PgOutboxPartitionNames"/>.
     /// </summary>
-    private static void TryEnsurePartitionFits(string tableName, string value)
+    private static void TryEnsurePartitionFits(string tableName, string value, PgPartBy period)
     {
-        int budget = PgOutboxPartitionNames.ValueBudget(tableName, 2) - ReservedTenantDigits;
+        int budget = PgOutboxPartitionNames.ValueBudget(tableName, 2, period) - ReservedTenantDigits;
         int actual = System.Text.Encoding.UTF8.GetByteCount(value);
 
         if (actual <= budget) return;
 
         throw new ArgumentException(
             $"Consumer group id '{value}' is {actual} bytes and does not fit in a partition of table "
-            + $"'{tableName}': the name, its separators and the day suffix leave "
-            + $"{PgOutboxPartitionNames.ValueBudget(tableName, 2)} bytes for the tenant id and the group, "
+            + $"'{tableName}': the name, its separators and the range suffix leave "
+            + $"{PgOutboxPartitionNames.ValueBudget(tableName, 2, period)} bytes for the tenant id and the group, "
             + $"of which {ReservedTenantDigits} are reserved for the tenant. Shorten the group id or use a "
             + "shorter base table name with UseBaseTableName.");
     }

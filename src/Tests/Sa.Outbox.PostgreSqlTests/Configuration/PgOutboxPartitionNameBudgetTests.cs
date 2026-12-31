@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Outbox.Partitional;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Partitional;
 using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSqlTests.Configuration;
@@ -87,5 +89,71 @@ public class PgOutboxPartitionNameBudgetTests
     {
         // A publish-only deployment registers no delivery groups: null means "nothing to check".
         new PgOutboxTableSettings().Validate(null);
+    }
+
+    [Fact]
+    public void PartitionNamesRejectNonAsciiBeforeDdl()
+    {
+        var tables = new PgOutboxTableSettings { Message = { TableName = "события" } };
+        Assert.Throws<ArgumentException>(() => tables.Validate());
+        Assert.Throws<ArgumentException>(() => new PgOutboxPartitions { LostTableName = "потери" }.Validate());
+        Assert.Throws<ArgumentException>(() => new PgOutboxTableSettings().Validate(["группа"]));
+        Assert.Throws<ArgumentException>(() => PgOutboxPartitionNames.EnsureFits("events", "part", ["1", "заказы"]));
+        PgOutboxPartitionNames.EnsureFits("events__msg$", "part", ["1", "orders_2"]);
+    }
+
+    [Theory]
+    [InlineData("two__keys")]
+    [InlineData("bad key")]
+    [InlineData("bad\tkey")]
+    [InlineData("bad.key")]
+    [InlineData("")]
+    [InlineData("café")]
+    [InlineData("оrders")] // Cyrillic о
+    public async Task InvalidKeysFailAtRegistrationMigrationAndRuntime(string key)
+    {
+        Assert.Throws<ArgumentException>(() => new PgOutboxTableSettings().Validate([key]));
+        Assert.Throws<ArgumentException>(() => PgOutboxPartitionNames.EnsureFits("events", "part", ["1", key]));
+        var parts = new Branches(key);
+        var ct = TestContext.Current.CancellationToken;
+        await Assert.ThrowsAsync<ArgumentException>(() => new MsgMigrationSupport(parts).GetPartsAsync(ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => new TaskMigrationSupport(parts).GetPartsAsync(ct));
+    }
+
+    [Fact]
+    public void BudgetMatchesActualDayMonthAndYearSuffixes()
+    {
+        const string table = "events__msg$";
+        foreach (var period in new[] { PgPartBy.Day, PgPartBy.Month, PgPartBy.Year })
+        {
+            string prefix = $"{table}__123____{period.Fmt(DateTimeOffset.UnixEpoch)}";
+            string part = new('A', 63 - prefix.Length);
+            PgOutboxPartitionNames.EnsureFits(table, "part", ["123", part], period);
+            Assert.Throws<InvalidOperationException>(() =>
+                PgOutboxPartitionNames.EnsureFits(table, "part", ["123", part + "a"], period));
+        }
+    }
+
+    [Fact]
+    public void RootMustLeaveRoomForKeysAndConfiguredSuffixEvenWithoutConsumers()
+    {
+        var settings = new PgOutboxSettings();
+        settings.TableSettings.Message.TableName = new string('a', 45);
+        Assert.Throws<ArgumentException>(() => settings.Validate(null));
+        settings.Partitions.Message.ByMonth();
+        settings.Validate(null);
+        settings.TableSettings.Error.TableName = new string('a', 51);
+        Assert.Throws<ArgumentException>(() => settings.Validate(null));
+        settings.Partitions.Error.ByYear();
+        settings.Validate(null);
+    }
+
+    private sealed class Branches(string part) : IOutboxPartitionalSupport
+    {
+        public ValueTask<int[]> GetTenantIdsAsync(CancellationToken cancellationToken) => new([1]);
+        public Task<IReadOnlyCollection<OutboxTenantPartPair>> GetMsgParts(CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyCollection<OutboxTenantPartPair>>([new(1, part)]);
+        public Task<IReadOnlyCollection<OutboxTenantPartPair>> GetTaskParts(CancellationToken cancellationToken)
+            => GetMsgParts(cancellationToken);
     }
 }

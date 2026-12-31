@@ -1,4 +1,5 @@
 using Sa.Outbox.Partitional;
+using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Partitional.PostgreSql;
 
 namespace Sa.Outbox.PostgreSql.Partitional;
@@ -12,6 +13,6 @@ internal sealed class MsgMigrationSupport(IOutboxPartitionalSupport? partitional
 
         IReadOnlyCollection<OutboxTenantPartPair> parts = await partitionalSupport.GetMsgParts(cancellationToken);
 
-        return [.. parts.Select(c => new StrOrNum[] { c.TenantId, c.Part })];
+        return [.. parts.Select(c => new StrOrNum[] { c.TenantId, PgOutboxPartitionNames.RequireKey(c.Part) })];
     }
 }

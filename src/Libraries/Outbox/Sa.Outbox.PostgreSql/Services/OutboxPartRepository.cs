@@ -7,7 +7,7 @@ namespace Sa.Outbox.PostgreSql.Services;
 
 internal sealed class OutboxPartRepository(
     IPartitionManager partManager,
-    PgOutboxTableSettings tableSettings) : IOutboxPartRepository
+    PgOutboxSettings settings) : IOutboxPartRepository
 {
     /// <summary>What the two partition key values of a message-table leaf are, for error messages.</summary>
     private const string MessageKey = "tenant id, message part";
@@ -16,13 +16,13 @@ internal sealed class OutboxPartRepository(
     private const string ConsumerGroupKey = "tenant id, consumer group";
 
     public Task<int> EnsureMsgPartsAsync(IEnumerable<OutboxPartInfo> outboxParts, CancellationToken cancellationToken)
-        => EnsurePartsAsync(tableSettings.Message.TableName, MessageKey, outboxParts, cancellationToken);
+        => EnsurePartsAsync(settings.TableSettings.Message.TableName, settings.Partitions.Message.Period, MessageKey, outboxParts, cancellationToken);
 
     public Task<int> EnsureTaskPartsAsync(IEnumerable<OutboxPartInfo> outboxParts, CancellationToken cancellationToken)
-        => EnsurePartsAsync(tableSettings.TaskQueue.TableName, ConsumerGroupKey, outboxParts, cancellationToken);
+        => EnsurePartsAsync(settings.TableSettings.TaskQueue.TableName, settings.Partitions.TaskQueue.Period, ConsumerGroupKey, outboxParts, cancellationToken);
 
     public Task<int> EnsureDeliveryPartsAsync(IEnumerable<OutboxPartInfo> outboxParts, CancellationToken cancellationToken)
-        => EnsurePartsAsync(tableSettings.Delivery.TableName, ConsumerGroupKey, outboxParts, cancellationToken);
+        => EnsurePartsAsync(settings.TableSettings.Delivery.TableName, settings.Partitions.Delivery.Period, ConsumerGroupKey, outboxParts, cancellationToken);
 
 
     public async Task<int> EnsureErrorPartsAsync(IEnumerable<DateTimeOffset> dates, CancellationToken cancellationToken)
@@ -34,7 +34,7 @@ internal sealed class OutboxPartRepository(
         foreach (DateTimeOffset date in dates)
         {
             i++;
-            await partManager.EnsureRangeAsync(tableSettings.Error.TableName, date.StartOfDay(), [], cancellationToken);
+            await partManager.EnsureRangeAsync(settings.TableSettings.Error.TableName, date.StartOfDay(), [], cancellationToken);
         }
 
         return i;
@@ -42,6 +42,7 @@ internal sealed class OutboxPartRepository(
 
     private async Task<int> EnsurePartsAsync(
         string databaseTableName,
+        PgPartBy period,
         string partitionKeyNames,
         IEnumerable<OutboxPartInfo> outboxParts,
         CancellationToken cancellationToken)
@@ -66,7 +67,7 @@ internal sealed class OutboxPartRepository(
             PgOutboxPartitionNames.EnsureFits(
                 databaseTableName,
                 partitionKeyNames,
-                [part.TenantId.ToString(CultureInfo.InvariantCulture), part.Part]);
+                [part.TenantId.ToString(CultureInfo.InvariantCulture), part.Part], period);
 
             i++;
 

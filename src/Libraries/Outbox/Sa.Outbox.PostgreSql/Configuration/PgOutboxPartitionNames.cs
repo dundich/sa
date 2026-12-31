@@ -24,6 +24,24 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </remarks>
 internal static class PgOutboxPartitionNames
 {
+    internal static string RequireName(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        foreach (char c in name)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('_' or '$' or '-'))
+                throw new ArgumentException("Outbox partition names allow only A-Z, a-z, 0-9, _, $ and -.", nameof(name));
+        }
+        return name;
+    }
+
+    internal static string RequireKey(string key)
+    {
+        if (RequireName(key).Contains(Separator, StringComparison.Ordinal))
+            throw new ArgumentException($"Partition keys cannot contain the separator '{Separator}'.", nameof(key));
+        return key;
+    }
+
     /// <summary>PostgreSQL truncates identifiers to 63 <b>bytes</b> (UTF-8).</summary>
     public const int MaxIdentifierBytes = 63;
 
@@ -35,20 +53,29 @@ internal static class PgOutboxPartitionNames
     /// </summary>
     public const string Separator = PgOutboxTableSettings.Defaults.SqlPartSeparator;
 
-    /// <summary>Byte length of the range suffix this module partitions by (day).</summary>
-    private static int DaySuffixBytes { get; } =
-        Encoding.UTF8.GetByteCount(PgPartBy.Day.Fmt(DateTimeOffset.UnixEpoch));
+    private static readonly int DayBytes = SuffixBytes(PgPartBy.Day);
+    private static readonly int MonthBytes = SuffixBytes(PgPartBy.Month);
+    private static readonly int YearBytes = SuffixBytes(PgPartBy.Year);
+
+    private static int SuffixBytes(PgPartBy period) => Encoding.UTF8.GetByteCount(period.Fmt(DateTimeOffset.UnixEpoch));
+
+    internal static void ValidateRoot(string name, int keyCount, PgPartBy period)
+    {
+        if (ValueBudget(RequireName(name), keyCount, period) < keyCount)
+            throw new ArgumentException($"Table '{name}' leaves too little room for a 63-byte partition name.", nameof(name));
+    }
 
     /// <summary>
     /// Bytes available for the partition key values of a leaf of <paramref name="tableName"/>.
     /// </summary>
     /// <param name="tableName">The unqualified table name, as configured.</param>
     /// <param name="valueCount">How many partition key values the leaf carries.</param>
-    public static int ValueBudget(string tableName, int valueCount)
+    /// <param name="period">The range suffix, daily by default.</param>
+    public static int ValueBudget(string tableName, int valueCount, PgPartBy? period = null)
         => MaxIdentifierBytes
            - Encoding.UTF8.GetByteCount(tableName)
            - (valueCount + 1) * Encoding.UTF8.GetByteCount(Separator)
-           - DaySuffixBytes;
+           - (period == PgPartBy.Month ? MonthBytes : period == PgPartBy.Year ? YearBytes : DayBytes);
 
     /// <summary>
     /// Throws when the partition key values of <paramref name="tableName"/> would produce a name over
@@ -59,14 +86,15 @@ internal static class PgOutboxPartitionNames
     /// What the values are, in the caller's terms — <c>"consumer group"</c>, <c>"message part"</c>.
     /// </param>
     /// <param name="values">The partition key values, in the order the name joins them.</param>
+    /// <param name="period">The range suffix, daily by default.</param>
     /// <exception cref="InvalidOperationException">The composed name would be truncated by PostgreSQL.</exception>
-    public static void EnsureFits(string tableName, string what, ReadOnlySpan<string> values)
+    public static void EnsureFits(string tableName, string what, ReadOnlySpan<string> values, PgPartBy? period = null)
     {
-        int budget = ValueBudget(tableName, values.Length);
+        int budget = ValueBudget(RequireName(tableName), values.Length, period);
         int needed = 0;
 
         foreach (string value in values)
-            needed += Encoding.UTF8.GetByteCount(value);
+            needed += RequireKey(value).Length;
 
         if (needed <= budget) return;
 
@@ -79,7 +107,7 @@ internal static class PgOutboxPartitionNames
         throw new InvalidOperationException(
             $"The partition name of table '{tableName}' would be {overhead + needed} bytes, over "
             + $"PostgreSQL's {MaxIdentifierBytes}-byte identifier limit. '{tableName}', "
-            + $"{values.Length + 1} separators '{Separator}' and the day suffix take {overhead} bytes, "
+            + $"{values.Length + 1} separators '{Separator}' and the range suffix take {overhead} bytes, "
             + $"leaving {budget} for the partition key values ({what}), which take {needed}: {detail}. "
             + "Shorten them or configure a shorter base table name.");
     }
