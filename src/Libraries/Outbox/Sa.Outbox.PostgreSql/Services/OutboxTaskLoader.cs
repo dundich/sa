@@ -78,7 +78,7 @@ internal sealed partial class OutboxTaskLoader(
                     async t => await LoadGroupAndShiftOffsetAsync(filter, batchSize, t),
                     cancellationToken: cancellationToken);
             }
-            catch (PostgresException ex) when (attempt == 0 && IsMissingTaskPartition(ex))
+            catch (PostgresException ex) when (attempt == 0 && IsMissingTaskPartition(ex, sql.TableSettings.TaskQueue.TableName))
             {
                 // Future-dated messages can target an unprepared leaf. Resolve only after
                 // the failed transaction has rolled back and released its connection.
@@ -88,10 +88,12 @@ internal sealed partial class OutboxTaskLoader(
         }
     }
 
-    private bool IsMissingTaskPartition(PostgresException ex)
-        => ex.SqlState == PostgresErrorCodes.CheckViolation
-            && ex.MessageText.Contains(sql.TableSettings.TaskQueue.TableName, StringComparison.Ordinal)
-            && ex.MessageText.Contains("no partition", StringComparison.OrdinalIgnoreCase);
+    // PostgreSQL reports the partitioned parent, which can be a tenant/group branch.
+    // Named CHECK constraints use the same SQLSTATE. MessageText depends on lc_messages.
+    internal static bool IsMissingTaskPartition(PostgresException ex, string root)
+        => ex.SqlState == PostgresErrorCodes.CheckViolation && ex.ConstraintName is null
+            && ex.TableName is { } table && (table == root
+                || table.StartsWith(root + PgOutboxPartitionNames.Separator, StringComparison.Ordinal));
 
     private async Task<LoadGroupResult> LoadGroupAndShiftOffsetAsync(
         OutboxMessageFilter filter,

@@ -8,6 +8,7 @@ using Sa.Outbox.Partitional;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Services;
 using Sa.Outbox.PostgreSql.SqlBuilder;
 using Sa.Outbox.PostgreSql.Tracking;
 
@@ -189,5 +190,17 @@ public class FutureDatedMessageTests(FutureDatedMessageTests.Fixture fixture)
 
         public Task<IReadOnlyCollection<OutboxTenantPartPair>> GetTaskParts(CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyCollection<OutboxTenantPartPair>>([]);
+    }
+
+    [Theory]
+    [InlineData("outbox", null, true)]
+    [InlineData("outbox__1__orders", null, true)]
+    [InlineData("outbox_other", null, false)]
+    [InlineData("outbox", "positive_id", false)]
+    public void MissingPartitionUsesStructuredDiagnostics(string table, string? constraint, bool expected)
+    {
+        var error = new PostgresException("подходящая секция не найдена", "ERROR", "ERROR",
+            PostgresErrorCodes.CheckViolation, tableName: table, constraintName: constraint);
+        Assert.Equal(expected, OutboxTaskLoader.IsMissingTaskPartition(error, "outbox"));
     }
 }
