@@ -165,6 +165,8 @@ await separator.SeparateAsync(input, low, high, ct);
 
 ## Performance and memory
 
+See [five SpeakerSplit runs on the current recording](../../../../../Samples/SpeakerSplit/Readme.md#sample-call-timing).
+
 One run on an Intel Core i7-7700HQ, Linux x64, .NET 10 Release used the earlier 311.832-second
 version of the call. FFmpeg converted the same MP3 to both input formats. Timing excludes WAV
 preparation and the application build.
