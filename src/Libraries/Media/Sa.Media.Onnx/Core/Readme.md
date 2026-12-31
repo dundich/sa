@@ -311,15 +311,15 @@ Live streaming is unsupported.
 
 ## Check the output
 
-The [original call and separated tracks](../../../../Samples/SpeakerSplitOnnx/audio/) each last 311.832 seconds.
+The [original call and separated tracks](../../../../Samples/SpeakerSplitOnnx/audio/) each last 308.6 seconds.
 The table shows rounded RMS levels relative to full scale from a reference run.
 Track order is determined independently for each recording.
 
 | Time | Track 1 | Track 2 | Listen for |
 |---|---:|---:|---|
-| 00:19–00:22 | Silence | −31.6 dBFS | First isolated turn |
-| 00:27–00:31 | −22.8 dBFS | Silence | The other speaker’s reply |
-| 04:21–04:23 | −21.0 dBFS | −30.2 dBFS | Overlap, possibly with traces of the other voice |
+| 00:19–00:22 | Silence | −32.1 dBFS | First isolated turn |
+| 00:27–00:31 | −23.2 dBFS | Silence | The other speaker’s reply |
+| 04:21–04:23 | −21.4 dBFS | −30.7 dBFS | Overlap, possibly with traces of the other voice |
 
 For a manual check, put [FFmpeg](https://ffmpeg.org/ffmpeg.html) and `ffprobe` on `PATH`.
 Use `out` and `sample` from the quick start. The first command creates a 16 kHz mono WAV.
@@ -340,7 +340,7 @@ for n in 1 2; do
 done
 ```
 
-For the original MP3, expect `pcm_f64le`, one channel and 2,494,656 samples per track
+For the original MP3, expect `pcm_f64le`, one channel and 2,468,800 samples per track
 at 8,000 Hz. The 16 kHz version has twice as many samples. Upsampling cannot recover
 frequencies lost during recording.
 

@@ -165,8 +165,8 @@ await separator.SeparateAsync(input, low, high, ct);
 
 ## Performance and memory
 
-One run on an Intel Core i7-7700HQ, Linux x64, .NET 10 Release used a 311.832-second
-call. FFmpeg converted the same MP3 to both input formats. Timing excludes WAV
+One run on an Intel Core i7-7700HQ, Linux x64, .NET 10 Release used the earlier 311.832-second
+version of the call. FFmpeg converted the same MP3 to both input formats. Timing excludes WAV
 preparation and the application build.
 
 | Input | Processing time | .NET allocations per call | Peak process memory |

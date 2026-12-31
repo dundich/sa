@@ -28,6 +28,7 @@ public sealed class CallTests
         }
         Assert.False(File.Exists(path));
         Assert.True(File.Exists(Call));
+        Assert.InRange(new FileInfo(Call).Length, 1L, 1_000_000L);
     }
 
     [Fact]
@@ -135,7 +136,7 @@ public sealed class CallTests
         Assert.Equal(1, header.NumChannels);
         Assert.True(header.IsIeeeFloat);
         Assert.Equal(64, header.BitsPerSample);
-        Assert.Equal(2_494_656u * sizeof(double), header.DataSize);
+        Assert.Equal(2_468_800u * sizeof(double), header.DataSize);
         return header.DataOffset;
     }
 
