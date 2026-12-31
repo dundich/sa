@@ -33,8 +33,8 @@ internal sealed class OutboxLossReader(IPgDataSource source, PgOutboxSettings se
         Match("msg_type", query.MessageTypeId);
         Match("source", query.Source);
         Match("reason", query.Reason);
-        Match("detected_at", query.From?.ToUnixTimeSeconds(), ">=");
-        Match("detected_at", query.Until?.ToUnixTimeSeconds(), "<");
+        Match("detected_at", CeilingSecond(query.From), ">=");
+        Match("detected_at", CeilingSecond(query.Until), "<");
         string where = clauses.Count == 0 ? "" : " WHERE " + string.Join(" AND ", clauses);
         cmd.CommandText = $"""
             SELECT tenant_id,consumer_group,msg_part,msg_type,period_start,period_end,source,reason,lost_count,detected_at
@@ -59,4 +59,8 @@ internal sealed class OutboxLossReader(IPgDataSource source, PgOutboxSettings se
             };
         }
     }
+
+    // Both >= and < compare integral stored seconds with the first second at or after the bound.
+    private static long? CeilingSecond(DateTimeOffset? bound)
+        => bound is { } time ? time.ToUnixTimeSeconds() + (time.UtcTicks % TimeSpan.TicksPerSecond == 0 ? 0 : 1) : null;
 }

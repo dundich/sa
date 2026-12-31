@@ -263,6 +263,10 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
         Assert.Contains(rows, x => x.Reason == (messageFirst ? "message_removed" : "task_removed") && x.LostCount == 2);
         Assert.Contains(rows, x => x.Reason == "outside_lookback" && x.LostCount == 2);
         Assert.All(rows, x => Assert.Equal(clock.Now, x.DetectedAt));
+        var after = clock.Now.AddTicks(1);
+        Assert.Equal(3, await reader.EnumerateAsync(new(From: clock.Now, Until: after), Ct).CountAsync(Ct));
+        Assert.Empty(await reader.EnumerateAsync(new(From: after), Ct).ToListAsync(Ct));
+        Assert.Empty(await reader.EnumerateAsync(new(Until: clock.Now), Ct).ToListAsync(Ct));
         Assert.Empty(await reader.EnumerateAsync(new(TenantId: 2), Ct).ToListAsync(Ct));
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
