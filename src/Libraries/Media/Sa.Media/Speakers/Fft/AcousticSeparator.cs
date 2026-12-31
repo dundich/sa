@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Options;
-using Sa.Media.Speakers.Core;
+using Sa.Media.Speakers.Shared;
 
 namespace Sa.Media.Speakers.Fft;
 

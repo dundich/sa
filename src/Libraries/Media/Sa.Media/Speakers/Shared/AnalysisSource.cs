@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers.Core;
+namespace Sa.Media.Speakers.Shared;
 
 // Keep the native waveform for rendering. Only the model input is band-limited
 // and resampled onto the 8 kHz timeline. Use absolute positions to avoid drift.

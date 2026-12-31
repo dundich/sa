@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers.Core;
+namespace Sa.Media.Speakers.Shared;
 
 internal static class SeparationIO
 {

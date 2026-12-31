@@ -1,4 +1,4 @@
-using Sa.Media.Speakers.Core;
+using Sa.Media.Speakers.Shared;
 using System.Numerics;
 
 namespace Sa.Media.Speakers.Fft;

@@ -1,4 +1,4 @@
-using Sa.Media.Speakers.Core;
+using Sa.Media.Speakers.Shared;
 
 namespace Sa.Media.Speakers.Onix.Core;
 

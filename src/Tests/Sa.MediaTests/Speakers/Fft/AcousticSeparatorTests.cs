@@ -1,8 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sa.Media;
-using Sa.Media.Speakers.Core;
 using Sa.Media.Speakers.Fft;
+using Sa.Media.Speakers.Shared;
 using System.Runtime.InteropServices;
 
 namespace Sa.MediaTests.Speakers.Fft;
