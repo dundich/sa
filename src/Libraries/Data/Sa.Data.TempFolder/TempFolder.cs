@@ -139,6 +139,7 @@ internal sealed partial class TempFolder : ITempFolderTransfers
         ThrowIfDisposed();
         ThrowIfReadOnly(nameof(CopyFileAsync));
         ArgumentNullException.ThrowIfNull(sourcePath);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (!File.Exists(sourcePath))
         {
@@ -434,6 +435,8 @@ internal sealed partial class TempFolder : ITempFolderTransfers
         await ScanVolumeBeforeCleanupAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
+        ThrowIfDisposed();
+
         // Deliberately *after* the scan: the measurement only reports and deletes nothing, so a
         // disabled cleanup must not switch volume tracking off (with the default
         // VolumeScanInterval = 0 the pre-cleanup scan is its only trigger).
@@ -486,7 +489,7 @@ internal sealed partial class TempFolder : ITempFolderTransfers
         {
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ObjectDisposedException)
         {
             // Age-based cleanup does not depend on the measurement — never lose the pass to it.
             Log.VolumeScanBeforeCleanupFailed(_logger, ex, Name);
@@ -538,7 +541,7 @@ internal sealed partial class TempFolder : ITempFolderTransfers
         catch (OperationCanceledException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // An arriving read or write interrupted the pass — the expected outcome, not an error.
+            // Activity or disposal interrupted this pass. Report completed deletions.
             Log.CleanupInterrupted(_logger, Name, deleted, skipped);
             return deleted;
         }
@@ -912,6 +915,7 @@ internal sealed partial class TempFolder : ITempFolderTransfers
                         // an attempt that throws mid-delete and a retry that then finds it gone
                         // must still count (the folder has effectively been removed).
                         PathGuard.AssertNoSymlinkComponents(RootPath, target);
+                        token.ThrowIfCancellationRequested();
                         found = true;
                         Directory.Delete(target, recursive: true);
                     }
@@ -966,8 +970,8 @@ internal sealed partial class TempFolder : ITempFolderTransfers
         }
 
         _disposed = true;
-        _debouncer.Dispose();
         _cleanupGate.Dispose();
+        _debouncer.Dispose();
         _volumeScanner.Dispose();
     }
 

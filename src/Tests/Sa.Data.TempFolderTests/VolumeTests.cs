@@ -444,6 +444,52 @@ public sealed class VolumeTests : IDisposable
         Assert.Equal(5000, single.TotalSize);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cleanup_DuringVolumeScan_PreservesPendingRead(bool dispose)
+    {
+        var dir = MakeSizedFolder("old", 2);
+        TestTemp.MakeExpired(dir);
+        using var resume = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var provider = Build(options: options =>
+        {
+            options.MaxTotalSize = 1;
+            options.TrackVolume = true;
+            options.TouchDebounce = TimeSpan.FromHours(1);
+            options.OnVolumeExceeded = _ =>
+            {
+                entered.SetResult();
+                resume.Wait(TestTemp.Token);
+            };
+        });
+        var folder = Resolve(provider);
+        var path = Path.Combine(dir, "payload.bin");
+        Assert.True(await folder.ReadAsync(path, static (_, _) => Task.CompletedTask, TestTemp.Token));
+        var active = folder.CleanupExpiredAsync(TestTemp.Token).AsTask();
+        Task<int> queued;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token);
+            queued = folder.CleanupExpiredAsync(TestTemp.Token).AsTask();
+            Assert.False(queued.IsCompleted);
+            if (dispose) folder.Dispose();
+        }
+        finally
+        {
+            resume.Set();
+        }
+
+        foreach (var pass in new[] { active, queued })
+        {
+            var result = pass.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token);
+            if (dispose) await Assert.ThrowsAsync<ObjectDisposedException>(() => result);
+            else Assert.Equal(0, await result);
+        }
+        Assert.True(File.Exists(path));
+    }
+
     [Fact]
     public async Task Dispose_QueuedScanExitsAndActiveScanCanReleaseGate()
     {

@@ -217,6 +217,9 @@ public interface ITempFolder : IDisposable
     /// first so <see cref="TempFolderOptions.OnVolumeExceeded"/> sees current data.
     /// </summary>
     /// <remarks>
+    /// Disposal stops admission of new passes. A call still measuring volume at shutdown throws
+    /// <see cref="ObjectDisposedException"/>. A deletion pass stops at the next checkpoint and
+    /// returns its partial count. A synchronous directory deletion already in progress may finish.
     /// A read-only instance does nothing at all: the pass returns 0 without touching the disk. With
     /// <see cref="TempFolderOptions.CleanupEnabled"/> turned off nothing is deleted either — but the
     /// volume measurement still runs first (it only reports), so volume tracking keeps working with

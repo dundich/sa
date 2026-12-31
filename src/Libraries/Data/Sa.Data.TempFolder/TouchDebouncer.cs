@@ -13,8 +13,8 @@ namespace Sa.Data.TempFolder;
 /// have no business serialising the dictionary — and walks upward one ancestor at a time, so both
 /// the file's own directory (overwrites alone never move a directory's mtime) and the intermediate
 /// levels of a date hierarchy stay fresh while the structure is in use. The instance root itself is
-/// never touched. Pending touches are dropped on <see cref="Dispose"/>: the folders simply stay
-/// older and are picked up by the next cleanup pass, which is the safe direction.
+/// never touched. The owner closes the cleanup gate before dropping pending touches
+/// on <see cref="Dispose"/> so no new pass can select an unrefreshed directory.
 /// <para>
 /// The walk itself rides the instance's <see cref="CleanupGate"/> activity side, and the pending
 /// entry is only cleared <b>after</b> the walk has landed. A cleanup pass therefore sees either a

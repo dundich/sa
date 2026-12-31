@@ -92,7 +92,7 @@ public sealed class CleanupProtectionTests : IDisposable
     }
 
     [Fact]
-    public async Task CleanupGate_WaitingActivityTokenCancelled_Throws_AndTheGateStaysUsable()
+    public async Task CleanupGate_PreCancelledActivity_DoesNotInterruptThePass()
     {
         using var gate = new CleanupGate();
         using var pass = gate.TryEnterCleanup(TestTemp.Token);
@@ -101,10 +101,10 @@ public sealed class CleanupProtectionTests : IDisposable
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        // The waiting side gave up: it never enters, but the pass it interrupted is still the
-        // pass that must release the gate — the cancellation token only abandons the wait.
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => gate.EnterActivityAsync(cts.Token).AsTask());
+        Assert.Equal(cts.Token, error.CancellationToken);
+        Assert.False(pass.Token.IsCancellationRequested);
 
         pass.Dispose();
 
@@ -426,6 +426,62 @@ public sealed class CleanupProtectionTests : IDisposable
 
         Assert.Equal(1, removed);
         Assert.False(Directory.Exists(busy));
+    }
+
+    [Fact]
+    public async Task Dispose_DuringSelection_InterruptsDeletion()
+    {
+        BlockingStrategy.Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        BlockingStrategy.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var provider = Build(b => b.UseCleanupStrategy<BlockingStrategy>());
+        var folder = Resolve(provider);
+        var victim = MakeSubfolder("victim");
+        var cleanup = Task.Run(async () => await folder.CleanupExpiredAsync(TestTemp.Token), TestTemp.Token);
+        try
+        {
+            await BlockingStrategy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token);
+            folder.Dispose();
+            BlockingStrategy.Release.SetResult();
+            Assert.Equal(0, await cleanup.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token));
+            Assert.True(Directory.Exists(victim));
+        }
+        finally
+        {
+            BlockingStrategy.Release.TrySetResult();
+            BlockingStrategy.Entered = null;
+            BlockingStrategy.Release = null;
+        }
+    }
+
+    [Fact]
+    public async Task Dispose_ReleasesWaitingActivityAndClosesAdmission()
+    {
+        using var gate = new CleanupGate();
+        using var pass = gate.TryEnterCleanup(TestTemp.Token);
+        Assert.NotNull(pass);
+        var waiting = gate.EnterActivityAsync(TestTemp.Token).AsTask();
+        Assert.False(waiting.IsCompleted);
+        gate.Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token));
+        Assert.Throws<ObjectDisposedException>(() => gate.TryEnterCleanup(TestTemp.Token));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => gate.EnterActivityAsync(TestTemp.Token).AsTask());
+    }
+
+    [Fact]
+    public async Task PreCancelledWrites_DoNotCreateDirectories()
+    {
+        using var provider = Build();
+        var folder = Assert.IsAssignableFrom<ITempFolderTransfers>(Resolve(provider));
+        string original = Path.Combine(_root, "original");
+        await File.WriteAllTextAsync(original, "data", TestTemp.Token);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestTemp.Token);
+        cancel.Cancel();
+        var token = cancel.Token;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => folder.WriteAsync(Stream.Null, "write/a", token).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => folder.CreateNewAsync(Stream.Null, "new/a", token).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => folder.CopyFileAsync(original, "copy", token).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => folder.CopyFileAsync(original + ".missing", null, token).AsTask());
+        Assert.Empty(Directory.GetDirectories(_root));
     }
 
     [Fact]

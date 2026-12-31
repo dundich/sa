@@ -28,6 +28,7 @@ internal sealed class CleanupGate : IDisposable
     private readonly Lock _sync = new();
     private int _activity;
     private bool _passActive;
+    private bool _disposed;
     private CancellationTokenSource? _interrupt;
     private TaskCompletionSource? _passExited;
 
@@ -46,6 +47,8 @@ internal sealed class CleanupGate : IDisposable
 
             lock (_sync)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 if (!_passActive)
                 {
                     _activity++;
@@ -75,6 +78,7 @@ internal sealed class CleanupGate : IDisposable
 
         lock (_sync)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_passActive || _activity > 0)
             {
                 return null;
@@ -125,38 +129,37 @@ internal sealed class CleanupGate : IDisposable
         }
     }
 
-    /// <summary>Releases the pending interrupt source.</summary>
+    /// <summary>Close admission and interrupt deletion before pending touches are discarded.</summary>
     public void Dispose()
     {
         CancellationTokenSource? interrupt;
+        TaskCompletionSource? exited;
         lock (_sync)
         {
+            _disposed = true;
             interrupt = _interrupt;
-            _interrupt = null;
+            exited = _passExited;
         }
 
-        interrupt?.Dispose();
+        // Waiters re-check disposal under the lock. The pass owns its interrupt source.
+        Cancel(interrupt);
+        exited?.TrySetResult();
     }
 
     private void ReleasePass()
     {
         TaskCompletionSource? exited;
-        CancellationTokenSource? interrupt;
 
         lock (_sync)
         {
             _passActive = false;
-            interrupt = _interrupt;
             _interrupt = null;
             exited = _passExited;
             _passExited = null;
         }
 
-        // The pass is over: dispose the interrupt source (its linked lease source is already gone,
-        // so no registration is left hanging on it). A snapshot taken by a waiting activity may
-        // still be cancelled after this — Cancel tolerates the disposed source.
-        interrupt?.Dispose();
-
+        // A concurrent activity may still hold the interrupt source. Its linked
+        // registration is gone, so let the GC reclaim it after the last Cancel.
         // RunContinuationsAsynchronously: waiting activities resume on the pool, never inline
         // under the lock.
         exited?.TrySetResult();
@@ -172,10 +175,6 @@ internal sealed class CleanupGate : IDisposable
         try
         {
             interrupt.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // The pass ended between the snapshot and the cancel — nothing to interrupt.
         }
         catch (AggregateException)
         {
