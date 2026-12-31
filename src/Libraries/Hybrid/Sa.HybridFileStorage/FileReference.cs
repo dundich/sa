@@ -6,22 +6,22 @@ namespace Sa.HybridFileStorage;
 public readonly partial struct FileReference : IEquatable<FileReference>
 {
     private readonly FileBasket _basket;
-    private readonly string _path;
+    private readonly PathSegments _path;
 
-    internal FileReference(FileBasket basket, string path)
+    internal FileReference(FileBasket basket, PathSegments path)
     {
         _basket = basket;
         _path = path;
     }
 
     /// <inheritdoc/>
-    public bool Equals(FileReference other) => _basket == other._basket && _path == other._path;
+    public bool Equals(FileReference other) => _basket == other._basket && _path.Matches(other._path);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is FileReference other && Equals(other);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(_basket, _path);
+    public override int GetHashCode() => HashCode.Combine(_basket, _path.PathHashCode());
 
     /// <summary>Compares values within the same storage scope.</summary>
     public static bool operator ==(FileReference left, FileReference right) => left.Equals(right);
@@ -30,13 +30,16 @@ public readonly partial struct FileReference : IEquatable<FileReference>
     public static bool operator !=(FileReference left, FileReference right) => !left.Equals(right);
 
     /// <summary>Basket and tenant of this file.</summary>
-    public FileBasket Basket => _path is null ? throw new InvalidOperationException("Uninitialized reference.") : _basket;
+    public FileBasket Basket => _path.IsDefault ? throw new InvalidOperationException("Uninitialized reference.") : _basket;
 
     /// <summary>Normalized path relative to the tenant root.</summary>
-    public string Path => _path ?? throw new InvalidOperationException("Uninitialized reference.");
+    public string Path => _path.Materialize();
 
     /// <summary>Logical address independent of this storage instance and provider.</summary>
     public FilePath Address => new(this);
+
+    /// <summary>Formats basket/tenant/path directly without creating a separate relative path string.</summary>
+    public string ToAddressString() => FilePath.Format(Basket.Name, Basket.TenantId, _path);
 
     /// <summary>Resolves the current unique file ID for persistence or direct storage operations.</summary>
     public Task<FileId> ResolveAsync(CancellationToken cancellationToken = default)
@@ -66,11 +69,17 @@ public readonly partial struct FileReference : IEquatable<FileReference>
 #pragma warning disable RS0026
     /// <summary>Copies the file to another scope, preserving its relative path.</summary>
     public Task<StorageResult> CopyToAsync(FileBasket destination, CancellationToken cancellationToken = default)
-        => Basket.CopyToAsync(Path, destination.File(Path), null, cancellationToken);
+    {
+        string path = Path;
+        return Basket.CopyToAsync(path, destination.File(path), null, cancellationToken);
+    }
 
     /// <summary>Copies the file to another scope, preserving its relative path.</summary>
     public Task<StorageResult> CopyToAsync(FileBasket destination, IProgress<int> progress, CancellationToken cancellationToken = default)
-        => Basket.CopyToAsync(Path, destination.File(Path), progress, cancellationToken);
+    {
+        string path = Path;
+        return Basket.CopyToAsync(path, destination.File(path), progress, cancellationToken);
+    }
 
     /// <summary>Copies the file to an explicit destination path.</summary>
     public Task<StorageResult> CopyToAsync(FileReference destination, CancellationToken cancellationToken = default)
@@ -82,11 +91,17 @@ public readonly partial struct FileReference : IEquatable<FileReference>
 
     /// <summary>Moves the file to another scope, preserving its relative path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileBasket destination, CancellationToken cancellationToken = default)
-        => Basket.MoveToAsync(Path, destination.File(Path), null, cancellationToken);
+    {
+        string path = Path;
+        return Basket.MoveToAsync(path, destination.File(path), null, cancellationToken);
+    }
 
     /// <summary>Moves the file to another scope, preserving its relative path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileBasket destination, IProgress<int> progress, CancellationToken cancellationToken = default)
-        => Basket.MoveToAsync(Path, destination.File(Path), progress, cancellationToken);
+    {
+        string path = Path;
+        return Basket.MoveToAsync(path, destination.File(path), progress, cancellationToken);
+    }
 
     /// <summary>Moves the file to an explicit destination path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileReference destination, CancellationToken cancellationToken = default)

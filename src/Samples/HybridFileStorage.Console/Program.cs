@@ -45,7 +45,7 @@ namespace HybridFileStorage.Console
             await file.UploadAsync(stream, cancellationToken);
 
             // Persist only the logical address between requests.
-            string saved = file.Address.ToString();
+            string saved = file.ToAddressString();
             var restored = storage.File(FilePath.Parse(saved));
             using var output = new MemoryStream();
             await restored.DownloadAsync(output, cancellationToken);

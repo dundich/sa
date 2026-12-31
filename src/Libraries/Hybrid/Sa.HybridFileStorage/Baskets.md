@@ -11,7 +11,7 @@ the current storage checks tenant policy. Each read resolves the current file ag
 ```csharp
 var address = new FilePath("documents", 42, "reports/2026/report.pdf");
 var file = storage.File(address);
-string saved = file.Address.ToString(); // documents/42/reports/2026/report.pdf
+string saved = file.ToAddressString(); // documents/42/reports/2026/report.pdf
 if (FilePath.TryParse(saved, out var parsed))
     await storage.File(parsed).DownloadAsync(destination, ct);
 ```
@@ -47,20 +47,33 @@ with several files in that folder. For a single known file, use `docs.File(...)`
 
 ## Allocations and equality
 
-`FileBasket`, `FolderReference` and `FileReference` are readonly structs. In the default
-MultiTenant mode without an Access session, creating references from existing normalized
-strings and binding an address do not allocate on the managed heap.
+`FileBasket`, `FolderReference` and `FileReference` are readonly structs. In MultiTenant mode
+without an Access session, references keep up to four normalized fragments in an `InlineArray(4)`
+without heap allocations. One argument occupies one slot even when it contains several names.
+The root `Folder()` takes no slot. Adding a fifth fragment joins the previous four into a single
+prefix string. This repeats whenever the buffer fills up.
 
 ```csharp
 var docs = storage.GetBasket("documents").ForTenant(42);
-var file = docs.File("reports/2026/report.pdf");
-FilePath address = file.Address;
-var same = storage.File(address);
+var file = docs.Folder("reports").Folder("2026").File("report.pdf");
+
+string relative = file.Path;                  // reports/2026/report.pdf
+var same = docs.File(relative);
+
+string key = file.ToAddressString();          // documents/42/reports/2026/report.pdf
+FilePath address = FilePath.Parse(key);
+var restored = storage.File(address);
 ```
 
-When the complete path is available, pass it to `File` in one call.
-`docs.Folder("reports").File("2026/report.pdf")` creates a combined path string.
-Normalizing backslashes, parsing and formatting addresses can also create strings.
+If you already have the complete relative path, pass it to `docs.File(relative)`.
+For one normalized fragment, `Path` returns the original string. For several, each read of
+`Path` or `Address` creates a relative path string. Keep the result in a local for repeated use.
+`ToAddressString()` writes the full address in one allocation. `FilePath.Parse` creates basket
+and path strings. In process, pass the `FilePath` value directly and bind it with
+`storage.File(address)` without allocating.
+
+Each fragment is validated immediately. Normalizing backslashes or trimming trailing
+separators may create strings. Equality and hashing traverse fragments without joining them.
 I/O and Access session checks have separate costs.
 
 Use `==` or `Equals` to compare references. Equality includes the storage instance, tenant,
@@ -68,6 +81,24 @@ case-sensitive basket name and case-sensitive path. Here `file == same`. Compare
 `file.Address` across different storage instances.
 Obtain values through the storage API. Operations on uninitialized `default` values
 throw `InvalidOperationException`. For an optional file use `FileReference?` and check `HasValue`.
+
+### Sample measurements
+
+.NET 10 x64 Release, existing basket, no I/O. Depth includes the file name. Depth 4 used
+`Folder("part1").Folder("part2").Folder("part3").File("report.pdf")`. Times are medians
+of three runs, each taking the median of seven batches of 20,000 operations after warm-up
+with tiered compilation disabled. Results vary with hardware and name length.
+
+| Depth | Chain, bytes | Chain and Path read, bytes | Chain, ns | Chain and Path read, ns |
+|---:|---:|---:|---:|---:|
+| 1 | 0 | 0 | 78 | 78 |
+| 2 | 0 | 56 | 141 | 206 |
+| 4 | 0 | 80 | 304 | 351 |
+| 8 | 176 | 304 | 758 | 811 |
+| 16 | 504 | 744 | 1527 | 1800 |
+
+On x64 the buffer increased the size of each `FolderReference` and `FileReference` from 32 to
+64 bytes. For repeated logical comparisons, obtain a `FilePath` once and compare that value.
 
 ## Virtual Folders (Baskets) Concept
 

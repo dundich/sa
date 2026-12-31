@@ -43,14 +43,26 @@ public readonly partial struct FileBasket : IEquatable<FileBasket>
     public FileReference File(string path)
     {
         Storage.Access?.EnsureActive();
-        return new(this, Normalize(path));
+        return new(this, new PathSegments(Normalize(path)));
+    }
+
+    internal FileReference ChildFile(in PathSegments parent, string path)
+    {
+        Storage.Access?.EnsureActive();
+        return new(this, parent.Append(Normalize(path)));
     }
 
     /// <summary>Creates a folder reference. The empty path selects the tenant root.</summary>
     public FolderReference Folder(string path = "")
     {
         Storage.Access?.EnsureActive();
-        return new(this, NormalizeFolder(path));
+        return new(this, new PathSegments(NormalizeFolder(path)));
+    }
+
+    internal FolderReference ChildFolder(in PathSegments parent, string path)
+    {
+        Storage.Access?.EnsureActive();
+        return new(this, parent.Append(NormalizeFolder(path)));
     }
 
     /// <summary>Returns a new scope for this tenant.</summary>

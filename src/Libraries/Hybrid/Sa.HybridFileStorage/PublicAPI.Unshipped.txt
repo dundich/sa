@@ -821,3 +821,4 @@ static Sa.HybridFileStorage.FileReference.operator !=(Sa.HybridFileStorage.FileR
 static Sa.HybridFileStorage.FileReference.operator ==(Sa.HybridFileStorage.FileReference left, Sa.HybridFileStorage.FileReference right) -> bool
 static Sa.HybridFileStorage.FolderReference.operator !=(Sa.HybridFileStorage.FolderReference left, Sa.HybridFileStorage.FolderReference right) -> bool
 static Sa.HybridFileStorage.FolderReference.operator ==(Sa.HybridFileStorage.FolderReference left, Sa.HybridFileStorage.FolderReference right) -> bool
+Sa.HybridFileStorage.FileReference.ToAddressString() -> string!

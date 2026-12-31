@@ -52,6 +52,22 @@ public readonly record struct FilePath
         return string.Concat(Basket, middle[..(written + 2)], Path);
     }
 
+    internal static string Format(string basket, int tenantId, PathSegments path)
+    {
+        int digits = 1;
+        for (int n = tenantId; n >= 10; n /= 10) digits++;
+        int length = checked(basket.Length + digits + 2 + path.Length);
+        return string.Create(length, (basket, tenantId, path), static (span, state) =>
+        {
+            state.basket.CopyTo(span);
+            span = span[state.basket.Length..];
+            span[0] = '/';
+            state.tenantId.TryFormat(span[1..], out int written, provider: CultureInfo.InvariantCulture);
+            span[written + 1] = '/';
+            state.path.WriteTo(span[(written + 2)..]);
+        });
+    }
+
     /// <summary>Parses a canonical basket/tenant/path address.</summary>
     public static FilePath Parse(string value)
     {

@@ -21,7 +21,7 @@ var file = docs.Folder("reports").File("report.pdf");
 await file.UploadAsync(source, ct);
 await file.DownloadAsync(destination, ct);
 
-string saved = file.Address.ToString(); // share/42/reports/report.pdf
+string saved = file.ToAddressString(); // share/42/reports/report.pdf
 ```
 
 В другом запросе привяжите сохранённый [логический адрес](Baskets-ru.md) к текущему экземпляру хранилища.

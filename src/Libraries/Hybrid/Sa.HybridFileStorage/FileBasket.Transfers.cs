@@ -78,17 +78,13 @@ public readonly partial struct FileBasket
         access.Demand(target._tenantId, StoragePermissions.Write, operation, target._basket, destination);
     }
 
-    private Task<FileId> ResolveSourceAsync(string path, FileReference destination, bool move, CancellationToken ct)
+    private string CheckDestination(string path, FileReference destination, bool move)
     {
-        CheckDestination(path, destination, move);
-        return ResolveAsync(path, ct);
-    }
-
-    private void CheckDestination(string path, FileReference destination, bool move)
-    {
-        if (SharesScope(destination.Basket) && path.Equals(destination.Path, StringComparison.OrdinalIgnoreCase))
+        string targetPath = destination.Path;
+        if (SharesScope(destination.Basket) && path.Equals(targetPath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Source and destination must be different.");
-        CheckTransfer(destination.Basket, path, destination.Path, move);
+        CheckTransfer(destination.Basket, path, targetPath, move);
+        return targetPath;
     }
 
     private UploadFileInput Target(string path, FileMetadata metadata)
@@ -110,10 +106,11 @@ public readonly partial struct FileBasket
             var result = await TransferAsync(path, destination, new TransferOptions(), false, ct).ConfigureAwait(false);
             return result.Destination ?? throw new IOException("Copy returned no destination.");
         }
-        var id = await ResolveSourceAsync(path, destination, false, ct).ConfigureAwait(false);
+        var targetPath = CheckDestination(path, destination, false);
+        var id = await ResolveAsync(path, ct).ConfigureAwait(false);
         var target = destination.Basket;
         return await FileTransfers.CopyCoreAsync(Storage.Nested, id, target._basket,
-            m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
+            m => target.Target(targetPath, m), progress, ct).ConfigureAwait(false);
     }
 
     /// <summary>Moves a file to a new relative path.</summary>
@@ -132,10 +129,11 @@ public readonly partial struct FileBasket
             var result = await TransferAsync(path, destination, new TransferOptions(), true, ct).ConfigureAwait(false);
             return new(result.Destination ?? throw new IOException("Move returned no destination."), result.SourceDeleted);
         }
-        var id = await ResolveSourceAsync(path, destination, true, ct).ConfigureAwait(false);
+        var targetPath = CheckDestination(path, destination, true);
+        var id = await ResolveAsync(path, ct).ConfigureAwait(false);
         var target = destination.Basket;
         return await FileOperations.MoveAsync(Storage.Nested, id, target._basket,
-            m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
+            m => target.Target(targetPath, m), progress, ct).ConfigureAwait(false);
     }
 
     /// <summary>Copies a folder recursively, preserving relative paths.</summary>

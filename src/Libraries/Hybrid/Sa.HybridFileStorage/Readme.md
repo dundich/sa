@@ -21,7 +21,7 @@ var file = docs.Folder("reports").File("report.pdf");
 await file.UploadAsync(source, ct);
 await file.DownloadAsync(destination, ct);
 
-string saved = file.Address.ToString(); // share/42/reports/report.pdf
+string saved = file.ToAddressString(); // share/42/reports/report.pdf
 ```
 
 In another request, bind the saved [logical address](Baskets.md) to the current storage scope.

@@ -10,7 +10,7 @@ Demonstrates `Sa.HybridFileStorage` — an abstracted file storage layer with au
 
 1. Registers `InMemoryFileStorage` as the primary provider.
 2. Uploads a text file (`"Hello, HybridFileStorage!"`).
-3. Saves `file.Address` as text and restores it with `storage.File(FilePath.Parse(saved))`.
+3. Formats the address with `file.ToAddressString()` and restores it with `storage.File(FilePath.Parse(saved))`.
 4. Downloads and verifies the content, copies files and moves a folder with progress.
 
 ### Run

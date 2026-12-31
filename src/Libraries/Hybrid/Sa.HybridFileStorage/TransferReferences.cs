@@ -10,15 +10,15 @@ public readonly partial struct FileBasket
     {
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
-        CheckDestination(path, destination, move);
-        return TransferResolvedAsync(path, destination, options, move, ct);
+        var targetPath = CheckDestination(path, destination, move);
+        return TransferResolvedAsync(path, destination.Basket, targetPath, options, move, ct);
     }
 
-    private async Task<TransferResult> TransferResolvedAsync(string path, FileReference destination, TransferOptions options,
+    private async Task<TransferResult> TransferResolvedAsync(string path, FileBasket target, string targetPath, TransferOptions options,
         bool move, CancellationToken ct)
     {
         var resolved = await ResolveWithInfoAsync(path, ct).ConfigureAwait(false);
-        return await new TransferPipeline(Storage.Nested, options, _ => destination.Basket.Target(destination.Path, move))
+        return await new TransferPipeline(Storage.Nested, options, _ => target.Target(targetPath, move))
             .SingleAsync(resolved.Id, resolved.Metadata, ct).ConfigureAwait(false);
     }
 
@@ -46,7 +46,10 @@ public readonly partial struct FileReference
 
     /// <summary>Copy using the requested conflict and progress policy.</summary>
     public Task<TransferResult> CopyToAsync(FileBasket destination, TransferOptions options, CancellationToken ct = default)
-        => Basket.TransferAsync(Path, destination.File(Path), options, false, ct);
+    {
+        string path = Path;
+        return Basket.TransferAsync(path, destination.File(path), options, false, ct);
+    }
 
     /// <summary>Move using the requested conflict and progress policy.</summary>
     public Task<TransferResult> MoveToAsync(FileReference destination, TransferOptions options, CancellationToken ct = default)
@@ -54,7 +57,10 @@ public readonly partial struct FileReference
 
     /// <summary>Move using the requested conflict and progress policy.</summary>
     public Task<TransferResult> MoveToAsync(FileBasket destination, TransferOptions options, CancellationToken ct = default)
-        => Basket.TransferAsync(Path, destination.File(Path), options, true, ct);
+    {
+        string path = Path;
+        return Basket.TransferAsync(path, destination.File(path), options, true, ct);
+    }
 
 }
 

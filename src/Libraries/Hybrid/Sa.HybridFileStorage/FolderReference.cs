@@ -6,22 +6,22 @@ namespace Sa.HybridFileStorage;
 public readonly partial struct FolderReference : IEquatable<FolderReference>
 {
     private readonly FileBasket _basket;
-    private readonly string _path;
+    private readonly PathSegments _path;
 
-    internal FolderReference(FileBasket basket, string path)
+    internal FolderReference(FileBasket basket, PathSegments path)
     {
         _basket = basket;
         _path = path;
     }
 
     /// <inheritdoc/>
-    public bool Equals(FolderReference other) => _basket == other._basket && _path == other._path;
+    public bool Equals(FolderReference other) => _basket == other._basket && _path.Matches(other._path);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is FolderReference other && Equals(other);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(_basket, _path);
+    public override int GetHashCode() => HashCode.Combine(_basket, _path.PathHashCode());
 
     /// <summary>Compares values within the same storage scope.</summary>
     public static bool operator ==(FolderReference left, FolderReference right) => left.Equals(right);
@@ -30,22 +30,19 @@ public readonly partial struct FolderReference : IEquatable<FolderReference>
     public static bool operator !=(FolderReference left, FolderReference right) => !left.Equals(right);
 
     /// <summary>Basket and tenant of this folder.</summary>
-    public FileBasket Basket => _path is null ? throw new InvalidOperationException("Uninitialized reference.") : _basket;
+    public FileBasket Basket => _path.IsDefault ? throw new InvalidOperationException("Uninitialized reference.") : _basket;
 
     /// <summary>Normalized relative path. The empty string is the tenant root.</summary>
-    public string Path => _path ?? throw new InvalidOperationException("Uninitialized reference.");
+    public string Path => _path.Materialize();
 
     /// <summary>Refers to a file relative to this folder.</summary>
-    public FileReference File(string path) => Basket.File(Child(path));
+    public FileReference File(string path) => Basket.ChildFile(_path, path);
 
     /// <summary>Refers to a nested folder.</summary>
-    public FolderReference Folder(string path) => Basket.Folder(Child(path));
-
-    private string Child(string path)
+    public FolderReference Folder(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (path[0] is '/' or '\\') throw new ArgumentException("Expected a relative path.", nameof(path));
-        return Path.Length == 0 ? path : string.Concat(Path, "/", path);
+        return Basket.ChildFolder(_path, path);
     }
 
     /// <summary>Lists all file IDs under this folder recursively.</summary>

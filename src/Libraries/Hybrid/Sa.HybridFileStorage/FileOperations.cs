@@ -17,7 +17,7 @@ public static class FileOperations
         // The address is already normalized. Avoid creating a temporary default-tenant basket.
         hybrid.CheckTenant(address.TenantId);
         hybrid.Access?.EnsureActive();
-        return new(new FileBasket(hybrid, address.Basket, address.TenantId), address.Path);
+        return new(new FileBasket(hybrid, address.Basket, address.TenantId), new PathSegments(address.Path));
     }
 
     /// <summary>Copies to the current position without closing the destination. Returns false on a miss.</summary>

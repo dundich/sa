@@ -11,7 +11,7 @@
 ```csharp
 var address = new FilePath("documents", 42, "reports/2026/report.pdf");
 var file = storage.File(address);
-string saved = file.Address.ToString(); // documents/42/reports/2026/report.pdf
+string saved = file.ToAddressString(); // documents/42/reports/2026/report.pdf
 if (FilePath.TryParse(saved, out var parsed))
     await storage.File(parsed).DownloadAsync(destination, ct);
 ```
@@ -49,20 +49,33 @@ await foreach (var entry in nested.EnumerateFilesAsync(ct))
 
 ## Аллокации и сравнение
 
-`FileBasket`, `FolderReference` и `FileReference` — структуры `readonly struct`. В стандартном
-режиме MultiTenant без сессии Access создание ссылок из готовых нормализованных строк
-и привязка адреса не выделяют память в управляемой куче.
+`FileBasket`, `FolderReference` и `FileReference` — неизменяемые структуры. В режиме MultiTenant
+без сессии Access цепочка хранит до четырёх нормализованных фрагментов пути в `InlineArray(4)`
+без выделения памяти в куче. Один аргумент — один фрагмент, даже если в нём несколько имён.
+Корень `Folder()` не занимает позицию. Перед добавлением пятого фрагмента четыре предыдущих
+объединяются в одну строку. Это повторяется при каждом заполнении буфера.
 
 ```csharp
 var docs = storage.GetBasket("documents").ForTenant(42);
-var file = docs.File("reports/2026/report.pdf");
-FilePath address = file.Address;
-var same = storage.File(address);
+var file = docs.Folder("reports").Folder("2026").File("report.pdf");
+
+string relative = file.Path;                  // reports/2026/report.pdf
+var same = docs.File(relative);
+
+string key = file.ToAddressString();          // documents/42/reports/2026/report.pdf
+FilePath address = FilePath.Parse(key);
+var restored = storage.File(address);
 ```
 
-Если путь уже известен целиком, передайте его в `File` одним аргументом.
-`docs.Folder("reports").File("2026/report.pdf")` создаёт строку для объединённого пути.
-Замена обратных слешей, разбор и форматирование адреса также могут создавать строки.
+Если готовая строка уже есть, передайте её в `docs.File(relative)`. Для одного нормализованного
+фрагмента `Path` возвращает исходную строку. Для нескольких каждый вызов `Path` или `Address`
+создаёт строку относительного пути. При повторном использовании сохраните результат в переменной.
+`ToAddressString()` сразу формирует полный адрес за одно выделение памяти.
+`FilePath.Parse` создаёт строки корзины и пути. Внутри процесса можно передавать `FilePath`
+напрямую и привязывать через `storage.File(address)` без выделения памяти.
+
+Проверка каждого фрагмента выполняется сразу. Замена обратных слешей и удаление конечных
+разделителей могут создавать строки. Сравнение и хеширование обходят фрагменты без сборки пути.
 Операции ввода-вывода и проверка прав в сессии Access учитываются отдельно.
 
 Для сравнения используйте `==` или `Equals`. Учитываются экземпляр хранилища, тенант,
@@ -71,6 +84,24 @@ var same = storage.File(address);
 Получайте значения через API хранилища. Операции с неинициализированным значением
 `default` вызывают `InvalidOperationException`. Для необязательной ссылки используйте
 `FileReference?` и проверяйте `HasValue`.
+
+### Пример замеров
+
+.NET 10 x64, Release, готовая корзина, без ввода-вывода. Глубина включает имя файла.
+На глубине 4 использовалось `Folder("part1").Folder("part2").Folder("part3").File("report.pdf")`.
+Время — медиана трёх запусков по семь серий из 20 000 операций после прогрева с отключённой
+многоуровневой компиляцией. Значения зависят от машины и длины имён.
+
+| Глубина | Цепочка, Б | Цепочка и чтение Path, Б | Цепочка, нс | Цепочка и чтение Path, нс |
+|---:|---:|---:|---:|---:|
+| 1 | 0 | 0 | 78 | 78 |
+| 2 | 0 | 56 | 141 | 206 |
+| 4 | 0 | 80 | 304 | 351 |
+| 8 | 176 | 304 | 758 | 811 |
+| 16 | 504 | 744 | 1527 | 1800 |
+
+На x64 буфер увеличил размер каждой структуры `FolderReference` и `FileReference` с 32 до 64 Б.
+При многократном сравнении составных путей выгодно один раз получить `FilePath` и сравнивать его.
 
 ## Концепция виртуальных папок (корзин)
 
