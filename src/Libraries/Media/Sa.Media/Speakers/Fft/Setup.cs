@@ -1,8 +1,6 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.Binder.SourceGeneration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Sa.Media.Speakers.Fft.Configuration;
 
 namespace Sa.Media.Speakers.Fft;
 
@@ -56,8 +54,6 @@ namespace Sa.Media.Speakers.Fft;
 /// </example>
 public static class Setup
 {
-    private const string DefaultSection = "Sa:Media:Speakers:Fft";
-
     /// <summary>Регистрирует <see cref="ISpeakerSeparator"/> и настройки без ключа через <c>IOptions&lt;FftOptions&gt;.Value</c>.</summary>
     /// <param name="services">Коллекция служб приложения.</param>
     /// <param name="configure">Изменения после привязки секции. По умолчанию отсутствуют.</param>
@@ -86,12 +82,7 @@ public static class Setup
     {
         return MediaRegistration.Register<ISpeakerSeparator>(services, key, () =>
         {
-            if (sectionPath is not null) ArgumentException.ThrowIfNullOrWhiteSpace(sectionPath);
-            var options = services.AddOptions<FftOptions>(key ?? Options.DefaultName);
-            BindSettings(options, key, sectionPath);
-            if (configure is not null) options.Configure(configure);
-            services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<FftOptions>, Validator>());
-            options.ValidateOnStart();
+            FftConfigurator.RegisterOptions(services, key, configure, sectionPath);
 
             if (key is null)
             {
@@ -99,32 +90,9 @@ public static class Setup
             }
             else
             {
-                services.AddKeyedSingleton<IOptions<FftOptions>>(key, (sp, _) =>
-                    Options.Create(sp.GetRequiredService<IOptionsMonitor<FftOptions>>().Get(key)));
                 services.AddKeyedSingleton<ISpeakerSeparator>(key, static (sp, name) =>
                     new AcousticSeparator(sp.GetRequiredKeyedService<IOptions<FftOptions>>(name)));
             }
         });
-    }
-
-    private static void BindSettings(OptionsBuilder<FftOptions> options, string? key, string? sectionPath)
-    {
-        if (sectionPath is not null)
-        {
-            options.BindConfiguration(sectionPath);
-            return;
-        }
-
-        string path = key is null ? DefaultSection : $"{DefaultSection}:{key}";
-        options.Configure<IServiceProvider>((settings, provider) =>
-        {
-            if (provider.GetService<IConfiguration>() is { } configuration)
-                configuration.GetSection(path).Bind(settings);
-        });
-    }
-
-    private sealed class Validator : IValidateOptions<FftOptions>
-    {
-        public ValidateOptionsResult Validate(string? name, FftOptions options) => options.Validate();
     }
 }
