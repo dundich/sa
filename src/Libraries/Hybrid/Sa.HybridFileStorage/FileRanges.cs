@@ -61,7 +61,7 @@ public static class FileRanges
     }
 }
 
-public sealed partial class FileReference
+public readonly partial struct FileReference
 {
     /// <summary>Copy a zero-based byte range to a borrowed destination.</summary>
     public Task DownloadRangeAsync(long offset, long length, Stream destination, CancellationToken ct = default)
@@ -71,12 +71,12 @@ public sealed partial class FileReference
     }
 }
 
-public sealed partial class FileBasket
+public readonly partial struct FileBasket
 {
     internal async Task RangeAsync(string path, long offset, long length, Stream destination, CancellationToken ct)
     {
         var id = await ResolveAsync(path, ct).ConfigureAwait(false);
-        await _storage.Nested.RangeAsync(id, offset, length, destination, ct).ConfigureAwait(false);
+        await Storage.Nested.RangeAsync(id, offset, length, destination, ct).ConfigureAwait(false);
     }
 }
 

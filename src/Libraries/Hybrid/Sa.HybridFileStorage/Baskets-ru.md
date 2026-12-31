@@ -26,6 +26,52 @@ if (FilePath.TryParse(saved, out var parsed))
 совпадениях выберите `FileId` через `SearchStreamAsync` для прямого доступа. После переноса адрес меняется.
 При перезаписи по тому же адресу может оказаться другое содержимое.
 
+## Полный относительный путь или цепочка папок
+
+`File` выбирает файл, а `Folder` — папку. Оба метода принимают строку с одним или несколькими
+сегментами относительно текущей папки. Вызов `Folder` не создаёт каталог на диске.
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var file = docs.File("reports/2026/report.pdf");
+var year = docs.Folder("reports/2026");
+var nested = docs.Folder("reports").Folder("2026");
+
+await file.UploadAsync(source, ct);
+await year.File("report.pdf").DownloadAsync(destination, ct);
+await foreach (var entry in nested.EnumerateFilesAsync(ct))
+    Console.WriteLine(entry.FileId);
+```
+
+Здесь `year == nested` и `file == nested.File("report.pdf")`. Если работаете с несколькими
+файлами за год, сохраните `year` и вызывайте `year.File("имя.pdf")` для каждого файла.
+Для одного известного файла достаточно первого вызова `docs.File(...)`.
+
+## Аллокации и сравнение
+
+`FileBasket`, `FolderReference` и `FileReference` — структуры `readonly struct`. В стандартном
+режиме MultiTenant без сессии Access создание ссылок из готовых нормализованных строк
+и привязка адреса не выделяют память в управляемой куче.
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var file = docs.File("reports/2026/report.pdf");
+FilePath address = file.Address;
+var same = storage.File(address);
+```
+
+Если путь уже известен целиком, передайте его в `File` одним аргументом.
+`docs.Folder("reports").File("2026/report.pdf")` создаёт строку для объединённого пути.
+Замена обратных слешей, разбор и форматирование адреса также могут создавать строки.
+Операции ввода-вывода и проверка прав в сессии Access учитываются отдельно.
+
+Для сравнения используйте `==` или `Equals`. Учитываются экземпляр хранилища, тенант,
+имя корзины и путь с учётом регистра. В примере `file == same`. Для сравнения адресов
+между разными экземплярами хранилища сравнивайте `file.Address`.
+Получайте значения через API хранилища. Операции с неинициализированным значением
+`default` вызывают `InvalidOperationException`. Для необязательной ссылки используйте
+`FileReference?` и проверяйте `HasValue`.
+
 ## Концепция виртуальных папок (корзин)
 
 **Sa.HybridFileStorage** работает с концепцией **виртуальных папок** — они называются **корзины (baskets)**. Корзина — это логический строковый контейнер, лежащий поверх физических бэкендов хранения. С точки зрения приложения вы работаете с простыми именами папок: `"черновик"`, `"документы"`, `"архив"`. За каждым именем корзины скрывается провайдер хранения (или список провайдеров), организующих данные по-разному.

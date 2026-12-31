@@ -3,14 +3,13 @@ using Sa.HybridFileStorage.Domain;
 namespace Sa.HybridFileStorage;
 
 #pragma warning disable RS0026 // All options overloads have a trailing optional cancellation token.
-public sealed partial class FileBasket
+public readonly partial struct FileBasket
 {
     internal Task<TransferResult> TransferAsync(string path, FileReference destination, TransferOptions options,
         bool move, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
-        ArgumentNullException.ThrowIfNull(destination);
         CheckDestination(path, destination, move);
         return TransferResolvedAsync(path, destination, options, move, ct);
     }
@@ -19,7 +18,7 @@ public sealed partial class FileBasket
         bool move, CancellationToken ct)
     {
         var resolved = await ResolveWithInfoAsync(path, ct).ConfigureAwait(false);
-        return await new TransferPipeline(_storage.Nested, options, _ => destination.Basket.Target(destination.Path, move))
+        return await new TransferPipeline(Storage.Nested, options, _ => destination.Basket.Target(destination.Path, move))
             .SingleAsync(resolved.Id, resolved.Metadata, ct).ConfigureAwait(false);
     }
 
@@ -30,49 +29,36 @@ public sealed partial class FileBasket
         TransferOptions options, bool move, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(destination);
         options.Validate();
         var target = destination.Basket;
         string from = Prefix(path);
         string to = Prefix(destination.Path);
         CheckFolders(target, from, to, move);
-        return (new(_storage, options, id => target.Target(to + id.FileName[from.Length..], move)), KeysAsync(from, ct));
+        return (new(Storage, options, id => target.Target(to + id.FileName[from.Length..], move)), KeysAsync(from, ct));
     }
 }
 
-public sealed partial class FileReference
+public readonly partial struct FileReference
 {
     /// <summary>Copy using the requested conflict and progress policy.</summary>
     public Task<TransferResult> CopyToAsync(FileReference destination, TransferOptions options, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.TransferAsync(Path, destination, options, false, ct);
-    }
+        => Basket.TransferAsync(Path, destination, options, false, ct);
 
     /// <summary>Copy using the requested conflict and progress policy.</summary>
     public Task<TransferResult> CopyToAsync(FileBasket destination, TransferOptions options, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.TransferAsync(Path, destination.File(Path), options, false, ct);
-    }
+        => Basket.TransferAsync(Path, destination.File(Path), options, false, ct);
 
     /// <summary>Move using the requested conflict and progress policy.</summary>
     public Task<TransferResult> MoveToAsync(FileReference destination, TransferOptions options, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.TransferAsync(Path, destination, options, true, ct);
-    }
+        => Basket.TransferAsync(Path, destination, options, true, ct);
 
     /// <summary>Move using the requested conflict and progress policy.</summary>
     public Task<TransferResult> MoveToAsync(FileBasket destination, TransferOptions options, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.TransferAsync(Path, destination.File(Path), options, true, ct);
-    }
+        => Basket.TransferAsync(Path, destination.File(Path), options, true, ct);
 
 }
 
-public sealed partial class FolderReference
+public readonly partial struct FolderReference
 {
     /// <summary>Copy recursively with bounded buffering, in completion order.</summary>
     public IAsyncEnumerable<TransferResult> CopyStreamAsync(FolderReference destination, TransferOptions options, CancellationToken ct = default)

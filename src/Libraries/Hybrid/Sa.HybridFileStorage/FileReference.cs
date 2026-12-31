@@ -3,19 +3,37 @@ using Sa.HybridFileStorage.Domain;
 namespace Sa.HybridFileStorage;
 
 /// <summary>An immutable path in a basket. Operations resolve the current file each time.</summary>
-public sealed partial class FileReference
+public readonly partial struct FileReference : IEquatable<FileReference>
 {
+    private readonly FileBasket _basket;
+    private readonly string _path;
+
     internal FileReference(FileBasket basket, string path)
     {
-        Basket = basket;
-        Path = path;
+        _basket = basket;
+        _path = path;
     }
 
+    /// <inheritdoc/>
+    public bool Equals(FileReference other) => _basket == other._basket && _path == other._path;
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is FileReference other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(_basket, _path);
+
+    /// <summary>Compares values within the same storage scope.</summary>
+    public static bool operator ==(FileReference left, FileReference right) => left.Equals(right);
+
+    /// <summary>Tests for different values or storage scopes.</summary>
+    public static bool operator !=(FileReference left, FileReference right) => !left.Equals(right);
+
     /// <summary>Basket and tenant of this file.</summary>
-    public FileBasket Basket { get; }
+    public FileBasket Basket => _path is null ? throw new InvalidOperationException("Uninitialized reference.") : _basket;
 
     /// <summary>Normalized path relative to the tenant root.</summary>
-    public string Path { get; }
+    public string Path => _path ?? throw new InvalidOperationException("Uninitialized reference.");
 
     /// <summary>Logical address independent of this storage instance and provider.</summary>
     public FilePath Address => new(this);
@@ -48,17 +66,11 @@ public sealed partial class FileReference
 #pragma warning disable RS0026
     /// <summary>Copies the file to another scope, preserving its relative path.</summary>
     public Task<StorageResult> CopyToAsync(FileBasket destination, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.CopyToAsync(Path, destination.File(Path), null, cancellationToken);
-    }
+        => Basket.CopyToAsync(Path, destination.File(Path), null, cancellationToken);
 
     /// <summary>Copies the file to another scope, preserving its relative path.</summary>
     public Task<StorageResult> CopyToAsync(FileBasket destination, IProgress<int> progress, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.CopyToAsync(Path, destination.File(Path), progress, cancellationToken);
-    }
+        => Basket.CopyToAsync(Path, destination.File(Path), progress, cancellationToken);
 
     /// <summary>Copies the file to an explicit destination path.</summary>
     public Task<StorageResult> CopyToAsync(FileReference destination, CancellationToken cancellationToken = default)
@@ -70,17 +82,11 @@ public sealed partial class FileReference
 
     /// <summary>Moves the file to another scope, preserving its relative path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileBasket destination, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.MoveToAsync(Path, destination.File(Path), null, cancellationToken);
-    }
+        => Basket.MoveToAsync(Path, destination.File(Path), null, cancellationToken);
 
     /// <summary>Moves the file to another scope, preserving its relative path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileBasket destination, IProgress<int> progress, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.MoveToAsync(Path, destination.File(Path), progress, cancellationToken);
-    }
+        => Basket.MoveToAsync(Path, destination.File(Path), progress, cancellationToken);
 
     /// <summary>Moves the file to an explicit destination path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileReference destination, CancellationToken cancellationToken = default)

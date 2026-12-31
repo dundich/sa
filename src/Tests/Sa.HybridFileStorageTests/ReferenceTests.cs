@@ -13,6 +13,84 @@ public sealed class ReferenceTests
         .AddSaInMemoryFileStorage(new InMemoryFileStorageOptions { Basket = "archive" })
         .AddSaHybridFileStorage().BuildServiceProvider();
 
+    [Fact]
+    public async Task RelativePaths_AndChainedFolders_ResolveTheSameFile()
+    {
+        using var provider = Create();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var docs = storage.GetBasket("docs").ForTenant(42);
+        var file = docs.File("reports/2026/report.pdf");
+        var year = docs.Folder("reports/2026");
+        var nested = docs.Folder("reports").Folder("2026");
+        Assert.Equal(year, nested);
+        Assert.Equal(file, year.File("report.pdf"));
+        Assert.Equal(file, nested.File("report.pdf"));
+        Assert.Equal(file, docs.Folder("reports").File("2026/report.pdf"));
+
+        await file.UploadAsync(Stream.Null, TestToken);
+        Assert.True(await nested.File("report.pdf").ExistsAsync(TestToken));
+        await year.File("report.pdf").DeleteAsync(TestToken);
+        Assert.False(await file.ExistsAsync(TestToken));
+    }
+
+    [Fact]
+    public void LogicalReferences_BindAndNavigateNormalizedPathsWithoutAllocating()
+    {
+        using var provider = Create();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var address = new FilePath("docs", 42, "reports/2026/report.pdf");
+        var expected = storage.File(address);
+        var reports = expected.Basket.Folder("reports/2026");
+        bool match = true;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            var basket = storage.GetBasket("docs").ForTenant(42);
+            match &= basket.Folder("reports/2026") == reports;
+            match &= basket.File(address.Path) == expected;
+            match &= basket.Folder().File(address.Path) == storage.File(address);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(match);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void Equality_IncludesStorageTenantBasketAndPath()
+    {
+        using var provider = Create();
+        using var other = Create();
+        var storage = provider.GetRequiredService<IHybridFileStorage>();
+        var docs = storage.GetBasket("docs").ForTenant(42);
+        var folder = docs.Folder("reports");
+        var file = folder.File("a");
+        var same = storage.File(file.Address);
+        Assert.Equal(file, same);
+        Assert.Equal(file.GetHashCode(), same.GetHashCode());
+        Assert.Equal(folder, same.Basket.Folder("reports/"));
+        Assert.NotEqual(docs, docs.ForTenant(7));
+        Assert.NotEqual(docs, storage.GetBasket("archive").ForTenant(42));
+        Assert.NotEqual(folder, docs.Folder("other"));
+        Assert.NotEqual(file, folder.File("b"));
+        var foreign = other.GetRequiredService<IHybridFileStorage>().File(file.Address);
+        Assert.Equal(file.Address, foreign.Address);
+        Assert.NotEqual(file, foreign);
+        Assert.NotEqual(docs, foreign.Basket);
+        Assert.NotEqual(folder, foreign.Basket.Folder("reports"));
+    }
+
+    [Fact]
+    public async Task DefaultReferences_RejectUseAsSourceOrDestination()
+    {
+        Assert.Throws<InvalidOperationException>(() => default(FileBasket).File("file"));
+        Assert.Throws<InvalidOperationException>(() => default(FileReference).Address);
+        Assert.Throws<InvalidOperationException>(() => default(FolderReference).File("file"));
+        using var provider = Create();
+        var docs = provider.GetRequiredService<IHybridFileStorage>().GetBasket("docs");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => docs.File("a").CopyToAsync(default(FileReference), TestToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => docs.Folder("a").MoveToAsync(default(FolderReference), TestToken));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("docs")]
@@ -22,7 +100,7 @@ public sealed class ReferenceTests
         var storage = provider.GetRequiredService<IHybridFileStorage>();
         var docs = storage.GetBasket(basket).ForTenant(42);
         var file = docs.Folder().Folder("2026/").File("sub\\a.txt");
-        Assert.Same(docs, file.Basket);
+        Assert.Equal(docs, file.Basket);
         Assert.Equal(42, docs.TenantId);
         Assert.Equal(basket, docs.Name);
         Assert.Equal("2026/sub/a.txt", file.Path);

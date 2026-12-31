@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace Sa.HybridFileStorage;
 
-public sealed partial class FileBasket
+public readonly partial struct FileBasket
 {
     internal IAsyncEnumerable<StorageEntry> StreamAsync(string folder, FolderView view, FolderQuery query, CancellationToken ct)
     {
@@ -24,7 +24,7 @@ public sealed partial class FileBasket
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Validate();
-        _storage.Cursors.Validate(query);
+        Storage.Cursors.Validate(query);
         string prefix = Prefix(folder);
         return Protect(prefix, PageCoreAsync(prefix, query, ct), ct);
     }
@@ -33,12 +33,12 @@ public sealed partial class FileBasket
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         ct.ThrowIfCancellationRequested();
-        _storage.CheckTenant(_tenantId);
-        return _storage.Cursors.ReleaseAsync(token, _tenantId, _basket, Prefix(path));
+        Storage.CheckTenant(_tenantId);
+        return Storage.Cursors.ReleaseAsync(token, _tenantId, _basket, Prefix(path));
     }
 
     private IAsyncEnumerable<T> Protect<T>(string prefix, IAsyncEnumerable<T> items, CancellationToken ct)
-        => _storage.Access is { } access ? access.StreamAsync(_tenantId, _basket, prefix, items, ct) : items;
+        => Storage.Access is { } access ? access.StreamAsync(_tenantId, _basket, prefix, items, ct) : items;
 
     private async IAsyncEnumerable<StorageEntry> BrowseAsync(string prefix, FolderQuery query, bool keysOnly,
         [EnumeratorCancellation] CancellationToken ct)
@@ -47,13 +47,13 @@ public sealed partial class FileBasket
         var scan = new StorageScan(_tenantId, prefix, query)
         {
             KeysOnly = keysOnly,
-            Unfiltered = _storage.Access?.Unfiltered(_tenantId, _basket, prefix) != false
+            Unfiltered = Storage.Access?.Unfiltered(_tenantId, _basket, prefix) != false
         };
         foreach (var (provider, browser) in Browsers(ct))
         {
-            await foreach (var entry in scan.ReadAsync(provider, browser, _storage.Access, keysOnly, ct).ConfigureAwait(false))
+            await foreach (var entry in scan.ReadAsync(provider, browser, Storage.Access, keysOnly, ct).ConfigureAwait(false))
             {
-                _storage.CheckBasket(_tenantId, _basket);
+                Storage.CheckBasket(_tenantId, _basket);
                 yield return entry;
             }
             if (scan.Complete) yield break;
@@ -63,9 +63,9 @@ public sealed partial class FileBasket
     private async IAsyncEnumerable<FolderPage> PageCoreAsync(string prefix, FolderQuery query,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        _storage.CheckTenant(_tenantId);
+        Storage.CheckTenant(_tenantId);
         var scope = new PageScope(_tenantId, _basket, prefix, query with { ContinuationToken = null });
-        var cursors = _storage.Cursors;
+        var cursors = Storage.Cursors;
         var reader = query.ContinuationToken is { } continuation ? cursors.Take(continuation, scope)
             : await OpenReaderAsync(scope, ct).ConfigureAwait(false);
         bool parked = false;
@@ -73,7 +73,7 @@ public sealed partial class FileBasket
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false) is { } page)
             {
-                _storage.CheckBasket(_tenantId, _basket);
+                Storage.CheckBasket(_tenantId, _basket);
                 if (page.NextOffset == null)
                 {
                     yield return page;
@@ -83,7 +83,7 @@ public sealed partial class FileBasket
                 parked = true;
                 yield return page with { ContinuationToken = token };
                 ct.ThrowIfCancellationRequested();
-                _storage.CheckTenant(_tenantId);
+                Storage.CheckTenant(_tenantId);
                 reader = cursors.Take(token, scope);
                 parked = false;
             }
@@ -107,9 +107,9 @@ public sealed partial class FileBasket
 
     private async ValueTask<int> CountAsync(string prefix, FolderQuery query, CancellationToken ct)
     {
-        var providers = _storage.Providers(_basket, _tenantId);
+        var providers = Storage.Providers(_basket, _tenantId);
         if (providers.Count == 1 && providers[0] is IStorageCounter counter
-            && (_storage.Access == null || (_storage.Access.Unfiltered(_tenantId, _basket, prefix) && !query.NeedsMetadata)))
+            && (Storage.Access == null || (Storage.Access.Unfiltered(_tenantId, _basket, prefix) && !query.NeedsMetadata)))
         {
             var count = await counter.CountAsync(new StorageScan(_tenantId, prefix, query), ct).ConfigureAwait(false);
             if (count.HasValue) return count.Value;

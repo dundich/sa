@@ -5,7 +5,7 @@ namespace Sa.HybridFileStorage;
 // New overloads ship together. Keep the trailing cancellation token optional for each call shape.
 #pragma warning disable RS0026
 
-public sealed partial class FileBasket
+public readonly partial struct FileBasket
 {
     /// <summary>Lists all files under a folder recursively. An empty folder selects the tenant root.</summary>
     public IAsyncEnumerable<FileId> ListAsync(string folder = "", CancellationToken cancellationToken = default)
@@ -17,7 +17,7 @@ public sealed partial class FileBasket
     private IEnumerable<(IFileStorage Provider, IFileBrowser Browser)> Browsers(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var providers = _storage.Providers(_basket, _tenantId);
+        var providers = Storage.Providers(_basket, _tenantId);
         if (providers.Count == 0) throw new HybridFileStorageNoAvailableException();
         foreach (var provider in providers)
         {
@@ -59,19 +59,19 @@ public sealed partial class FileBasket
     private static string NormalizeFolder(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        return folder.Length == 0 ? "" : Normalize(folder.TrimEnd('/', '\\'));
+        return folder.Length == 0 ? "" : Normalize(folder[..folder.AsSpan().TrimEnd("/\\").Length]);
     }
 
     private bool SharesScope(FileBasket target)
     {
-        if (_storage != target._storage)
+        if (Storage != target.Storage)
             throw new ArgumentException("Use baskets from the same storage.", nameof(target));
         return _tenantId == target._tenantId && _basket.Equals(target._basket, StringComparison.OrdinalIgnoreCase);
     }
 
     private void CheckTransfer(FileBasket target, string path, string destination, bool move)
     {
-        if (_storage.Access is not { } access) return;
+        if (Storage.Access is not { } access) return;
         string operation = move ? "move" : "copy";
         var rights = move ? StoragePermissions.Read | StoragePermissions.Delete : StoragePermissions.Read;
         access.Demand(_tenantId, rights, operation, _basket, path);
@@ -86,7 +86,6 @@ public sealed partial class FileBasket
 
     private void CheckDestination(string path, FileReference destination, bool move)
     {
-        ArgumentNullException.ThrowIfNull(destination);
         if (SharesScope(destination.Basket) && path.Equals(destination.Path, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Source and destination must be different.");
         CheckTransfer(destination.Basket, path, destination.Path, move);
@@ -106,14 +105,14 @@ public sealed partial class FileBasket
 
     internal async Task<StorageResult> CopyToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
-        if (progress == null && _storage.Direct)
+        if (progress == null && Storage.Direct)
         {
             var result = await TransferAsync(path, destination, new TransferOptions(), false, ct).ConfigureAwait(false);
             return result.Destination ?? throw new IOException("Copy returned no destination.");
         }
         var id = await ResolveSourceAsync(path, destination, false, ct).ConfigureAwait(false);
         var target = destination.Basket;
-        return await FileTransfers.CopyCoreAsync(_storage.Nested, id, target._basket,
+        return await FileTransfers.CopyCoreAsync(Storage.Nested, id, target._basket,
             m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
     }
 
@@ -128,14 +127,14 @@ public sealed partial class FileBasket
 
     internal async Task<FileMoveResult> MoveToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
-        if (progress == null && _storage.Direct)
+        if (progress == null && Storage.Direct)
         {
             var result = await TransferAsync(path, destination, new TransferOptions(), true, ct).ConfigureAwait(false);
             return new(result.Destination ?? throw new IOException("Move returned no destination."), result.SourceDeleted);
         }
         var id = await ResolveSourceAsync(path, destination, true, ct).ConfigureAwait(false);
         var target = destination.Basket;
-        return await FileOperations.MoveAsync(_storage.Nested, id, target._basket,
+        return await FileOperations.MoveAsync(Storage.Nested, id, target._basket,
             m => target.Target(destination.Path, m), progress, ct).ConfigureAwait(false);
     }
 
@@ -182,7 +181,6 @@ public sealed partial class FileBasket
     private Task<BatchResult<StorageResult>> TransferFolderAsync(string source, FileBasket target, string destination,
         BatchOptions? options, bool move, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(target);
         options?.Validate();
         string from = Prefix(source);
         string to = Prefix(destination);
@@ -205,15 +203,16 @@ public sealed partial class FileBasket
     {
         var files = await KeysAsync(from, ct).ToListAsync(ct).ConfigureAwait(false);
         FileTransfers.EnsureUnique(files);
+        var storage = Storage;
         Task<StorageResult> Transfer(FileId id, CancellationToken token)
         {
             string path = to + Normalize(id.FileName[from.Length..]);
             UploadFileInput Configure(FileMetadata metadata) => target.Target(path, metadata);
             return move
-                ? FileTransfers.RequireDeletionAsync(FileOperations.MoveAsync(_storage, id, target._basket, Configure, null, token))
-                : _storage.CopyToBasketAsync(id, target._basket, Configure, token);
+                ? FileTransfers.RequireDeletionAsync(FileOperations.MoveAsync(storage, id, target._basket, Configure, null, token))
+                : storage.CopyToBasketAsync(id, target._basket, Configure, token);
         }
-        return await HybridFileStorageBatchCopier.RunAsync(_storage.Access, files, Transfer, options, ct).ConfigureAwait(false);
+        return await HybridFileStorageBatchCopier.RunAsync(storage.Access, files, Transfer, options, ct).ConfigureAwait(false);
     }
 }
 #pragma warning restore RS0026

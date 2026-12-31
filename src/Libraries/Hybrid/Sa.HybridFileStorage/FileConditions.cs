@@ -58,7 +58,7 @@ public static class StorageConditions
     }
 }
 
-public sealed partial class FileReference
+public readonly partial struct FileReference
 {
     /// <summary>Write with explicit retention, metadata or concurrency options.</summary>
     internal Task<StorageResult> WriteAsync(Stream source, UploadOptions options, CancellationToken ct)
@@ -82,15 +82,15 @@ public sealed partial class FileReference
         => Basket.DeleteVersionAsync(Path, options, ct);
 }
 
-public sealed partial class FileBasket
+public readonly partial struct FileBasket
 {
     internal Task<StorageResult> WriteAsync(UploadFileInput input, Stream stream, CancellationToken ct)
-        => _storage.UploadAsync(Name, input, stream, ct);
+        => Storage.UploadAsync(Name, input, stream, ct);
 
     internal async Task DeleteVersionAsync(string path, DeleteOptions options, CancellationToken ct)
     {
         var id = await TryResolveAsync(path, StoragePermissions.Delete, ct).ConfigureAwait(false)
             ?? throw new FileNotFoundException("File not found.", path);
-        await _storage.Nested.DeleteAsync(id, options, ct).ConfigureAwait(false);
+        await Storage.Nested.DeleteAsync(id, options, ct).ConfigureAwait(false);
     }
 }

@@ -36,6 +36,10 @@ A path selects the current file. Multiple matches throw `InvalidOperationExcepti
 
 [Examples of copy and move with progress](Operations.md#copy-and-move-with-progress)
 
+`FileBasket`, `FolderReference` and `FileReference` are readonly structs. Reuse a bound reference
+within its scope and pass `FilePath` between requests.
+[How to avoid extra allocations](Baskets.md#allocations-and-equality).
+
 ## Test without external storage
 
 From the repository root with the .NET 10 and 11 SDKs

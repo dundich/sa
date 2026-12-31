@@ -3,19 +3,37 @@ using Sa.HybridFileStorage.Domain;
 namespace Sa.HybridFileStorage;
 
 /// <summary>An immutable folder path. Creating a reference does not create a directory.</summary>
-public sealed partial class FolderReference
+public readonly partial struct FolderReference : IEquatable<FolderReference>
 {
+    private readonly FileBasket _basket;
+    private readonly string _path;
+
     internal FolderReference(FileBasket basket, string path)
     {
-        Basket = basket;
-        Path = path;
+        _basket = basket;
+        _path = path;
     }
 
+    /// <inheritdoc/>
+    public bool Equals(FolderReference other) => _basket == other._basket && _path == other._path;
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is FolderReference other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(_basket, _path);
+
+    /// <summary>Compares values within the same storage scope.</summary>
+    public static bool operator ==(FolderReference left, FolderReference right) => left.Equals(right);
+
+    /// <summary>Tests for different values or storage scopes.</summary>
+    public static bool operator !=(FolderReference left, FolderReference right) => !left.Equals(right);
+
     /// <summary>Basket and tenant of this folder.</summary>
-    public FileBasket Basket { get; }
+    public FileBasket Basket => _path is null ? throw new InvalidOperationException("Uninitialized reference.") : _basket;
 
     /// <summary>Normalized relative path. The empty string is the tenant root.</summary>
-    public string Path { get; }
+    public string Path => _path ?? throw new InvalidOperationException("Uninitialized reference.");
 
     /// <summary>Refers to a file relative to this folder.</summary>
     public FileReference File(string path) => Basket.File(Child(path));
@@ -27,7 +45,7 @@ public sealed partial class FolderReference
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (path[0] is '/' or '\\') throw new ArgumentException("Expected a relative path.", nameof(path));
-        return Path.Length == 0 ? path : $"{Path}/{path}";
+        return Path.Length == 0 ? path : string.Concat(Path, "/", path);
     }
 
     /// <summary>Lists all file IDs under this folder recursively.</summary>
@@ -38,31 +56,19 @@ public sealed partial class FolderReference
 #pragma warning disable RS0026
     /// <summary>Copies the folder recursively, preserving relative paths.</summary>
     public Task<BatchResult<StorageResult>> CopyToAsync(FolderReference destination, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.CopyFolderAsync(Path, destination.Basket, destination.Path, cancellationToken);
-    }
+        => Basket.CopyFolderAsync(Path, destination.Basket, destination.Path, cancellationToken);
 
     /// <summary>Copies the folder recursively, preserving relative paths.</summary>
     public Task<BatchResult<StorageResult>> CopyToAsync(FolderReference destination, BatchOptions options, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.CopyFolderAsync(Path, destination.Basket, destination.Path, options, cancellationToken);
-    }
+        => Basket.CopyFolderAsync(Path, destination.Basket, destination.Path, options, cancellationToken);
 
     /// <summary>Moves the folder recursively, preserving relative paths.</summary>
     public Task<BatchResult<StorageResult>> MoveToAsync(FolderReference destination, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.MoveFolderAsync(Path, destination.Basket, destination.Path, cancellationToken);
-    }
+        => Basket.MoveFolderAsync(Path, destination.Basket, destination.Path, cancellationToken);
 
     /// <summary>Moves the folder recursively, preserving relative paths.</summary>
     public Task<BatchResult<StorageResult>> MoveToAsync(FolderReference destination, BatchOptions options, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-        return Basket.MoveFolderAsync(Path, destination.Basket, destination.Path, options, cancellationToken);
-    }
+        => Basket.MoveFolderAsync(Path, destination.Basket, destination.Path, options, cancellationToken);
 
 #pragma warning restore RS0026
 }

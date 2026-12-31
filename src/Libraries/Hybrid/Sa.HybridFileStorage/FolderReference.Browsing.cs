@@ -1,6 +1,6 @@
 namespace Sa.HybridFileStorage;
 
-public sealed partial class FolderReference
+public readonly partial struct FolderReference
 {
 #pragma warning disable RS0026 // Query and cancellation overloads ship together.
     /// <summary>Streams files directly inside this folder.</summary>

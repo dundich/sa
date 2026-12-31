@@ -25,6 +25,50 @@ Path lookup requires listing support from each provider in the basket. If multip
 use `SearchStreamAsync` to select a `FileId` for direct access. A move changes the address.
 An overwrite can change the content behind an existing address.
 
+## Relative paths and chained folders
+
+`File` selects a file and `Folder` selects a folder. Both accept one or more path segments
+relative to the current folder as a string. Calling `Folder` does not create a directory on disk.
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var file = docs.File("reports/2026/report.pdf");
+var year = docs.Folder("reports/2026");
+var nested = docs.Folder("reports").Folder("2026");
+
+await file.UploadAsync(source, ct);
+await year.File("report.pdf").DownloadAsync(destination, ct);
+await foreach (var entry in nested.EnumerateFilesAsync(ct))
+    Console.WriteLine(entry.FileId);
+```
+
+Here `year == nested` and `file == nested.File("report.pdf")`. Reuse `year` when working
+with several files in that folder. For a single known file, use `docs.File(...)` directly.
+
+## Allocations and equality
+
+`FileBasket`, `FolderReference` and `FileReference` are readonly structs. In the default
+MultiTenant mode without an Access session, creating references from existing normalized
+strings and binding an address do not allocate on the managed heap.
+
+```csharp
+var docs = storage.GetBasket("documents").ForTenant(42);
+var file = docs.File("reports/2026/report.pdf");
+FilePath address = file.Address;
+var same = storage.File(address);
+```
+
+When the complete path is available, pass it to `File` in one call.
+`docs.Folder("reports").File("2026/report.pdf")` creates a combined path string.
+Normalizing backslashes, parsing and formatting addresses can also create strings.
+I/O and Access session checks have separate costs.
+
+Use `==` or `Equals` to compare references. Equality includes the storage instance, tenant,
+case-sensitive basket name and case-sensitive path. Here `file == same`. Compare
+`file.Address` across different storage instances.
+Obtain values through the storage API. Operations on uninitialized `default` values
+throw `InvalidOperationException`. For an optional file use `FileReference?` and check `HasValue`.
+
 ## Virtual Folders (Baskets) Concept
 
 **Sa.HybridFileStorage** operates on the idea of **virtual folders** — called **baskets**. A basket is a logical, string-named scope that sits above physical storage backends. From your application's perspective, you work with simple folder names like `"drafts"`, `"documents"`, or `"archive"`. Behind each basket name lies a storage provider (or a list of providers) that organise data differently.

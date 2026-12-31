@@ -71,7 +71,6 @@ public static class BasketDownloads
     public static Task DownloadAsync(this FileBasket basket, string path, Stream destination, DownloadOptions options,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(basket);
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(options);
         return basket.DownloadCoreAsync(FileBasket.Normalize(path), destination, options, cancellationToken);
@@ -81,7 +80,6 @@ public static class BasketDownloads
     public static Task<FileMetadata> GetInfoAsync(this FileBasket basket, string path, DownloadOptions options,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(basket);
         ArgumentNullException.ThrowIfNull(options);
         return basket.GetInfoCoreAsync(path, options.Locator, cancellationToken);
     }
@@ -94,7 +92,6 @@ public static class FileReferenceDownloads
     public static Task DownloadAsync(this FileReference file, Stream destination, DownloadOptions options,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(file);
         return file.Basket.DownloadAsync(file.Path, destination, options, cancellationToken);
     }
 
@@ -102,7 +99,6 @@ public static class FileReferenceDownloads
     public static Task<FileMetadata> GetInfoAsync(this FileReference file, DownloadOptions options,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(file);
         return file.Basket.GetInfoAsync(file.Path, options, cancellationToken);
     }
 }
