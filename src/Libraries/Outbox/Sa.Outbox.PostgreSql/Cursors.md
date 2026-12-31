@@ -67,3 +67,25 @@ When renting, PostgreSQL checks the cached IDs first and fills the remaining slo
 Loaders serialize on the group key. The loader samples the task sequence before reading `pg_locks`. It defers a refresh if it sees the tenant's replay lock. Otherwise a fresh READ COMMITTED snapshot includes already committed inserts. The bound never exceeds the sampled ID, even for an empty queue. The cache advances after COMMIT.
 
 The optimization assumes provider-managed inserts and an increasing sequence with `CACHE 1 NO CYCLE`. Unsupported sequence settings disable the optimization. Use replay to allocate a new ID for redelivery. Manual inserts with old IDs, resetting the sequence with `setval` and directly reopening completed rows in SQL bypass this protection.
+
+## Task floor benchmark with a fixed delay
+
+A is `4efd5521`, B is `b484dc3b`. Both clients waited 10 ms after empty reads. PostgreSQL 15.19, 2 million historical tasks, 2 tenants × 2 parts, 4 readers and 3 concurrent publishers. Each run sent 120,000 JSON messages of 3,000 bytes in 144 COPY batches of 1–5,000, reading up to 4,096 at a time. The 64 deferred retries across the queue used three pairs AB, BA, AB. The 256 retries used one pair BA. Rates use total elapsed time and p95 pools all nonempty batches. SQL counts average pg_stat_statements calls per run excluding the observer, session and transaction control.
+
+| Retries | Version | Publish msg/s | Through ACK msg/s | Read p95 ms | ACK p95 ms | SQL calls | Probes per 1,000 reads |
+|---:|:---:|---:|---:|---:|---:|---:|---:|
+| 64 | A | 3754 | 2926 | 7045 | 2121 | 2704 | 119.32 |
+| 64 | B | 4589 | 3156 | 4506 | 1406 | 3232 | 57.19 |
+| 256 | A | 2656 | 1856 | 8734 | 2305 | 5499 | 123.30 |
+| 256 | B | 3740 | 2292 | 4517 | 1834 | 3526 | 48.48 |
+
+`SqlTaskFloor` accounted for at most 0.31% of total SQL execution time. Throughput varied widely on a shared disk. With 64 retries the mean empty read count increased from 289 to 379 per run. The reduction in probes per 1,000 reads was consistent. These runs do not establish a reliable ACK speedup.
+
+Idle measurements used one 33-second run per version after warm-up. All four routes had caught up to the high watermark and each held 64 deferred retries. Database container CPU uses cgroup counters with 100% representing one core.
+
+| Version | Empty reads/s | SQL/s | SQL per 1,000 reads | Probes/s | DB CPU % | DB CPU ms per 1,000 reads |
+|:---:|---:|---:|---:|---:|---:|---:|
+| A | 212.75 | 1090.30 | 5124.73 | 26.54 | 148.12 | 6962.01 |
+| B | 188.11 | 940.65 | 5000.64 | 0.12 | 149.37 | 7940.53 |
+
+Idle probes fell from 876 to 4 in 33 seconds. Each empty read still required about five SQL statements, so the reduction per 1,000 reads was 2.4%. This sample showed no reduction in overall database CPU.
