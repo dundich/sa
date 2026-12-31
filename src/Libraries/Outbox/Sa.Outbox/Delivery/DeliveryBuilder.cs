@@ -155,16 +155,6 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
         return AddBatchConsumerSingleton<TConsumer, TMessage>(GetConsumerGroupName<TConsumer>(), configure, jobId, configurationKey);
     }
 
-    public IDeliveryBuilder AddDeliveryBatching<
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>()
-        where TImplementation : class, IDeliveryBatcher
-    {
-        services
-            .RemoveAll<IDeliveryBatcher>()
-            .TryAddSingleton<IDeliveryBatcher, TImplementation>();
-        return this;
-    }
-
     /// <summary>
     /// Derives the group name for <typeparamref name="TConsumer"/> from the configured naming
     /// strategy, validating it with the same rule as an explicit <c>consumerGroupId</c>.

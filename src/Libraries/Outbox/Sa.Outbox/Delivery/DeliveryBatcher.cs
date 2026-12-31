@@ -7,11 +7,8 @@ namespace Sa.Outbox.Delivery;
 /// the <c>[0, maxBatchSize]</c> clamp is applied by the caller (<c>DeliveryBatchReader</c>), so a
 /// custom implementation may also return an out-of-range value and have it clamped.
 ///
-/// It exists solely as a built-in default so the DI container always has an
-/// <see cref="IDeliveryBatcher"/> registered. For production workloads where
-/// adaptive batching based on system load or queue depth is needed, register
-/// your own implementation via <c>AddDeliveryBatching&lt;TImplementation&gt;()</c>
-/// or <see cref="DeliveryBuilder.AddDeliveryBatching{TImplementation}"/>.
+/// For adaptive batching, register a custom <see cref="IDeliveryBatcher"/>
+/// singleton before registering Outbox. The default uses <c>TryAddSingleton</c>.
 /// </summary>
 internal sealed class DeliveryBatcher : IDeliveryBatcher
 {

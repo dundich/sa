@@ -206,8 +206,7 @@ internal sealed class InMemoryOutboxStore(TimeProvider timeProvider, InMemoryOut
             return false;
         }
 
-        record.Status = outcome.Status.Code;
-        record.StatusMessage = outcome.Status.Message;
+        record.Status = outcome.Status;
         record.LeaseExpiresAt = null;
         record.TransactId = null;
 
@@ -346,5 +345,5 @@ internal sealed class InMemoryOutboxStore(TimeProvider timeProvider, InMemoryOut
 internal readonly record struct InMemoryOutboxOutcome(
     long Id,
     long Generation,
-    DeliveryStatus Status,
+    DeliveryStatusCode Status,
     TimeSpan Delay);

@@ -42,8 +42,6 @@ internal sealed class InMemoryOutboxRecord
 
     public DeliveryStatusCode Status { get; set; } = DeliveryStatusCode.Pending;
 
-    public string? StatusMessage { get; set; }
-
     /// <summary>How many times the message was delivered; advanced on <c>Retry</c>/<c>Warn</c>.</summary>
     public int Attempt { get; set; }
 

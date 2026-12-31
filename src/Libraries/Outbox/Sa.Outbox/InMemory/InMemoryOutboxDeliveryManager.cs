@@ -58,7 +58,7 @@ internal sealed class InMemoryOutboxDeliveryManager(
             outcomes.Add(new InMemoryOutboxOutcome(
                 token.Key,
                 token.SubKey,
-                context.DeliveryResult,
+                context.DeliveryResult.Code,
                 context.PostponeDelay));
         }
 
