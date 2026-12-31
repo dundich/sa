@@ -36,6 +36,7 @@ internal sealed partial class OutboxMessagePublisher
             catch (Exception error)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                RecordPublishFailure(error);
                 results[i] = results[i] with { Reason = OutboxRejectionReason.InvalidInput, Error = error };
                 return MarkSkipped(results, error);
             }
@@ -114,6 +115,7 @@ internal sealed partial class OutboxMessagePublisher
                 catch (Exception error)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    RecordPublishFailure(error, publish.Span);
                     results[index] = results[index] with { Reason = OutboxRejectionReason.InvalidInput, Error = error };
                     return error;
                 }
@@ -124,12 +126,17 @@ internal sealed partial class OutboxMessagePublisher
             var failure = ApplyOutcomes(results, chunk, outcomes);
             if (failure is not null)
             {
-                publish.Span?.SetStatus(ActivityStatusCode.Error, failure.Message);
-                Metrics?.For(ScopeKey).Failure(failure, false);
+                RecordPublishFailure(failure, publish.Span);
                 return failure;
             }
         }
         return null;
+    }
+
+    private void RecordPublishFailure(Exception error, Activity? span = null)
+    {
+        span?.SetStatus(ActivityStatusCode.Error, error.Message);
+        Metrics?.For(ScopeKey).Failure(error, false);
     }
 
     private static Exception? ApplyOutcomes<T>(OutboxPublishResult<T>[] results, int[] chunk, OutboxWriteResult[] outcomes)

@@ -7,6 +7,7 @@ using Sa.Outbox.Publication;
 using Sa.Outbox.Serialization;
 using Sa.Outbox.Telemetry;
 using Sa.Outbox.Tests.InMemory;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.Tests;
@@ -72,6 +73,64 @@ public sealed class DetailedPublishTests
         Assert.Equal(OutboxRejectionReason.InvalidInput, results[1].Reason);
         Assert.Equal(tenant ? "Invalid tenant" : "Invalid id", results[1].Error?.Message);
         Assert.Equal(OutboxRejectionReason.NotAttempted, results[2].Reason);
+    }
+
+    [Fact]
+    public async Task InvalidInputAfterAcceptedChunkMarksOnlyThePublishSpanAsFailed()
+    {
+        using var telemetry = new OutboxTelemetry(new() { SourceName = nameof(DetailedPublishTests) });
+        var spans = new List<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source == telemetry.Source,
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = spans.Add
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var host = InMemoryTestHost.Build();
+        var publisher = new OutboxMessagePublisher(TimeProvider.System, new OutboxIdGenerator(),
+            host.Writer(), new OutboxPublishSettings { MaxBatchSize = 1 },
+            new MetadataConfiguration(), new OutboxPublisherEnvironment(Telemetry: telemetry));
+        Message[] inputs = [new("ok", 1), new("invalid", 1), new("tail", 1)];
+
+        var results = await publisher.PublishBatchDetailedAsync(inputs, cancellationToken: TestToken);
+
+        Assert.Equal(OutboxPublishStatus.Accepted, results[0].Status);
+        Assert.Equal(OutboxRejectionReason.InvalidInput, results[1].Reason);
+        Assert.Equal(OutboxRejectionReason.NotAttempted, results[2].Reason);
+        var failed = Assert.Single(spans, span => span.Status == ActivityStatusCode.Error);
+        Assert.Equal(telemetry.Names.PublishSpanName, failed.OperationName);
+        Assert.Equal("Invalid id", failed.StatusDescription);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InvalidInputCountsOnePublishErrorAndNoStorageErrors(bool tenant)
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var telemetry = new OutboxTelemetry(new() { MeterName = nameof(DetailedPublishTests) });
+        using var metrics = new OutboxMetrics(services, [], telemetry);
+        using var listener = new MeterListener();
+        var errors = new List<(string Name, long Count)>();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == nameof(DetailedPublishTests) && instrument.Name is "outbox.publish.errors" or "outbox.store.errors")
+                current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, n, _, _) => errors.Add((instrument.Name, n)));
+        listener.Start();
+        using var host = InMemoryTestHost.Build();
+        var publisher = new OutboxMessagePublisher(TimeProvider.System, new OutboxIdGenerator(),
+            host.Writer(), new OutboxPublishSettings { MaxBatchSize = 2 },
+            new MetadataConfiguration(), new OutboxPublisherEnvironment(Metrics: metrics));
+        Message[] inputs = [new("ok", 1), new("invalid", 1), new("tail", 2)];
+
+        var results = await publisher.PublishBatchDetailedAsync(inputs,
+            msg => tenant && msg.Id == "invalid" ? throw new FormatException("Invalid tenant") : msg.Tenant, TestToken);
+
+        Assert.Equal(OutboxRejectionReason.InvalidInput, results[1].Reason);
+        Assert.Equal(("outbox.publish.errors", 1L), Assert.Single(errors));
     }
 
     [Fact]
