@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Onix.Core;
 
 internal sealed class OverlapSeparator(ISpeakerModel separator, ISpeakerModel embedding, VoiceProfiles profiles, ModelInput tensor)
 {

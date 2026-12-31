@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Onix.Core;
 
 // One scratch tensor per separation, shared by sequential model calls.
 internal sealed class ModelInput

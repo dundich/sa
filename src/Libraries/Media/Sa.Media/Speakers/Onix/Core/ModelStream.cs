@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Onix.Core;
 
 internal static class ModelStream
 {

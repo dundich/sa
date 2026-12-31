@@ -1,5 +1,6 @@
 using Sa.Media;
 using Sa.Media.Speakers;
+using Sa.Media.Speakers.Onix.Core;
 using System.Runtime.InteropServices;
 
 namespace Sa.MediaTests.Speakers;
