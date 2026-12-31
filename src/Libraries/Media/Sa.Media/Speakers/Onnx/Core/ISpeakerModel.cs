@@ -1,6 +1,4 @@
-using Sa.Media.Speakers.Onix.Core;
-
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Onnx.Core;
 
 /// <summary>
 /// A single-input CPU inference adapter for <see cref="TwoSpeakerSeparator"/>.

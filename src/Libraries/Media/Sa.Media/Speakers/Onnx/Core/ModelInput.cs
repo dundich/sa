@@ -1,7 +1,7 @@
 using Sa.Media.Speakers.Shared;
 using System.Buffers;
 
-namespace Sa.Media.Speakers.Onix.Core;
+namespace Sa.Media.Speakers.Onnx.Core;
 
 // One scratch tensor per separation, shared by sequential model calls.
 internal sealed class ModelInput : IDisposable

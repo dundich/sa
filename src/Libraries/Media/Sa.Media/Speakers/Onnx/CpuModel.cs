@@ -1,8 +1,9 @@
 using Microsoft.ML.OnnxRuntime;
+using Sa.Media.Speakers.Onnx.Core;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
-namespace Sa.Media.Speakers.Onix;
+namespace Sa.Media.Speakers.Onnx;
 
 /// <summary>Lazy CPU session for a single local ONNX waveform model.</summary>
 internal sealed class CpuModel : ISpeakerModel, IDisposable

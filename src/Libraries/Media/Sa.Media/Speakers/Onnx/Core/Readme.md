@@ -25,12 +25,12 @@
 Для готового моно WAV конвертация пропускается.
 
 ```bash
-models=src/Libraries/Media/Sa.Media/Speakers/Onix/models
+models=src/Libraries/Media/Sa.Media/Speakers/Onnx/models
 out=src/artifacts/SpeakerSplit/demo
 sample=src/Tests/SpeakerSplit.Tests/data/call.mp3
 
 # Выполните вручную один раз, если весов ещё нет
-bash src/Libraries/Media/Sa.Media/Speakers/Onix/models/download-models.sh
+bash src/Libraries/Media/Sa.Media/Speakers/Onnx/models/download-models.sh
 dotnet run -c Release --project src/Samples/SpeakerSplit -- --help
 dotnet run -c Release --project src/Samples/SpeakerSplit -- \
   "$sample" "$out" --stats
@@ -54,7 +54,7 @@ SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
 | Аргумент или флаг | Что делает | По умолчанию |
 |---|---|---|
 | `input.mp3` или `mono.wav` | Читает файл. Для MP3 выбирает первый аудиопоток, сводит в моно и сохраняет частоту | Обязательный |
-| `model-directory` | Каталог с локальными весами ONNX | `src/Libraries/Media/Sa.Media/Speakers/Onix/models` в репозитории или `models` рядом с приложением при автономном развёртывании |
+| `model-directory` | Каталог с локальными весами ONNX | `src/Libraries/Media/Sa.Media/Speakers/Onnx/models` в репозитории или `models` рядом с приложением при автономном развёртывании |
 | `output-directory` | Создаёт каталог, если его ещё нет | Обязательный |
 | `--threads N` | Число потоков внутри операции ONNX Runtime. Допустимо целое от 1 до `Environment.ProcessorCount` | Меньшее из 2 и числа доступных логических процессоров |
 | `--cache DIR` | Сохраняет результаты вызовов моделей на диске для повторных прогонов | Выключен |
@@ -268,8 +268,8 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 ## API
 
 [Методы регистрации](../Setup.cs) принимают делегат настройки
-[OnixSpeakerOptions](../OnixSpeakerOptions.cs). `AddSaOnixSpeakers` и
-`AddKeyedSaOnixSpeakers` читают `Media:Speakers:Onix`, если в DI доступен
+[OnnxSpeakerOptions](../OnnxSpeakerOptions.cs). `AddSaOnnxSpeakers` и
+`AddKeyedSaOnnxSpeakers` читают `Media:Speakers:Onnx`, если в DI доступен
 `IConfiguration`. Параметр `sectionPath` заменяет путь. Настройки из кода
 применяются после привязки секции.
 См. [полный пример регистрации с appsettings.json](../../../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
@@ -284,12 +284,12 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onix;
+using Sa.Media.Speakers.Onnx;
 
 using var provider = new ServiceCollection()
-    .AddSaOnixSpeakers(o =>
+    .AddSaOnnxSpeakers(o =>
     {
-        o.ModelsDirectory = "src/Libraries/Media/Sa.Media/Speakers/Onix/models";
+        o.ModelsDirectory = "src/Libraries/Media/Sa.Media/Speakers/Onnx/models";
         o.Threads = 1;
     })
     .BuildServiceProvider();

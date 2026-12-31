@@ -1,6 +1,6 @@
 using System.Buffers;
 
-namespace Sa.Media.Speakers.Onix.Core;
+namespace Sa.Media.Speakers.Onnx.Core;
 
 internal sealed class OverlapSeparator(ISpeakerModel separator, ISpeakerModel embedding, VoiceProfiles profiles, ModelInput tensor) : IDisposable
 {

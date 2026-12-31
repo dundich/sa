@@ -5,8 +5,9 @@ using Sa.Media.Echo;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
 using Sa.Media.Speakers.Fft.Core;
-using Sa.Media.Speakers.Onix;
-using Sa.Media.Speakers.Onix.Configuration;
+using Sa.Media.Speakers.Onnx;
+using Sa.Media.Speakers.Onnx.Configuration;
+using Sa.Media.Speakers.Onnx.Core;
 
 namespace Sa.MediaTests;
 
@@ -52,8 +53,8 @@ public sealed class MediaRegistrationTests
     [Fact]
     public void Speakers_ShareOneServiceAndRequireDistinctKeys()
     {
-        var services = new ServiceCollection().AddSaFft().AddKeyedSaOnixSpeakers("model");
-        Assert.Throws<InvalidOperationException>(() => services.AddSaOnixSpeakers());
+        var services = new ServiceCollection().AddSaFft().AddKeyedSaOnnxSpeakers("model");
+        Assert.Throws<InvalidOperationException>(() => services.AddSaOnnxSpeakers());
         Assert.Throws<InvalidOperationException>(() => services.AddKeyedSaFft("model"));
         using var provider = services.BuildServiceProvider();
         Assert.IsType<AcousticSeparator>(provider.GetRequiredService<ISpeakerSeparator>());
@@ -65,8 +66,8 @@ public sealed class MediaRegistrationTests
     public void NamedOptions_BindBeforeOverridesAndKeepKeysIndependent()
     {
         using var configuration = new ConfigurationManager();
-        configuration["Media:Speakers:Onix:ModelsDirectory"] = "default-models";
-        configuration["Media:Speakers:Onix:CacheDirectory"] = "default-cache";
+        configuration["Media:Speakers:Onnx:ModelsDirectory"] = "default-models";
+        configuration["Media:Speakers:Onnx:CacheDirectory"] = "default-cache";
         configuration["Audio:Voice:Threads"] = "0";
         configuration["Audio:Voice:ModelsDirectory"] = "local";
         configuration["Audio:Echo:MaskFloor"] = "0.37";
@@ -81,12 +82,12 @@ public sealed class MediaRegistrationTests
                     .Options(o => o.PostConfigure(x => x.CacheDirectory = "cache"));
             }));
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
-        var options = provider.GetRequiredService<IOptionsMonitor<OnixSpeakerOptions>>().Get("call");
+        var options = provider.GetRequiredService<IOptionsMonitor<OnnxSpeakerOptions>>().Get("call");
         Assert.Equal(1, options.Threads);
         Assert.Equal("local", options.ModelsDirectory);
         Assert.Equal("cache", options.CacheDirectory);
-        Assert.Null(provider.GetRequiredService<IOptions<OnixSpeakerOptions>>().Value.CacheDirectory);
-        Assert.Equal("models", provider.GetRequiredService<IOptionsMonitor<OnixSpeakerOptions>>().Get("default").ModelsDirectory);
+        Assert.Null(provider.GetRequiredService<IOptions<OnnxSpeakerOptions>>().Value.CacheDirectory);
+        Assert.Equal("models", provider.GetRequiredService<IOptionsMonitor<OnnxSpeakerOptions>>().Get("default").ModelsDirectory);
         Assert.Equal(0.37, provider.GetRequiredService<IOptionsMonitor<EchoOptions>>().Get("call").MaskFloor);
         Assert.Equal(0.01, provider.GetRequiredService<IOptions<EchoOptions>>().Value.MaskFloor);
         Assert.NotSame(provider.GetRequiredService<IEchoSeparator>(), provider.GetRequiredKeyedService<IEchoSeparator>("call"));
@@ -94,20 +95,20 @@ public sealed class MediaRegistrationTests
     }
 
     [Fact]
-    public void Onix_DefaultSectionPrecedesOverridesAndExplicitSectionReplacesIt()
+    public void Onnx_DefaultSectionPrecedesOverridesAndExplicitSectionReplacesIt()
     {
         using var configuration = new ConfigurationManager();
-        configuration["Media:Speakers:Onix:ModelsDirectory"] = "default-models";
-        configuration["Media:Speakers:Onix:CacheDirectory"] = "default-cache";
+        configuration["Media:Speakers:Onnx:ModelsDirectory"] = "default-models";
+        configuration["Media:Speakers:Onnx:CacheDirectory"] = "default-cache";
         configuration["Other:ModelsDirectory"] = "other-models";
         using var provider = new ServiceCollection()
             .AddSingleton<IConfiguration>(configuration)
-            .AddSaOnixSpeakers()
-            .AddKeyedSaOnixSpeakers("named", o => o.CacheDirectory = "override")
-            .AddKeyedSaOnixSpeakers("other", sectionPath: "Other")
+            .AddSaOnnxSpeakers()
+            .AddKeyedSaOnnxSpeakers("named", o => o.CacheDirectory = "override")
+            .AddKeyedSaOnnxSpeakers("other", sectionPath: "Other")
             .BuildServiceProvider();
 
-        var options = provider.GetRequiredService<IOptionsMonitor<OnixSpeakerOptions>>();
+        var options = provider.GetRequiredService<IOptionsMonitor<OnnxSpeakerOptions>>();
         Assert.Equal("default-cache", options.CurrentValue.CacheDirectory);
         Assert.Equal("default-models", options.Get("named").ModelsDirectory);
         Assert.Equal("override", options.Get("named").CacheDirectory);
@@ -116,16 +117,16 @@ public sealed class MediaRegistrationTests
     }
 
     [Fact]
-    public void Onix_UsesTheConfiguredDirectoryForEachKeyAndLoadsOnlyOnDemand()
+    public void Onnx_UsesTheConfiguredDirectoryForEachKeyAndLoadsOnlyOnDemand()
     {
         using var configuration = new ConfigurationManager();
         string root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        configuration["Media:Speakers:Onix:ModelsDirectory"] = root;
+        configuration["Media:Speakers:Onnx:ModelsDirectory"] = root;
         configuration["Audio:Calls:ModelsDirectory"] = Path.Combine(root, "calls");
         using var provider = new ServiceCollection()
             .AddSingleton<IConfiguration>(configuration)
-            .AddSaOnixSpeakers()
-            .AddKeyedSaOnixSpeakers("call", sectionPath: "Audio:Calls")
+            .AddSaOnnxSpeakers()
+            .AddKeyedSaOnnxSpeakers("call", sectionPath: "Audio:Calls")
             .BuildServiceProvider();
         var first = Assert.IsType<TwoSpeakerSeparator>(provider.GetRequiredService<ISpeakerSeparator>());
         var second = Assert.IsType<TwoSpeakerSeparator>(provider.GetRequiredKeyedService<ISpeakerSeparator>("call"));
@@ -176,7 +177,7 @@ public sealed class MediaRegistrationTests
     public void Singleton_ResolvesCorrectRolesAndDisposesAllModelsOnce()
     {
         var models = new List<Model>();
-        Model Create(string role, OnixSpeakerOptions settings)
+        Model Create(string role, OnnxSpeakerOptions settings)
         {
             Assert.Equal("weights", settings.ModelsDirectory);
             var model = new Model(role);

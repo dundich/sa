@@ -6,16 +6,16 @@
 В обеих дорожках сохраняется время начала реплик. В паузах может быть тишина
 на обеих дорожках, при наложении могут звучать обе.
 
-[Руководство по разделению голосов](../../Libraries/Media/Sa.Media/Speakers/Onix/Core/Readme.md)
+[Руководство по разделению голосов](../../Libraries/Media/Sa.Media/Speakers/Onnx/Core/Readme.md)
 содержит характеристики CPU, замеры памяти, расчёт места на диске,
 примеры C# и контрольные интервалы разговора.
-[Файлы моделей и прямые ссылки](../../Libraries/Media/Sa.Media/Speakers/Onix/models/Readme.md) собраны отдельно.
+[Файлы моделей и прямые ссылки](../../Libraries/Media/Sa.Media/Speakers/Onnx/models/Readme.md) собраны отдельно.
 
 ## Запуск из корня репозитория
 
-Пример читает установленные веса из `src/Libraries/Media/Sa.Media/Speakers/Onix/models/`.
+Пример читает установленные веса из `src/Libraries/Media/Sa.Media/Speakers/Onnx/models/`.
 Если весов ещё нет, один раз вручную выполните
-`bash src/Libraries/Media/Sa.Media/Speakers/Onix/models/download-models.sh`.
+`bash src/Libraries/Media/Sa.Media/Speakers/Onnx/models/download-models.sh`.
 Скрипт скачивает 124,1 МиБ и сверяет SHA-256. Ему нужны Bash, curl и sha256sum.
 Для программы достаточно обычного CPU. Сеть и GPU для разделения не требуются.
 
@@ -58,10 +58,10 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
   "Media": {
     "FFmpeg": { "MaxConcurrentConversions": 1 },
     "Speakers": {
-      "Onix": {
+      "Onnx": {
         "Threads": 1,
         "MaxConcurrentSeparations": 1,
-        "ModelsDirectory": "src/Libraries/Media/Sa.Media/Speakers/Onix/models",
+        "ModelsDirectory": "src/Libraries/Media/Sa.Media/Speakers/Onnx/models",
         "CacheDirectory": null
       }
     }
@@ -69,15 +69,15 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
 }
 ```
 
-По умолчанию обе регистрации Speakers читают `Media:Speakers:Onix`.
-Чтобы выбрать другую секцию, укажите `sectionPath: "Audio:Calls"` при регистрации Onix.
+По умолчанию обе регистрации Speakers читают `Media:Speakers:Onnx`.
+Чтобы выбрать другую секцию, укажите `sectionPath: "Audio:Calls"` при вызове `AddSaOnnxSpeakers` или `AddKeyedSaOnnxSpeakers`.
 Без `IConfiguration` используйте настройки из кода и не указывайте явную секцию.
 
 Относительные пути вычисляются от рабочего каталога. Здесь предполагается запуск
-из корня репозитория. Если `ModelsDirectory` пропустить, пример найдёт `Speakers/Onix/models`
+из корня репозитория. Если `ModelsDirectory` пропустить, пример найдёт `Speakers/Onnx/models`
 в Sa.Media. Явно переданные параметры CLI имеют приоритет над JSON.
 
-[Регистрация Onix](../../Libraries/Media/Sa.Media/Speakers/Onix/Setup.cs)
+[Регистрация разделителя ONNX](../../Libraries/Media/Sa.Media/Speakers/Onnx/Setup.cs)
 создаёт три адаптера CPU из библиотеки Sa.Media. Пример для приложения
 с зарегистрированным `IConfiguration` и локальными весами.
 
@@ -85,11 +85,11 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onix;
+using Sa.Media.Speakers.Onnx;
 
 services
     .AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"))
-    .AddSaOnixSpeakers(o => o.MaxConcurrentSeparations = 1);
+    .AddSaOnnxSpeakers(o => o.MaxConcurrentSeparations = 1);
 ```
 
 ```csharp
@@ -100,11 +100,11 @@ public sealed class CallProcessor(ISpeakerSeparator separator)
 }
 ```
 
-Для отдельного профиля замените `AddSaOnixSpeakers` на `AddKeyedSaOnixSpeakers("calls", b => ...)`
+Для отдельного профиля замените `AddSaOnnxSpeakers` на `AddKeyedSaOnnxSpeakers("calls", b => ...)`
 и используйте `[FromKeyedServices("calls")] ISpeakerSeparator separator`.
-Ключ DI служит также именем в `IOptionsMonitor<OnixSpeakerOptions>.Get("calls")`.
+Ключ DI служит также именем в `IOptionsMonitor<OnnxSpeakerOptions>.Get("calls")`.
 Путь секции `sectionPath` выбирается независимо от ключа.
-Без ключа настройки доступны через `IOptions<OnixSpeakerOptions>.Value`.
+Без ключа настройки доступны через `IOptions<OnnxSpeakerOptions>.Value`.
 
 Каждый профиль создаёт singleton разделителя и по одному адаптеру на роль.
 Контейнер освобождает адаптеры. Фабрики должны создавать новые экземпляры.
@@ -117,7 +117,7 @@ public sealed class CallProcessor(ISpeakerSeparator separator)
 ## Устройство
 
 Код [Sa.Media.Speakers](../../Libraries/Media/Sa.Media/Speakers) выполняет
-обработку блоками. [CpuModel](../../Libraries/Media/Sa.Media/Speakers/Onix/CpuModel.cs) связывает интерфейс
+обработку блоками. [CpuModel](../../Libraries/Media/Sa.Media/Speakers/Onnx/CpuModel.cs) связывает интерфейс
 `ISpeakerModel` с нативным CPU-движком Microsoft.ML.OnnxRuntime.
 В проекте-потребителе можно использовать другой движок с теми же контрактами.
 

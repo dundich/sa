@@ -1,4 +1,4 @@
-using Sa.Media.Speakers;
+using Sa.Media.Speakers.Onnx.Core;
 using System.Buffers.Binary;
 
 namespace Sa.MediaTests.Speakers;

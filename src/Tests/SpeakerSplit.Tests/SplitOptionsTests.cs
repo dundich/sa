@@ -1,5 +1,5 @@
-using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onix;
+using Sa.Media.Speakers.Onnx;
+using Sa.Media.Speakers.Onnx.Core;
 
 namespace SpeakerSplit.Tests;
 
@@ -13,7 +13,7 @@ public sealed class SplitOptionsTests
         Assert.True(options.Stats);
         Assert.Equal("out", options.Output);
         Assert.Equal("models", Path.GetFileName(SplitOptions.DefaultModels()));
-        Assert.Equal("Onix", Directory.GetParent(SplitOptions.DefaultModels())!.Name);
+        Assert.Equal("Onnx", Directory.GetParent(SplitOptions.DefaultModels())!.Name);
     }
 
     [Fact]

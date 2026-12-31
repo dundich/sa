@@ -149,7 +149,7 @@ requested. The full-gate commands above are for CI and on-demand verification. L
 SpeakerSplit model inference uses xUnit `[Fact(Explicit = true)]` and `[Trait("kind", "live")]`.
 An ordinary test run must never invoke the download script, even with `SA_SPEAKER_MODELS` set.
 For an explicitly requested live run, use this command from the repository root. It runs the
-script in `src/Libraries/Media/Sa.Media/Speakers/Onix/models` to verify or download weights.
+script in `src/Libraries/Media/Sa.Media/Speakers/Onnx/models` to verify or download weights.
 
 ```bash
 dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"

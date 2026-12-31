@@ -1,6 +1,6 @@
 using Sa.Media.Speakers.Shared;
 
-namespace Sa.Media.Speakers.Onix.Core;
+namespace Sa.Media.Speakers.Onnx.Core;
 
 // Fallback for sub-second interjections whose embeddings are ambiguous. Only use
 // pitch when the two medians learned from long solo turns are well separated.

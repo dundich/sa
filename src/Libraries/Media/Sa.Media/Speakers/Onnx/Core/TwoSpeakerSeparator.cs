@@ -1,7 +1,6 @@
-using Sa.Media.Speakers.Onix.Core;
 using Sa.Media.Speakers.Shared;
 
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Onnx.Core;
 
 /// <summary>
 /// Offline separation of a mono conversation into two time-aligned tracks.

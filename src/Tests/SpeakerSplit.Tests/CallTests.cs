@@ -3,7 +3,8 @@ using Sa.Media;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
-using Sa.Media.Speakers.Onix;
+using Sa.Media.Speakers.Onnx;
+using Sa.Media.Speakers.Onnx.Core;
 using System.Diagnostics;
 using System.Globalization;
 
@@ -63,7 +64,7 @@ public sealed class CallTests
         using var input = await InputAudio.OpenAsync(Call, TestToken);
         string? cache = Environment.GetEnvironmentVariable("SA_SPEAKER_CACHE");
         using var provider = new ServiceCollection()
-            .AddSaOnixSpeakers(o =>
+            .AddSaOnnxSpeakers(o =>
             {
                 o.ModelsDirectory = models;
                 o.CacheDirectory = cache;

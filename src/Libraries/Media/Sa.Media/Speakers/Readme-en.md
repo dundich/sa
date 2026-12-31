@@ -17,19 +17,19 @@ var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
-Onix implements the same `ISpeakerSeparator` and processes mono WAV files from 4 to 384 kHz in blocks.
-To use it alongside FFT, register it under a distinct key with `AddKeyedSaOnixSpeakers("model")`.
+The ONNX separator implements the same `ISpeakerSeparator` and processes mono WAV files from 4 to 384 kHz in blocks.
+To use it alongside FFT, register it under a distinct key with `AddKeyedSaOnnxSpeakers("model")`.
 The package depends on Microsoft.ML.OnnxRuntime. The [SpeakerSplit sample](../../../../Samples/SpeakerSplit/Readme.md)
 includes a model download script.
-The [speaker separation guide (Russian)](Onix/Core/Readme.md)
+The [speaker separation guide (Russian)](Onnx/Core/Readme.md)
 covers model selection, CLI options, CPU and disk usage, and C# examples.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onix;
+using Sa.Media.Speakers.Onnx;
 
-using var provider = new ServiceCollection().AddSaOnixSpeakers().BuildServiceProvider();
+using var provider = new ServiceCollection().AddSaOnnxSpeakers().BuildServiceProvider();
 var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "first.wav", "second.wav", ct);
 await separator.SeparateAsync(inputStream, firstStream, secondStream, ct);

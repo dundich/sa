@@ -19,8 +19,8 @@ var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
-Onix реализует тот же `ISpeakerSeparator` и обрабатывает моно WAV от 4 до 384 кГц блоками.
-Для совместного использования с FFT задайте отдельный ключ через `AddKeyedSaOnixSpeakers("model")`.
+Разделитель с моделями ONNX реализует тот же `ISpeakerSeparator` и обрабатывает моно WAV от 4 до 384 кГц блоками.
+Для совместного использования с FFT задайте отдельный ключ через `AddKeyedSaOnnxSpeakers("model")`.
 [Пример SpeakerSplit](../../../../Samples/SpeakerSplit/Readme.md)
 содержит инструкции по загрузке моделей. CPU-адаптер и зависимость от
 Microsoft.ML.OnnxRuntime входят в Sa.Media.
@@ -28,9 +28,9 @@ Microsoft.ML.OnnxRuntime входят в Sa.Media.
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onix;
+using Sa.Media.Speakers.Onnx;
 
-using var provider = new ServiceCollection().AddSaOnixSpeakers().BuildServiceProvider();
+using var provider = new ServiceCollection().AddSaOnnxSpeakers().BuildServiceProvider();
 var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "first.wav", "second.wav", ct);
 await separator.SeparateAsync(inputStream, firstStream, secondStream, ct);

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.ML.OnnxRuntime;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onix;
+using Sa.Media.Speakers.Onnx;
 using SpeakerSplit;
 using System.Diagnostics;
 using SplitOptions = SpeakerSplit.SplitOptions;
@@ -42,9 +42,9 @@ configuration.SetBasePath(AppContext.BaseDirectory).AddJsonFile("appsettings.jso
 var services = new ServiceCollection();
 services.AddSingleton<IConfiguration>(configuration);
 services.AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"));
-services.Configure<OnixSpeakerOptions>(o => o.ModelsDirectory = SplitOptions.DefaultModels());
-// The default section is Media:Speakers:Onix. CLI overrides come last.
-services.AddSaOnixSpeakers(o =>
+services.Configure<OnnxSpeakerOptions>(o => o.ModelsDirectory = SplitOptions.DefaultModels());
+// The default section is Media:Speakers:Onnx. CLI overrides come last.
+services.AddSaOnnxSpeakers(o =>
 {
     if (options.Models != null) o.ModelsDirectory = options.Models;
     if (options.Threads is int threads) o.Threads = threads;
@@ -62,7 +62,7 @@ catch (OptionsValidationException error)
     Console.Error.WriteLine(error.Message);
     return 1;
 }
-var settings = provider.GetRequiredService<IOptions<OnixSpeakerOptions>>().Value;
+var settings = provider.GetRequiredService<IOptions<OnnxSpeakerOptions>>().Value;
 using var input = await InputAudio.OpenAsync(options.Input, provider.GetRequiredService<FFmpegClient>(), stop.Token);
 long allocated = options.Stats ? GC.GetTotalAllocatedBytes(precise: true) : 0;
 long start = Stopwatch.GetTimestamp();

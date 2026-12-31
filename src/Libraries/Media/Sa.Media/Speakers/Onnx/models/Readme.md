@@ -10,7 +10,7 @@
 Из корня репозитория запустите в Bash с установленными `curl` и `sha256sum`.
 
 ```bash
-bash src/Libraries/Media/Sa.Media/Speakers/Onix/models/download-models.sh
+bash src/Libraries/Media/Sa.Media/Speakers/Onnx/models/download-models.sh
 ```
 
 Из этой папки достаточно `bash ./download-models.sh`.

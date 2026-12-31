@@ -1,6 +1,6 @@
 using Sa.Media.Speakers.Shared;
 
-namespace Sa.Media.Speakers.Onix.Core;
+namespace Sa.Media.Speakers.Onnx.Core;
 
 internal static class Tracks
 {

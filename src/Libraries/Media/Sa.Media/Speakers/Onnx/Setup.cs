@@ -1,20 +1,21 @@
 using Microsoft.Extensions.DependencyInjection;
-using Sa.Media.Speakers.Onix.Configuration;
+using Sa.Media.Speakers.Onnx.Configuration;
+using Sa.Media.Speakers.Onnx.Core;
 
-namespace Sa.Media.Speakers.Onix;
+namespace Sa.Media.Speakers.Onnx;
 
 /// <summary>Registers two-speaker separation with local ONNX models.</summary>
 public static class Setup
 {
-    /// <summary>Register the default separator using local ONNX models and Media:Speakers:Onix settings.</summary>
-    public static IServiceCollection AddSaOnixSpeakers(this IServiceCollection services,
-        Action<OnixSpeakerOptions>? configure = null, string? sectionPath = null)
-        => services.AddSaSpeakers(builder => OnixSpeakerConfigurator.ConfigureLocalModels(builder, configure, sectionPath));
+    /// <summary>Register the default separator using local ONNX models and Media:Speakers:Onnx settings.</summary>
+    public static IServiceCollection AddSaOnnxSpeakers(this IServiceCollection services,
+        Action<OnnxSpeakerOptions>? configure = null, string? sectionPath = null)
+        => services.AddSaSpeakers(builder => OnnxSpeakerConfigurator.ConfigureLocalModels(builder, configure, sectionPath));
 
     /// <summary>Register an independent named separator with its own local ONNX sessions.</summary>
-    public static IServiceCollection AddKeyedSaOnixSpeakers(this IServiceCollection services, string key,
-        Action<OnixSpeakerOptions>? configure = null, string? sectionPath = null)
-        => services.AddKeyedSaSpeakers(key, builder => OnixSpeakerConfigurator.ConfigureLocalModels(builder, configure, sectionPath));
+    public static IServiceCollection AddKeyedSaOnnxSpeakers(this IServiceCollection services, string key,
+        Action<OnnxSpeakerOptions>? configure = null, string? sectionPath = null)
+        => services.AddKeyedSaSpeakers(key, builder => OnnxSpeakerConfigurator.ConfigureLocalModels(builder, configure, sectionPath));
 
     /// <summary>Register a singleton separator with custom model factories.</summary>
     internal static IServiceCollection AddSaSpeakers(this IServiceCollection services, Action<SpeakerBuilder> configure)
@@ -35,7 +36,7 @@ public static class Setup
             configure(builder);
             if (builder.Segmentation == null || builder.Embedding == null || builder.Separation == null)
                 throw new InvalidOperationException("Configure segmentation, embedding and separation models.");
-            OnixSpeakerConfigurator.RegisterOptions(services, key, builder);
+            OnnxSpeakerConfigurator.RegisterOptions(services, key, builder);
             RegisterModels(services, key, builder);
         });
 
@@ -43,13 +44,13 @@ public static class Setup
     {
         // Private keys isolate the three roles from unrelated ISpeakerModel registrations.
         object group = new();
-        services.AddKeyedSingleton(group, (sp, _) => MediaRegistration.Settings<OnixSpeakerOptions>(sp, key).Copy());
-        services.AddKeyedSingleton(group, (sp, _) => new SemaphoreSlim(sp.GetRequiredKeyedService<OnixSpeakerOptions>(group).MaxConcurrentSeparations));
+        services.AddKeyedSingleton(group, (sp, _) => MediaRegistration.Settings<OnnxSpeakerOptions>(sp, key).Copy());
+        services.AddKeyedSingleton(group, (sp, _) => new SemaphoreSlim(sp.GetRequiredKeyedService<OnnxSpeakerOptions>(group).MaxConcurrentSeparations));
 
-        object AddModel(Func<IServiceProvider, OnixSpeakerOptions, ISpeakerModel> factory)
+        object AddModel(Func<IServiceProvider, OnnxSpeakerOptions, ISpeakerModel> factory)
         {
             object role = new();
-            services.AddKeyedSingleton(role, (sp, _) => factory(sp, sp.GetRequiredKeyedService<OnixSpeakerOptions>(group).Copy()));
+            services.AddKeyedSingleton(role, (sp, _) => factory(sp, sp.GetRequiredKeyedService<OnnxSpeakerOptions>(group).Copy()));
             return role;
         }
 

@@ -2,7 +2,7 @@ namespace Sa.Media.Speakers;
 
 /// <summary>
 /// Separates a mono WAV into two aligned Float64 WAVs at the rate in the input header.
-/// FFT puts the lower voice first. Onix uses arbitrary track order.
+/// FFT puts the lower voice first. The ONNX separator uses arbitrary track order.
 /// </summary>
 public interface ISpeakerSeparator
 {
