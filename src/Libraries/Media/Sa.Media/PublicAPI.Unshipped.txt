@@ -1,4 +1,5 @@
 #nullable enable
+Sa.Media.AsyncWavReader.ReadChannelAsync(int channel, System.Memory<float> destination, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<int>
 Sa.Media.Speakers.ISpeakerSeparator
 Sa.Media.Speakers.ISpeakerSeparator.SeparateAsync(string! inputPath, string! firstPath, string! secondPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Sa.Media.Speakers.ISpeakerSeparator.SeparateAsync(System.IO.Stream! input, System.IO.Stream! first, System.IO.Stream! second, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!

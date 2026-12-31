@@ -1,4 +1,5 @@
 using Sa.Media;
+using System.Buffers.Binary;
 using System.IO.Pipelines;
 
 namespace Sa.MediaTests;
@@ -10,6 +11,176 @@ namespace Sa.MediaTests;
 public sealed class ReadChannelChunksTests
 {
     private const int Batch = 1024;
+
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ReadChannel_ReusesCallerMemoryAcrossSmallBatches()
+    {
+        const int batches = 1024;
+        const int size = 32;
+        using var reader = CreateReader(BuildWav((batches + 1) * size, 0, 0), 4096);
+        var buffer = new float[size];
+        var token = TestToken;
+        Assert.Equal(size, await reader.ReadChannelAsync(0, buffer, token));
+
+        // MemoryStream completes synchronously. Exclude initialization and xUnit assertions.
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int total = 0;
+        for (int i = 0; i < batches; i++)
+            total += await reader.ReadChannelAsync(0, buffer, token);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(batches * size, total);
+        Assert.InRange(allocated, 0, 4096);
+    }
+
+    [Fact]
+    public async Task MonoPcm16_DecodesFullVectorsAndTailIntoSlice()
+    {
+        const int frames = 257;
+        byte[] wav = BuildWav(0, 0, frames * sizeof(short));
+        BinaryPrimitives.WriteUInt16LittleEndian(wav.AsSpan(22), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(28), 16000);
+        BinaryPrimitives.WriteUInt16LittleEndian(wav.AsSpan(32), sizeof(short));
+        for (int i = 0; i < frames; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(44 + 2 * i), (short)(short.MinValue + i * 255));
+
+        using var reader = CreateReader(wav, 4096);
+        var samples = new float[frames + 2];
+        Assert.Equal(frames, await reader.ReadChannelAsync(0, samples.AsMemory(1, frames), TestToken));
+        Assert.Equal(0f, samples[0]);
+        Assert.Equal(0f, samples[^1]);
+        for (int i = 0; i < frames; i++)
+            Assert.Equal((short.MinValue + i * 255) / 32768f, samples[i + 1]);
+    }
+
+    [Fact]
+    public async Task ReadChannel_FillsCallerBufferAndStopsBeforeMetadata()
+    {
+        byte[] wav = BuildWav(5, 26, 2, left: short.MinValue, right: 16384, trailingChunkBytes: 16);
+        using var reader = CreateReader(wav, 64);
+        float[] buffer = [7, 7, 7, 7, 7];
+        Assert.Equal(3, await reader.ReadChannelAsync(1, buffer.AsMemory(1, 3), TestToken));
+        Assert.Equal(new float[] { 7, .5f, .5f, .5f, 7 }, buffer);
+        Assert.Equal(2, await reader.ReadChannelAsync(0, buffer, TestToken));
+        Assert.Equal(new float[] { -1, -1, .5f, .5f, 7 }, buffer);
+        Assert.Equal(0, await reader.ReadChannelAsync(0, buffer, TestToken));
+        Assert.Empty(await CollectChunksAsync(reader));
+    }
+
+    [Fact]
+    public async Task ReadChannel_ValidatesAndCancelsWithoutConsumingFrames()
+    {
+        using var reader = CreateReader(BuildWav(1, 0, 0), 64);
+        float[] buffer = new float[1];
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await reader.ReadChannelAsync(-1, buffer, TestToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await reader.ReadChannelAsync(2, buffer, TestToken));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await reader.ReadChannelAsync(0, Memory<float>.Empty, TestToken));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        stop.Cancel();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await reader.ReadChannelAsync(0, buffer, stop.Token));
+        Assert.Equal(stop.Token, error.CancellationToken);
+        Assert.Equal(1, await reader.ReadChannelAsync(0, buffer, TestToken));
+    }
+
+    [Fact]
+    public async Task BufferedFrames_AreReadableWhileProducerIsIdle()
+    {
+        var pipe = new Pipe();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await pipe.Writer.WriteAsync(BuildWav(6, 0, 0, trailingChunkBytes: 8), stop.Token);
+            await using var reader = new AsyncWavReader(pipe.Reader, ownsReader: true);
+            await foreach (var chunk in reader.ReadChannelChunksAsync(0, 2, cancellationToken: stop.Token))
+            {
+                Assert.Equal(0, chunk.Position);
+                break;
+            }
+            Assert.Equal(2, await reader.ReadChannelAsync(0, new float[2], stop.Token));
+            await using var stereo = reader.ReadInterleavedFloatChunksAsync(2, stop.Token).GetAsyncEnumerator(stop.Token);
+            Assert.True(await stereo.MoveNextAsync());
+            Assert.Equal(4, stereo.Current.Length);
+            Assert.False(await stereo.MoveNextAsync());
+            Assert.Equal(0, await reader.ReadChannelAsync(1, new float[2], stop.Token));
+        }
+        finally
+        {
+            await pipe.Writer.CompleteAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(AudioEncoding.Pcm8BitUnsigned)]
+    [InlineData(AudioEncoding.Pcm16BitSigned)]
+    [InlineData(AudioEncoding.Pcm24BitSigned)]
+    [InlineData(AudioEncoding.Pcm32BitSigned)]
+    [InlineData(AudioEncoding.IeeeFloat32Bit)]
+    [InlineData(AudioEncoding.IeeeFloat64Bit)]
+    public async Task FragmentedInput_DecodesAllEncodings(AudioEncoding encoding)
+    {
+        const int frames = 37;
+        int width = encoding.GetBytesPerSample();
+        int stride = width * 2;
+        byte[] wav = BuildWav(0, 0, frames * stride);
+        var format = encoding.GetWaveFormatType();
+        BinaryPrimitives.WriteUInt16LittleEndian(wav.AsSpan(20), (ushort)format);
+        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(28), 8000 * stride);
+        BinaryPrimitives.WriteUInt16LittleEndian(wav.AsSpan(32), (ushort)stride);
+        BinaryPrimitives.WriteUInt16LittleEndian(wav.AsSpan(34), (ushort)(8 * width));
+        var encode = SampleConverter.GetConverter(encoding);
+        var normalize = SampleConverter.GetNormalizedConverter(encoding);
+        var expected = new float[frames];
+        for (int i = 0; i < frames; i++)
+        {
+            var sample = encode((i - 18) / 16.0, wav.AsMemory(44 + i * stride + width, width));
+            expected[i] = (float)normalize(sample.Span);
+        }
+
+        using var reader = CreateFragmentedReader(wav);
+        float[] actual = new float[frames];
+        Assert.Equal(frames, await reader.ReadChannelAsync(1, actual, TestToken));
+        for (int i = 0; i < frames; i++)
+            Assert.Equal(expected[i], actual[i], 1e-7f);
+
+        foreach (var target in Enum.GetValues<AudioEncoding>())
+        {
+            using var encoded = CreateFragmentedReader(wav);
+            var data = await CollectChunksAsync(encoded, target);
+            int size = target.GetBytesPerSample();
+            Assert.Equal(frames * size, data.Length);
+            var reference = new byte[size];
+            var convert = SampleConverter.GetConverter(target);
+            for (int i = 0; i < frames; i++)
+            {
+                var sample = wav.AsSpan(44 + i * stride + width, width);
+                if (encoding == AudioEncoding.Pcm16BitSigned && target == encoding)
+                    sample.CopyTo(reference);
+                else
+                    convert(normalize(sample), reference);
+                Assert.Equal(reference.AsSpan(), data.AsSpan(i * size, size));
+            }
+        }
+    }
+
+    private static async Task<byte[]> CollectChunksAsync(AsyncWavReader reader, AudioEncoding format = AudioEncoding.Pcm16BitSigned)
+    {
+        using var result = new MemoryStream();
+        await foreach (var chunk in reader.ReadChannelChunksAsync(1, 7, format, TestToken))
+            result.Write(chunk.Samples.Span);
+        return result.ToArray();
+    }
+
+    private static AsyncWavReader CreateFragmentedReader(byte[] wav)
+        => AsyncWavReader.Create(new FragmentedStream(wav), new StreamPipeReaderOptions(bufferSize: 16, minimumReadSize: 16));
+
+    private sealed class FragmentedStream(byte[] wav) : MemoryStream(wav)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => base.ReadAsync(buffer[..Math.Min(buffer.Length, 5)], cancellationToken);
+    }
 
     // TC-1.1 | F-11
     [Fact]

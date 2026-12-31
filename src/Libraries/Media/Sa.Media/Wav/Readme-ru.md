@@ -29,6 +29,37 @@ Console.WriteLine($"{header.NumChannels}ch @ {header.SampleRate}Hz, " +
 
 `Create(Stream)` оставляет поток вызывающего открытым; `CreateFromFile` владеет `FileStream` и закрывает его.
 
+### Чтение блоками для распознавания
+
+`ReadChannelAsync` заполняет переданный `Memory<float>` отсчётами одного канала.
+Нумерация каналов начинается с нуля. В примере распознаватель получает по 100 мс
+аудио при 16 кГц. Размер блока и частота зависят от требований модели.
+
+```csharp
+using Sa.Media;
+
+static async Task RecognizeAsync(Stream wav, Func<ReadOnlyMemory<float>, CancellationToken, Task> accept,
+    CancellationToken ct)
+{
+    await using var reader = AsyncWavReader.Create(wav);
+    var header = await reader.GetHeaderAsync(ct);
+    if (header.SampleRate != 16_000)
+        throw new NotSupportedException("This recognizer expects 16 kHz audio.");
+
+    var samples = new float[1600];
+    int count;
+    while ((count = await reader.ReadChannelAsync(0, samples, ct)) > 0)
+        await accept(samples.AsMemory(0, count), ct);
+}
+```
+
+Метод возвращает число записанных отсчётов. Последний блок может быть короче,
+ноль означает конец аудио. Передавайте непустой буфер и обрабатывайте только
+заполненную часть до следующего чтения. Для перекрывающихся окон можно передать
+срез буфера под новые отсчёты. Частота и число каналов во входном файле не меняются.
+Ридер выбирает один канал без смешивания. PCM нормализуется, значения IEEE float
+не ограничиваются диапазоном ±1.
+
 ### Чтение сэмплов канала батчами
 
 ```csharp
@@ -48,9 +79,9 @@ await foreach (AudioChunk chunk in reader.ReadChannelChunksAsync(
 Чанки собираются целыми кадрами, поэтому `Position` всегда выровнен по кадру, а нумерация
 заканчивается там, где заканчивается `data`: следующие за ним чанки как аудио не читаются.
 
-Нумерация канала читает пайп строго последовательно: перечислять канал 0 и канал 1
-одновременно на одном ридере нельзя. Если нужны оба канала — откройте файл дважды
-(так и делает конвейер Echo).
+Все методы чтения одного ридера используют общую позицию в `data`.
+Дождитесь завершения очередного чтения перед следующим вызовом.
+Для независимого чтения каналов откройте отдельные ридеры.
 
 ### Чтение в другой кодировке
 

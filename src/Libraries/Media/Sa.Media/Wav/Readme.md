@@ -29,6 +29,35 @@ Console.WriteLine($"{header.NumChannels}ch @ {header.SampleRate}Hz, " +
 
 `Create(Stream)` leaves the caller's stream open; `CreateFromFile` owns the `FileStream` and closes it.
 
+### Read blocks for speech recognition
+
+`ReadChannelAsync` fills caller-owned `Memory<float>` with samples from one zero-based channel.
+This example sends 100 ms blocks at 16 kHz. Choose the block size and rate your model expects.
+
+```csharp
+using Sa.Media;
+
+static async Task RecognizeAsync(Stream wav, Func<ReadOnlyMemory<float>, CancellationToken, Task> accept,
+    CancellationToken ct)
+{
+    await using var reader = AsyncWavReader.Create(wav);
+    var header = await reader.GetHeaderAsync(ct);
+    if (header.SampleRate != 16_000)
+        throw new NotSupportedException("This recognizer expects 16 kHz audio.");
+
+    var samples = new float[1600];
+    int count;
+    while ((count = await reader.ReadChannelAsync(0, samples, ct)) > 0)
+        await accept(samples.AsMemory(0, count), ct);
+}
+```
+
+The return value is the number of samples written. The final block can be short.
+Zero means end of audio. Pass a nonempty buffer and finish consuming the written slice
+before reusing it. For overlapping windows, pass a slice for just the new samples.
+The reader selects one channel at the source rate without resampling or mixing.
+PCM is normalized. IEEE float values are not clipped to ±1.
+
 ### Read samples per channel in batches
 
 ```csharp
@@ -48,9 +77,8 @@ await foreach (AudioChunk chunk in reader.ReadChannelChunksAsync(
 Each chunk is produced from whole frames, so `Position` is always frame-aligned and the
 enumerator ends where the `data` chunk ends — trailing chunks are never read as audio.
 
-The channel enumerator reads the pipe strictly sequentially: enumerating channel 0 and
-channel 1 at the same time on one reader is not supported. Open the file twice (as the
-Echo pipeline does) if you need both channels.
+All read methods on one reader share a position in `data`. Finish one read before
+starting the next. Use separate readers for independent channel passes.
 
 ### Read in another encoding
 

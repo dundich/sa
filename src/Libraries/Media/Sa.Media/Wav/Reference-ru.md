@@ -22,6 +22,7 @@
 | `Create(Stream, StreamPipeReaderOptions?)` | `AsyncWavReader` | Фабрика из потока; поток остаётся открытым (передайте `leaveOpen: false`, чтобы передать владение) |
 | `CreateFromFile(string, FileStreamOptions?)` | `AsyncWavReader` | Фабрика из файла; ридер владеет `FileStream` |
 | `GetHeaderAsync(ct)` | `Task<WavHeader>` | Потокобезопасный ленивый разбор заголовка; отмена первого вызова не «травит» ридер |
+| `ReadChannelAsync(channel, destination, ct)` | `ValueTask<int>` | Число отсчётов в переданном `Memory<float>`, 0 в конце аудио |
 | `ReadChannelChunksAsync(channel, samplesPerBatch, format, ct)` | `IAsyncEnumerable<AudioChunk>` | Батчи сэмплов одного канала |
 | `Dispose()` / `DisposeAsync()` | — | Идемпотентны; завершают `PipeReader` и закрывают принадлежащий файл |
 
@@ -56,7 +57,8 @@
 
 ## Примечания по производительности
 
-- На всю нумерацию арендуется один выходной буфер (и один вспомогательный сэмпл) независимо от размера файла.
-- Смещения и разбор кадров работают на `ReadOnlySequence<byte>` — без аллокаций на сэмпл и без `double`-прослойки для `PCM16 → PCM16`.
+- `ReadChannelAsync` записывает отсчёты прямо в буфер вызывающего кода. `ReadChannelChunksAsync` арендует один выходной массив на перечисление.
+- Ридер обрабатывает непрерывные участки целыми кадрами. Для кадра на границе сегментов используется временный буфер на стеке.
+- Для непрерывных PCM16 на поддерживаемых процессорах преобразование в Float32 использует SIMD.
 - Все внутренние await используют `ConfigureAwait(false)` — безопасно в любом контексте синхронизации.
 - Ридер не позиционируется: для «обрезки» считайте смещения через `CalculateCutOffsets` и режьте в своём I/O.

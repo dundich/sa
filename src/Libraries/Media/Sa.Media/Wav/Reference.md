@@ -22,6 +22,7 @@
 | `Create(Stream, StreamPipeReaderOptions?)` | `AsyncWavReader` | Factory from a stream; the stream stays open (pass `leaveOpen: false` to transfer ownership) |
 | `CreateFromFile(string, FileStreamOptions?)` | `AsyncWavReader` | Factory from a file path; the reader owns the `FileStream` |
 | `GetHeaderAsync(ct)` | `Task<WavHeader>` | Thread-safe lazy header parsing; not poisoned by the first caller's cancellation |
+| `ReadChannelAsync(channel, destination, ct)` | `ValueTask<int>` | Samples written into caller-owned `Memory<float>`, 0 at end of audio |
 | `ReadChannelChunksAsync(channel, samplesPerBatch, format, ct)` | `IAsyncEnumerable<AudioChunk>` | Batched samples for a single channel |
 | `Dispose()` / `DisposeAsync()` | — | Idempotent; completes the `PipeReader` and disposes the owned file |
 
@@ -56,7 +57,8 @@
 
 ## Performance Notes
 
-- Only one output buffer (and one scratch sample) is rented per enumeration, regardless of file size.
-- `Position` tracking and frame parsing work on `ReadOnlySequence<byte>` — no per-sample allocations and no `double` round-trip for `PCM16 → PCM16`.
+- `ReadChannelAsync` writes directly into the caller's buffer. `ReadChannelChunksAsync` rents one output array per enumeration.
+- Contiguous frames are processed in blocks. Only frames split between segments require a stack buffer.
+- Contiguous PCM16 samples are converted to Float32 using SIMD when supported.
 - All internal awaits use `ConfigureAwait(false)` — safe in any synchronization context.
 - The reader never seeks: for trim-style access, compute offsets with `CalculateCutOffsets` and cut in your own I/O.
