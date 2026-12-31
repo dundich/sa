@@ -21,6 +21,7 @@ internal sealed partial class OutboxTaskLoader(
     PgOutboxConsumeSettings consumeSettings,
     IOutboxTypeResolver hashResolver,
     IOutboxPartRepository partRepository,
+    TimeProvider? timeProvider = null,
     ILogger<OutboxTaskLoader>? logger = null) : IOutboxTaskLoader
 {
 
@@ -30,7 +31,7 @@ internal sealed partial class OutboxTaskLoader(
     /// Advisory-lock keys by (consumer group, tenant). See
     /// <see cref="ConsumerGroupLockKeys"/> for why the map is bounded.
     /// </summary>
-    private readonly ConsumerGroupLockKeys _lockKeys = new();
+    private readonly ConsumerGroupLockKeys _lockKeys = new(timeProvider: timeProvider);
 
     private readonly record struct TaskWindow(uint Generation, long High, bool Replaying);
 
@@ -111,7 +112,7 @@ internal sealed partial class OutboxTaskLoader(
         var entry = _lockKeys.Get(consumerGroup);
         var window = await GetCurrentOffsetAsync(consumerGroup, entry.Key, filter.Part, conn, tx, cancellationToken);
         var tasks = window.Tasks;
-        var (cursor, refresh) = entry.BeginPoll(tasks.Generation, tasks.High, tasks.Replaying);
+        var (cursor, refresh) = entry.BeginPoll(tasks.Generation, tasks.High, tasks.Replaying, window.Offset);
         if (refresh)
             cursor = await ResolveTaskFloorAsync(filter, cursor, tasks.High, conn, tx, cancellationToken);
 
@@ -126,7 +127,8 @@ internal sealed partial class OutboxTaskLoader(
 
         // COMMIT — unlock advisory lock!
         await tx.CommitAsync(cancellationToken);
-        if (refresh) entry.Advance(tasks.Generation, cursor);
+        // The probe ran before this load. Its new tasks must count as progress on a later poll.
+        if (refresh) entry.Advance(tasks.Generation, cursor, window.Offset);
         return batchResult with { Cursor = cursor };
     }
 

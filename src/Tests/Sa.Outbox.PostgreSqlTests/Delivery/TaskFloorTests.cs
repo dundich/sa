@@ -94,6 +94,53 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task CachedRetry_OtherInstanceCanAckBeforeRefreshAndInvalidateByOffsetOrTimeout(bool loadMore)
+    {
+        string schema = loadMore ? "floor_progress" : "floor_safety";
+        await using var a = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        await using var b = TestOutboxHost.Build(fixture.ConnectionString, schema, _clock);
+        var first = a.GetRequiredService<IOutboxDeliveryManager>();
+        var second = b.GetRequiredService<IOutboxDeliveryManager>();
+        await PublishAsync(a, "delayed", "done");
+        var batch = new IOutboxContextOperations<TestMessage>[2];
+        var owner = Filter("initial");
+        Assert.Equal(2, await first.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
+        long old = batch[0].DeliveryInfo.TaskId;
+        batch[0].Retry(TimeSpan.FromSeconds(5));
+        batch[1].Ok();
+        Assert.Equal(2, await first.ReturnDelivery<TestMessage>(batch, owner, Ct));
+        var cachedAt = _clock.Now;
+        Assert.Equal(old, Assert.Single((await CursorAsync(a)).RetryIds!));
+        Assert.Equal(old, Assert.Single((await CursorAsync(b)).RetryIds!));
+
+        _clock.Now += TimeSpan.FromSeconds(6);
+        var due = Filter("due");
+        Assert.Equal(1, await second.RentDelivery<TestMessage>(batch, Lease, due, Ct));
+        Assert.Equal(old, batch[0].DeliveryInfo.TaskId);
+        batch[0].Ok();
+        Assert.Equal(1, await second.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), due, Ct));
+        Assert.Equal(0, await first.RentDelivery<TestMessage>(batch, Lease, Filter("empty"), Ct));
+        for (int i = 0; i < 8; i++) await PollAsync(a);
+        Assert.Equal(old, Assert.Single((await CursorAsync(a)).RetryIds!));
+
+        if (loadMore)
+        {
+            // Only B loads the new message. A observes the shared offset on its next poll.
+            await PublishAsync(b, "tail");
+            await PollAsync(b);
+        }
+        else
+        {
+            _clock.Now = cachedAt.AddSeconds(29);
+            Assert.Equal(old, Assert.Single((await CursorAsync(a)).RetryIds!));
+            _clock.Now = cachedAt.AddSeconds(30);
+        }
+        Assert.Null((await CursorAsync(a)).RetryIds);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task SequenceChange_CannotHideNewTasks(bool restart)
     {
         string schema = restart ? "floor_restart" : "floor_cache";
@@ -272,6 +319,8 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
         batch[0].Ok();
         Assert.Equal(1, await second.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), recovered, Ct));
         for (int i = 0; i < 8; i++) await PollAsync(b);
+        Assert.Equal(ids[0], Assert.Single((await CursorAsync(b)).RetryIds!));
+        _clock.Now += TimeSpan.FromSeconds(30);
         var empty = await CursorAsync(b);
         Assert.Null(empty.RetryIds);
         Assert.True(empty.Floor > ids[cap]);

@@ -48,7 +48,11 @@ Bounds cover active messages. Sequence gaps do not prove loss. Use `TrackLosses(
 
 Each PostgreSQL provider instance keeps a local `task_id` bound in the lock key cache for up to 1,024 tenant and group pairs. The stored `msg_seq` cursor still controls message loading. Eviction or a process restart lets the next search start from the beginning of history.
 
-On the first eligible poll and then every eight polls the loader refreshes the group bound. By default, up to 64 delayed `Retry` IDs can stay below it. The first ID that does not fit remains in the inclusive main range. Other unfinished tasks (`Pending`, `Processing`, `Postpone`, `Warn` and due retries) stop further advancement.
+The loader calculates the bound on the first eligible poll. It then refreshes the bound when the group's stored `msg_seq` has advanced since the last calculation, at most once every eight polls. Progress by another instance counts. Changes to the global task sequence alone do not trigger this refresh.
+
+After 30 seconds the next eligible poll can refresh the bound even if the offset is unchanged or fewer than eight polls have run. This removes stale IDs when another instance completes tasks. The loader skips the query when the bound already covers the sampled high and there are no cached IDs. There is no background timer or delay in `IOutboxReader`. Each rent still checks due retries and expired leases.
+
+By default, up to 64 delayed `Retry` IDs can stay below it. The first ID that does not fit remains in the inclusive main range. Other unfinished tasks (`Pending`, `Processing`, `Postpone`, `Warn` and due retries) stop further advancement.
 
 Configure the limit at provider registration. It applies separately to each tenant and group pair. Use `Postgres:MaxCachedRetryIds` with `FromConfiguration`, or `MaxCachedRetryIds` in the section bound by `WithOutboxSettingsFromConfiguration`. In code:
 

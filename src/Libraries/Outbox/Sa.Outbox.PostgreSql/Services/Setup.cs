@@ -37,6 +37,7 @@ internal static class Setup
                 sp.GetRequiredKeyedService<PgOutboxConsumeSettings>(scopeKey),
                 sp.GetRequiredKeyedService<IOutboxTypeResolver>(scopeKey),
                 sp.GetRequiredKeyedService<IOutboxPartRepository>(scopeKey),
+                sp.GetService<TimeProvider>(),
                 sp.GetService<ILogger<OutboxTaskLoader>>()));
 
         // Read-only diagnostic surface. TimeProvider is optional: the core publisher requires one, but

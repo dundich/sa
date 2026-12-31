@@ -78,27 +78,65 @@ public class ConsumerGroupLockKeysTests
     [Fact]
     public void TaskFloor_IsLazyBoundedAndIsolatedAcrossEvictionAndSequenceRestart()
     {
-        var keys = new ConsumerGroupLockKeys(maxKeys: 2);
+        var keys = new ConsumerGroupLockKeys(maxKeys: 2, timeProvider: new FixedTimeProvider(DateTimeOffset.UnixEpoch));
         var group = new OutboxTaskLoader.ConsumerGroupIdentifier("orders", 1);
         var entry = keys.Get(group);
-        Assert.Equal((new TaskCursor(0), false), entry.BeginPoll(1, 200, replaying: true));
-        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(1, 200, replaying: false));
-        entry.Advance(1, new TaskCursor(100));
-        entry.Advance(1, new TaskCursor(50));
-        for (int i = 0; i < 7; i++) Assert.Equal((new TaskCursor(100), false), entry.BeginPoll(1, 200, false));
-        Assert.Equal((new TaskCursor(100), true), entry.BeginPoll(1, 200, false));
-        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 200, false));
-        entry.Advance(1, new TaskCursor(199));
-        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 200, false));
-        entry.Advance(2, new TaskCursor(100));
-        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 10, false));
-        Assert.Equal((new TaskCursor(0), false), entry.BeginPoll(0, 0, false));
+        Assert.Equal((new TaskCursor(0), false), entry.BeginPoll(1, 200, replaying: true, offset: 10));
+        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(1, 200, replaying: false, offset: 9));
+        entry.Advance(1, new TaskCursor(100), offset: 9);
+        entry.Advance(1, new TaskCursor(50), offset: 9);
+        for (int i = 0; i < 7; i++) Assert.Equal((new TaskCursor(100), false), entry.BeginPoll(1, 200, false, offset: 10));
+        Assert.Equal((new TaskCursor(100), true), entry.BeginPoll(1, 200, false, offset: 10));
+        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 200, false, offset: 10));
+        entry.Advance(1, new TaskCursor(199), offset: 9);
+        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 200, false, offset: 10));
+        entry.Advance(2, new TaskCursor(100), offset: 9);
+        Assert.Equal((new TaskCursor(0), true), entry.BeginPoll(2, 10, false, offset: 10));
+        Assert.Equal((new TaskCursor(0), false), entry.BeginPoll(0, 0, false, offset: 10));
 
-        Assert.Equal((new TaskCursor(0), true), keys.Get(new("orders", 2)).BeginPoll(1, 200, false));
-        Assert.Equal((new TaskCursor(0), true), keys.Get(new("other", 1)).BeginPoll(1, 200, false));
-        entry.Advance(0, new TaskCursor(150));
+        Assert.Equal((new TaskCursor(0), true), keys.Get(new("orders", 2)).BeginPoll(1, 200, false, offset: 10));
+        Assert.Equal((new TaskCursor(0), true), keys.Get(new("other", 1)).BeginPoll(1, 200, false, offset: 10));
+        entry.Advance(0, new TaskCursor(150), offset: 9);
         Assert.NotSame(entry, keys.Get(group));
-        Assert.Equal((new TaskCursor(0), true), keys.Get(group).BeginPoll(1, 200, false));
+        Assert.Equal((new TaskCursor(0), true), keys.Get(group).BeginPoll(1, 200, false, offset: 10));
+    }
+
+    [Fact]
+    public void TaskFloor_OnlyCommittedGroupProgressTriggersTheNextLazyRefresh()
+    {
+        var clock = new FixedTimeProvider(DateTimeOffset.UnixEpoch);
+        var entry = new ConsumerGroupLockKeys(timeProvider: clock).Get(new("orders", 1));
+        Assert.True(entry.BeginPoll(1, 100, false, 0).Refresh);
+        entry.Advance(1, new TaskCursor(80), 0);
+
+        // Other tenants advance the sequence, but this group has not loaded anything.
+        for (int i = 1; i <= 20; i++) Assert.False(entry.BeginPoll(1, 100 + i, false, 0).Refresh);
+        Assert.True(entry.BeginPoll(1, 120, false, 10).Refresh);
+        // Simulate rollback by withholding Advance. The next poll must retry the probe.
+        Assert.True(entry.BeginPoll(1, 120, false, 10).Refresh);
+        entry.Advance(1, new TaskCursor(100), 10);
+        for (int i = 0; i < 7; i++) Assert.False(entry.BeginPoll(1, 120, false, 11).Refresh);
+        Assert.True(entry.BeginPoll(1, 120, false, 11).Refresh);
+    }
+
+    [Fact]
+    public void TaskFloor_SafetyRefreshBypassesPollLimitButWaitsForReplayAndCommit()
+    {
+        var clock = new FixedTimeProvider(DateTimeOffset.UnixEpoch);
+        var entry = new ConsumerGroupLockKeys(timeProvider: clock).Get(new("orders", 1));
+        Assert.True(entry.BeginPoll(1, 100, false, 10).Refresh);
+        entry.Advance(1, new TaskCursor(100, [5]), 10);
+        clock.Now += TimeSpan.FromMilliseconds(29_999);
+        Assert.False(entry.BeginPoll(1, 100, false, 10).Refresh);
+        clock.Now += TimeSpan.FromMilliseconds(1);
+        Assert.False(entry.BeginPoll(1, 100, true, 10).Refresh);
+        Assert.True(entry.BeginPoll(1, 100, false, 10).Refresh);
+        Assert.True(entry.BeginPoll(1, 100, false, 10).Refresh);
+        entry.Advance(1, new TaskCursor(100), 10);
+        Assert.False(entry.BeginPoll(1, 101, false, 10).Refresh);
+        clock.Now += TimeSpan.FromSeconds(30);
+        Assert.False(entry.BeginPoll(1, 100, false, 10).Refresh);
+        Assert.True(entry.BeginPoll(1, 101, false, 10).Refresh);
     }
 
     [Fact]
