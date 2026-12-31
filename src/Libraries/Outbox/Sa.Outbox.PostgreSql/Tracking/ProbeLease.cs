@@ -3,13 +3,18 @@ using Sa.Data.PostgreSql;
 
 namespace Sa.Outbox.PostgreSql.Tracking;
 
+internal interface IProbeLease : IAsyncDisposable
+{
+    Task<bool> AcquireAsync(long now, CancellationToken ct);
+}
+
 /// <summary>A session lock lives on a dedicated, unpooled clone. No transaction spans samples.</summary>
-internal sealed class ProbeLease(IPgDataSource source, string identity) : IAsyncDisposable
+internal sealed class ProbeLease(IPgDataSource source, string identity) : IProbeLease
 {
     private NpgsqlConnection? _session;
     private long _nextAttempt;
 
-    internal async Task<bool> AcquireAsync(long now, CancellationToken ct)
+    public async Task<bool> AcquireAsync(long now, CancellationToken ct)
     {
         if (_session != null)
         {

@@ -127,6 +127,43 @@ public sealed class SamplingTests(PgDataSourceFixture fixture) : IClassFixture<P
         Assert.Equal("InvalidOperationException", tag.Value);
     }
 
+    private sealed class CountingLease : IProbeLease
+    {
+        public int Checks { get; private set; }
+
+        public Task<bool> AcquireAsync(long now, CancellationToken ct)
+        {
+            Checks++;
+            return Task.FromResult(true);
+        }
+
+        public ValueTask DisposeAsync() => default;
+    }
+
+    [Fact]
+    public async Task SingleInstance_RechecksLeadershipOnlyAfterStorageReads()
+    {
+        using var services = new ServiceCollection().AddKeyedSingleton<IOutboxBacklogProbe>("one", new Backlog())
+            .BuildServiceProvider();
+        var clock = new FixedTimeProvider(DateTimeOffset.UnixEpoch);
+        var settings = new PgOutboxSettings();
+        settings.Metrics.CollectionMode = MetricsCollectionMode.SingleInstance;
+        var lease = new CountingLease();
+        var sampler = new PgSampler(services, "one", settings, clock, lease);
+        Task Refresh() => sampler.RefreshAsync(name => name == "backlog.messages", [], Ct);
+
+        await Refresh();
+        Assert.Equal(2, lease.Checks);
+        clock.Now = clock.Now.AddSeconds(1);
+        await Refresh();
+        Assert.Equal(3, lease.Checks);
+        Assert.Equal(1, sampler.Current[new("probe.sample.age", "one", State: "backlog")]);
+        clock.Now += settings.Metrics.Backlog.RefreshInterval;
+        await Refresh();
+        Assert.Equal(5, lease.Checks);
+        await sampler.ReleaseAsync();
+    }
+
     private sealed class Backlog : IOutboxBacklogProbe
     {
         public ValueTask<IReadOnlyList<OutboxBacklogEntry>> GetBacklogAsync(

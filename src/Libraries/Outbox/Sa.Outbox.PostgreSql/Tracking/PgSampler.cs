@@ -9,14 +9,14 @@ using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.PostgreSql.Tracking;
 
-internal sealed partial class PgSampler(IServiceProvider services, string key, PgOutboxSettings settings, TimeProvider clock)
+internal sealed partial class PgSampler(IServiceProvider services, string key, PgOutboxSettings settings, TimeProvider clock, IProbeLease? lease = null)
     : IOutboxSampler
 {
     // Npgsql executes the SET and SELECT in one implicit batch transaction. Never change session defaults.
     internal const string ReadPrefix = "SET LOCAL lock_timeout = '1ms'; ";
 
     private readonly PgOutboxMetrics _options = settings.Metrics;
-    private ProbeLease? _lease;
+    private IProbeLease? _lease = lease;
     private Dictionary<OutboxMetricSeries, long> _current = [];
     private readonly Dictionary<string, Sample> _samples = [];
     private Histogram<double>? _duration;
@@ -58,9 +58,11 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
         {
             if (!await LeaderAsync(ct).ConfigureAwait(false)) return;
             Dictionary<OutboxMetricSeries, long> values = [];
+            bool refreshed = false;
             foreach (var request in requests)
-                await CollectAsync(request, values, ct).ConfigureAwait(false);
-            if (await LeaderAsync(ct).ConfigureAwait(false)) Volatile.Write(ref _current, values);
+                refreshed |= await CollectAsync(request, values, ct).ConfigureAwait(false);
+            // Only a storage read creates a gap that warrants a second session check.
+            if (!refreshed || await LeaderAsync(ct).ConfigureAwait(false)) Volatile.Write(ref _current, values);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -99,10 +101,11 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
         catch (Exception) { /* Listener isolation. */ }
     }
 
-    private async Task CollectAsync(Request request, Dictionary<OutboxMetricSeries, long> values, CancellationToken ct)
+    private async Task<bool> CollectAsync(Request request, Dictionary<OutboxMetricSeries, long> values, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        if (!_samples.TryGetValue(request.Name, out var sample) || now - sample.Timestamp >= request.Interval)
+        bool refresh = !_samples.TryGetValue(request.Name, out var sample) || now - sample.Timestamp >= request.Interval;
+        if (refresh)
         {
             long start = Stopwatch.GetTimestamp();
             try
@@ -115,7 +118,7 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
             {
                 Failure(request.Name, ex);
                 _samples[request.Name] = new(now, null); // Throttle failures separately from successful empty queries.
-                return;
+                return true;
             }
             finally
             {
@@ -123,10 +126,11 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
                 catch (Exception) { /* A listener failure must not invalidate the sample or lease. */ }
             }
         }
-        if (sample.Values is null) return;
+        if (sample?.Values is null) return refresh;
         foreach (var pair in sample.Values) values[pair.Key] = pair.Value;
         values[new("probe.last_success", Provider, State: request.Name)] = sample.Timestamp.ToUnixTimeSeconds();
         values[new("probe.sample.age", Provider, State: request.Name)] = (long)Math.Max(0, (now - sample.Timestamp).TotalSeconds);
+        return refresh;
     }
 
     private static readonly string[] PartitionNames = ["partitions.count", "partitions.bytes", "partitions.index.bytes",
