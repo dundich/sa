@@ -3,12 +3,12 @@ using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Sa.Data.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Partitional;
 
 namespace Sa.Outbox.PostgreSql.Services.Plug;
 
 /// <summary>
-/// Fails the host start when two PostgreSQL outbox providers point at the same tables: both would
-/// consume the same <c>task$</c> rows, i.e. deliver every message twice.
+/// Fails host startup if distinct routes share a cursor or two PostgreSQL providers share tables.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -36,6 +36,7 @@ internal sealed partial class PgMultiProviderGuard(
             var dataSource = PgDataSourceResolver.Resolve(services, layout.ProviderKey);
             var database = DatabaseIdentity(dataSource.GetConnectionString());
             var settings = services.GetRequiredKeyedService<PgOutboxSettings>(layout.ProviderKey);
+            _ = OutboxRetirementGuard.Routes(services, layout.ProviderKey);
             var tables = settings.TableSettings;
             foreach (string name in TableNames(settings))
             {

@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Sa.Outbox.Delivery;
+using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Services.Plug;
@@ -51,6 +53,122 @@ public class MultiProviderLayoutGuardTests
             sp.GetServices<IHostedService>().OfType<PgMultiProviderGuard>());
 
         await guard.StartAsync(TestToken);
+    }
+
+    [Theory]
+    [InlineData(true, "first")]
+    [InlineData(false, "second")]
+    public async Task DifferentRoutesSharingOneCursor_AreRejectedBeforeDelivery(bool hosted, string secondPart)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql("orders", pg => pg.WithConnectionString(ConnectionString),
+            b => b.WithMetadata((_, m) =>
+            {
+                m.AddMetadata<string>("first");
+                m.AddMetadata<int>(secondPart);
+            }).WithDeliveries(d => d
+                .AddConsumer<string>("shared").Run(static (_, _) => default)
+                .AddConsumer<int>("shared").Run(static (_, _) => default)));
+        await using var sp = services.BuildServiceProvider();
+
+        var error = hosted
+            ? await Assert.ThrowsAsync<InvalidOperationException>(() => StartGuard(sp))
+            : Assert.Throws<InvalidOperationException>(() => sp.GetRequiredKeyedService<IOutboxDeliveryManager>("orders"));
+
+        Assert.Contains("orders", error.Message, StringComparison.Ordinal);
+        Assert.Contains("shared", error.Message, StringComparison.Ordinal);
+        Assert.Contains("cursor", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DuplicateHandlerForTheSameRouteIsRejected(bool hosted)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql("orders", pg => pg.WithConnectionString(ConnectionString),
+            b => b.WithDeliveries(d => d
+                .AddConsumer<string>("shared").Run(static (_, _) => default)
+                .AddConsumer<string>("shared").Run(static (_, _) => default)));
+        await using var sp = services.BuildServiceProvider();
+
+        var error = hosted
+            ? await Assert.ThrowsAsync<InvalidOperationException>(() => StartGuard(sp))
+            : Assert.Throws<InvalidOperationException>(() => sp.GetRequiredKeyedService<IOutboxDeliveryManager>("orders"));
+
+        Assert.Contains("orders", error.Message, StringComparison.Ordinal);
+        Assert.Contains("shared", error.Message, StringComparison.Ordinal);
+        Assert.Contains("String", error.Message, StringComparison.Ordinal);
+    }
+
+    private static class Sales
+    {
+        internal sealed record Changed;
+    }
+
+    private static class Warehouse
+    {
+        internal sealed record Changed;
+    }
+
+    [Theory]
+    [InlineData("events", true)]
+    [InlineData("stock", false)]
+    public async Task DifferentTypesWithTheSameShortNameRequireSeparateParts(string secondPart, bool collision)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql("orders", pg => pg.WithConnectionString(ConnectionString),
+            b => b.WithMetadata((_, m) =>
+            {
+                m.AddMetadata<Sales.Changed>("events");
+                m.AddMetadata<Warehouse.Changed>(secondPart);
+            }).WithDeliveries(d => d
+                .AddConsumer<Sales.Changed>("sales").Run(static (_, _) => default)
+                .AddConsumer<Warehouse.Changed>("warehouse").Run(static (_, _) => default)));
+        await using var sp = services.BuildServiceProvider();
+
+        if (!collision)
+        {
+            await StartGuard(sp);
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartGuard(sp));
+        Assert.Contains("orders", error.Message, StringComparison.Ordinal);
+        Assert.Contains("events/Changed", error.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(Sales), error.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(Warehouse), error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OneMessageTypeCanBeDeliveredToMultipleGroups()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql("orders", pg => pg.WithConnectionString(ConnectionString),
+            b => b.WithDeliveries(d => d
+                .AddConsumer<string>("sales").Run(static (_, _) => default)
+                .AddConsumer<string>("warehouse").Run(static (_, _) => default)));
+        await using var sp = services.BuildServiceProvider();
+
+        await StartGuard(sp);
+    }
+
+    [Fact]
+    public async Task DifferentProvidersCanUseTheSameGroupForDifferentRoutes()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql("orders", pg => pg.WithConnectionString(ConnectionString),
+            b => b.WithDeliveries(d => d.AddConsumer<string>("shared").Run(static (_, _) => default)));
+        services.AddSaOutboxUsingPostgreSql("audit", pg => pg.WithConnectionString(ConnectionString).WithTablePrefix("audit"),
+            b => b.WithDeliveries(d => d.AddConsumer<int>("shared").Run(static (_, _) => default)));
+        await using var sp = services.BuildServiceProvider();
+
+        await StartGuard(sp);
     }
 
     [Fact]

@@ -17,6 +17,7 @@ public static class OutboxProviderContext
     }
 
     /// <summary>Get registered routes without running consumer configuration. An incomplete mapping yields an empty snapshot.</summary>
+    /// <exception cref="InvalidOperationException">Two CLR types share a part and a short type name in this provider.</exception>
     public static IReadOnlyList<(string Part, string MessageType, string Group)> GetRoutes(IServiceProvider services, string providerKey)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -24,11 +25,21 @@ public static class OutboxProviderContext
         var metadata = services.GetService<IOutboxMessageMetadataProvider>();
         if (metadata == null) return [];
         List<(string, string, string)> result = [];
+        Dictionary<(string Part, string Name), Type> types = [];
         foreach (var registration in services.GetServices<DeliveryGroupSettingsRegistration>())
         {
             if (registration.ProviderKey != providerKey) continue;
             if (registration.MessageType is not { } type) return [];
-            result.Add((metadata.GetMetadata(type).PartName, type.Name, registration.ConsumerGroupId));
+            var part = metadata.GetMetadata(type).PartName;
+            // Delivery filters use the short type name, so namespaces cannot disambiguate these rows.
+            if (types.TryGetValue((part, type.Name), out var existing) && existing != type)
+            {
+                throw new InvalidOperationException(
+                    $"Outbox provider '{providerKey}' maps both '{existing}' and '{type}' to route '{part}/{type.Name}'. " +
+                    "Assign different message parts to these types.");
+            }
+            types[(part, type.Name)] = type;
+            result.Add((part, type.Name, registration.ConsumerGroupId));
         }
         return result;
     }

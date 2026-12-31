@@ -2,6 +2,11 @@
 
 [← Setup walkthrough](Readme.md) · [Русский](Groups-ru.md)
 
+Register each group ID only once within a PostgreSQL provider. Each tenant has one cursor
+per group. Several groups can receive the same message type. Assign different `part` values
+to distinct CLR types with the same short name because delivery filters omit the namespace.
+Startup rejects conflicting routes. Independent providers can reuse a group ID.
+
 ## Per-group Settings from Configuration (`configurationKey`)
 
 The explicit-`consumerGroupId` overloads of `AddBatchConsumerSingleton` / `AddBatchConsumer` take an optional `configurationKey` — the path of an `IConfiguration` section holding that group's settings (bound to `PgOutboxDeliveryOptions`; see [Configuration/Readme.md](../Configuration/Delivery.md#pgoutboxdeliveryoptions)):

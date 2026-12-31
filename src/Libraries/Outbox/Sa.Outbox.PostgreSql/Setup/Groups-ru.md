@@ -2,6 +2,12 @@
 
 [← Пошаговая настройка](Readme-ru.md) · [English](Groups.md)
 
+В одном провайдере PostgreSQL регистрируйте каждый ID группы только один раз.
+У каждого тенанта один курсор на группу. Один тип сообщения можно доставлять нескольким
+группам. Для разных CLR-типов с одинаковым коротким именем задайте разные `part`,
+поскольку фильтр доставки не учитывает пространство имён. При конфликте маршрутов запуск
+завершится ошибкой. Независимые провайдеры могут использовать одинаковые ID групп.
+
 ## Настройки группы из конфигурации (`configurationKey`)
 
 Явные перегрузки `AddBatchConsumerSingleton` / `AddBatchConsumer` с `consumerGroupId` принимают опциональный `configurationKey` — путь к секции `IConfiguration` с настройками этой группы (биндится в `PgOutboxDeliveryOptions`; см. [Configuration/Readme-ru.md](../Configuration/Delivery-ru.md#pgoutboxdeliveryoptions)):

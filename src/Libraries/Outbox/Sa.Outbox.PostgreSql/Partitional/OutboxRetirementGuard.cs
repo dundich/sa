@@ -19,9 +19,28 @@ internal sealed partial class OutboxRetirementGuard(PgOutboxTableSettings settin
 
     internal static OutboxRoute[] Routes(IServiceProvider services, string key)
     {
-        return [.. OutboxProviderContext.GetRoutes(services, key)
+        var routes = OutboxProviderContext.GetRoutes(services, key)
             .Select(route => new OutboxRoute(route.Part, route.MessageType, route.Group, services, key))
-            .Distinct().OrderBy(x => x.Group, StringComparer.Ordinal)];
+            .OrderBy(x => x.Group, StringComparer.Ordinal).ToArray();
+
+        // The loader filters by part and type, but advances one cursor per tenant and group.
+        // A second route could advance past messages that the first route has not loaded yet.
+        for (int i = 1; i < routes.Length; i++)
+        {
+            var previous = routes[i - 1];
+            var current = routes[i];
+            if (previous.Group != current.Group) continue;
+            if (previous == current)
+            {
+                throw new InvalidOperationException(
+                    $"PostgreSQL outbox provider '{key}' has multiple consumers for group '{current.Group}' " +
+                    $"and route '{current.Part}/{current.Type}'. Register each group only once.");
+            }
+            throw new InvalidOperationException(
+                $"PostgreSQL outbox provider '{key}' has one cursor per tenant for group '{current.Group}'. " +
+                $"Use separate group IDs for '{previous.Part}/{previous.Type}' and '{current.Part}/{current.Type}'.");
+        }
+        return routes;
     }
 
     internal static string Incomplete(PgOutboxTableSettings settings, string alias)
