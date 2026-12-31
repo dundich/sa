@@ -626,9 +626,13 @@ ORDER BY {settings.TaskQueue.Fields.ConsumerGroup}, {settings.TaskQueue.Fields.D
     // table is list-partitioned by (tenant_id, consumer_group), so ANY(...) still prunes leaves. The
     // result is one row per group; a group with nothing ready returns no row, which the caller reports
     // as a zero.
-    public readonly string SqlTrackBacklog = $"""
+    public readonly string SqlTrackBacklog = BuildBacklog(settings, settings.TaskQueue.Fields.ConsumerGroup);
+    public readonly string SqlTrackBacklogByTenant = BuildBacklog(settings, settings.TaskQueue.Fields.TenantId);
+
+    private static string BuildBacklog(PgOutboxTableSettings settings, string dimension) => $"""
+{PgSampler.ReadPrefix}
 SELECT
-  t.{settings.TaskQueue.Fields.ConsumerGroup},
+  t.{dimension},
   COUNT(*),
   MIN(t.{settings.TaskQueue.Fields.MsgCreatedAt})
 FROM {settings.GetQualifiedTaskTableName()} t
@@ -641,7 +645,7 @@ WHERE
   AND t.{settings.TaskQueue.Fields.MsgCreatedAt}<={SqlParam.RetryAfter}
   AND t.{settings.TaskQueue.Fields.DeliveryStatusCode} IN ({LockAndSelectStatusCodes})
   AND t.{settings.TaskQueue.Fields.TaskLockExpiresOn}<{SqlParam.RetryAfter}
-GROUP BY t.{settings.TaskQueue.Fields.ConsumerGroup}
+GROUP BY t.{dimension}
 ;
 """;
 

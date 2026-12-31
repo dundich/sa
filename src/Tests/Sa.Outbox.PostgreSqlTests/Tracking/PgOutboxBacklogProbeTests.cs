@@ -125,6 +125,29 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
     }
 
     [Fact]
+    public async Task GroupedTenantBacklog_ReturnsZerosAndSkipsConflictingDdl()
+    {
+        await ClearTasksAsync();
+        await PublishAsync("tenant-ready");
+        await ProcessAsync();
+        await SetTasksAsync(lockExpiresOn: 0, ageSeconds: 120, payloadPrefix: "tenant-");
+        var probe = ProbeWith(new FixedTenants(TenantId, 42));
+        var entries = await probe.ByTenantAsync([Target()], Ct);
+        Assert.Equal(1, Assert.Single(entries, row => row.Tenant == TenantId).Entry.ReadyCount);
+        Assert.Equal(0, Assert.Single(entries, row => row.Tenant == 42).Entry.ReadyCount);
+
+        await using var tx = await fixture.DataSource.BeginTransactionAsync(Ct);
+        await using var cmd = new NpgsqlCommand($"LOCK TABLE {TaskTable} IN ACCESS EXCLUSIVE MODE", tx.Connection, tx.Transaction);
+        await cmd.ExecuteNonQueryAsync(Ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        var error = await Assert.ThrowsAsync<PostgresException>(() => probe.ByTenantAsync([Target()], limit.Token));
+        Assert.Equal(PostgresErrorCodes.LockNotAvailable, error.SqlState);
+        await tx.RollbackAsync(Ct);
+        Assert.Equal(1, Assert.Single(await probe.GetBacklogAsync([Target()], Ct)).ReadyCount);
+    }
+
+    [Fact]
     public async Task IgnoresTerminalTasks()
     {
         await ClearTasksAsync();

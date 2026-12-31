@@ -85,7 +85,7 @@ public sealed class PgOutboxMetrics
     /// <summary>PostgreSQL operations.</summary>
     public MetricGroup Database { get; } = new();
     /// <summary>Rentable backlog.</summary>
-    public SampledMetrics Backlog { get; } = new() { RefreshInterval = TimeSpan.FromSeconds(30) };
+    public SampledMetrics Backlog { get; } = new() { RefreshInterval = TimeSpan.FromMinutes(1) };
     /// <summary>Loader and task diagnostics.</summary>
     public CursorMetrics Cursors { get; } = new();
     /// <summary>Partition inventory, off by default.</summary>
@@ -98,7 +98,8 @@ public sealed class PgOutboxMetrics
         bool sample = profile != MetricsProfile.Minimal;
         Tags.TenantId = detailed;
         Backlog.Enabled = Cursors.Enabled = Partitions.Enabled = sample;
-        Backlog.RefreshInterval = TimeSpan.FromSeconds(detailed ? 15 : 30);
+        Backlog.RefreshInterval = TimeSpan.FromSeconds(detailed ? 30 : 60);
+        Cursors.RefreshInterval = TimeSpan.FromMinutes(sample ? 5 : 1);
         Partitions.RefreshInterval = TimeSpan.FromMinutes(detailed ? 5 : 15);
         Cursors.IncludeMessageCount = detailed;
         Cursors.IncludeTaskCount = Cursors.IncludeLagAge = sample;

@@ -12,13 +12,16 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 internal sealed partial class PgSampler(IServiceProvider services, string key, PgOutboxSettings settings, TimeProvider clock)
     : IOutboxSampler
 {
+    // Npgsql executes the SET and SELECT in one implicit batch transaction. Never change session defaults.
+    internal const string ReadPrefix = "SET LOCAL lock_timeout = '1ms'; ";
+
     private readonly PgOutboxMetrics _options = settings.Metrics;
     private ProbeLease? _lease;
     private Dictionary<OutboxMetricSeries, long> _current = [];
     private readonly Dictionary<string, Sample> _samples = [];
     private Histogram<double>? _duration;
     private Counter<long>? _errors;
-    private sealed record Sample(DateTimeOffset Timestamp, Dictionary<OutboxMetricSeries, long> Values);
+    private sealed record Sample(DateTimeOffset Timestamp, Dictionary<OutboxMetricSeries, long>? Values);
     private string? Provider => _options.Tags.Provider ? key : null;
     private IPgDataSource Source => PgDataSourceResolver.Resolve(services, key);
     public IReadOnlyDictionary<OutboxMetricSeries, long> Current => Volatile.Read(ref _current);
@@ -111,7 +114,7 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 Failure(request.Name, ex);
-                _samples[request.Name] = new(now, []);
+                _samples[request.Name] = new(now, null); // Throttle failures separately from successful empty queries.
                 return;
             }
             finally
@@ -120,7 +123,7 @@ internal sealed partial class PgSampler(IServiceProvider services, string key, P
                 catch (Exception) { /* A listener failure must not invalidate the sample or lease. */ }
             }
         }
-        if (sample == null || sample.Values.Count == 0) return;
+        if (sample.Values is null) return;
         foreach (var pair in sample.Values) values[pair.Key] = pair.Value;
         values[new("probe.last_success", Provider, State: request.Name)] = sample.Timestamp.ToUnixTimeSeconds();
         values[new("probe.sample.age", Provider, State: request.Name)] = (long)Math.Max(0, (now - sample.Timestamp).TotalSeconds);

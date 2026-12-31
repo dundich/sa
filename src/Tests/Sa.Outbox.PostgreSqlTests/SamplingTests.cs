@@ -4,6 +4,7 @@ using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Tracking;
 using Sa.Outbox.Telemetry;
+using Sa.Partitional.PostgreSql;
 using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.PostgreSqlTests;
@@ -34,7 +35,10 @@ public sealed class SamplingTests(PgDataSourceFixture fixture) : IClassFixture<P
     public void Presets(MetricsProfile profile, bool samples, bool detailed)
     {
         var metrics = new PgOutboxMetrics();
+        Assert.Equal(TimeSpan.FromMinutes(1), metrics.Backlog.RefreshInterval);
         metrics.Apply(profile);
+        Assert.Equal(TimeSpan.FromSeconds(detailed ? 30 : 60), metrics.Backlog.RefreshInterval);
+        Assert.Equal(TimeSpan.FromMinutes(samples ? 5 : 1), metrics.Cursors.RefreshInterval);
         Assert.Equal(samples, metrics.Backlog.Enabled);
         Assert.Equal(samples, metrics.Partitions.Enabled);
         Assert.Equal(samples, metrics.Cursors.IncludeTaskCount);
@@ -71,6 +75,37 @@ public sealed class SamplingTests(PgDataSourceFixture fixture) : IClassFixture<P
         await sampler.RefreshAsync(name => name == "cursor.idle.duration", [], Ct);
         Assert.Equal(1, errors);
         Assert.Empty(sampler.Current);
+    }
+
+    [Fact]
+    public async Task EmptyTaskQueryPublishesFreshnessButCachedFailuresDoNot()
+    {
+        var clock = new FixedTimeProvider(DateTimeOffset.UnixEpoch.AddDays(20000));
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, "empty_sample", clock);
+        var settings = services.GetRequiredService<PgOutboxSettings>();
+        settings.Metrics.CollectionMode = MetricsCollectionMode.PerInstance;
+        settings.Metrics.Cursors.IncludeTaskCount = true;
+        var sampler = new PgSampler(services, OutboxScope.DefaultKey, settings, clock);
+        OutboxBacklogTarget[] targets = [new("g1", TimeSpan.FromDays(7), TimeSpan.Zero)];
+        Task Refresh() => sampler.RefreshAsync(name => name == "task.active", targets, Ct);
+
+        // A missing table is a failure. Creating an empty leaf must not change its cached result.
+        await Refresh();
+        Assert.Empty(sampler.Current);
+        var manager = services.GetRequiredKeyedService<IPartitionManager>(OutboxScope.DefaultKey);
+        await manager.EnsureRangeAsync(settings.TableSettings.TaskQueue.TableName, clock.Now, [1, "g1"], Ct);
+        await Refresh();
+        Assert.Empty(sampler.Current);
+
+        clock.Now += settings.Metrics.Cursors.RefreshInterval;
+        await Refresh();
+        var last = new OutboxMetricSeries("probe.last_success", OutboxScope.DefaultKey, State: "tasks");
+        var age = new OutboxMetricSeries("probe.sample.age", OutboxScope.DefaultKey, State: "tasks");
+        Assert.Equal(clock.Now.ToUnixTimeSeconds(), sampler.Current[last]);
+        Assert.Equal(0, sampler.Current[age]);
+        clock.Now = clock.Now.AddSeconds(1);
+        await Refresh();
+        Assert.Equal(1, sampler.Current[age]);
     }
 
     [Fact]

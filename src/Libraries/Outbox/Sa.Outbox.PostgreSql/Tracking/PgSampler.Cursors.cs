@@ -45,23 +45,27 @@ internal sealed partial class PgSampler
         var c = _options.Cursors;
         bool offset = Tenant && _options.Tags.ConsumerGroup && _options.Tags.Provider && observed("cursor.offset");
         bool idle = observed("cursor.idle.duration");
+        bool taskAge = c.IncludeLagAge && observed("task.oldest.age");
         var query = new OutboxCursorQuery
         {
             IncludeMessageCount = c.IncludeMessageCount && observed("cursor.lag.messages"),
-            IncludeLagAge = c.IncludeLagAge && (observed("cursor.lag.age") || observed("task.oldest.age")),
+            IncludeLagAge = c.IncludeLagAge && observed("cursor.lag.age"),
         };
-        if (offset || idle || query.IncludeMessageCount || query.IncludeLagAge)
-            requests.Add(new("cursors", c.RefreshInterval, ct => CursorsAsync(query, ct)));
+        if (offset || idle || query.IncludeMessageCount || query.IncludeLagAge || taskAge)
+            requests.Add(new("cursors", c.RefreshInterval, ct => CursorsAsync(query, taskAge, ct)));
         if (c.IncludeTaskCount && (observed("task.active") || observed("task.expired_leases") || observed("task.outside_lookback")))
             requests.Add(new("tasks", c.RefreshInterval, ct => TasksAsync(groups, ct)));
     }
 
 
-    private async Task<Dictionary<OutboxMetricSeries, long>> CursorsAsync(OutboxCursorQuery query, CancellationToken ct)
+    private async Task<Dictionary<OutboxMetricSeries, long>> CursorsAsync(OutboxCursorQuery query, bool taskAge, CancellationToken ct)
     {
         var cursors = services.GetRequiredKeyedService<IOutboxCursorManager>(key);
         Dictionary<OutboxMetricSeries, long> data = [];
-        await foreach (var cursor in cursors.EnumerateAsync(query, ct).ConfigureAwait(false))
+        var rows = cursors is OutboxCursorManager pg
+            ? pg.SampleAsync(query, taskAge, ct)
+            : cursors.EnumerateAsync(query with { IncludeLagAge = taskAge || query.IncludeLagAge }, ct);
+        await foreach (var cursor in rows.ConfigureAwait(false))
         {
             OutboxMetricSeries Id(string name) => Key(name, cursor.ConsumerGroup, Tenant ? cursor.TenantId : null);
             if (ReportOffset) data[Id("cursor.offset")] = cursor.Offset;
@@ -89,7 +93,7 @@ internal sealed partial class PgSampler
             WHERE q.{t.DeliveryStatusCode} IN (0,100,103,104,400) GROUP BY 1,2,3
             """;
         await using var connection = await Source.OpenDbConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = new Npgsql.NpgsqlCommand(sql, connection);
+        await using var cmd = new Npgsql.NpgsqlCommand(ReadPrefix + sql, connection);
         cmd.Parameters.AddWithValue("groups", groups.Select(g => g.ConsumerGroup).ToArray());
         cmd.Parameters.AddWithValue("since", groups.Select(g =>
             new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).Subtract(g.LookbackInterval).ToUnixTimeSeconds()).ToArray());

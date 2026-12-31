@@ -25,7 +25,7 @@ namespace Sa.Outbox.PostgreSql.Tracking;
 /// <see cref="Configuration.PgOutboxBacklogSettings.MaxTaskAge"/>, but only downwards: the effective
 /// lower bound is the later of the group's own lookback and <c>now - MaxTaskAge</c>. That is a cost
 /// trade-off for deployments where the full lookback across every tenant is too expensive to read
-/// every 30 seconds — a task older than the limit stops being counted, so the gauges under-report by
+/// at the configured interval — a task older than the limit stops being counted, so the gauges under-report by
 /// design when it is set.
 /// </para>
 /// <para>
@@ -118,10 +118,17 @@ internal sealed class PgOutboxBacklogProbe(
         var measured = await ReadAvailableAsync(async token =>
         {
             List<(int, OutboxBacklogEntry)> results = [];
-            foreach (var tenant in tenants)
+            await using var connection = await dataSource.OpenDbConnectionAsync(token).ConfigureAwait(false);
+            var entries = new Dictionary<int, OutboxBacklogEntry>();
+            foreach (var target in targets)
             {
-                foreach (var entry in await MeasureAllAsync(targets, [tenant], now, token).ConfigureAwait(false))
-                    results.Add((tenant, entry));
+                entries.Clear();
+                await using var command = CreateCommand(connection, target, tenants, now, sql.SqlTrackBacklogByTenant);
+                await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    entries.Add(reader.GetInt32(0), ReadEntry(reader, target, now));
+                foreach (var tenant in tenants)
+                    results.Add((tenant, entries.TryGetValue(tenant, out var entry) ? entry : Empty(target)));
             }
             return results;
         }, ct).ConfigureAwait(false);
@@ -158,21 +165,7 @@ internal sealed class PgOutboxBacklogProbe(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        // Same window arithmetic as FilterFactory.CreateFilter: the rent query looks back from
-        // the start of the day, and a task becomes rentable only after `now - BatchingWindow`.
-        // The configured age limit can only narrow that window, never widen it.
-        DateTimeOffset windowFrom = now.StartOfDay() - target.LookbackInterval;
-
-        // Replays bypass the rental lookback, but the explicit measurement cap applies to all tasks.
-        long backlogFrom = _maxTaskAge is { } age ? (now - age).ToUnixTimeSeconds() : long.MinValue;
-        await using var command = new NpgsqlCommand(sql.SqlTrackBacklog, connection);
-        command.Parameters.AddWithValue(SqlParam.BacklogFrom, backlogFrom);
-        command
-            .AddParamTenantIds(tenantIds)
-            .AddParamConsumerGroupId(target.ConsumerGroup)
-            .AddParamWindowFrom(windowFrom)
-            .AddParamRetryAfter(now - target.BatchingWindow);
-
+        await using var command = CreateCommand(connection, target, tenantIds, now, sql.SqlTrackBacklog);
         await using NpgsqlDataReader reader = await command
             .ExecuteReaderAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -182,6 +175,32 @@ internal sealed class PgOutboxBacklogProbe(
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             return Empty(target);
 
+        return ReadEntry(reader, target, now);
+    }
+
+    private NpgsqlCommand CreateCommand(NpgsqlConnection connection, OutboxBacklogTarget target,
+        int[] tenantIds, DateTimeOffset now, string template)
+    {
+        // Same window arithmetic as FilterFactory.CreateFilter: the rent query looks back from
+        // the start of the day, and a task becomes rentable only after `now - BatchingWindow`.
+        // The configured age limit can only narrow that window, never widen it.
+        DateTimeOffset windowFrom = now.StartOfDay() - target.LookbackInterval;
+
+        // Replays bypass the rental lookback, but the explicit measurement cap applies to all tasks.
+        long backlogFrom = _maxTaskAge is { } age ? (now - age).ToUnixTimeSeconds() : long.MinValue;
+        var command = new NpgsqlCommand(template, connection);
+        command.Parameters.AddWithValue(SqlParam.BacklogFrom, backlogFrom);
+        command
+            .AddParamTenantIds(tenantIds)
+            .AddParamConsumerGroupId(target.ConsumerGroup)
+            .AddParamWindowFrom(windowFrom)
+            .AddParamRetryAfter(now - target.BatchingWindow);
+
+        return command;
+    }
+
+    private static OutboxBacklogEntry ReadEntry(NpgsqlDataReader reader, OutboxBacklogTarget target, DateTimeOffset now)
+    {
         long nowSeconds = now.ToUnixTimeSeconds();
         long ready = reader.GetInt64(1);
         long oldest = reader.IsDBNull(2) ? nowSeconds : reader.GetInt64(2);

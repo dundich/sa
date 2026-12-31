@@ -128,7 +128,15 @@ pg.WithMetrics(MetricsProfile.Production, m =>
 });
 ```
 
-The default enables local events, backlog every 30 s, offset-only cursors every minute and no partition inventory. Minimal disables SQL samples. Production adds task counts, ages, retirement status and partition inventory every 15 min. Diagnostics also enables tenants and exact message counts, backlog every 15 s and partitions every 5 min. Override Cursors.RefreshInterval to five minutes for expensive exact counts. IncludeTenantId aliases Tags.TenantId. Nullable per-probe overrides take precedence. Counts sum across omitted dimensions, ages and alerts take the maximum. Offset is suppressed unless provider, group and tenant identify a single cursor. Per-tenant backlog costs a query per group and tenant.
+By default, backlog and offset-only cursor samples refresh once a minute. Partition inventory is off.
+Minimal disables SQL samples. Production adds task counts and ages every five minutes and partition
+inventory every 15 minutes. Diagnostics samples backlog every 30 seconds, enables tenants and exact
+message counts, and samples cursors and partitions every five minutes. These intervals are minimums.
+The built-in backlog, task and cursor metric queries use committed snapshots and a 1 ms lock timeout.
+Conflicting DDL can cause a failed sample. Storage writes and interactive cursor queries keep their own settings.
+For queues retaining many completed tasks, consider enabling `TaskQueue.CreateRentIndex` during a maintenance window.
+
+IncludeTenantId aliases Tags.TenantId. Nullable per-probe overrides take precedence. Counts sum across omitted dimensions, ages and alerts take the maximum. Offset is suppressed unless provider, group and tenant identify a single cursor. Per-tenant backlog uses one grouped query per consumer group.
 
 PerInstance samples each replica. Disabled leaves local events active. SingleInstance elects a sampler per provider key and qualified message table in a PostgreSQL database. It needs one extra unpooled session and session-affine PostgreSQL connections. Followers retry a nonblocking advisory lock after five seconds. The holder checks the session between refreshes and closes it on shutdown, failure or loss of listeners. Sample callbacks read memory only. Failover is eventual. Plan for a gap until PostgreSQL notices a dead session. Use consistent subscriptions on all replicas.
 

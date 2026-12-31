@@ -86,6 +86,21 @@ public sealed class CursorTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         Assert.Equal(3, first.FirstAvailableSequence);
         Assert.Equal(99, first.LastAvailableSequence);
         Assert.Null(first.PendingTaskCount);
+        // A message-only age sample must work even before the task table is created.
+        var sampler = Assert.IsType<OutboxCursorManager>(manager);
+        var lag = await sampler.SampleAsync(new OutboxCursorQuery
+        {
+            TenantId = 1,
+            IncludeMessageCount = true,
+            IncludeLagAge = true
+        }, false, Ct).ToArrayAsync(Ct);
+        var pending = Assert.Single(lag, x => x.ConsumerGroup == "g1");
+        Assert.Equal(1, pending.PendingMessageCount);
+        Assert.Equal(TimeSpan.FromSeconds(100), pending.OldestPendingMessageAge);
+        Assert.Null(pending.FirstAvailableSequence);
+        var caughtUp = Assert.Single(lag, x => x.ConsumerGroup == "g2");
+        Assert.Equal(0, caughtUp.PendingMessageCount);
+        Assert.Null(caughtUp.OldestPendingMessageAge);
         await Execute($"""
             CREATE TABLE {tasks}(tenant_id int,msg_part text,msg_created_at bigint,msg_seq bigint,msg_payload_type bigint,
                 consumer_group text, delivery_status_code int,delivery_id bigint,task_created_at bigint,task_id bigserial,parent_task_id bigint);
@@ -110,6 +125,12 @@ public sealed class CursorTests(PgDataSourceFixture fixture) : IClassFixture<PgD
             [.. routes, new("other", "Other", "g1")], new Clock());
         var details = q with { IncludeTaskCount = true, IncludeLagAge = true };
         var combined = Assert.Single(await multi.EnumerateAsync(details, Ct).ToListAsync(Ct), x => x.ConsumerGroup == "g1");
+        var sample = await Assert.IsType<OutboxCursorManager>(multi)
+            .SampleAsync(new OutboxCursorQuery(), true, Ct).ToArrayAsync(Ct);
+        Assert.Equal(combined.OldestPendingTaskAge,
+            Assert.Single(sample, x => x.TenantId == 1 && x.ConsumerGroup == "g1").OldestPendingTaskAge);
+        Assert.All(sample.Where(x => x.TenantId != 1 || x.ConsumerGroup != "g1"),
+            x => Assert.Null(x.OldestPendingTaskAge));
         Assert.Equal(combined, await multi.GetAsync(1, "g1", details, Ct));
         Assert.Equal(2, combined.PendingMessageCount);
         Assert.Equal(2, combined.PendingTaskCount);

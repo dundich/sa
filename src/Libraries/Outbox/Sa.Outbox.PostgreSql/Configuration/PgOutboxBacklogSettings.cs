@@ -6,8 +6,8 @@ namespace Sa.Outbox.PostgreSql.Configuration;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The gauges are fed by <c>IOutboxBacklogProbe</c>, which the metrics loop calls at most once every
-/// 30 seconds — and only while a meter listener is subscribed to the outbox meter. The probe runs one
+/// The metrics loop calls <c>IOutboxBacklogProbe</c> while a listener observes these gauges.
+/// The default interval is one minute. The probe runs one
 /// read-only statement per consumer group, aggregated over every tenant of this provider, so its cost
 /// grows with the tenant count and with the age of the oldest undelivered task.
 /// </para>

@@ -32,8 +32,9 @@ consumer group, aggregating every tenant through `tenant_id = ANY(...)`; the pre
 the batching window. Terminal tasks, and tasks older than the group's lookback (or than `MaxTaskAge`,
 when it is set), are not backlog.
 
-The measurement only reads, takes no locks, and runs at most once per 30 seconds, so it is safe on a
-live queue. Its cost is not that of one rent poll, though: the rent query reads one tenant and stops
+By default the probe reads committed data once a minute without locking rows. PostgreSQL takes
+an ACCESS SHARE table lock. A 1 ms lock timeout limits waits behind conflicting DDL.
+The rent query reads one tenant and stops
 at `max_batch_size`, while the probe counts every row of the group's lookback for **every** tenant of
 the provider, and a `COUNT(*)` cannot stop early — the cost grows with your tenant count, your
 backlog depth and the group's lookback, and `MaxTaskAge` below is the knob for it. A missing (lazily
