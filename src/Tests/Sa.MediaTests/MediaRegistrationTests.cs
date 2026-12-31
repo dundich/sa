@@ -66,12 +66,12 @@ public sealed class MediaRegistrationTests
                     .Options(o => o.PostConfigure(x => x.CacheDirectory = "cache"));
             }));
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
-        var options = provider.GetRequiredService<IOptionsMonitor<SpeakerOptions>>().Get("call");
+        var options = provider.GetRequiredService<IOptionsMonitor<OnixSpeakerOptions>>().Get("call");
         Assert.Equal(1, options.Threads);
         Assert.Equal("local", options.ModelsDirectory);
         Assert.Equal("cache", options.CacheDirectory);
-        Assert.Null(provider.GetRequiredService<IOptions<SpeakerOptions>>().Value.CacheDirectory);
-        Assert.Equal("models", provider.GetRequiredService<IOptionsMonitor<SpeakerOptions>>().Get("default").ModelsDirectory);
+        Assert.Null(provider.GetRequiredService<IOptions<OnixSpeakerOptions>>().Value.CacheDirectory);
+        Assert.Equal("models", provider.GetRequiredService<IOptionsMonitor<OnixSpeakerOptions>>().Get("default").ModelsDirectory);
         Assert.Equal(0.37, provider.GetRequiredService<IOptionsMonitor<EchoOptions>>().Get("call").MaskFloor);
         Assert.Equal(0.01, provider.GetRequiredService<IOptions<EchoOptions>>().Value.MaskFloor);
         Assert.NotSame(provider.GetRequiredService<EchoSeparator>(), provider.GetRequiredKeyedService<EchoSeparator>("call"));
@@ -92,7 +92,7 @@ public sealed class MediaRegistrationTests
             .AddKeyedSaOnixSpeakers("other", b => b.FromConfiguration("Other"))
             .BuildServiceProvider();
 
-        var options = provider.GetRequiredService<IOptionsMonitor<SpeakerOptions>>();
+        var options = provider.GetRequiredService<IOptionsMonitor<OnixSpeakerOptions>>();
         Assert.Equal("default-cache", options.CurrentValue.CacheDirectory);
         Assert.Equal("default-models", options.Get("named").ModelsDirectory);
         Assert.Equal("override", options.Get("named").CacheDirectory);
@@ -161,7 +161,7 @@ public sealed class MediaRegistrationTests
     public void Singleton_ResolvesCorrectRolesAndDisposesAllModelsOnce()
     {
         var models = new List<Model>();
-        Model Create(string role, SpeakerOptions settings)
+        Model Create(string role, OnixSpeakerOptions settings)
         {
             Assert.Equal("weights", settings.ModelsDirectory);
             var model = new Model(role);

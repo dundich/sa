@@ -23,31 +23,30 @@ Sa.Media.Echo.EchoOptions.SpectralMaskPower.set -> void
 Sa.Media.Echo.EchoSeparator
 Sa.Media.Echo.EchoSeparator.ExecuteAsync(string! inputPath, string? outputPath = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Sa.Media.Echo.Setup
-Sa.Media.Speakers.Setup
-Sa.Media.Speakers.SpeakerBuilder
-Sa.Media.Speakers.SpeakerBuilder.Configure(System.Action<Sa.Media.Speakers.SpeakerOptions!>! configure) -> Sa.Media.Speakers.SpeakerBuilder!
-Sa.Media.Speakers.SpeakerBuilder.FromConfiguration(string! configSectionPath) -> Sa.Media.Speakers.SpeakerBuilder!
-Sa.Media.Speakers.SpeakerBuilder.Options(System.Action<Microsoft.Extensions.Options.OptionsBuilder<Sa.Media.Speakers.SpeakerOptions!>!>! configure) -> Sa.Media.Speakers.SpeakerBuilder!
-Sa.Media.Speakers.SpeakerBuilder.UseEmbedding(System.Func<System.IServiceProvider!, Sa.Media.Speakers.SpeakerOptions!, Sa.Media.Speakers.ISpeakerModel!>! factory) -> Sa.Media.Speakers.SpeakerBuilder!
-Sa.Media.Speakers.SpeakerBuilder.UseSegmentation(System.Func<System.IServiceProvider!, Sa.Media.Speakers.SpeakerOptions!, Sa.Media.Speakers.ISpeakerModel!>! factory) -> Sa.Media.Speakers.SpeakerBuilder!
-Sa.Media.Speakers.SpeakerBuilder.UseSeparation(System.Func<System.IServiceProvider!, Sa.Media.Speakers.SpeakerOptions!, Sa.Media.Speakers.ISpeakerModel!>! factory) -> Sa.Media.Speakers.SpeakerBuilder!
-Sa.Media.Speakers.SpeakerOptions
-Sa.Media.Speakers.SpeakerOptions.CacheDirectory.get -> string?
-Sa.Media.Speakers.SpeakerOptions.CacheDirectory.set -> void
-Sa.Media.Speakers.SpeakerOptions.MaxConcurrentSeparations.get -> int
-Sa.Media.Speakers.SpeakerOptions.MaxConcurrentSeparations.set -> void
-Sa.Media.Speakers.SpeakerOptions.ModelsDirectory.get -> string!
-Sa.Media.Speakers.SpeakerOptions.ModelsDirectory.set -> void
-Sa.Media.Speakers.SpeakerOptions.SpeakerOptions() -> void
-Sa.Media.Speakers.SpeakerOptions.Threads.get -> int
-Sa.Media.Speakers.SpeakerOptions.Threads.set -> void
+Sa.Media.Speakers.Onix.SpeakerBuilder
+Sa.Media.Speakers.Onix.SpeakerBuilder.Configure(System.Action<Sa.Media.Speakers.Onix.OnixSpeakerOptions!>! configure) -> Sa.Media.Speakers.Onix.SpeakerBuilder!
+Sa.Media.Speakers.Onix.SpeakerBuilder.FromConfiguration(string! configSectionPath) -> Sa.Media.Speakers.Onix.SpeakerBuilder!
+Sa.Media.Speakers.Onix.SpeakerBuilder.Options(System.Action<Microsoft.Extensions.Options.OptionsBuilder<Sa.Media.Speakers.Onix.OnixSpeakerOptions!>!>! configure) -> Sa.Media.Speakers.Onix.SpeakerBuilder!
+Sa.Media.Speakers.Onix.SpeakerBuilder.UseEmbedding(System.Func<System.IServiceProvider!, Sa.Media.Speakers.Onix.OnixSpeakerOptions!, Sa.Media.Speakers.ISpeakerModel!>! factory) -> Sa.Media.Speakers.Onix.SpeakerBuilder!
+Sa.Media.Speakers.Onix.SpeakerBuilder.UseSegmentation(System.Func<System.IServiceProvider!, Sa.Media.Speakers.Onix.OnixSpeakerOptions!, Sa.Media.Speakers.ISpeakerModel!>! factory) -> Sa.Media.Speakers.Onix.SpeakerBuilder!
+Sa.Media.Speakers.Onix.SpeakerBuilder.UseSeparation(System.Func<System.IServiceProvider!, Sa.Media.Speakers.Onix.OnixSpeakerOptions!, Sa.Media.Speakers.ISpeakerModel!>! factory) -> Sa.Media.Speakers.Onix.SpeakerBuilder!
+Sa.Media.Speakers.Onix.OnixSpeakerOptions
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.CacheDirectory.get -> string?
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.CacheDirectory.set -> void
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.MaxConcurrentSeparations.get -> int
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.MaxConcurrentSeparations.set -> void
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.ModelsDirectory.get -> string!
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.ModelsDirectory.set -> void
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.OnixSpeakerOptions() -> void
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.Threads.get -> int
+Sa.Media.Speakers.Onix.OnixSpeakerOptions.Threads.set -> void
 static Sa.Media.Echo.Setup.AddKeyedSaEcho(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Echo.EchoBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Sa.Media.Echo.Setup.AddSaEcho(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Echo.EchoBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Sa.Media.Speakers.Setup.AddKeyedSaSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.SpeakerBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Sa.Media.Speakers.Setup.AddSaSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.SpeakerBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.Speakers.Onix.Setup.AddKeyedSaSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.Onix.SpeakerBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.Speakers.Onix.Setup.AddSaSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.Onix.SpeakerBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Sa.Media.Speakers.Onix.Setup
-static Sa.Media.Speakers.Onix.Setup.AddKeyedSaOnixSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.SpeakerBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Sa.Media.Speakers.Onix.Setup.AddSaOnixSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.SpeakerBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.Speakers.Onix.Setup.AddKeyedSaOnixSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.Onix.SpeakerBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.Speakers.Onix.Setup.AddSaOnixSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.Onix.SpeakerBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Sa.Media.Speakers.ISpeakerModel.RunStreamAsync(System.IO.Stream! input, int windowSamples, int hopSamples, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<float[]!>!
 Sa.Media.Speakers.Onix.CpuModel
 Sa.Media.Speakers.Onix.CpuModel.CpuModel(string! modelPath, int? threads = null, string? cache = null) -> void

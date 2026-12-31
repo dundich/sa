@@ -104,9 +104,9 @@ public sealed class CallProcessor(TwoSpeakerSeparator separator)
 
 Для отдельного профиля замените `AddSaOnixSpeakers` на `AddKeyedSaOnixSpeakers("calls", b => ...)`
 и используйте `[FromKeyedServices("calls")] TwoSpeakerSeparator separator`.
-Ключ DI служит также именем в `IOptionsMonitor<SpeakerOptions>.Get("calls")`.
+Ключ DI служит также именем в `IOptionsMonitor<OnixSpeakerOptions>.Get("calls")`.
 Путь секции `FromConfiguration` выбирается независимо от ключа.
-Без ключа настройки доступны через `IOptions<SpeakerOptions>.Value`.
+Без ключа настройки доступны через `IOptions<OnixSpeakerOptions>.Value`.
 
 Каждый профиль создаёт singleton разделителя и по одному адаптеру на роль.
 Контейнер освобождает адаптеры. Фабрики должны создавать новые экземпляры.

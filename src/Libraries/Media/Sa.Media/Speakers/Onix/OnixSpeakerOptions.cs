@@ -1,7 +1,7 @@
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Onix;
 
 /// <summary>Settings for the registered separator and its model factories.</summary>
-public sealed class SpeakerOptions
+public sealed class OnixSpeakerOptions
 {
     /// <summary>Number of intra-operation CPU threads per model.</summary>
     public int Threads { get; set; } = Math.Min(2, Environment.ProcessorCount);
@@ -12,5 +12,5 @@ public sealed class SpeakerOptions
     /// <summary>Maximum recordings processed concurrently by this separator.</summary>
     public int MaxConcurrentSeparations { get; set; } = 1;
 
-    internal SpeakerOptions Copy() => (SpeakerOptions)MemberwiseClone();
+    internal OnixSpeakerOptions Copy() => (OnixSpeakerOptions)MemberwiseClone();
 }

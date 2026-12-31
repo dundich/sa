@@ -267,7 +267,10 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 
 ## API
 
-Используйте [Onix/Setup.cs](Onix/Setup.cs) из `Sa.Media.Speakers.Onix`.
+Для регистрации подключите `using Sa.Media.Speakers.Onix;`. Здесь находятся
+[методы регистрации](Onix/Setup.cs), [SpeakerBuilder](Onix/SpeakerBuilder.cs)
+и [OnixSpeakerOptions](Onix/OnixSpeakerOptions.cs). Для `TwoSpeakerSeparator` и
+`ISpeakerModel` используйте `Sa.Media.Speakers`.
 Методы `AddSaOnixSpeakers` и `AddKeyedSaOnixSpeakers` регистрируют три модели CPU.
 Для собственных фабрик доступны `AddSaSpeakers` и `AddKeyedSaSpeakers`.
 См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
@@ -275,7 +278,7 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 доступен `IConfiguration`. Для собственных фабрик привязка секции всегда явная.
 В обоих случаях секцию можно задать
 через `FromConfiguration`, переопределения через `Configure`,
-а стандартный `OptionsBuilder<SpeakerOptions>` доступен в `Options`.
+а стандартный `OptionsBuilder<OnixSpeakerOptions>` доступен в `Options`.
 Проверки выполняются при запуске хоста или первом получении настроек.
 Напрямую созданный разделитель не ограничивает число параллельных операций.
 

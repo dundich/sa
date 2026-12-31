@@ -42,7 +42,7 @@ configuration.SetBasePath(AppContext.BaseDirectory).AddJsonFile("appsettings.jso
 var services = new ServiceCollection();
 services.AddSingleton<IConfiguration>(configuration);
 services.AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"));
-services.Configure<SpeakerOptions>(o => o.ModelsDirectory = SplitOptions.DefaultModels());
+services.Configure<OnixSpeakerOptions>(o => o.ModelsDirectory = SplitOptions.DefaultModels());
 services.AddSaOnixSpeakers(b => b
     // The default section is Media:Speakers:Onix. CLI overrides come last.
     .Configure(o =>
@@ -63,7 +63,7 @@ catch (OptionsValidationException error)
     Console.Error.WriteLine(error.Message);
     return 1;
 }
-var settings = provider.GetRequiredService<IOptions<SpeakerOptions>>().Value;
+var settings = provider.GetRequiredService<IOptions<OnixSpeakerOptions>>().Value;
 using var input = await InputAudio.OpenAsync(options.Input, provider.GetRequiredService<FFmpegClient>(), stop.Token);
 long allocated = options.Stats ? GC.GetTotalAllocatedBytes(precise: true) : 0;
 long start = Stopwatch.GetTimestamp();
