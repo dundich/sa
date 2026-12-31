@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
+<!-- 0.23 replaces the static Echo entry point and per-call options with IEchoSeparator
+     and DI-configured EchoOptions. Remove these entries when 0.23 becomes the baseline. -->
+<Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Media.Echo.AudioSeparationOptions</Target>
+    <Left>lib/net10.0/Sa.Media.dll</Left>
+    <Right>lib/net10.0/Sa.Media.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:Sa.Media.Echo.CrossFeedSeparator</Target>
+    <Left>lib/net10.0/Sa.Media.dll</Left>
+    <Right>lib/net10.0/Sa.Media.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+</Suppressions>

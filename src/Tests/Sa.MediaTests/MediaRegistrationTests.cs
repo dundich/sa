@@ -71,7 +71,7 @@ public sealed class MediaRegistrationTests
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
         Assert.Same(services, services.AddSaEcho().AddSaSpeakers(Models).AddKeyedSaSpeakers("default", Models)
-            .AddKeyedSaEcho("call", b => b.FromConfiguration("Audio:Echo"))
+            .AddKeyedSaEcho("call", sectionPath: "Audio:Echo")
             .AddKeyedSaSpeakers("call", b =>
             {
                 Models(b);
@@ -87,7 +87,7 @@ public sealed class MediaRegistrationTests
         Assert.Equal("models", provider.GetRequiredService<IOptionsMonitor<OnixSpeakerOptions>>().Get("default").ModelsDirectory);
         Assert.Equal(0.37, provider.GetRequiredService<IOptionsMonitor<EchoOptions>>().Get("call").MaskFloor);
         Assert.Equal(0.01, provider.GetRequiredService<IOptions<EchoOptions>>().Value.MaskFloor);
-        Assert.NotSame(provider.GetRequiredService<EchoSeparator>(), provider.GetRequiredKeyedService<EchoSeparator>("call"));
+        Assert.NotSame(provider.GetRequiredService<IEchoSeparator>(), provider.GetRequiredKeyedService<IEchoSeparator>("call"));
         Assert.NotSame(provider.GetRequiredService<ISpeakerSeparator>(), provider.GetRequiredKeyedService<ISpeakerSeparator>("call"));
     }
 
@@ -139,7 +139,7 @@ public sealed class MediaRegistrationTests
     public void InvalidSettings_FailBeforeCreatingModels()
     {
         using var provider = new ServiceCollection()
-            .AddSaEcho(b => b.Configure(o => o.MaskFloor = double.NaN))
+            .AddSaEcho(o => o.MaskFloor = double.NaN)
             .AddSaSpeakers(b =>
             {
                 Models(b);
@@ -150,7 +150,7 @@ public sealed class MediaRegistrationTests
                 Models(b);
                 b.Configure(o => o.MaxConcurrentSeparations = 0);
             }).BuildServiceProvider();
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<EchoSeparator>());
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IEchoSeparator>());
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<ISpeakerSeparator>());
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<ISpeakerSeparator>("broken"));
     }
@@ -160,8 +160,8 @@ public sealed class MediaRegistrationTests
     {
         var services = new ServiceCollection();
         Assert.Throws<InvalidOperationException>(() => services.AddSaSpeakers(_ => { }));
-        Assert.Throws<InvalidOperationException>(() => services.AddSaEcho(b => b.FromConfiguration("a").FromConfiguration("b")));
-        Assert.Throws<InvalidOperationException>(() => services.AddSaEcho(b => b.Options(_ => throw new InvalidOperationException())));
+        Assert.Throws<ArgumentException>(() => services.AddSaEcho(sectionPath: " "));
+        Assert.Throws<ArgumentException>(() => services.AddKeyedSaEcho("call", sectionPath: ""));
         Assert.Empty(services);
         services.AddSaEcho().AddSaSpeakers(Models).AddKeyedSaSpeakers("default", Models).AddKeyedSaSpeakers("a", Models);
         Assert.Throws<InvalidOperationException>(() => services.AddSaEcho());

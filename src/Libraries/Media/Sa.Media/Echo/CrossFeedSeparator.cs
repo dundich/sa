@@ -7,32 +7,11 @@ namespace Sa.Media.Echo;
 /// <summary>
 /// Separates a stereo recording into per-speaker signals using cross-feed cancellation.
 /// </summary>
-public static class CrossFeedSeparator
+internal static class CrossFeedSeparator
 {
-    /// <summary>
-    /// Strategies for processing the recording.
-    /// </summary>
-    public enum ProcessingMode
-    {
-        /// <summary>Picks a strategy from the input size.</summary>
-        Auto,
-
-        /// <summary>Favours speed over memory usage.</summary>
-        MaximumSpeed,
-
-        /// <summary>Favours low memory usage.</summary>
-        MinimumMemory,
-
-        /// <summary>Low memory usage with fast normalization.</summary>
-        MinimumMemoryFastNormalize,
-
-        /// <summary>Applies aggressive separation.</summary>
-        Aggressive
-    }
-
     private readonly record struct AudioPacket(int FrameIndex, float LeftSample, float RightSample, bool IsFrameEof);
     private sealed record HeadInfo(int FrameSize, int FrameCount, int SampleRate, long TotalFrames);
-    private sealed record EstimateResult(double Alpha, double Beta, float PeakLeft, float PeakRight);
+    private sealed record EstimateResult(double Alpha, double Beta, float PeakLeft, float PeakRight, long Frames);
 
     private const long MaxInMemorySamples = 64_000_000;
     private const long HardInMemorySamples = 200_000_000;
@@ -64,13 +43,11 @@ public static class CrossFeedSeparator
 
     private static async Task ExecuteCoreAsync(AudioSeparationOptions options, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         string inputPath = Path.GetFullPath(options.InputPath);
         if (!File.Exists(inputPath)) throw new FileNotFoundException($"Input file not found: {inputPath}");
 
-        HeadInfo head = await ReadHeadInfoAsync(inputPath, cancellationToken);
-        if (head.TotalFrames == 0 || head.FrameCount == 0) throw new InvalidOperationException("Recording is too short to analyze");
-
-        bool isAggressive = options.Processing == ProcessingMode.Aggressive;
+        bool isAggressive = options.Processing == EchoProcessingMode.Aggressive;
 
         var modeName = isAggressive
             ? "aggressive"
@@ -86,33 +63,43 @@ public static class CrossFeedSeparator
         // IOException «file is being used by another process» и вход, урезанный до заголовка.
         EnsureNotSameFile(inputPath, outputPath);
 
-        var outputDirectory = Path.GetDirectoryName(outputPath);
-        if (!string.IsNullOrEmpty(outputDirectory)) Directory.CreateDirectory(outputDirectory);
+        await using var input = new FileStream(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await ProcessAsync(new EchoInput(input), new EchoOutput(outputPath), options, cancellationToken);
+    }
 
-        if (isAggressive)
+    internal static async Task ProcessAsync(EchoInput input, EchoOutput output, AudioSeparationOptions options,
+        CancellationToken cancellationToken)
+    {
+        HeadInfo head = await ReadHeadInfoAsync(input, cancellationToken);
+        if (head.FrameCount == 0) throw new InvalidOperationException("Recording is too short to analyze");
+
+        var mode = ResolveMode(options.Processing, head);
+        if (mode == EchoProcessingMode.MaximumSpeed && TryGetInMemoryCapacity(head, mode, out _))
         {
-            EstimateResult estimate = await EstimateLeakageStreamingAsync(
-                inputPath, head, options.DominanceThresholdDb, cancellationToken);
-
-            await AggressiveMode.ExecuteAsync(options, head.SampleRate, estimate.Alpha, estimate.Beta, cancellationToken);
+            await WriteLinearInMemoryAsync(input, output, head, options.DominanceThresholdDb, cancellationToken);
             return;
         }
 
-        ProcessingMode effectiveMode = ResolveMode(options.Processing, head);
-        switch (effectiveMode)
+        var estimate = await EstimateLeakageStreamingAsync(input, head, options.DominanceThresholdDb, cancellationToken);
+        if (mode == EchoProcessingMode.Aggressive)
         {
-            case ProcessingMode.MaximumSpeed when TryGetInMemoryCapacity(head, effectiveMode, out _):
-                await WriteLinearInMemoryAsync(inputPath, outputPath, head, options.DominanceThresholdDb, cancellationToken);
-                break;
-            case ProcessingMode.MinimumMemoryFastNormalize:
-                EstimateResult fastEstimate = await EstimateLeakageStreamingAsync(inputPath, head, options.DominanceThresholdDb, cancellationToken);
-                await WriteLinearStreamingFastNormalizeAsync(inputPath, outputPath, head.SampleRate, fastEstimate, cancellationToken);
-                break;
-            default:
-                EstimateResult exactEstimate = await EstimateLeakageStreamingAsync(inputPath, head, options.DominanceThresholdDb, cancellationToken);
-                await WriteLinearStreamingExactAsync(inputPath, outputPath, head.SampleRate, exactEstimate.Alpha, exactEstimate.Beta, cancellationToken);
-                break;
+            await AggressiveMode.ExecuteAsync(input, output, options, head.SampleRate, estimate.Alpha, estimate.Beta, cancellationToken);
+            return;
         }
+
+        float gain;
+        if (mode == EchoProcessingMode.MinimumMemoryFastNormalize)
+        {
+            gain = ComputeFastGain(estimate.Alpha, estimate.Beta, estimate.PeakLeft, estimate.PeakRight);
+        }
+        else
+        {
+            float peak = await GetPeakAsync(input, estimate.Alpha, estimate.Beta, cancellationToken);
+            gain = peak <= 1e-12f ? 1f : (float)(AudioConstants.NormalizationPeak / peak);
+        }
+        var audio = InvertWithGainAsync(input, estimate.Alpha, estimate.Beta, gain, cancellationToken);
+        await output.WriteAsync(head.SampleRate, estimate.Frames, audio, cancellationToken);
     }
 
     /// <summary>
@@ -136,15 +123,15 @@ public static class CrossFeedSeparator
             "output before the input is fully read, so the recording would be truncated mid-pass.");
     }
 
-    private static ProcessingMode ResolveMode(ProcessingMode mode, HeadInfo head)
+    private static EchoProcessingMode ResolveMode(EchoProcessingMode mode, HeadInfo head)
     {
-        if (mode != ProcessingMode.Auto) return mode;
-        return head.TotalFrames > 0 && head.TotalFrames <= MaxInMemorySamples / 2 ? ProcessingMode.MaximumSpeed : ProcessingMode.MinimumMemory;
+        if (mode != EchoProcessingMode.Auto) return mode;
+        return head.TotalFrames > 0 && head.TotalFrames <= MaxInMemorySamples / 2 ? EchoProcessingMode.MaximumSpeed : EchoProcessingMode.MinimumMemory;
     }
 
-    private static bool TryGetInMemoryCapacity(HeadInfo head, ProcessingMode effectiveMode, out int capacity)
+    private static bool TryGetInMemoryCapacity(HeadInfo head, EchoProcessingMode effectiveMode, out int capacity)
     {
-        long limit = effectiveMode == ProcessingMode.MaximumSpeed ? HardInMemorySamples : MaxInMemorySamples;
+        long limit = effectiveMode == EchoProcessingMode.MaximumSpeed ? HardInMemorySamples : MaxInMemorySamples;
         if (head.TotalFrames > 0 && head.TotalFrames <= limit / 2 && head.TotalFrames <= int.MaxValue / 2)
         {
             capacity = checked((int)(head.TotalFrames * 2));
@@ -154,9 +141,10 @@ public static class CrossFeedSeparator
         return false;
     }
 
-    private static async Task<HeadInfo> ReadHeadInfoAsync(string path, CancellationToken cancellationToken)
+    private static async Task<HeadInfo> ReadHeadInfoAsync(EchoInput input, CancellationToken cancellationToken)
     {
-        WavHeader wavHeader = await WavHeaderReader.ReadHeaderAsync(path, cancellationToken);
+        await using var reader = input.OpenReader();
+        var wavHeader = await reader.GetHeaderAsync(cancellationToken);
         if (wavHeader.NumChannels != 2)
             throw new InvalidOperationException($"Expected a stereo recording, found {wavHeader.NumChannels} channel(s)");
         int sampleRate = (int)wavHeader.SampleRate;
@@ -165,16 +153,16 @@ public static class CrossFeedSeparator
         // иначе TotalFrames = 1_073_741_823 и выбор режима/буферы уезжают в космос.
         // Делим на BlockAlign (байт на кадр), а не на зашитое 4: для 24-bit/float входа
         // «4 байта на стерео-кадр» завышало оценку в 1.5–2 раза.
-        long totalFrames = wavHeader.ResolveDataSize(new FileInfo(path).Length) / wavHeader.BlockAlign;
+        long totalFrames = wavHeader.ResolveDataSize() / wavHeader.BlockAlign;
         int frameSize = Math.Max(1, (int)Math.Round(sampleRate * 0.1));
         int frameCount = (int)Math.Min((long)int.MaxValue, totalFrames / frameSize);
         return new HeadInfo(frameSize, frameCount, sampleRate, totalFrames);
     }
 
     private static async IAsyncEnumerable<AudioPacket> ReadDataAsync(
-        string path, [EnumeratorCancellation] CancellationToken cancellationToken)
+        EchoInput input, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await using AsyncWavReader reader = AsyncWavReader.CreateFromFile(path);
+        await using AsyncWavReader reader = input.OpenReader();
         WavHeader wavHeader = await reader.GetHeaderAsync(cancellationToken);
         int sampleRate = (int)wavHeader.SampleRate;
         long totalFrames = wavHeader.ResolveDataSize() / wavHeader.BlockAlign;
@@ -212,16 +200,16 @@ public static class CrossFeedSeparator
     }
 
     private static async Task WriteLinearInMemoryAsync(
-        string inputPath, string outputPath, HeadInfo head, double dominanceDb, CancellationToken cancellationToken)
+        EchoInput input, EchoOutput output, HeadInfo head, double dominanceDb, CancellationToken cancellationToken)
     {
-        if (!TryGetInMemoryCapacity(head, ProcessingMode.MaximumSpeed, out int capacity))
+        if (!TryGetInMemoryCapacity(head, EchoProcessingMode.MaximumSpeed, out int capacity))
             throw new InvalidOperationException("File is too large for in-memory processing");
 
         float[] data = ArrayPool<float>.Shared.Rent(capacity);
         try
         {
             int count = 0;
-            await foreach (var packet in ReadDataAsync(inputPath, cancellationToken).WithCancellation(cancellationToken))
+            await foreach (var packet in ReadDataAsync(input, cancellationToken).WithCancellation(cancellationToken))
             {
                 if (count + 1 >= capacity) break;
                 data[count++] = packet.LeftSample;
@@ -234,10 +222,9 @@ public static class CrossFeedSeparator
             AudioMath.InvertCrossFeedModel(data.AsSpan(0, count), alpha, beta);
             AudioMath.NormalizePeak(data.AsSpan(0, count));
 
-            using Stream output = new FileStream(outputPath, new FileStreamOptions { Access = FileAccess.Write, Mode = FileMode.Create, Share = FileShare.None, BufferSize = 1 << 20, Options = FileOptions.SequentialScan | FileOptions.Asynchronous });
             // Передаём ReadOnlyMemory прямо на арендованный пул-буфер: копия не нужна,
             // потому что возврат в пул произойдёт только после завершения async-записи.
-            await WavIO.WriteWavFileAsync(output, head.SampleRate, data.AsMemory(0, count), cancellationToken);
+            await output.WriteAsync(head.SampleRate, data.AsMemory(0, count), cancellationToken);
         }
         finally { ArrayPool<float>.Shared.Return(data); }
     }
@@ -356,11 +343,11 @@ public static class CrossFeedSeparator
     }
 
     private static async Task<EstimateResult> EstimateLeakageStreamingAsync(
-        string path, HeadInfo head, double dominanceDb, CancellationToken cancellationToken)
+        EchoInput input, HeadInfo head, double dominanceDb, CancellationToken cancellationToken)
     {
         if (head.FrameCount == 0) throw new InvalidOperationException("Recording is too short to analyze");
 
-        StreamingFrameStats stats = await AccumulateStreamingStatsAsync(path, head, cancellationToken);
+        StreamingFrameStats stats = await AccumulateStreamingStatsAsync(input, head, cancellationToken);
 
         double activeThreshold = ComputeActiveThreshold(stats.Loudness);
 
@@ -401,14 +388,14 @@ public static class CrossFeedSeparator
         double beta = crossRight / selfRight;
         AudioMath.ThrowIfUnsafeCoefficients(alpha, beta);
 
-        return new EstimateResult(alpha, beta, stats.PeakLeft, stats.PeakRight);
+        return new EstimateResult(alpha, beta, stats.PeakLeft, stats.PeakRight, stats.Frames);
     }
 
     /// <summary>
     /// Один проход по файлу: энергия каналов, взаимная корреляция и пики по кадрам.
     /// </summary>
     private static async Task<StreamingFrameStats> AccumulateStreamingStatsAsync(
-        string path, HeadInfo head, CancellationToken cancellationToken)
+        EchoInput input, HeadInfo head, CancellationToken cancellationToken)
     {
         var energyL = new double[head.FrameCount];
         var energyR = new double[head.FrameCount];
@@ -416,9 +403,11 @@ public static class CrossFeedSeparator
         var loudness = new double[head.FrameCount];
         double sumL = 0.0, sumR = 0.0, sumLR = 0.0;
         float peakLeft = 0f, peakRight = 0f;
+        long frames = 0;
 
-        await foreach (var packet in ReadDataAsync(path, cancellationToken).WithCancellation(cancellationToken))
+        await foreach (var packet in ReadDataAsync(input, cancellationToken).WithCancellation(cancellationToken))
         {
+            frames++;
             float l = packet.LeftSample, r = packet.RightSample;
             float absL = Math.Abs(l); if (absL > peakLeft) peakLeft = absL;
             float absR = Math.Abs(r); if (absR > peakRight) peakRight = absR;
@@ -440,7 +429,7 @@ public static class CrossFeedSeparator
             sumL = 0.0; sumR = 0.0; sumLR = 0.0;
         }
 
-        return new StreamingFrameStats(energyL, energyR, cross, loudness, peakLeft, peakRight);
+        return new StreamingFrameStats(energyL, energyR, cross, loudness, peakLeft, peakRight, frames);
     }
 
     private readonly struct FrameEnergyBuffers(double[] energyL, double[] energyR, double[] loudness)
@@ -456,7 +445,8 @@ public static class CrossFeedSeparator
         double[] cross,
         double[] loudness,
         float peakLeft,
-        float peakRight)
+        float peakRight,
+        long frames)
     {
         public double[] EnergyL { get; } = energyL;
         public double[] EnergyR { get; } = energyR;
@@ -464,30 +454,14 @@ public static class CrossFeedSeparator
         public double[] Loudness { get; } = loudness;
         public float PeakLeft { get; } = peakLeft;
         public float PeakRight { get; } = peakRight;
+        public long Frames { get; } = frames;
     }
 
-    private static async Task WriteLinearStreamingExactAsync(
-        string inputPath, string outputPath, int sampleRate, double alpha, double beta, CancellationToken cancellationToken)
-    {
-        float peak = await GetPeakAsync(inputPath, alpha, beta, cancellationToken);
-        float gain = peak <= 1e-12f ? 1f : (float)(AudioConstants.NormalizationPeak / peak);
-        using Stream output = new FileStream(outputPath, new FileStreamOptions { Access = FileAccess.Write, Mode = FileMode.Create, Share = FileShare.None, BufferSize = 1 << 20, Options = FileOptions.SequentialScan | FileOptions.Asynchronous });
-        await WavIO.WriteWavStreamAsync(output, sampleRate, InvertWithGainAsync(inputPath, alpha, beta, gain, cancellationToken), cancellationToken);
-    }
-
-    private static async Task WriteLinearStreamingFastNormalizeAsync(
-        string inputPath, string outputPath, int sampleRate, EstimateResult estimate, CancellationToken cancellationToken)
-    {
-        float gain = ComputeFastGain(estimate.Alpha, estimate.Beta, estimate.PeakLeft, estimate.PeakRight);
-        using Stream output = new FileStream(outputPath, new FileStreamOptions { Access = FileAccess.Write, Mode = FileMode.Create, Share = FileShare.None, BufferSize = 1 << 20, Options = FileOptions.SequentialScan | FileOptions.Asynchronous });
-        await WavIO.WriteWavStreamAsync(output, sampleRate, InvertWithGainAsync(inputPath, estimate.Alpha, estimate.Beta, gain, cancellationToken), cancellationToken);
-    }
-
-    private static async Task<float> GetPeakAsync(string path, double alpha, double beta, CancellationToken cancellationToken)
+    private static async Task<float> GetPeakAsync(EchoInput input, double alpha, double beta, CancellationToken cancellationToken)
     {
         var c = AudioMath.MakeCoefficients(alpha, beta);
         float peak = 0f;
-        await foreach (var packet in ReadDataAsync(path, cancellationToken).WithCancellation(cancellationToken))
+        await foreach (var packet in ReadDataAsync(input, cancellationToken).WithCancellation(cancellationToken))
         {
             float l = c.CLL * packet.LeftSample + c.CLR * packet.RightSample;
             float r = c.CRL * packet.LeftSample + c.CRR * packet.RightSample;
@@ -498,11 +472,11 @@ public static class CrossFeedSeparator
     }
 
     private static async IAsyncEnumerable<float> InvertWithGainAsync(
-        string path, double alpha, double beta, float gain, [EnumeratorCancellation] CancellationToken cancellationToken)
+        EchoInput input, double alpha, double beta, float gain, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await Task.CompletedTask;
         var c = AudioMath.MakeCoefficients(alpha, beta);
-        await foreach (var packet in ReadDataAsync(path, cancellationToken).WithCancellation(cancellationToken))
+        await foreach (var packet in ReadDataAsync(input, cancellationToken).WithCancellation(cancellationToken))
         {
             yield return (c.CLL * packet.LeftSample + c.CLR * packet.RightSample) * gain;
             yield return (c.CRL * packet.LeftSample + c.CRR * packet.RightSample) * gain;

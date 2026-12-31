@@ -29,7 +29,7 @@ public sealed class CrossFeedSeparatorValidationTests
     {
         await Assert.ThrowsAsync<FileNotFoundException>(
             () => CrossFeedSeparator.ExecuteAsync(
-                new AudioSeparationOptions { InputPath = MissingFile, Processing = CrossFeedSeparator.ProcessingMode.MaximumSpeed },
+                new AudioSeparationOptions { InputPath = MissingFile, Processing = EchoProcessingMode.MaximumSpeed },
                 TestContext.Current.CancellationToken));
     }
 
@@ -111,12 +111,12 @@ public sealed class CrossFeedSeparatorValidationTests
     /// process» и вход, урезанный до 44 байт заголовка.
     /// </summary>
     [Theory]
-    [InlineData(CrossFeedSeparator.ProcessingMode.MaximumSpeed)]
-    [InlineData(CrossFeedSeparator.ProcessingMode.MinimumMemory)]
-    [InlineData(CrossFeedSeparator.ProcessingMode.MinimumMemoryFastNormalize)]
-    [InlineData(CrossFeedSeparator.ProcessingMode.Aggressive)]
+    [InlineData(EchoProcessingMode.MaximumSpeed)]
+    [InlineData(EchoProcessingMode.MinimumMemory)]
+    [InlineData(EchoProcessingMode.MinimumMemoryFastNormalize)]
+    [InlineData(EchoProcessingMode.Aggressive)]
     public async Task Execute_outputPathEqualsInputPath_throwsArgumentException_andKeepsInputIntact(
-        CrossFeedSeparator.ProcessingMode mode)
+        EchoProcessingMode mode)
     {
         using TempDirectory directory = new();
         string input = WavTestData.CreateCrossTalkStereo(directory.Path);

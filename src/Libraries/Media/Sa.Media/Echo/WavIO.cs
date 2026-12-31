@@ -20,25 +20,25 @@ internal static class WavIO
     /// <c>ArrayPool&lt;float&gt;.Shared.Return(buffer)</c>.
     /// При ошибке/отмене метод возвращает буфер в пул сам (вызывающий ссылку не получает).
     /// </summary>
-    public static async Task<(float[] Buffer, int Count)> ReadInterleavedFloatsAsync(string path, CancellationToken ct)
+    public static async Task<(float[] Buffer, int Count)> ReadInterleavedFloatsAsync(EchoInput input, CancellationToken ct)
     {
-        await using AsyncWavReader reader = AsyncWavReader.CreateFromFile(path);
+        await using AsyncWavReader reader = input.OpenReader();
         var header = await reader.GetHeaderAsync(ct);
 
         // data size == 0xFFFFFFFF (потоковая запись) раньше давал (int)(uint.MaxValue / 4)
         // кадров и рент на ~8 ГБ; для файла >2 ГиБ — переполнение frameCount * 2.
         // BlockAlign (байт на кадр), а не зашитое 4: для 24-bit/float входа оценка была
         // завышена, и файл, который помещается в память, отвергался как «слишком длинный».
-        long dataSize = header.ResolveDataSize(new FileInfo(path).Length);
+        long dataSize = header.ResolveDataSize();
         if (dataSize <= 0)
-            throw new InvalidDataException($"Cannot determine the size of the WAV data in '{path}'.");
+            throw new InvalidDataException("Cannot determine the size of the WAV data.");
 
         long frameCount = dataSize / header.BlockAlign;
         if (frameCount > MaxInMemoryFrames)
         {
             throw new NotSupportedException(
                 $"Recording is too long for in-memory processing ({frameCount:N0} frames > {MaxInMemoryFrames:N0}). " +
-                "Use CrossFeedSeparator.ProcessingMode.MinimumMemory instead.");
+                "Use EchoProcessingMode.MinimumMemory instead.");
         }
 
         int frames = (int)frameCount;
@@ -160,7 +160,7 @@ internal static class WavIO
         return pos;
     }
 
-    public static async Task WriteWavStreamAsync(Stream stream, int sampleRate, IAsyncEnumerable<float> audio, CancellationToken ct)
+    public static async Task WriteWavStreamAsync(Stream stream, int sampleRate, long frames, IAsyncEnumerable<float> audio, CancellationToken ct)
     {
         const int channels = 2;
         const int bitsPerSample = 16;
@@ -168,7 +168,10 @@ internal static class WavIO
         int blockAlign = channels * bitsPerSample / 8;
 
         var header = new byte[44];
-        WriteHeader(header, sampleRate, 0, byteRate, blockAlign, channels, bitsPerSample);
+        if (frames > (int.MaxValue - 36) / blockAlign)
+            throw new InvalidOperationException("WAV output exceeds the 2 GiB limit.");
+        int dataSize = (int)frames * blockAlign;
+        WriteHeader(header, sampleRate, dataSize, byteRate, blockAlign, channels, bitsPerSample);
         await stream.WriteAsync(header, ct);
 
         var chunk = ArrayPool<byte>.Shared.Rent(1 << 20);
@@ -196,23 +199,8 @@ internal static class WavIO
         }
         finally { ArrayPool<byte>.Shared.Return(chunk); }
 
-        if (stream.CanSeek)
-        {
-            if (bytesWritten > int.MaxValue - 36)
-            {
-                throw new InvalidOperationException(
-                    $"WAV output is too large for the RIFF header: {bytesWritten} data bytes exceed the 2 GiB limit.");
-            }
-
-            stream.Seek(4, SeekOrigin.Begin);
-            var sizeBuffer = new byte[4];
-            WriteInt32(sizeBuffer, 0, (int)(36 + bytesWritten));
-            await stream.WriteAsync(sizeBuffer, ct);
-
-            stream.Seek(40, SeekOrigin.Begin);
-            WriteInt32(sizeBuffer, 0, (int)bytesWritten);
-            await stream.WriteAsync(sizeBuffer, ct);
-        }
+        if (bytesWritten != dataSize)
+            throw new InvalidDataException("WAV length changed between analysis and rendering.");
     }
 
     private static void WriteHeader(byte[] buffer, int sampleRate, int dataSize, int byteRate, int blockAlign, int channels, int bitsPerSample)

@@ -3,7 +3,7 @@ using Sa.Media.Echo;
 
 // Путь можно передать аргументом. Без аргумента генерируется синтетическая стерео-запись
 // с управляемой утечкой каналов: в репозитории нет подходящей стерео-фикстуры, а брать
-// моно-файл бессмысленно — CrossFeedSeparator отвергает не-стерео вход.
+// моно-файл бессмысленно — Echo отвергает не-стерео вход.
 string wavPath = args.Length > 0 ? args[0] : CreateSyntheticRecording();
 
 if (!File.Exists(wavPath))
@@ -18,9 +18,9 @@ string outputPath = Path.GetRandomFileName() + ".wav";
 try
 {
     using var provider = new ServiceCollection()
-        .AddSaEcho(b => b.Configure(o => o.Processing = CrossFeedSeparator.ProcessingMode.Auto))
+        .AddSaEcho(o => o.Processing = EchoProcessingMode.Auto)
         .BuildServiceProvider();
-    await provider.GetRequiredService<EchoSeparator>().ExecuteAsync(wavPath, outputPath, CancellationToken.None);
+    await provider.GetRequiredService<IEchoSeparator>().SeparateAsync(wavPath, outputPath, CancellationToken.None);
 
     Console.WriteLine($"Wrote suppressed output: {outputPath}");
     Console.WriteLine($"Output size: {new FileInfo(outputPath).Length} bytes");

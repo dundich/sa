@@ -61,7 +61,7 @@ internal static class SeparationIO
     private static async Task ProcessStreamsAsync(Stream input, Stream first, Stream second,
         Action<SampleSource, TrackWriter, CancellationToken> process, CancellationToken cancellationToken)
     {
-        using var spool = input.CanSeek ? null : CreateSpool();
+        using var spool = input.CanSeek ? null : WaveSpool.Create();
         if (spool != null)
         {
             await input.CopyToAsync(spool, cancellationToken).ConfigureAwait(false);
@@ -69,18 +69,5 @@ internal static class SeparationIO
         }
         var source = await SampleSource.OpenAsync(spool ?? input, cancellationToken).ConfigureAwait(false);
         process(source, new TrackWriter(source, first, second), cancellationToken);
-    }
-
-    private static FileStream CreateSpool()
-    {
-        FileStreamOptions options = new()
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.None,
-            Options = FileOptions.DeleteOnClose | FileOptions.Asynchronous
-        };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
     }
 }

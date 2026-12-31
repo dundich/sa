@@ -2,6 +2,44 @@
 
 [← Sa.Media](../Readme.md) · [English](Readme.md)
 
+[IEchoSeparator](IEchoSeparator.cs) подавляет взаимные помехи двух микрофонов.
+На вход подайте стерео WAV. На выходе получите один стерео WAV в PCM16
+с исходной частотой дискретизации. Для моно используйте [Speakers](../Speakers/Readme.md).
+
+## Файлы и потоки
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Echo;
+
+using var provider = new ServiceCollection()
+    .AddSaEcho()
+    .AddKeyedSaEcho("voice", o => o.Processing = EchoProcessingMode.Aggressive)
+    .BuildServiceProvider();
+
+var echo = provider.GetRequiredService<IEchoSeparator>();
+await echo.SeparateAsync("recording.wav", "clean.wav", ct);
+
+var voice = provider.GetRequiredKeyedService<IEchoSeparator>("voice");
+await voice.SeparateAsync(inputStream, outputStream, ct);
+```
+
+- Передайте разные пути. Существующий выходной файл перезаписывается.
+  При `outputPath: null` рядом с исходником создаётся файл с суффиксом `_linear.wav` или `_aggressive.wav`.
+- Передайте два разных потока. Чтение и запись начинаются с текущих позиций.
+  Потоки остаются открытыми. Для повторных проходов по входу без перемотки
+  используется временный файл. Выход не требует перемотки. При ошибке отбросьте частичный результат.
+- `AddSaEcho(o => o.MaskFloor = 0.02, sectionPath: "Media:Echo")` сначала читает секцию
+  из зарегистрированного `IConfiguration`, затем применяет настройки из кода.
+  Каждый профиль получает собственный экземпляр сервиса и фиксирует настройки при создании.
+
+## Переход с 0.22
+
+Вместо `CrossFeedSeparator.ExecuteAsync` внедрите `IEchoSeparator` и вызовите
+`SeparateAsync`. Пути из `AudioSeparationOptions` передайте в метод, остальные
+параметры задайте в [EchoOptions](EchoOptions.cs) при регистрации.
+Режим обработки выбирайте через [EchoProcessingMode](EchoProcessingMode.cs).
+
 ## Подавление кросс-феда (`Sa.Media.Echo`)
 
 Разделяет стерео-запись двух близко расположенных микрофонов на две почти независимые
@@ -14,61 +52,3 @@
   потоковая с точным проходом за пиком, потоковая с быстрой оценкой пика.
 - **Aggressive** — подавление кросс-феда плюс спектральное маскирование по частотам для более
   резкого разделения (выше CPU и память: запись загружается целиком, до ~100 M кадров).
-
-```csharp
-using Sa.Media.Echo;
-
-// Автоматический режим линейного пути: короткие записи — в памяти, длинные — потоково.
-await CrossFeedSeparator.ExecuteAsync(new AudioSeparationOptions(
-    InputPath: "recording.wav",
-    OutputPath: "separated.wav"), CancellationToken.None);
-
-// Aggressive со спектральным маскированием
-await CrossFeedSeparator.ExecuteAsync(new AudioSeparationOptions(
-    InputPath: "recording.wav",
-    OutputPath: "separated_aggressive.wav",
-    Processing: CrossFeedSeparator.ProcessingMode.Aggressive,
-    DominanceThresholdDb: 6.0,   // порог доминирования для участков с одним источником, дБ
-    SpectralMaskPower: 4.0,      // показатель степени для обострения маски
-    MaskFloor: 0.01),            // минимальный уровень маски [0, 1]
-    CancellationToken.None);
-```
-
-- Вход обязан быть **2-канальным (стерео)** WAV; иначе `InvalidOperationException`.
-- Выход — 16-битный PCM WAV, нормализованный по пику до 0.98.
-- Если `OutputPath` не задан, результат пишется рядом с входом как
-  `<имя>_linear.wav` / `<имя>_aggressive.wav`.
-- `OutputPath` **не может указывать на сам входной файл**: потоковые режимы создают выход
-  до того, как вход дочитан, поэтому вместо урезания записи бросается `ArgumentException`.
-- Линейный путь выбирает режим по размеру входа: до 32 M кадров (~12 минут при 44.1 кГц)
-  обрабатываются в памяти.
-
-## Регистрация Echo в DI
-
-```csharp
-using Microsoft.Extensions.DependencyInjection;
-using Sa.Media.Echo;
-
-services.AddSaEcho(b => b
-    .FromConfiguration("Media:Echo")
-    .Configure(o => o.MaskFloor = 0.02)
-    .Options(b => b.Validate(o => o.DominanceThresholdDb > 0, "Invalid threshold")))
-    .AddKeyedSaEcho("call", b => b.FromConfiguration("Media:CallEcho"));
-
-var echo = provider.GetRequiredKeyedService<EchoSeparator>("call");
-await echo.ExecuteAsync("stereo.wav", "clean.wav", ct);
-```
-
-Для `FromConfiguration` зарегистрируйте `IConfiguration`. Настройки секции
-применяются раньше `Configure`. По умолчанию используется `IOptions<EchoOptions>`,
-для ключа — `IOptionsMonitor<EchoOptions>.Get("call")`. Каждый singleton фиксирует
-параметры при создании. Входной и выходной пути передаются при каждом вызове.
-Прямой вызов `CrossFeedSeparator.ExecuteAsync` остаётся доступен.
-
-## Типы Echo (`Sa.Media.Echo`)
-
-| Тип | Описание |
-|-----|----------|
-| `CrossFeedSeparator` | Конвейер подавления кросс-феда (точка входа) |
-| `CrossFeedSeparator.ProcessingMode` | Enum: `Auto`, `MaximumSpeed`, `MinimumMemory`, `MinimumMemoryFastNormalize`, `Aggressive` |
-| `AudioSeparationOptions` | Record: `InputPath`, `OutputPath`, `Processing`, `DominanceThresholdDb`, `SpectralMaskPower`, `MaskFloor` |

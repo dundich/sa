@@ -12,10 +12,10 @@ internal static class AggressiveMode
     private const int WindowDurationMs = 32;
 
     public static async Task ExecuteAsync(
-        AudioSeparationOptions options, int sampleRate, double alpha, double beta, CancellationToken cancellationToken = default)
+        EchoInput input, EchoOutput output, AudioSeparationOptions options, int sampleRate,
+        double alpha, double beta, CancellationToken cancellationToken)
     {
-        var inputPath = options.InputPath;
-        var (audio, count) = await WavIO.ReadInterleavedFloatsAsync(inputPath, cancellationToken);
+        var (audio, count) = await WavIO.ReadInterleavedFloatsAsync(input, cancellationToken);
         try
         {
             var span = audio.AsSpan(0, count);
@@ -24,13 +24,7 @@ internal static class AggressiveMode
             ApplySpectralMasking(span, sampleRate, options.SpectralMaskPower, options.MaskFloor);
             AudioMath.NormalizePeak(span);
 
-            string outputPath = Path.GetFullPath(options.OutputPath
-                ?? Path.Combine(Path.GetDirectoryName(inputPath) ?? ".", $"{Path.GetFileNameWithoutExtension(inputPath)}_aggressive.wav"));
-
-            Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? ".");
-
-            using Stream output = new FileStream(outputPath, new FileStreamOptions { Access = FileAccess.Write, Mode = FileMode.Create, Share = FileShare.None, BufferSize = 1 << 20, Options = FileOptions.SequentialScan | FileOptions.Asynchronous });
-            await WavIO.WriteWavFileAsync(output, sampleRate, audio.AsMemory(0, count), cancellationToken);
+            await output.WriteAsync(sampleRate, audio.AsMemory(0, count), cancellationToken);
         }
         finally
         {

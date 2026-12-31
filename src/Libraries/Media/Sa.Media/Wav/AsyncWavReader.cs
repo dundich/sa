@@ -124,13 +124,14 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
 
     private async Task<WavHeader> ReadHeaderAsync()
     {
+        long origin = _stream is { CanSeek: true } ? _stream.Position : 0;
         WavHeader header = await WavHeaderReader
             .ReadHeaderAsync(_reader, CancellationToken.None)
             .ConfigureAwait(false);
 
         // Для потоковых записей (data size == 0xFFFFFFFF) размер берём из длины файла,
         // иначе GetDuration()/обрезка по времени получают фиктивные ~13 часов.
-        EnsureDataSize(header);
+        EnsureDataSize(header, origin);
         return header;
     }
 
@@ -455,7 +456,7 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
         }
     }
 
-    private void EnsureDataSize(WavHeader header)
+    private void EnsureDataSize(WavHeader header, long origin)
     {
         if (header.HasDataSize || _stream is null || !_stream.CanSeek)
             return;
@@ -470,7 +471,7 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
             return;
         }
 
-        long size = length - header.DataOffset;
+        long size = length - origin - header.DataOffset;
 
         // Отрицательное значение — заголовок длиннее файла, > uint.MaxValue — предел RIFF.
         if (size <= 0 || size > uint.MaxValue)

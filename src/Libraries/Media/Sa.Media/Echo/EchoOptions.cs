@@ -4,7 +4,7 @@ namespace Sa.Media.Echo;
 public sealed class EchoOptions
 {
     /// <summary>Processing strategy.</summary>
-    public CrossFeedSeparator.ProcessingMode Processing { get; set; }
+    public EchoProcessingMode Processing { get; set; }
     /// <summary>Single-speaker threshold in decibels.</summary>
     public double DominanceThresholdDb { get; set; } = 6;
     /// <summary>Positive spectral mask exponent.</summary>

@@ -2,22 +2,18 @@
 Sa.Media.Speakers.ISpeakerSeparator
 Sa.Media.Speakers.ISpeakerSeparator.SeparateAsync(string! inputPath, string! firstPath, string! secondPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Sa.Media.Speakers.ISpeakerSeparator.SeparateAsync(System.IO.Stream! input, System.IO.Stream! first, System.IO.Stream! second, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-Sa.Media.Echo.EchoBuilder
-Sa.Media.Echo.EchoBuilder.Configure(System.Action<Sa.Media.Echo.EchoOptions!>! configure) -> Sa.Media.Echo.EchoBuilder!
-Sa.Media.Echo.EchoBuilder.FromConfiguration(string! configSectionPath) -> Sa.Media.Echo.EchoBuilder!
-Sa.Media.Echo.EchoBuilder.Options(System.Action<Microsoft.Extensions.Options.OptionsBuilder<Sa.Media.Echo.EchoOptions!>!>! configure) -> Sa.Media.Echo.EchoBuilder!
 Sa.Media.Echo.EchoOptions
 Sa.Media.Echo.EchoOptions.DominanceThresholdDb.get -> double
 Sa.Media.Echo.EchoOptions.DominanceThresholdDb.set -> void
 Sa.Media.Echo.EchoOptions.EchoOptions() -> void
 Sa.Media.Echo.EchoOptions.MaskFloor.get -> double
 Sa.Media.Echo.EchoOptions.MaskFloor.set -> void
-Sa.Media.Echo.EchoOptions.Processing.get -> Sa.Media.Echo.CrossFeedSeparator.ProcessingMode
+Sa.Media.Echo.EchoOptions.Processing.get -> Sa.Media.Echo.EchoProcessingMode
 Sa.Media.Echo.EchoOptions.Processing.set -> void
 Sa.Media.Echo.EchoOptions.SpectralMaskPower.get -> double
 Sa.Media.Echo.EchoOptions.SpectralMaskPower.set -> void
-Sa.Media.Echo.EchoSeparator
-Sa.Media.Echo.EchoSeparator.ExecuteAsync(string! inputPath, string? outputPath = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Sa.Media.Echo.IEchoSeparator
+Sa.Media.Echo.IEchoSeparator.SeparateAsync(string! inputPath, string? outputPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Sa.Media.Echo.Setup
 Sa.Media.Speakers.Onix.OnixSpeakerOptions
 Sa.Media.Speakers.Onix.OnixSpeakerOptions.CacheDirectory.get -> string?
@@ -29,8 +25,8 @@ Sa.Media.Speakers.Onix.OnixSpeakerOptions.ModelsDirectory.set -> void
 Sa.Media.Speakers.Onix.OnixSpeakerOptions.OnixSpeakerOptions() -> void
 Sa.Media.Speakers.Onix.OnixSpeakerOptions.Threads.get -> int
 Sa.Media.Speakers.Onix.OnixSpeakerOptions.Threads.set -> void
-static Sa.Media.Echo.Setup.AddKeyedSaEcho(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Echo.EchoBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Sa.Media.Echo.Setup.AddSaEcho(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Echo.EchoBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.Echo.Setup.AddKeyedSaEcho(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Echo.EchoOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Sa.Media.Echo.Setup.AddSaEcho(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Echo.EchoOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Sa.Media.Speakers.Onix.Setup
 static Sa.Media.Speakers.Onix.Setup.AddKeyedSaOnixSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.Onix.OnixSpeakerOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Sa.Media.Speakers.Onix.Setup.AddSaOnixSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.Onix.OnixSpeakerOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -51,3 +47,39 @@ Sa.Media.Speakers.Fft.FftOptions.TimbreWeight.set -> void
 Sa.Media.Speakers.Fft.Setup
 static Sa.Media.Speakers.Fft.Setup.AddKeyedSaFft(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.Fft.FftOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Sa.Media.Speakers.Fft.Setup.AddSaFft(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.Fft.FftOptions!>? configure = null, string? sectionPath = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Sa.Media.Echo.IEchoSeparator.SeparateAsync(System.IO.Stream! input, System.IO.Stream! output, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Sa.Media.Echo.EchoProcessingMode
+Sa.Media.Echo.EchoProcessingMode.MaximumSpeed = 1 -> Sa.Media.Echo.EchoProcessingMode
+Sa.Media.Echo.EchoProcessingMode.MinimumMemory = 2 -> Sa.Media.Echo.EchoProcessingMode
+Sa.Media.Echo.EchoProcessingMode.Aggressive = 4 -> Sa.Media.Echo.EchoProcessingMode
+Sa.Media.Echo.EchoProcessingMode.MinimumMemoryFastNormalize = 3 -> Sa.Media.Echo.EchoProcessingMode
+Sa.Media.Echo.EchoProcessingMode.Auto = 0 -> Sa.Media.Echo.EchoProcessingMode
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions
+*REMOVED*override Sa.Media.Echo.AudioSeparationOptions.ToString() -> string!
+*REMOVED*static Sa.Media.Echo.AudioSeparationOptions.operator !=(Sa.Media.Echo.AudioSeparationOptions? left, Sa.Media.Echo.AudioSeparationOptions? right) -> bool
+*REMOVED*static Sa.Media.Echo.AudioSeparationOptions.operator ==(Sa.Media.Echo.AudioSeparationOptions? left, Sa.Media.Echo.AudioSeparationOptions? right) -> bool
+*REMOVED*override Sa.Media.Echo.AudioSeparationOptions.GetHashCode() -> int
+*REMOVED*override Sa.Media.Echo.AudioSeparationOptions.Equals(object? obj) -> bool
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.Equals(Sa.Media.Echo.AudioSeparationOptions? other) -> bool
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.<Clone>$() -> Sa.Media.Echo.AudioSeparationOptions!
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.AudioSeparationOptions() -> void
+*REMOVED*Sa.Media.Echo.CrossFeedSeparator
+*REMOVED*Sa.Media.Echo.CrossFeedSeparator.ProcessingMode
+*REMOVED*Sa.Media.Echo.CrossFeedSeparator.ProcessingMode.MaximumSpeed = 1 -> Sa.Media.Echo.CrossFeedSeparator.ProcessingMode
+*REMOVED*Sa.Media.Echo.CrossFeedSeparator.ProcessingMode.MinimumMemory = 2 -> Sa.Media.Echo.CrossFeedSeparator.ProcessingMode
+*REMOVED*Sa.Media.Echo.CrossFeedSeparator.ProcessingMode.Aggressive = 4 -> Sa.Media.Echo.CrossFeedSeparator.ProcessingMode
+*REMOVED*Sa.Media.Echo.CrossFeedSeparator.ProcessingMode.MinimumMemoryFastNormalize = 3 -> Sa.Media.Echo.CrossFeedSeparator.ProcessingMode
+*REMOVED*Sa.Media.Echo.CrossFeedSeparator.ProcessingMode.Auto = 0 -> Sa.Media.Echo.CrossFeedSeparator.ProcessingMode
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.InputPath.get -> string!
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.InputPath.init -> void
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.OutputPath.get -> string?
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.OutputPath.init -> void
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.Processing.get -> Sa.Media.Echo.CrossFeedSeparator.ProcessingMode
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.Processing.init -> void
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.DominanceThresholdDb.init -> void
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.DominanceThresholdDb.get -> double
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.SpectralMaskPower.get -> double
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.SpectralMaskPower.init -> void
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.MaskFloor.init -> void
+*REMOVED*Sa.Media.Echo.AudioSeparationOptions.MaskFloor.get -> double
+*REMOVED*static Sa.Media.Echo.CrossFeedSeparator.ExecuteAsync(Sa.Media.Echo.AudioSeparationOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!

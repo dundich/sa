@@ -1,9 +1,7 @@
-using static Sa.Media.Echo.CrossFeedSeparator;
-
 namespace Sa.Media.Echo;
 
 /// <summary>CLI options for the cross-feed audio separation pipeline.</summary>
-public sealed record AudioSeparationOptions
+internal sealed record AudioSeparationOptions
 {
     /// <summary>Path of the input WAV file.</summary>
     public required string InputPath { get; init; }
@@ -16,7 +14,7 @@ public sealed record AudioSeparationOptions
     public string? OutputPath { get; init; }
 
     /// <summary>Separation mode.</summary>
-    public ProcessingMode Processing { get; init; } = ProcessingMode.Auto;
+    public EchoProcessingMode Processing { get; init; } = EchoProcessingMode.Auto;
 
     /// <summary>dB threshold for single-speaker region detection.</summary>
     public double DominanceThresholdDb { get; init; } = 6.0;

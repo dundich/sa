@@ -28,28 +28,13 @@ ffmpeg version 6.x...
 
 ## 10. Echo
 
-Demonstrates cross-feed channel separation on `Sa.Media`: a stereo recording is processed so that content shared by both channels is suppressed — a simple "remove the vocal" effect.
+The sample resolves `IEchoSeparator` through `AddSaEcho()` and calls `SeparateAsync`.
+It generates six seconds of stereo audio with channel leakage when no argument is supplied.
+You can also pass your own stereo WAV. The sample prints the output size and deletes its temporary files.
 
-### What it does
+Run from the repository root
 
-1. Reads a stereo WAV (path from the first argument).
-2. Runs `CrossFeedSeparator` with `AudioSeparationOptions`.
-3. Writes the result to a temporary `.wav` file, prints its size, then deletes it.
-
-### Run
-
-```powershell
-# From the repository root; without an argument the sample uses
-# src/Tests/Sa.MediaTests/data/pсmS16Le.wav
-dotnet run --project Echo -- <path-to-stereo-wav>
-```
-
-The default path is resolved relative to the repository root, so run this one from there rather than from `src/Samples`.
-
-### Expected output
-
-```
-Wrote suppressed output: <random>.wav
-Output size: 96077 bytes
-Result deleted.
+```bash
+dotnet run --project src/Samples/Echo
+dotnet run --project src/Samples/Echo -- recording.wav
 ```

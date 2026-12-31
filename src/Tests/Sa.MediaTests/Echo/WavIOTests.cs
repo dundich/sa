@@ -15,7 +15,8 @@ public sealed class WavIOTests
         using TempDirectory directory = new();
         string path = WavTestData.CreateStreamingStereo(directory.Path, 1000, -1000, frames: 0);
 
+        using var input = File.OpenRead(path);
         await Assert.ThrowsAsync<InvalidDataException>(
-            () => WavIO.ReadInterleavedFloatsAsync(path, TestContext.Current.CancellationToken));
+            () => WavIO.ReadInterleavedFloatsAsync(new EchoInput(input), TestContext.Current.CancellationToken));
     }
 }
