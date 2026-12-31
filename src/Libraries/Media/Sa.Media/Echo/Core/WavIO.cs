@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 
 namespace Sa.Media.Echo.Core;
 
@@ -20,20 +21,12 @@ internal static class WavIO
     /// <c>ArrayPool&lt;float&gt;.Shared.Return(buffer)</c>.
     /// При ошибке/отмене метод возвращает буфер в пул сам (вызывающий ссылку не получает).
     /// </summary>
-    public static async Task<(float[] Buffer, int Count)> ReadInterleavedFloatsAsync(EchoInput input, CancellationToken ct)
+    public static async Task<(float[] Buffer, int Count)> ReadInterleavedFloatsAsync(
+        AsyncWavReader reader, CancellationToken ct)
     {
-        await using AsyncWavReader reader = input.OpenReader();
-        var header = await reader.GetHeaderAsync(ct);
-
-        // data size == 0xFFFFFFFF (потоковая запись) раньше давал (int)(uint.MaxValue / 4)
-        // кадров и рент на ~8 ГБ; для файла >2 ГиБ — переполнение frameCount * 2.
-        // BlockAlign (байт на кадр), а не зашитое 4: для 24-bit/float входа оценка была
-        // завышена, и файл, который помещается в память, отвергался как «слишком длинный».
-        long dataSize = header.ResolveDataSize();
-        if (dataSize <= 0)
-            throw new InvalidDataException("Cannot determine the size of the WAV data.");
-
-        long frameCount = dataSize / header.BlockAlign;
+        var header = await reader.GetHeaderAsync(ct).ConfigureAwait(false);
+        long frameCount = header.ResolveDataSize() / header.BlockAlign;
+        if (frameCount <= 0) throw new InvalidDataException("Cannot determine the size of the WAV data.");
         if (frameCount > MaxInMemoryFrames)
         {
             throw new NotSupportedException(
@@ -46,25 +39,8 @@ internal static class WavIO
 
         try
         {
-            int idx = 0;
-
-            // Внутренний чанковый ридер читает целыми кадрами и сразу даёт
-            // interleaved L,R float-пары — без per-sample пакетов и double-прослойки.
-            await foreach (ReadOnlyMemory<float> chunk in reader
-                .ReadInterleavedFloatChunksAsync(framesPerBatch: 8192, cancellationToken: ct)
-                .WithCancellation(ct))
-            {
-                ReadOnlySpan<float> samples = chunk.Span;
-                int available = frames * 2 - idx;
-                if (samples.Length > available)
-                    samples = samples[..available];
-
-                samples.CopyTo(interleaved.AsSpan(idx));
-                idx += samples.Length;
-            }
-
-            // idx — число реально записанных float-слотов (без хвостового частичного кадра).
-            return (interleaved, Math.Min(idx, interleaved.Length));
+            int read = await reader.ReadStereoAsync(interleaved.AsMemory(0, frames * 2), ct).ConfigureAwait(false);
+            return (interleaved, read * 2);
         }
         catch
         {
@@ -73,170 +49,72 @@ internal static class WavIO
         }
     }
 
+    private const int FrameBytes = 2 * sizeof(short);
+    private const int BatchBytes = EchoAnalysis.BatchFrames * FrameBytes;
+
     public static async Task WriteWavFileAsync(
-        Stream stream,
-        int sampleRate,
-        ReadOnlyMemory<float> audio,
-        CancellationToken cancellationToken)
+        Stream stream, int sampleRate, ReadOnlyMemory<float> audio, CancellationToken cancellationToken)
     {
-        int sampleCount = audio.Length / 2;
-
-        const int channels = 2;
-        const int bitsPerSample = 16;
-
-        int byteRate = sampleRate * channels * bitsPerSample / 8;
-        int blockAlign = channels * bitsPerSample / 8;
-        int dataSize = sampleCount * blockAlign;
-
-        if (dataSize < 0 || dataSize > int.MaxValue - 36)
-        {
-            throw new InvalidOperationException(
-                $"WAV output is too large for the RIFF header: {dataSize} data bytes exceed the 2 GiB limit.");
-        }
-
-        var header = new byte[44];
-
-        WriteAscii(header, 0, "RIFF");
-        WriteInt32(header, 4, 36 + dataSize);
-        WriteAscii(header, 8, "WAVE");
-        WriteAscii(header, 12, "fmt ");
-        WriteInt32(header, 16, 16);
-        WriteInt16(header, 20, 1);
-        WriteInt16(header, 22, channels);
-        WriteInt32(header, 24, sampleRate);
-        WriteInt32(header, 28, byteRate);
-        WriteInt16(header, 32, blockAlign);
-        WriteInt16(header, 34, bitsPerSample);
-        WriteAscii(header, 36, "data");
-        WriteInt32(header, 40, dataSize);
-
-        await stream.WriteAsync(header, cancellationToken);
-
-        var chunk = ArrayPool<byte>.Shared.Rent(1 << 20);
-
+        var buffer = ArrayPool<byte>.Shared.Rent(BatchBytes);
         try
         {
-            int offset = 0;
-
-            while (offset < sampleCount)
+            await stream.WriteAsync(Header(buffer, sampleRate, audio.Length / 2), cancellationToken).ConfigureAwait(false);
+            while (!audio.IsEmpty)
             {
-                int batchSize = Math.Min(chunk.Length / 4, sampleCount - offset);
-
-                int pos = FillPcmChunk(
-                    chunk,
-                    audio.Slice(offset * 2, batchSize * 2));
-
-                await stream.WriteAsync(chunk.AsMemory(0, pos), cancellationToken);
-
-                offset += batchSize;
+                int count = Math.Min(audio.Length, EchoAnalysis.BatchFrames * 2);
+                await stream.WriteAsync(Encode(buffer, audio.Span[..count]), cancellationToken).ConfigureAwait(false);
+                audio = audio[count..];
             }
         }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(chunk);
-        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
-    private static int FillPcmChunk(
-    byte[] chunk,
-    ReadOnlyMemory<float> samples)
+    public static async Task WriteWavStreamAsync(
+        Stream stream, int sampleRate, long frames, IAsyncEnumerable<ReadOnlyMemory<float>> audio, CancellationToken ct)
     {
-        ReadOnlySpan<float> span = samples.Span;
-
-        int frameCount = span.Length / 2;
-        int pos = 0;
-
-        for (int i = 0; i < frameCount; i++)
+        var buffer = ArrayPool<byte>.Shared.Rent(BatchBytes);
+        try
         {
-            short l = (short)(Math.Clamp(span[i * 2], -1.0f, 1.0f) * 32767);
-            short r = (short)(Math.Clamp(span[i * 2 + 1], -1.0f, 1.0f) * 32767);
-
-            chunk[pos++] = (byte)(l & 0xFF);
-            chunk[pos++] = (byte)((l >> 8) & 0xFF);
-            chunk[pos++] = (byte)(r & 0xFF);
-            chunk[pos++] = (byte)((r >> 8) & 0xFF);
+            await stream.WriteAsync(Header(buffer, sampleRate, frames), ct).ConfigureAwait(false);
+            long written = 0;
+            await foreach (var batch in audio.WithCancellation(ct).ConfigureAwait(false))
+            {
+                await stream.WriteAsync(Encode(buffer, batch.Span), ct).ConfigureAwait(false);
+                written += batch.Length / 2;
+            }
+            if (written != frames)
+                throw new InvalidDataException("WAV length changed between analysis and rendering.");
         }
-
-        return pos;
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
-    public static async Task WriteWavStreamAsync(Stream stream, int sampleRate, long frames, IAsyncEnumerable<float> audio, CancellationToken ct)
+    private static ReadOnlyMemory<byte> Encode(byte[] buffer, ReadOnlySpan<float> samples)
     {
-        const int channels = 2;
-        const int bitsPerSample = 16;
-        int byteRate = sampleRate * channels * bitsPerSample / 8;
-        int blockAlign = channels * bitsPerSample / 8;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            short value = (short)(Math.Clamp(samples[i], -1f, 1f) * 32767);
+            BinaryPrimitives.WriteInt16LittleEndian(buffer.AsSpan(i * sizeof(short)), value);
+        }
+        return buffer.AsMemory(0, samples.Length * sizeof(short));
+    }
 
-        var header = new byte[44];
-        if (frames > (int.MaxValue - 36) / blockAlign)
+    private static ReadOnlyMemory<byte> Header(byte[] buffer, int sampleRate, long frames)
+    {
+        if (frames > (int.MaxValue - 36) / FrameBytes)
             throw new InvalidOperationException("WAV output exceeds the 2 GiB limit.");
-        int dataSize = (int)frames * blockAlign;
-        WriteHeader(header, sampleRate, dataSize, byteRate, blockAlign, channels, bitsPerSample);
-        await stream.WriteAsync(header, ct);
-
-        var chunk = ArrayPool<byte>.Shared.Rent(1 << 20);
-        long bytesWritten = 0;
-        try
-        {
-            int pos = 0;
-            await foreach (var sample in audio.WithCancellation(ct))
-            {
-                short s = (short)(Math.Clamp(sample, -1.0f, 1.0f) * 32767);
-                chunk[pos++] = (byte)(s & 0xFF);
-                chunk[pos++] = (byte)((s >> 8) & 0xFF);
-                if (pos >= chunk.Length)
-                {
-                    await stream.WriteAsync(chunk.AsMemory(0, pos), ct);
-                    bytesWritten += pos;
-                    pos = 0;
-                }
-            }
-            if (pos > 0)
-            {
-                await stream.WriteAsync(chunk.AsMemory(0, pos), ct);
-                bytesWritten += pos;
-            }
-        }
-        finally { ArrayPool<byte>.Shared.Return(chunk); }
-
-        if (bytesWritten != dataSize)
-            throw new InvalidDataException("WAV length changed between analysis and rendering.");
-    }
-
-    private static void WriteHeader(byte[] buffer, int sampleRate, int dataSize, int byteRate, int blockAlign, int channels, int bitsPerSample)
-    {
-        WriteAscii(buffer, 0, "RIFF");
-        WriteInt32(buffer, 4, 36 + dataSize);
-        WriteAscii(buffer, 8, "WAVE");
-        WriteAscii(buffer, 12, "fmt ");
-        WriteInt32(buffer, 16, 16);
-        WriteInt16(buffer, 20, 1);
-        WriteInt16(buffer, 22, channels);
-        WriteInt32(buffer, 24, sampleRate);
-        WriteInt32(buffer, 28, byteRate);
-        WriteInt16(buffer, 32, blockAlign);
-        WriteInt16(buffer, 34, bitsPerSample);
-        WriteAscii(buffer, 36, "data");
-        WriteInt32(buffer, 40, dataSize);
-    }
-
-    private static void WriteAscii(byte[] buffer, int offset, string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-            buffer[offset + i] = (byte)value[i];
-    }
-
-    private static void WriteInt16(byte[] buffer, int offset, int value)
-    {
-        buffer[offset] = (byte)(value & 0xFF);
-        buffer[offset + 1] = (byte)((value >> 8) & 0xFF);
-    }
-
-    private static void WriteInt32(byte[] buffer, int offset, int value)
-    {
-        buffer[offset] = (byte)(value & 0xFF);
-        buffer[offset + 1] = (byte)((value >> 8) & 0xFF);
-        buffer[offset + 2] = (byte)((value >> 16) & 0xFF);
-        buffer[offset + 3] = (byte)((value >> 24) & 0xFF);
+        int dataSize = (int)frames * FrameBytes;
+        "RIFF"u8.CopyTo(buffer);
+        BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(4), 36 + dataSize);
+        "WAVEfmt "u8.CopyTo(buffer.AsSpan(8));
+        BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(16), 16);
+        BinaryPrimitives.WriteInt16LittleEndian(buffer.AsSpan(20), 1);
+        BinaryPrimitives.WriteInt16LittleEndian(buffer.AsSpan(22), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(24), sampleRate);
+        BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(28), sampleRate * FrameBytes);
+        BinaryPrimitives.WriteInt16LittleEndian(buffer.AsSpan(32), FrameBytes);
+        BinaryPrimitives.WriteInt16LittleEndian(buffer.AsSpan(34), 16);
+        "data"u8.CopyTo(buffer.AsSpan(36));
+        BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(40), dataSize);
+        return buffer.AsMemory(0, 44);
     }
 }

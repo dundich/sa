@@ -15,7 +15,7 @@ internal sealed class EchoOutput
         await WavIO.WriteWavFileAsync(file ?? _stream!, sampleRate, samples, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task WriteAsync(int sampleRate, long frames, IAsyncEnumerable<float> samples, CancellationToken cancellationToken)
+    public async Task WriteAsync(int sampleRate, long frames, IAsyncEnumerable<ReadOnlyMemory<float>> samples, CancellationToken cancellationToken)
     {
         await using var file = OpenFile();
         await WavIO.WriteWavStreamAsync(file ?? _stream!, sampleRate, frames, samples, cancellationToken).ConfigureAwait(false);
@@ -30,7 +30,7 @@ internal sealed class EchoOutput
             Access = FileAccess.Write,
             Mode = FileMode.Create,
             Share = FileShare.None,
-            BufferSize = 1 << 20,
+            BufferSize = 1,
             Options = FileOptions.SequentialScan | FileOptions.Asynchronous
         });
     }

@@ -16,14 +16,16 @@ internal static class AudioMath
     }
 
     public static void InvertCrossFeedModel(Span<float> audio, double alpha, double beta)
+        => InvertCrossFeedModel(audio, MakeCoefficients(alpha, beta), 1f);
+
+    public static void InvertCrossFeedModel(Span<float> audio, InversionCoefficients c, float gain)
     {
-        var c = MakeCoefficients(alpha, beta);
         for (int i = 0; i < audio.Length; i += 2)
         {
             float l = audio[i];
             float r = audio[i + 1];
-            audio[i] = c.CLL * l + c.CLR * r;
-            audio[i + 1] = c.CRL * l + c.CRR * r;
+            audio[i] = (c.CLL * l + c.CLR * r) * gain;
+            audio[i + 1] = (c.CRL * l + c.CRR * r) * gain;
         }
     }
 

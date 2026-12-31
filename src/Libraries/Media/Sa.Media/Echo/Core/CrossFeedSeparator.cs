@@ -57,13 +57,29 @@ internal static class CrossFeedSeparator
     internal static async Task ProcessAsync(EchoInput input, EchoOutput output, AudioSeparationOptions options,
         CancellationToken cancellationToken)
     {
-        var head = await EchoAnalysis.ReadHeadInfoAsync(input, cancellationToken);
-        if (head.FrameCount == 0) throw new InvalidOperationException("Recording is too short to analyze");
+        EchoAnalysis.HeadInfo head;
+        EchoAnalysis.EstimateResult estimate;
+        // Continue from the parsed header, including any data already buffered by the reader.
+        await using (var reader = input.OpenReader())
+        {
+            head = EchoAnalysis.ReadHeadInfo(await reader.GetHeaderAsync(cancellationToken).ConfigureAwait(false));
+            if (head.FrameCount == 0) throw new InvalidOperationException("Recording is too short to analyze");
 
-        if (options.Processing == EchoProcessingMode.Aggressive)
-            await AggressiveMode.ExecuteAsync(input, output, options, head, cancellationToken);
-        else
-            await LinearMode.ExecuteAsync(input, output, options, head, cancellationToken);
+            if (options.Processing == EchoProcessingMode.Aggressive)
+            {
+                await AggressiveMode.ExecuteAsync(reader, output, options, head, cancellationToken);
+                return;
+            }
+            if (LinearMode.UseInMemory(options.Processing, head.TotalFrames))
+            {
+                await LinearMode.WriteInMemoryAsync(reader, output, head, options.DominanceThresholdDb, cancellationToken);
+                return;
+            }
+
+            estimate = await EchoAnalysis.EstimateLeakageStreamingAsync(reader, head, options.DominanceThresholdDb, cancellationToken);
+        }
+
+        await LinearMode.WriteStreamingAsync(input, output, options.Processing, head.SampleRate, estimate, cancellationToken);
     }
 
     /// <summary>

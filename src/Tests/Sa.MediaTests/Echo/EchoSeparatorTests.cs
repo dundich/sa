@@ -41,6 +41,54 @@ public sealed class EchoSeparatorTests
         if (!forwardOnly) Assert.Equal(expected.Length + 1, output.Position);
     }
 
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(8000)]
+    public async Task ExactStreaming_MatchesBothChannelsAcrossBatchesAndPartialWindow(int rate)
+    {
+        using TempDirectory directory = new();
+        string source = WavTestData.CreateCrossTalkStereo(directory.Path, sampleRate: rate, seconds: 6.037);
+        using var input = new MemoryStream(await File.ReadAllBytesAsync(source, TestToken));
+        using var expected = new MemoryStream();
+        using var actual = new MemoryStream();
+        var buffered = new EchoSeparator(new EchoOptions { Processing = EchoProcessingMode.MaximumSpeed });
+        var streaming = new EchoSeparator(new EchoOptions { Processing = EchoProcessingMode.MinimumMemory });
+        await buffered.SeparateAsync(input, expected, TestToken);
+        input.Position = 0;
+        await streaming.SeparateAsync(input, actual, TestToken);
+
+        Assert.Equal(input.Length, actual.Length);
+        Assert.Equal(expected.ToArray(), actual.ToArray());
+    }
+
+    [Theory]
+    [InlineData(EchoProcessingMode.MaximumSpeed, 1)]
+    [InlineData(EchoProcessingMode.Aggressive, 1)]
+    [InlineData(EchoProcessingMode.MinimumMemoryFastNormalize, 2)]
+    [InlineData(EchoProcessingMode.MinimumMemory, 3)]
+    public async Task ReusesBufferedHeaderAndReadsOnlyRequiredPasses(EchoProcessingMode mode, int passes)
+    {
+        using TempDirectory directory = new();
+        string source = WavTestData.CreateCrossTalkStereo(directory.Path, sampleRate: 8000);
+        using var input = new CountingStream(await File.ReadAllBytesAsync(source, TestToken));
+        using var output = new MemoryStream();
+        var echo = new EchoSeparator(new EchoOptions { Processing = mode });
+        await echo.SeparateAsync(input, output, TestToken);
+        Assert.Equal(passes * input.Length, input.BytesRead);
+    }
+
+    private sealed class CountingStream(byte[] data) : MemoryStream(data)
+    {
+        public long BytesRead { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await base.ReadAsync(buffer, cancellationToken);
+            BytesRead += read;
+            return read;
+        }
+    }
+
     [Fact]
     public async Task DefaultService_RejectsAliasingAndPreservesCancellation()
     {

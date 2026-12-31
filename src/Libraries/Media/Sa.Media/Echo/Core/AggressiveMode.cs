@@ -11,16 +11,16 @@ internal static class AggressiveMode
     private const int WindowDurationMs = 32;
 
     public static async Task ExecuteAsync(
-        EchoInput input, EchoOutput output, AudioSeparationOptions options, EchoAnalysis.HeadInfo head,
+        AsyncWavReader reader, EchoOutput output, AudioSeparationOptions options, EchoAnalysis.HeadInfo head,
         CancellationToken cancellationToken)
     {
-        var estimate = await EchoAnalysis.EstimateLeakageStreamingAsync(input, head, options.DominanceThresholdDb, cancellationToken);
         int sampleRate = head.SampleRate;
-        var (audio, count) = await WavIO.ReadInterleavedFloatsAsync(input, cancellationToken);
+        var (audio, count) = await WavIO.ReadInterleavedFloatsAsync(reader, cancellationToken);
         try
         {
             var span = audio.AsSpan(0, count);
 
+            var estimate = EchoAnalysis.EstimateFromMemory(span, head.FrameSize, options.DominanceThresholdDb);
             AudioMath.InvertCrossFeedModel(span, estimate.Alpha, estimate.Beta);
             ApplySpectralMasking(span, sampleRate, options.SpectralMaskPower, options.MaskFloor);
             AudioMath.NormalizePeak(span);
@@ -70,8 +70,8 @@ internal static class AggressiveMode
         // Важно: буфер должен вмещать окно и сдвиг.
         int accLength = windowSize + hop;
 
-        double[] fftBuffer = ArrayPool<double>.Shared.Rent(windowSize * 2);
-        var fftSpan = fftBuffer.AsSpan(0, windowSize * 2);
+        using var buffers = new SpectralBuffers();
+        var fftSpan = buffers.Rent(windowSize * 2).AsSpan(0, windowSize * 2);
 
         var state = new FrameState
         {
@@ -83,49 +83,56 @@ internal static class AggressiveMode
             BinCount = binCount,
             MaskPower = maskPower,
             Floor = floor,
-            Window = PeriodicHannWindow(windowSize),
+            Window = buffers.PeriodicHannWindow(windowSize),
             // Кольцевые буферы для 3 соседних кадров (нужно для 3x3 фильтра).
-            SpecRingL = CreateRing(binCount * 2),
-            SpecRingR = CreateRing(binCount * 2),
-            HSharesRingL = CreateRing(binCount),
-            HSharesRingR = CreateRing(binCount),
-            AccumL = new double[accLength],
-            NormL = new double[accLength],
-            AccumR = new double[accLength],
-            NormR = new double[accLength],
-            RawSharesL = new double[binCount],
-            RawSharesR = new double[binCount],
+            SpecRingL = buffers.CreateRing(binCount * 2),
+            SpecRingR = buffers.CreateRing(binCount * 2),
+            HSharesRingL = buffers.CreateRing(binCount),
+            HSharesRingR = buffers.CreateRing(binCount),
+            AccumL = buffers.Rent(accLength, clear: true),
+            NormL = buffers.Rent(accLength, clear: true),
+            AccumR = buffers.Rent(accLength, clear: true),
+            NormR = buffers.Rent(accLength, clear: true),
+            RawSharesL = buffers.Rent(binCount),
+            RawSharesR = buffers.Rent(binCount),
             // nextAccIndex — глобальный индекс аккумулятора, соответствующий accum[0].
             // Начинаем с -hop, чтобы первый кадр лег с ожидаемым смещением.
             NextAccIndex = -hop,
         };
 
-        try
-        {
-            for (int i = 0; i < frameCount; i++)
-            {
-                ProcessFrame(state, audio, fftSpan, i);
-            }
+        for (int i = 0; i < frameCount; i++)
+            ProcessFrame(state, audio, fftSpan, i);
 
-            // Обработка самого последнего кадра.
-            ProcessAndWriteFrame(state, audio, fftSpan, frameCount - 1);
-        }
-        finally
-        {
-            ArrayPool<double>.Shared.Return(fftBuffer);
-        }
+        ProcessAndWriteFrame(state, audio, fftSpan, frameCount - 1);
     }
 
-    /// <summary>Создаёт кольцевой буфер на три кадра.</summary>
-    private static double[][] CreateRing(int length)
+    // One lifetime for all STFT scratch arrays, including failures during setup.
+    private sealed class SpectralBuffers : IDisposable
     {
-        var ring = new double[3][];
-        for (int k = 0; k < ring.Length; k++)
+        private readonly List<double[]> _buffers = new(20);
+
+        public double[] Rent(int length, bool clear = false)
         {
-            ring[k] = new double[length];
+            var buffer = ArrayPool<double>.Shared.Rent(length);
+            _buffers.Add(buffer);
+            if (clear) buffer.AsSpan(0, length).Clear();
+            return buffer;
         }
 
-        return ring;
+        public double[][] CreateRing(int length) => [Rent(length), Rent(length), Rent(length)];
+
+        public double[] PeriodicHannWindow(int size)
+        {
+            var window = Rent(size);
+            for (int i = 0; i < size; i++) window[i] = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / size));
+            return window;
+        }
+
+        public void Dispose()
+        {
+            foreach (var buffer in _buffers) ArrayPool<double>.Shared.Return(buffer);
+            _buffers.Clear();
+        }
     }
 
     /// <summary>
@@ -268,9 +275,9 @@ internal static class AggressiveMode
 
         // Защита на случай рассинхронизации.
         // В нормальном режиме сюда попадать не должно, потому что длина буфера = windowSize + hop.
-        if (copyLength > 0 && offset + copyLength > state.AccumL.Length)
+        if (copyLength > 0 && offset + copyLength > state.AccumulatorLength)
         {
-            int shift = offset + copyLength - state.AccumL.Length;
+            int shift = offset + copyLength - state.AccumulatorLength;
 
             FlushAndShift(state, audio, shift);
 
@@ -341,7 +348,7 @@ internal static class AggressiveMode
             return;
         }
 
-        int length = state.AccumL.Length;
+        int length = state.AccumulatorLength;
 
         if (count > length)
         {
@@ -407,13 +414,6 @@ internal static class AggressiveMode
         Fourier.Transform(fftSpan, inverse: true);
     }
 
-    private static double[] PeriodicHannWindow(int size)
-    {
-        var window = new double[size];
-        for (int i = 0; i < size; i++) window[i] = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / size));
-        return window;
-    }
-
     /// <summary>
     /// Неизменяемые параметры одного прохода STFT плюс изменяемый курсор аккумулятора.
     /// Упакованы в один объект, чтобы покадровые помощники не принимали полтора десятка
@@ -430,6 +430,9 @@ internal static class AggressiveMode
         public required int Half { get; init; }
 
         public required int WindowSize { get; init; }
+
+        // Pooled arrays may be longer than the logical overlap-add window.
+        public int AccumulatorLength => WindowSize + Hop;
 
         public required int BinCount { get; init; }
 

@@ -1,3 +1,4 @@
+using Sa.Media;
 using Sa.Media.Echo.Core;
 
 namespace Sa.MediaTests.Echo;
@@ -16,7 +17,8 @@ public sealed class WavIOTests
         string path = WavTestData.CreateStreamingStereo(directory.Path, 1000, -1000, frames: 0);
 
         using var input = File.OpenRead(path);
+        await using var reader = AsyncWavReader.Create(input);
         await Assert.ThrowsAsync<InvalidDataException>(
-            () => WavIO.ReadInterleavedFloatsAsync(new EchoInput(input), TestContext.Current.CancellationToken));
+            () => WavIO.ReadInterleavedFloatsAsync(reader, TestContext.Current.CancellationToken));
     }
 }

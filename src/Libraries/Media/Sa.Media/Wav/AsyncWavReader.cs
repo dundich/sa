@@ -187,7 +187,16 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
         }
     }
 
-    internal async IAsyncEnumerable<ReadOnlyMemory<float>> ReadInterleavedFloatChunksAsync(
+    // The destination contains interleaved L/R pairs. Return the number of complete frames.
+    internal ValueTask<int> ReadStereoAsync(Memory<float> destination, CancellationToken cancellationToken)
+    {
+        if (destination.IsEmpty || destination.Length % 2 != 0)
+            throw new ArgumentException("Expected a nonempty buffer of stereo pairs.", nameof(destination));
+        return ReadFramesAsync(new WavBlock(null, destination), destination.Length / 2, cancellationToken);
+    }
+
+    // Echo can transform a batch in place until the next MoveNextAsync or disposal.
+    internal async IAsyncEnumerable<Memory<float>> ReadInterleavedFloatChunksAsync(
         int framesPerBatch,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -195,10 +204,10 @@ public sealed class AsyncWavReader : IDisposable, IAsyncDisposable
         float[] output = ArrayPool<float>.Shared.Rent(checked(framesPerBatch * 2));
         try
         {
-            var block = new WavBlock(null, output);
+            var batch = output.AsMemory(0, framesPerBatch * 2);
             while (true)
             {
-                int count = await ReadFramesAsync(block, framesPerBatch, cancellationToken).ConfigureAwait(false);
+                int count = await ReadStereoAsync(batch, cancellationToken).ConfigureAwait(false);
                 if (count == 0) yield break;
                 yield return output.AsMemory(0, count * 2);
                 if (_endOfData) yield break;

@@ -56,6 +56,22 @@ public sealed class ReadChannelChunksTests
     }
 
     [Fact]
+    public async Task ReadStereo_WritesOnlyCompletePairsAndSharesChannelCursor()
+    {
+        using var reader = CreateReader(BuildWav(4, 26, 2, left: short.MinValue, right: 16384, trailingChunkBytes: 16), 64);
+        float[] buffer = [7, 7, 7, 7, 7, 7];
+        await Assert.ThrowsAsync<ArgumentException>(async () => await reader.ReadStereoAsync(buffer.AsMemory(0, 3), TestToken));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await reader.ReadStereoAsync(Memory<float>.Empty, TestToken));
+        Assert.Equal(2, await reader.ReadStereoAsync(buffer.AsMemory(1, 4), TestToken));
+        Assert.Equal(new float[] { 7, -1, .5f, -1, .5f, 7 }, buffer);
+        Assert.Equal(1, await reader.ReadChannelAsync(1, buffer.AsMemory(0, 1), TestToken));
+        Array.Fill(buffer, 7f);
+        Assert.Equal(1, await reader.ReadStereoAsync(buffer, TestToken));
+        Assert.Equal(new float[] { -1, .5f, 7, 7, 7, 7 }, buffer);
+        Assert.Equal(0, await reader.ReadStereoAsync(buffer, TestToken));
+    }
+
+    [Fact]
     public async Task ReadChannel_FillsCallerBufferAndStopsBeforeMetadata()
     {
         byte[] wav = BuildWav(5, 26, 2, left: short.MinValue, right: 16384, trailingChunkBytes: 16);
