@@ -18,7 +18,8 @@ public interface ITempFolderTransfers : ITempFolder
     /// </summary>
     /// <exception cref="NotSupportedException">The destination implementation is incompatible.</exception>
     /// <exception cref="DestinationExistsException">The destination exists and overwriting is disabled.</exception>
-    /// <exception cref="IOException">The expected source stamp differs or publication fails.</exception>
+    /// <exception cref="IOException">The source stamp differs, publication fails, or the source
+    /// path still exists after an overwrite move (for example, two hard links to one file).</exception>
     ValueTask<(string RelativePath, string AbsolutePath)> TransferAsync(
         string source, ITempFolder destinationFolder, string destination,
         FileTransferOptions options, CancellationToken cancellationToken);

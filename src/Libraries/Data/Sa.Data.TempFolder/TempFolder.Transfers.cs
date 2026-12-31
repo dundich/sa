@@ -94,6 +94,10 @@ internal sealed partial class TempFolder
             cancellationToken.ThrowIfCancellationRequested();
             bool overwrite = options.WriteMode == FileTransferWriteMode.Default && target._options.OverwriteFiles;
             AtomicRename.Publish(candidate, to, overwrite);
+            // POSIX rename can succeed without removing the source when both names
+            // identify the same file. Never unlink a surviving (possibly replaced) path.
+            if (options.Mode == FileTransferMode.Move && overwrite && File.Exists(from))
+                throw new IOException("Cannot confirm move because the source path still exists.");
         }
     }
 
