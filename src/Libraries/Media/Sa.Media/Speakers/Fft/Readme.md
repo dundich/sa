@@ -1,6 +1,6 @@
 # Sa.Media.Speakers.Fft · разделение двух голосов на CPU
 
-[FftSeparator](FftSeparator.cs) делит монофоническую запись двух голосов
+[IAcousticSeparator](IAcousticSeparator.cs) делит монофоническую запись двух голосов
 на два синхронных WAV. Работает локально на CPU. Признаки обоих голосов рассчитываются
 из самого разговора. Веса, ONNX Runtime, словари и образцы речи для запуска не нужны.
 
@@ -11,35 +11,44 @@
 
 ## Быстрый запуск
 
-Для стандартных настроек можно вызывать [AcousticSeparator](../Acoustic/AcousticSeparator.cs)
-без контейнера DI. Он использует тот же `FftSeparator`.
+[Setup.cs](Setup.cs) регистрирует `IAcousticSeparator`.
+Контейнер передаёт [внутренней реализации](AcousticSeparator.cs) настройки `IOptions<FftOptions>`.
+Минимальный пример с `Microsoft.Extensions.DependencyInjection` без файла конфигурации
+создаёт разделитель со стандартными параметрами.
 
 ```csharp
-using Sa.Media.Speakers.Acoustic;
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers.Fft;
 
-await AcousticSeparator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
+using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+var separator = provider.GetRequiredService<IAcousticSeparator>();
+await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
 ## Регистрация и настройки
 
-[Setup.cs](Setup.cs) содержит методы регистрации и подробно описывает параметры.
-В [FftOptions.cs](FftOptions.cs) заданы их значения и проверка допустимых диапазонов.
-Для регистрации в приложении с Generic Host достаточно вызвать
-`builder.Services.AddSaFft()`. Конфигурация при таком вызове не требуется.
+В [FftOptions.cs](FftOptions.cs) заданы значения и диапазоны.
+`AddSaFft()` автоматически читает раздел `Sa:Media:Speakers:Fft`, если в DI
+доступна `IConfiguration`. У каждого ключа своя вложенная секция.
+Например, `AddKeyedSaFft("phone")` читает `Sa:Media:Speakers:Fft:phone`.
 
-Чтобы у разных типов звонков были свои настройки, добавьте секции в `appsettings.json`.
-Например, для обычных записей увеличим чувствительность к тихой речи,
-а для телефонных ограничим диапазон поиска и зададим меньший вес тембра.
+Пример `appsettings.json` для обычных и телефонных записей
 
 ```json
 {
-  "Fft": {
-    "Default": { "GateDepthDb": 40 },
-    "Phone": {
-      "MinPitchHz": 80,
-      "MaxPitchHz": 320,
-      "TimbreWeight": 0.2,
-      "SwitchPenalty": 8
+  "Sa": {
+    "Media": {
+      "Speakers": {
+        "Fft": {
+          "GateDepthDb": 40,
+          "phone": {
+            "MinPitchHz": 80,
+            "MaxPitchHz": 320,
+            "TimbreWeight": 0.2,
+            "SwitchPenalty": 8
+          }
+        }
+      }
     }
   }
 }
@@ -53,13 +62,13 @@ using Sa.Media.Speakers.Fft;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services
-    .AddSaFft(sectionPath: "Fft:Default")
-    .AddKeyedSaFft("phone", o => o.SwitchPenalty = 6, sectionPath: "Fft:Phone");
+    .AddSaFft()
+    .AddKeyedSaFft("phone", o => o.SwitchPenalty = 6);
 
 using var host = builder.Build();
 await host.StartAsync(ct);
-var normal = host.Services.GetRequiredService<FftSeparator>();
-var phone = host.Services.GetRequiredKeyedService<FftSeparator>("phone");
+var normal = host.Services.GetRequiredService<IAcousticSeparator>();
+var phone = host.Services.GetRequiredKeyedService<IAcousticSeparator>("phone");
 var settings = host.Services.GetRequiredKeyedService<IOptions<FftOptions>>("phone").Value;
 await phone.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 await host.StopAsync(ct);
@@ -67,10 +76,14 @@ await host.StopAsync(ct);
 
 Для каждого ключа сначала действуют значения по умолчанию, затем секция и последним
 делегат из кода. У `phone` получатся `SwitchPenalty = 6` и `GateDepthDb = 35`.
-Секция `Fft:Default` применяется только к профилю без ключа. Путь секции указывается
-явно. Если секция отсутствует, используются исходные значения и делегат.
+Профиль без ключа получит `GateDepthDb = 40`. Именованные профили используют
+собственные значения по умолчанию. Вызов `AddKeyedSaFft("phone", sectionPath: "Audio:Phone")`
+заменяет автоматический путь на `Audio:Phone`. При явном пути требуется `IConfiguration`.
+При отсутствии секции остаются исходные значения и настройки из кода.
 
-Ключ чувствителен к регистру и совпадает с именем в `IOptionsMonitor<FftOptions>.Get("phone")`.
+Ключ DI чувствителен к регистру и совпадает с именем в `IOptionsMonitor<FftOptions>.Get("phone")`.
+Пути в стандартном провайдере JSON регистронезависимы. Для разных настроек
+используйте имена, которые различаются и без учёта регистра.
 Настройки без ключа доступны через `IOptions<FftOptions>.Value`. Каждому профилю
 соответствует один экземпляр разделителя. Он копирует настройки при создании.
 При перезагрузке конфигурации уже созданный экземпляр сохраняет свою копию.
@@ -86,11 +99,10 @@ await host.StopAsync(ct);
 | `SwitchPenalty` | 7 | 0–100. Увеличение сокращает ложные смены голоса, но повышает риск пропустить короткую реплику. |
 | `SeparateOverlaps` | `true` | При `false` пропускается поиск второго тона, совместная речь попадает к одному спикеру. |
 
-Настроить разделитель вручную можно через `Options.Create`.
+Настроить разделитель в коде можно при регистрации.
 
 ```csharp
-var separator = new FftSeparator(Options.Create(new FftOptions { GateDepthDb = 40 }));
-await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
+services.AddSaFft(o => o.GateDepthDb = 40);
 ```
 
 ## Файлы и потоки
@@ -103,7 +115,7 @@ await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 await using var input = File.OpenRead("call.wav");
 await using var low = new FileStream("first.wav", FileMode.CreateNew, FileAccess.Write);
 await using var high = new FileStream("second.wav", FileMode.CreateNew, FileAccess.Write);
-await AcousticSeparator.SeparateAsync(input, low, high, ct);
+await separator.SeparateAsync(input, low, high, ct);
 ```
 
 - Входной WAV должен содержать один канал, 4000–384000 Гц. Поддерживаются
@@ -174,7 +186,7 @@ await AcousticSeparator.SeparateAsync(input, low, high, ct);
 
 ## Качество и проверка
 
-[Тесты на синтетических волнах](../../../../../Tests/Sa.MediaTests/Speakers/Acoustic/AcousticSeparatorTests.cs)
+[Тесты на синтетических волнах](../../../../../Tests/Sa.MediaTests/Speakers/Fft/AcousticSeparatorTests.cs)
 проверяют одиночные реплики и две секунды совместного звучания. На наложении проверяется
 проекция каждого выхода на обе известные исходные волны. Используются пары 126/217,
 141/196 и 185/283 Гц на разных частотах дискретизации. Отдельно проверяется октавная
@@ -190,8 +202,6 @@ await AcousticSeparator.SeparateAsync(input, low, high, ct);
 ```bash
 dotnet run --project src/Tests/Sa.MediaTests -f net10.0 -c Release -- \
   -namespace Sa.MediaTests.Speakers.Fft
-dotnet run --project src/Tests/Sa.MediaTests -f net10.0 -c Release -- \
-  -namespace Sa.MediaTests.Speakers.Acoustic
 dotnet run --project src/Tests/SpeakerSplit.Tests -f net10.0 -c Release -- \
   -method SpeakerSplit.Tests.CallTests.AcousticSplit_FromMp3_RoutesSoloTurnsAndKeepsBothVoicesDuringOverlap
 ```

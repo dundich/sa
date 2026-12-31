@@ -2,11 +2,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sa.Media;
 using Sa.Media.Speakers;
-using Sa.Media.Speakers.Acoustic;
 using Sa.Media.Speakers.Fft;
 using System.Runtime.InteropServices;
 
-namespace Sa.MediaTests.Speakers.Acoustic;
+namespace Sa.MediaTests.Speakers.Fft;
 
 public sealed class AcousticSeparatorTests
 {
@@ -53,7 +52,9 @@ public sealed class AcousticSeparatorTests
         using var source = MakeWave(samples, rate);
         using var first = new MemoryStream();
         using var second = new MemoryStream();
-        await AcousticSeparator.SeparateAsync(source, first, second, TestToken);
+        using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+        var separator = provider.GetRequiredService<IAcousticSeparator>();
+        await separator.SeparateAsync(source, first, second, TestToken);
         var a = await ReadAsync(first, rate);
         var b = await ReadAsync(second, rate);
         Assert.Equal(samples.Length, a.Length);
@@ -75,23 +76,26 @@ public sealed class AcousticSeparatorTests
         Assert.True(bb > 2 * Math.Abs(ba), $"Second track projections {bb} vs {ba}");
     }
 
-    [Fact]
-    public async Task KeyedSeparator_UsesFrozenPitchOnlyProfileWithoutOverlapMask()
+    // An octave alone must not trigger the mask, even when overlap separation is on.
+    [Theory]
+    [InlineData(126, 217, false)]
+    [InlineData(120, 240, true)]
+    public async Task KeyedSeparator_DisabledOrAmbiguousOverlap_StaysOnOneTrack(int low, int high, bool overlaps)
     {
         const int rate = 8000;
         var samples = new double[6 * rate];
         for (int i = 0; i < samples.Length; i++)
-            samples[i] = (i < 4 * rate ? Voice(i, rate, 126) : 0) + (i >= 2 * rate ? Voice(i, rate, 217) : 0);
+            samples[i] = (i < 4 * rate ? Voice(i, rate, low) : 0) + (i >= 2 * rate ? Voice(i, rate, high) : 0);
 
         using var provider = new ServiceCollection().AddKeyedSaFft("solo", o =>
         {
             o.MinPitchHz = 98;
             o.MaxPitchHz = 246;
             o.TimbreWeight = 0;
-            o.SeparateOverlaps = false;
+            o.SeparateOverlaps = overlaps;
         }).BuildServiceProvider();
-        var separator = provider.GetRequiredKeyedService<FftSeparator>("solo");
-        provider.GetRequiredKeyedService<IOptions<FftOptions>>("solo").Value.SeparateOverlaps = true;
+        var separator = provider.GetRequiredKeyedService<IAcousticSeparator>("solo");
+        provider.GetRequiredKeyedService<IOptions<FftOptions>>("solo").Value.SeparateOverlaps = !overlaps;
         using var source = MakeWave(samples, rate);
         using var first = new MemoryStream();
         using var second = new MemoryStream();
@@ -106,33 +110,18 @@ public sealed class AcousticSeparatorTests
     }
 
     [Fact]
-    public void HarmonicMask_DoesNotSplitOnePitchAndItsOctave()
-    {
-        var frames = new VoiceFrame[20];
-        Array.Fill(frames, new VoiceFrame
-        {
-            Pitch = 120,
-            Other = 240,
-            Strength = 160,
-            Balance = 76,
-            Level = 98,
-            Mask = 1
-        });
-        HarmonicMask.Detect(frames, new PitchRange(120, 230, 60), TestToken);
-        Assert.All(frames, frame => Assert.Equal(1, frame.Mask));
-    }
-
-    [Fact]
     public async Task InvalidRecording_DeletesPartialFilesAndProtectsExistingOutputs()
     {
+        using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+        var separator = provider.GetRequiredService<IAcousticSeparator>();
         using TempDirectory folder = new();
         string input = folder.Combine("input.wav"), a = folder.Combine("a.wav"), b = folder.Combine("b.wav");
         using var wave = MakeWave(new double[8000], 8000);
         await File.WriteAllBytesAsync(input, wave.ToArray(), TestToken);
-        await Assert.ThrowsAsync<InvalidDataException>(() => AcousticSeparator.SeparateAsync(input, a, b, TestToken));
+        await Assert.ThrowsAsync<InvalidDataException>(() => separator.SeparateAsync(input, a, b, TestToken));
         Assert.False(File.Exists(a));
         Assert.False(File.Exists(b));
-        await Assert.ThrowsAsync<IOException>(() => AcousticSeparator.SeparateAsync(input, a, input, TestToken));
+        await Assert.ThrowsAsync<IOException>(() => separator.SeparateAsync(input, a, input, TestToken));
         Assert.False(File.Exists(a));
         Assert.Equal(wave.ToArray(), await File.ReadAllBytesAsync(input, TestToken));
     }
@@ -143,10 +132,12 @@ public sealed class AcousticSeparatorTests
         using var source = new MemoryStream();
         using var a = new MemoryStream();
         using var b = new MemoryStream();
+        using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+        var separator = provider.GetRequiredService<IAcousticSeparator>();
         using var stop = new CancellationTokenSource();
         stop.Cancel();
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => AcousticSeparator.SeparateAsync(source, a, b, stop.Token));
+            () => separator.SeparateAsync(source, a, b, stop.Token));
         Assert.Equal(stop.Token, error.CancellationToken);
         Assert.True(source.CanRead && a.CanWrite && b.CanWrite);
         Assert.Equal(0, a.Length + b.Length);

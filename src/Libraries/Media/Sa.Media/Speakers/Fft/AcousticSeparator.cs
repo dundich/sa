@@ -3,14 +3,14 @@ using Microsoft.Extensions.Options;
 namespace Sa.Media.Speakers.Fft;
 
 /// <summary>Offline separation of two voices with distinct pitch ranges, using only the supplied audio.</summary>
-public sealed class FftSeparator
+internal sealed class AcousticSeparator : IAcousticSeparator
 {
     private readonly FftOptions _options;
     private readonly Action<SampleSource, TrackWriter, CancellationToken> _process;
 
     /// <summary>Validates and snapshots one profile. Concurrent calls use independent audio buffers.</summary>
     /// <exception cref="OptionsValidationException">A setting is outside the ranges documented in <see cref="Setup"/>.</exception>
-    public FftSeparator(IOptions<FftOptions> options)
+    public AcousticSeparator(IOptions<FftOptions> options)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Value.Snapshot();

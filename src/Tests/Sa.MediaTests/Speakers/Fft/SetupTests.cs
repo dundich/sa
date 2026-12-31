@@ -29,7 +29,36 @@ public sealed class SetupTests
         Assert.Equal(0.30, settings.TimbreWeight);
         Assert.Equal(7, settings.SwitchPenalty);
         Assert.True(settings.SeparateOverlaps);
-        Assert.Same(provider.GetRequiredService<FftSeparator>(), provider.GetRequiredService<FftSeparator>());
+        Assert.Same(provider.GetRequiredService<IAcousticSeparator>(), provider.GetRequiredService<IAcousticSeparator>());
+    }
+
+    [Fact]
+    public async Task DefaultPaths_BindInterfaceAndNamedSettingsWithoutExplicitSection()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Sa:Media:Speakers:Fft:GateDepthDb"] = "44",
+            ["Sa:Media:Speakers:Fft:phone:TimbreWeight"] = "0.5",
+            ["Sa:Media:Speakers:Fft:phone:SwitchPenalty"] = "8",
+            ["Sa:Media:Speakers:Fft:custom:GateDepthDb"] = "18",
+            ["Other:GateDepthDb"] = "25"
+        }).Build();
+        using var provider = new ServiceCollection().AddSingleton<IConfiguration>(config)
+            .AddSaFft()
+            .AddKeyedSaFft("phone", o => o.SwitchPenalty = 6)
+            .AddKeyedSaFft("custom", sectionPath: "Other")
+            .BuildServiceProvider();
+        await ValidateAsync(provider);
+
+        var normal = provider.GetRequiredService<IAcousticSeparator>();
+        var phone = provider.GetRequiredKeyedService<IAcousticSeparator>("phone");
+        Assert.NotSame(normal, phone);
+        Assert.Equal(44, provider.GetRequiredService<IOptions<FftOptions>>().Value.GateDepthDb);
+        var settings = provider.GetRequiredKeyedService<IOptions<FftOptions>>("phone").Value;
+        Assert.Equal(35, settings.GateDepthDb);
+        Assert.Equal(0.5, settings.TimbreWeight);
+        Assert.Equal(6, settings.SwitchPenalty);
+        Assert.Equal(25, provider.GetRequiredKeyedService<IOptions<FftOptions>>("custom").Value.GateDepthDb);
     }
 
     [Fact]
@@ -61,10 +90,10 @@ public sealed class SetupTests
         Assert.Equal(35, settings.GateDepthDb);
         Assert.Equal(33, provider.GetRequiredService<IOptions<FftOptions>>().Value.GateDepthDb);
         Assert.Equal(50, provider.GetRequiredKeyedService<IOptions<FftOptions>>("Phone").Value.GateDepthDb);
-        var phone = provider.GetRequiredKeyedService<FftSeparator>("phone");
-        Assert.Same(phone, provider.GetRequiredKeyedService<FftSeparator>("phone"));
-        Assert.NotSame(phone, provider.GetRequiredKeyedService<FftSeparator>("Phone"));
-        Assert.NotSame(phone, provider.GetRequiredService<FftSeparator>());
+        var phone = provider.GetRequiredKeyedService<IAcousticSeparator>("phone");
+        Assert.Same(phone, provider.GetRequiredKeyedService<IAcousticSeparator>("phone"));
+        Assert.NotSame(phone, provider.GetRequiredKeyedService<IAcousticSeparator>("Phone"));
+        Assert.NotSame(phone, provider.GetRequiredService<IAcousticSeparator>());
     }
 
     [Fact]
@@ -91,8 +120,8 @@ public sealed class SetupTests
         var error = await Assert.ThrowsAsync<OptionsValidationException>(() => ValidateAsync(provider));
         Assert.Equal("broken", error.OptionsName);
         Assert.Contains(nameof(FftOptions.MinPitchHz), error.Message, StringComparison.Ordinal);
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<FftSeparator>("broken"));
-        Assert.NotNull(provider.GetRequiredService<FftSeparator>());
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<IAcousticSeparator>("broken"));
+        Assert.NotNull(provider.GetRequiredService<IAcousticSeparator>());
     }
 
     [Theory]
@@ -107,7 +136,7 @@ public sealed class SetupTests
     [InlineData(72, 360, 35, 1.1, 7)]
     [InlineData(72, 360, 35, 0.3, double.PositiveInfinity)]
     [InlineData(72, 360, 35, 0.3, -1)]
-    public void InvalidSettings_RejectedWithAndWithoutContainer(int min, int max, int depth, double weight, double penalty)
+    public void InvalidSettings_RejectDefaultAndKeyedSeparators(int min, int max, int depth, double weight, double penalty)
     {
         void Configure(FftOptions settings)
         {
@@ -118,10 +147,11 @@ public sealed class SetupTests
             settings.SwitchPenalty = penalty;
         }
 
-        var options = new FftOptions();
-        Configure(options);
-        Assert.Throws<OptionsValidationException>(() => new FftSeparator(Options.Create(options)));
-        using var provider = new ServiceCollection().AddSaFft(Configure).BuildServiceProvider();
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<FftSeparator>());
+        using var provider = new ServiceCollection()
+            .AddSaFft(Configure)
+            .AddKeyedSaFft("invalid", Configure)
+            .BuildServiceProvider();
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<IAcousticSeparator>("invalid"));
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IAcousticSeparator>());
     }
 }

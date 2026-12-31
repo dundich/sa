@@ -119,13 +119,18 @@ see the [AddSaOnixSpeakers and AddKeyedSaOnixSpeakers example](https://github.co
 
 ## Two speakers in a mono WAV
 
-For voices with distinct pitch ranges, [FftSeparator](https://github.com/dundich/Sa/blob/main/src/Libraries/Media/Sa.Media/Speakers/Fft/Readme.md)
+For voices with distinct pitch ranges, [IAcousticSeparator](https://github.com/dundich/Sa/blob/main/src/Libraries/Media/Sa.Media/Speakers/Fft/Readme.md)
 uses C# signal processing on the CPU. It requires no trained weights or inference runtime.
-Use `AddSaFft()` or `AddKeyedSaFft("phone", sectionPath: "Fft:Phone")` from `Sa.Media.Speakers.Fft`
-for configurable profiles. The static facade uses the defaults.
+Use `AddSaFft()` or `AddKeyedSaFft("phone")` from `Sa.Media.Speakers.Fft`
+for configurable profiles. The default configuration section is `Sa:Media:Speakers:Fft`.
 
 ```csharp
-await Sa.Media.Speakers.Acoustic.AcousticSeparator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers.Fft;
+
+using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+var separator = provider.GetRequiredService<IAcousticSeparator>();
+await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
 `Sa.Media.Speakers.TwoSpeakerSeparator` processes mono WAV files from 4 to 384 kHz in blocks.

@@ -1,4 +1,5 @@
-using Sa.Media.Speakers.Acoustic;
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers.Fft;
 using System.Diagnostics;
 
 if (args.Length != 2)
@@ -16,9 +17,11 @@ Console.CancelKeyPress += (_, e) =>
 string folder = Directory.CreateDirectory(args[1]).FullName;
 string first = Path.Combine(folder, "speaker-1.wav");
 string second = Path.Combine(folder, "speaker-2.wav");
+using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+var separator = provider.GetRequiredService<IAcousticSeparator>();
 long start = Stopwatch.GetTimestamp();
 long allocated = GC.GetTotalAllocatedBytes(true);
-await AcousticSeparator.SeparateAsync(args[0], first, second, stop.Token);
+await separator.SeparateAsync(args[0], first, second, stop.Token);
 long bytes = GC.GetTotalAllocatedBytes(true) - allocated;
 using var process = Process.GetCurrentProcess();
 Console.WriteLine(FormattableString.Invariant(

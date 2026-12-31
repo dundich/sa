@@ -126,13 +126,18 @@ await echo.ExecuteAsync("stereo.wav", "clean.wav", ct);
 
 ## Два собеседника в монофоническом WAV
 
-Для двух голосов с разной высотой тона есть [FftSeparator](Speakers/Fft/Readme.md)
+Для двух голосов с разной высотой тона есть [IAcousticSeparator](Speakers/Fft/Readme.md)
 на C# без весов и внешних моделей. Для запуска достаточно моно WAV.
-В `Sa.Media.Speakers.Fft` доступны `AddSaFft()` и `AddKeyedSaFft("phone", sectionPath: "Fft:Phone")`.
-Статический метод использует настройки по умолчанию.
+В `Sa.Media.Speakers.Fft` доступны `AddSaFft()` и `AddKeyedSaFft("phone")`.
+Секция по умолчанию — `Sa:Media:Speakers:Fft`.
 
 ```csharp
-await Sa.Media.Speakers.Acoustic.AcousticSeparator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers.Fft;
+
+using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+var separator = provider.GetRequiredService<IAcousticSeparator>();
+await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
 `Sa.Media.Speakers.TwoSpeakerSeparator` обрабатывает моно WAV от 4 до 384 кГц блоками.

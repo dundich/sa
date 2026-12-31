@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <ProjectReference Include="../../Libraries/Media/Sa.Media/Sa.Media.csproj" />
   </ItemGroup>
 </Project>
