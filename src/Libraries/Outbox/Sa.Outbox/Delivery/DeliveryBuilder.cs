@@ -23,7 +23,7 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
         if (!_pendingHandlers.Add(groupId))
             throw new InvalidOperationException($"Consumer group '{key}' already has a pending handler.");
 
-        return new ConsumerHandlerBuilder<TInput>((handler, configure) =>
+        return new ConsumerHandlerBuilder<TInput>((handler, dependencies, configure) =>
         {
             // The keyed adapter is shared. Only its invocation owns a dependency scope.
             if (handler.WithContext)
@@ -38,6 +38,8 @@ internal sealed class DeliveryBuilder(IServiceCollection services, string scopeK
             }
 
             services.ScheduleDelivery<TMessage>(key, single, true, configure, jobId, configurationKey);
+            if (dependencies.Length != 0)
+                services.AddSingleton(new HandlerDependencies(typeof(TInput), dependencies));
             _pendingHandlers.Remove(groupId);
             return this;
         });

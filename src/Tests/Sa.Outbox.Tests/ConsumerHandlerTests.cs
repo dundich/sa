@@ -172,6 +172,33 @@ public sealed class ConsumerHandlerTests
         }));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SharedGroup_ValidatesEveryHandlerButConfiguresOnce(bool registerDependency)
+    {
+        var services = new ServiceCollection();
+        int configured = 0;
+        services.AddSaOutbox(b => b.WithDeliveries(d => d
+            .AddConsumer<string>("shared").Configure((_, _) => configured++)
+            .Run(static (_, _) => default)
+            .AddConsumer<int>("shared").Configure((_, _) => configured++)
+            .Run<Dependency>(static (_, _, _) => default)));
+        if (registerDependency) services.AddScoped<Dependency>();
+        using var sp = services.BuildServiceProvider(validateScopes: true);
+
+        if (registerDependency)
+        {
+            _ = sp.GetRequiredService<IOutboxConsumerManager>();
+            Assert.Equal(1, configured);
+        }
+        else
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => sp.GetRequiredService<IOutboxConsumerManager>());
+            Assert.Contains(nameof(Dependency), error.Message);
+        }
+    }
+
     [Fact]
     public void MissingDependency_FailsWhenBuildingSettings()
     {

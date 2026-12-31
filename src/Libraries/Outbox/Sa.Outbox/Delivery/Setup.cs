@@ -7,6 +7,8 @@ using Sa.Outbox.PlugServices;
 
 namespace Sa.Outbox.Delivery;
 
+internal sealed record HandlerDependencies(Type Input, Type[] Services);
+
 internal static class Setup
 {
     public static IServiceCollection AddOutboxDelivery(
@@ -79,10 +81,7 @@ internal static class Setup
             services.TryAddSingleton<IOutboxPartitionalSupport>(
                 sp => sp.GetRequiredKeyedService<IOutboxPartitionalSupport>(scopeKey));
         }
-        services.TryAddSingleton<OutboxConsumerManager>(sp => new OutboxConsumerManager(
-            sp.GetServices<DeliveryGroupSettingsRegistration>(),
-            sp,
-            sp.GetService<ILogger<OutboxConsumerManager>>()));
+        services.TryAddSingleton<OutboxConsumerManager>(CreateManager);
 
         services.TryAddSingleton<IOutboxConsumerManager>(
             sp => sp.GetRequiredService<OutboxConsumerManager>());
@@ -100,5 +99,24 @@ internal static class Setup
         }
 
         return services;
+    }
+
+    private static OutboxConsumerManager CreateManager(IServiceProvider sp)
+    {
+        // Settings are built only once per group. Validate each handler without resolving scoped services.
+        if (sp.GetService<IServiceProviderIsService>() is { } registry)
+        {
+            foreach (var handler in sp.GetServices<HandlerDependencies>())
+            {
+                foreach (var type in handler.Services)
+                {
+                    if (!registry.IsService(type))
+                        throw new InvalidOperationException($"Missing service '{type}' for Outbox handler '{handler.Input}'.");
+                }
+            }
+        }
+
+        return new OutboxConsumerManager(sp.GetServices<DeliveryGroupSettingsRegistration>(),
+            sp, sp.GetService<ILogger<OutboxConsumerManager>>());
     }
 }

@@ -7,12 +7,12 @@ namespace Sa.Outbox.Delivery;
 /// instead of capturing them. Each call with service parameters gets its own async scope.</remarks>
 public sealed partial class ConsumerHandlerBuilder<TInput>
 {
-    private readonly Func<ConsumerHandler<TInput>, Action<IServiceProvider, OutboxConsumerSettingsBuilder>?, IDeliveryBuilder> _register;
+    private readonly Func<ConsumerHandler<TInput>, Type[], Action<IServiceProvider, OutboxConsumerSettingsBuilder>?, IDeliveryBuilder> _register;
     private Action<IServiceProvider, OutboxConsumerSettingsBuilder>? _configure;
     private bool _completed;
 
     internal ConsumerHandlerBuilder(
-        Func<ConsumerHandler<TInput>, Action<IServiceProvider, OutboxConsumerSettingsBuilder>?, IDeliveryBuilder> register)
+        Func<ConsumerHandler<TInput>, Type[], Action<IServiceProvider, OutboxConsumerSettingsBuilder>?, IDeliveryBuilder> register)
         => _register = register;
 
     /// <summary>Apply additional delivery settings after provider defaults, in registration order.</summary>
@@ -50,26 +50,10 @@ public sealed partial class ConsumerHandlerBuilder<TInput>
         Func<IServiceProvider, TInput, IDeliveryContext?, CancellationToken, ValueTask> invoke, params Type[] dependencies)
     {
         EnsureOpen();
-        bool scoped = dependencies.Length != 0;
-        var configure = _configure;
-        var result = _register(new ConsumerHandler<TInput>(invoke, scoped, withContext), scoped ? ValidateAndConfigure : configure);
+        var handler = new ConsumerHandler<TInput>(invoke, dependencies.Length != 0, withContext);
+        var result = _register(handler, dependencies, _configure);
         _completed = true;
         return result;
-
-        void ValidateAndConfigure(IServiceProvider sp, OutboxConsumerSettingsBuilder settings)
-        {
-            // Validate registrations without constructing a scoped dependency at the root.
-            if (sp.GetService<IServiceProviderIsService>() is { } registry)
-            {
-                foreach (var type in dependencies)
-                {
-                    if (!registry.IsService(type))
-                        throw new InvalidOperationException($"Missing service '{type}' for Outbox handler '{typeof(TInput)}'.");
-                }
-            }
-
-            configure?.Invoke(sp, settings);
-        }
     }
 
     /// <summary>Register a handler without creating a DI scope.</summary>
