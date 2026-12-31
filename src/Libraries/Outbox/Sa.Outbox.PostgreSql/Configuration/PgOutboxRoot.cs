@@ -29,7 +29,8 @@ internal static class PgOutboxRoot
 
     internal static void Apply(IConfigurationSection root, PgOutboxSettings settings)
     {
-        CheckKeys(root, "ConnectionStringName", "Postgres", "Metrics", "Partitions", "Telemetry");
+        // The core binds DeliveryGroups separately under the conventional Outbox root.
+        CheckKeys(root, "ConnectionStringName", "Postgres", "Metrics", "Partitions", "Telemetry", "DeliveryGroups");
         var postgres = root.GetSection("Postgres");
         CheckKeys(postgres, "Schema", "UseDefaultPartition", "MaxCachedRetryIds", "Tables", "Migration", "Cleanup");
         var cleanup = postgres.GetSection("Cleanup");

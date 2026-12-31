@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Outbox.Delivery;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.Telemetry;
@@ -22,6 +23,26 @@ public sealed class RootSettingsTests
         services.AddSaOutboxUsingPostgreSql("audit", pg => pg.FromConfiguration("Audit"),
             configureOutbox: b => b.WithTenants((_, tenants) => tenants.WithTenantIds(3)));
         return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public void DefaultRootAcceptsTheConventionalDeliveryGroupsSection()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Outbox"] = "Host=localhost;Database=orders;Username=test",
+            ["Outbox:Postgres:Schema"] = "orders",
+            ["Outbox:DeliveryGroups:shared:MaxBatchSize"] = "50"
+        }).Build());
+        services.AddSaOutboxUsingPostgreSql("orders", pg => pg.FromConfiguration("Outbox"),
+            b => b.WithDeliveries(d => d.AddConsumer<string>("shared").Run(static (_, _) => default)));
+        using var provider = services.BuildServiceProvider();
+
+        var settings = provider.GetRequiredKeyedService<PgOutboxSettings>("orders");
+        Assert.Equal("orders", settings.TableSettings.DatabaseSchemaName);
+        Assert.Equal(50, provider.GetRequiredService<IOutboxConsumerManager>().GetSettings("shared")?.MaxBatchSize);
     }
 
     [Fact]
