@@ -168,7 +168,12 @@ internal sealed partial class OutboxMessagePublisher
                 throw new InvalidOperationException("Storage returned inconsistent per-input outcomes.");
             int accepted = outcomes.Count(static item => item.Status == OutboxPublishStatus.Accepted);
             Metrics?.RecordPublish(ScopeKey, batch.PartInfo.Part, accepted);
-            if (accepted != batch.Count) store.Span?.SetStatus(ActivityStatusCode.Error);
+            if (accepted != batch.Count)
+            {
+                var failed = Array.Find(outcomes, static item => item.Status != OutboxPublishStatus.Accepted);
+                Metrics?.For(ScopeKey).Failure(failed.Error ?? new InvalidOperationException($"Storage returned {failed.Status}."), true);
+                store.Span?.SetStatus(ActivityStatusCode.Error);
+            }
             return outcomes;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

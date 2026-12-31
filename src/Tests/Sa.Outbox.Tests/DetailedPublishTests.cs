@@ -1,10 +1,13 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Outbox.IdGen;
 using Sa.Outbox.InMemory;
 using Sa.Outbox.Metadata;
 using Sa.Outbox.PlugServices;
 using Sa.Outbox.Publication;
 using Sa.Outbox.Serialization;
+using Sa.Outbox.Telemetry;
 using Sa.Outbox.Tests.InMemory;
+using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.Tests;
 
@@ -170,5 +173,32 @@ public sealed class DetailedPublishTests
             Calls++;
             return throws ? throw new IOException() : ValueTask.FromResult(1UL);
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task StoreErrorsCountOneFailurePerChunk(bool throws, bool rejected)
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var telemetry = new OutboxTelemetry(new() { MeterName = nameof(DetailedPublishTests) });
+        using var metrics = new OutboxMetrics(services, [], telemetry);
+        using var listener = new MeterListener();
+        long errors = 0;
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == nameof(DetailedPublishTests) && instrument.Name == "outbox.store.errors")
+                current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, n, _, _) => errors += n);
+        listener.Start();
+        using var host = InMemoryTestHost.Build(settings => settings.Capacity = 1);
+        var publisher = new OutboxMessagePublisher(TimeProvider.System, new OutboxIdGenerator(),
+            rejected ? host.Writer() : new CountWriter(throws), new OutboxPublishSettings { MaxBatchSize = 2 },
+            new MetadataConfiguration(), new OutboxPublisherEnvironment(Metrics: metrics));
+        var results = await publisher.PublishBatchDetailedAsync(new[] { 1, 2 }, 42, TestToken);
+        Assert.All(results, row => Assert.Equal(rejected ? OutboxPublishStatus.Rejected : OutboxPublishStatus.Unknown, row.Status));
+        Assert.Equal(1, errors);
     }
 }
