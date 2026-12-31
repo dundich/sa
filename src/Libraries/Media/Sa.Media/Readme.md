@@ -102,6 +102,21 @@ WavHeader header = await reader.GetHeaderAsync(ct);
 
 MIT
 
+## Dependency injection
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Echo;
+
+services.AddSaEcho(b => b.FromConfiguration("Media:Echo").Configure(o => o.MaskFloor = 0.02))
+    .AddKeyedSaEcho("call", b => b.FromConfiguration("Media:CallEcho"));
+```
+
+Inject `EchoSeparator` or `[FromKeyedServices("call")] EchoSeparator` and pass paths to
+`ExecuteAsync`. Each singleton snapshots its validated settings on first resolution.
+Use `Options` for standard Microsoft options configuration. For mono conversations,
+see the [AddSaSpeakers and AddKeyedSaSpeakers example](https://github.com/dundich/Sa/blob/main/src/Samples/SpeakerSplit/Readme.md).
+
 ## Two speakers in a mono WAV
 
 `Sa.Media.Speakers.TwoSpeakerSeparator` processes mono WAV files from 4 to 384 kHz in blocks.

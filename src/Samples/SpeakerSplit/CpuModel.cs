@@ -51,8 +51,8 @@ internal sealed class CpuModel : ISpeakerModel, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (_calls == 0 && !File.Exists(_path))
             throw new FileNotFoundException($"Missing model: {_path}. Run bash src/Samples/SpeakerSplit/models/download-models.sh", _path);
-        ++_calls;
-        if (_name == "sepformer" || _calls % 25 == 0) Console.WriteLine($"{_name} {_calls}");
+        int calls = Interlocked.Increment(ref _calls);
+        if (_name == "sepformer" || calls % 25 == 0) Console.WriteLine($"{_name} {calls}");
         if (_cache == null) return Infer(input);
 
         string key = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(input.Span)));

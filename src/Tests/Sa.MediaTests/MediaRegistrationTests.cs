@@ -1,0 +1,181 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Sa.Media.Echo;
+using Sa.Media.Speakers;
+
+namespace Sa.MediaTests;
+
+public sealed class MediaRegistrationTests
+{
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    private sealed class Model(string role) : ISpeakerModel, IDisposable
+    {
+        public int Disposals { get; private set; }
+
+        public float[] Run(float[] input, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (role == "segment")
+            {
+                Assert.Equal(160000, input.Length);
+                var scores = new float[589 * 7];
+                for (int i = 0; i < 589; i++) scores[i * 7 + (i < 120 ? 1 : i < 240 ? 4 : 2)] = 1;
+                return scores;
+            }
+            if (role == "embed") return input.Sum() > 0 ? [1, 0] : [0, 1];
+            Assert.Equal("split", role);
+            var pair = new float[input.Length * 2];
+            for (int i = 0; i < input.Length; i++)
+                pair[2 * i + (input[i] < 0 ? 1 : 0)] = input[i];
+            return pair;
+        }
+
+        public void Dispose() => Disposals++;
+    }
+
+    private static void Models(SpeakerBuilder b) => b
+        .UseSegmentation((_, _) => new Model("segment"))
+        .UseEmbedding((_, _) => new Model("embed"))
+        .UseSeparation((_, _) => new Model("split"));
+
+    [Fact]
+    public void NamedOptions_BindBeforeOverridesAndKeepKeysIndependent()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration["Media:Speakers:Onix:ModelsDirectory"] = "default-models";
+        configuration["Media:Speakers:Onix:CacheDirectory"] = "default-cache";
+        configuration["Audio:Voice:Threads"] = "0";
+        configuration["Audio:Voice:ModelsDirectory"] = "local";
+        configuration["Audio:Echo:MaskFloor"] = "0.37";
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        Assert.Same(services, services.AddSaEcho().AddSaSpeakers(Models).AddKeyedSaSpeakers("default", Models)
+            .AddKeyedSaEcho("call", b => b.FromConfiguration("Audio:Echo"))
+            .AddKeyedSaSpeakers("call", b =>
+            {
+                Models(b);
+                b.Configure(o => o.Threads = 1).FromConfiguration("Audio:Voice")
+                    .Options(o => o.PostConfigure(x => x.CacheDirectory = "cache"));
+            }));
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        var options = provider.GetRequiredService<IOptionsMonitor<SpeakerOptions>>().Get("call");
+        Assert.Equal(1, options.Threads);
+        Assert.Equal("local", options.ModelsDirectory);
+        Assert.Equal("cache", options.CacheDirectory);
+        Assert.Equal("default-cache", provider.GetRequiredService<IOptions<SpeakerOptions>>().Value.CacheDirectory);
+        Assert.Equal("default-models", provider.GetRequiredService<IOptionsMonitor<SpeakerOptions>>().Get("default").ModelsDirectory);
+        Assert.Equal(0.37, provider.GetRequiredService<IOptionsMonitor<EchoOptions>>().Get("call").MaskFloor);
+        Assert.Equal(0.01, provider.GetRequiredService<IOptions<EchoOptions>>().Value.MaskFloor);
+        Assert.NotSame(provider.GetRequiredService<EchoSeparator>(), provider.GetRequiredKeyedService<EchoSeparator>("call"));
+        Assert.NotSame(provider.GetRequiredService<TwoSpeakerSeparator>(), provider.GetRequiredKeyedService<TwoSpeakerSeparator>("call"));
+    }
+
+    [Fact]
+    public void InvalidSettings_FailBeforeCreatingModels()
+    {
+        using var provider = new ServiceCollection()
+            .AddSaEcho(b => b.Configure(o => o.MaskFloor = double.NaN))
+            .AddSaSpeakers(b =>
+            {
+                Models(b);
+                b.Configure(o => o.Threads = 0);
+            })
+            .AddKeyedSaSpeakers("broken", b =>
+            {
+                Models(b);
+                b.Configure(o => o.MaxConcurrentSeparations = 0);
+            }).BuildServiceProvider();
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<EchoSeparator>());
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<TwoSpeakerSeparator>());
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<TwoSpeakerSeparator>("broken"));
+    }
+
+    [Fact]
+    public void InvalidRegistration_CanRetryAndDuplicateKeysAreRejected()
+    {
+        var services = new ServiceCollection();
+        Assert.Throws<InvalidOperationException>(() => services.AddSaSpeakers(_ => { }));
+        Assert.Throws<InvalidOperationException>(() => services.AddSaEcho(b => b.FromConfiguration("a").FromConfiguration("b")));
+        Assert.Throws<InvalidOperationException>(() => services.AddSaEcho(b => b.Options(_ => throw new InvalidOperationException())));
+        Assert.Empty(services);
+        services.AddSaEcho().AddSaSpeakers(Models).AddKeyedSaSpeakers("default", Models).AddKeyedSaSpeakers("a", Models);
+        Assert.Throws<InvalidOperationException>(() => services.AddSaEcho());
+        Assert.Throws<InvalidOperationException>(() => services.AddKeyedSaSpeakers("a", Models));
+        Assert.Throws<ArgumentException>(() => services.AddKeyedSaEcho(" "));
+        Assert.Throws<ArgumentException>(() => services.AddKeyedSaSpeakers("", Models));
+    }
+
+    [Fact]
+    public void Singleton_ResolvesCorrectRolesAndDisposesAllModelsOnce()
+    {
+        var models = new List<Model>();
+        Model Create(string role, SpeakerOptions settings)
+        {
+            Assert.Equal("weights", settings.ModelsDirectory);
+            var model = new Model(role);
+            models.Add(model);
+            return model;
+        }
+
+        using (var provider = new ServiceCollection()
+            .AddSingleton<ISpeakerModel>(_ => throw new InvalidOperationException())
+            .AddSaSpeakers(b => b.Configure(o => o.ModelsDirectory = "weights")
+                .UseSegmentation((_, o) => Create("segment", o))
+                .UseEmbedding((_, o) => Create("embed", o))
+                .UseSeparation((_, o) => Create("split", o))).BuildServiceProvider())
+        {
+            var separator = provider.GetRequiredService<TwoSpeakerSeparator>();
+            Assert.Same(separator, provider.GetRequiredService<TwoSpeakerSeparator>());
+            double[] samples = new double[48000];
+            for (int i = 0; i < samples.Length; i += 4)
+            {
+                if (i < 32000) samples[i] = 0.4;
+                if (i >= 16000) samples[i + 2] = -0.3;
+            }
+            var (a, b) = separator.Separate(samples, TestToken);
+            if (a[8000] == 0) (a, b) = (b, a);
+            Assert.Equal(0.4, a[24000], 5);
+            Assert.Equal(-0.3, b[24002], 5);
+            Assert.Equal(3, models.Count);
+            Assert.All(models, m => Assert.Equal(0, m.Disposals));
+        }
+        Assert.All(models, m => Assert.Equal(1, m.Disposals));
+    }
+
+    [Fact]
+    public async Task BusySeparator_PropagatesCancellationAndReleasesPermitAfterFailure()
+    {
+        using var provider = new ServiceCollection().AddSaSpeakers(Models).BuildServiceProvider();
+        var separator = provider.GetRequiredService<TwoSpeakerSeparator>();
+        using var input = new MemoryStream();
+        using var a = new MemoryStream();
+        using var b = new MemoryStream();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        using var firstStop = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        using var blocked = new BlockingInput();
+        var first = separator.SeparateAsync(blocked, a, b, firstStop.Token);
+        await blocked.Started.Task.WaitAsync(TestToken);
+        var second = separator.SeparateAsync(input, a, b, stop.Token);
+        Assert.False(second.IsCompleted);
+        stop.Cancel();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        Assert.Equal(stop.Token, error.CancellationToken);
+        firstStop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.Throws<InvalidDataException>(() => separator.Separate(new double[1], TestToken));
+    }
+
+    private sealed class BlockingInput : MemoryStream
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override bool CanSeek => false;
+
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+        {
+            Started.SetResult();
+            return Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+}

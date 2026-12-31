@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace SpeakerSplit;
 
-internal sealed record SplitOptions(string Input, string Models, string Output, string? Cache, int Threads, bool Stats)
+internal sealed record SplitOptions(string Input, string? Models, string Output, string? Cache, int? Threads, bool Stats)
 {
     public const string Help = """
         SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
@@ -50,11 +50,11 @@ internal sealed record SplitOptions(string Input, string Models, string Output, 
             }
         }
         if (cache != null && (string.IsNullOrWhiteSpace(cache) || cache.StartsWith('-'))) return null;
-        string models = custom ? args[1] : DefaultModels();
-        return new(args[0], models, args[output], cache, threads ?? CpuModel.DefaultThreads, stats);
+        string? models = custom ? args[1] : null;
+        return new(args[0], models, args[output], cache, threads, stats);
     }
 
-    private static string DefaultModels()
+    internal static string DefaultModels()
     {
         // Repository builds live in src/artifacts/bin/<project>/<configuration>.
         // A standalone deployment keeps models beside the executable.

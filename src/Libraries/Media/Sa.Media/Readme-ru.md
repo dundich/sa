@@ -100,6 +100,30 @@ WavHeader header = await reader.GetHeaderAsync(ct);
 
 MIT
 
+## Регистрация Echo и Speakers в DI
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Echo;
+
+services.AddSaEcho(b => b
+    .FromConfiguration("Media:Echo")
+    .Configure(o => o.MaskFloor = 0.02)
+    .Options(b => b.Validate(o => o.DominanceThresholdDb > 0, "Invalid threshold")))
+    .AddKeyedSaEcho("call", b => b.FromConfiguration("Media:CallEcho"));
+
+var echo = provider.GetRequiredKeyedService<EchoSeparator>("call");
+await echo.ExecuteAsync("stereo.wav", "clean.wav", ct);
+```
+
+Для `FromConfiguration` зарегистрируйте `IConfiguration`. Настройки секции
+применяются раньше `Configure`. По умолчанию используется `IOptions<EchoOptions>`,
+для ключа — `IOptionsMonitor<EchoOptions>.Get("call")`. Каждый singleton фиксирует
+параметры при создании. Входной и выходной пути передаются при каждом вызове.
+Прямой вызов `CrossFeedSeparator.ExecuteAsync` остаётся доступен.
+
+[Пример DI для Speakers и FFmpeg](../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di)
+
 ## Два собеседника в монофоническом WAV
 
 `Sa.Media.Speakers.TwoSpeakerSeparator` обрабатывает моно WAV от 4 до 384 кГц блоками.

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Echo;
 
 // Путь можно передать аргументом. Без аргумента генерируется синтетическая стерео-запись
@@ -16,7 +17,10 @@ string outputPath = Path.GetRandomFileName() + ".wav";
 
 try
 {
-    await CrossFeedSeparator.ExecuteAsync(new AudioSeparationOptions { InputPath = wavPath, OutputPath = outputPath }, CancellationToken.None);
+    using var provider = new ServiceCollection()
+        .AddSaEcho(b => b.Configure(o => o.Processing = CrossFeedSeparator.ProcessingMode.Auto))
+        .BuildServiceProvider();
+    await provider.GetRequiredService<EchoSeparator>().ExecuteAsync(wavPath, outputPath, CancellationToken.None);
 
     Console.WriteLine($"Wrote suppressed output: {outputPath}");
     Console.WriteLine($"Output size: {new FileInfo(outputPath).Length} bytes");

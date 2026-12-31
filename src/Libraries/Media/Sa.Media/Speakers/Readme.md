@@ -261,6 +261,14 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 
 ## API
 
+Для DI используйте `services.AddSaSpeakers(...)` или `AddKeyedSaSpeakers(key, ...)`.
+См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
+По умолчанию используется `Media:Speakers:Onix`. Другую секцию можно задать
+через `FromConfiguration`, переопределения через `Configure`,
+а стандартный `OptionsBuilder<SpeakerOptions>` доступен в `Options`.
+Проверки выполняются при запуске хоста или первом получении настроек.
+Напрямую созданный разделитель не ограничивает число параллельных операций.
+
 ### Файлы WAV
 
 Этот фрагмент можно выполнить в проекте примера. Для своего приложения

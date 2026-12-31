@@ -9,8 +9,8 @@ public sealed class SplitOptionsTests
         Assert.NotNull(options);
         Assert.True(options.Stats);
         Assert.Equal("out", options.Output);
-        Assert.Equal("models", Path.GetFileName(options.Models));
-        Assert.Equal("SpeakerSplit", Directory.GetParent(options.Models)!.Name);
+        Assert.Equal("models", Path.GetFileName(SplitOptions.DefaultModels()));
+        Assert.Equal("SpeakerSplit", Directory.GetParent(SplitOptions.DefaultModels())!.Name);
     }
 
     [Fact]
@@ -27,7 +27,7 @@ public sealed class SplitOptionsTests
     public void Defaults_RunWithoutCacheOrStats()
     {
         var options = SplitOptions.Parse(["call.mp3", "models", "out"]);
-        Assert.Equal(new SplitOptions("call.mp3", "models", "out", null, Math.Min(2, Environment.ProcessorCount), false), options);
+        Assert.Equal(new SplitOptions("call.mp3", "models", "out", null, null, false), options);
     }
 
     [Fact]

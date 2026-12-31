@@ -6,6 +6,11 @@ namespace Sa.Media.Speakers;
 /// </summary>
 public sealed class TwoSpeakerSeparator
 {
+    private readonly SemaphoreSlim? _limit;
+
+    internal TwoSpeakerSeparator(ISpeakerModel segmentation, ISpeakerModel embedding, ISpeakerModel separation, SemaphoreSlim limit)
+        : this(segmentation, embedding, separation) => _limit = limit;
+
     private readonly ISpeakerModel _segmentation;
     private readonly ISpeakerModel _embedding;
     private readonly ISpeakerModel _separation;
@@ -36,10 +41,18 @@ public sealed class TwoSpeakerSeparator
         if (samples.Length == 0 || Array.Exists(samples, x => !double.IsFinite(x) || Math.Abs(x) > 1))
             throw new ArgumentException("Expected normalized samples in [-1, 1].", nameof(samples));
 
-        var input = new SampleSource(samples, sampleRate);
-        var writer = new TrackWriter(input);
-        Process(input, writer, cancellationToken);
-        return writer.Buffers;
+        _limit?.Wait(cancellationToken);
+        try
+        {
+            var input = new SampleSource(samples, sampleRate);
+            var writer = new TrackWriter(input);
+            Process(input, writer, cancellationToken);
+            return writer.Buffers;
+        }
+        finally
+        {
+            _limit?.Release();
+        }
     }
 
     /// <summary>
@@ -94,6 +107,19 @@ public sealed class TwoSpeakerSeparator
     private async Task SeparateCoreAsync(Stream input, Stream first, Stream second, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (_limit != null) await _limit.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ProcessStreamsAsync(input, first, second, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _limit?.Release();
+        }
+    }
+
+    private async Task ProcessStreamsAsync(Stream input, Stream first, Stream second, CancellationToken cancellationToken)
+    {
         using var spool = input.CanSeek ? null : CreateSpool();
         if (spool != null)
         {

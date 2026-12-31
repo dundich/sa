@@ -14,7 +14,10 @@ internal sealed class InputAudio : IDisposable
 
     public string WavePath { get; }
 
-    public static async Task<InputAudio> OpenAsync(string path, CancellationToken cancellationToken)
+    public static Task<InputAudio> OpenAsync(string path, CancellationToken cancellationToken)
+        => OpenAsync(path, FFmpegClient.Create(), cancellationToken);
+
+    public static async Task<InputAudio> OpenAsync(string path, FFmpegClient client, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string input = Path.GetFullPath(path);
@@ -25,7 +28,7 @@ internal sealed class InputAudio : IDisposable
         try
         {
             string decoded = Path.Combine(temporary.FullName, "input.wav");
-            await FFmpegClient.Create().Encoder.Raw.ExecuteAsync(
+            await client.Encoder.Raw.ExecuteAsync(
                 ["-nostdin", "-n", "-v", "error", "-i", input, "-map", "0:a:0", "-ac", "1", "-c:a", "pcm_f64le", decoded],
                 throwOnError: true, cancellationToken: cancellationToken);
             return new InputAudio(decoded, temporary);

@@ -47,6 +47,78 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
     "meeting.wav" "/opt/speech/models" "out/meeting" --threads 1 --stats
 ```
 
+## Регистрация в DI
+
+В [Program.cs](Program.cs) пример читает [appsettings.json](appsettings.json)
+рядом с приложением. При запуске через `dotnet run` файл копируется из проекта.
+Можно задать настройки для обоих этапов.
+
+```json
+{
+  "Media": {
+    "FFmpeg": { "MaxConcurrentConversions": 1 },
+    "Speakers": {
+      "Onix": {
+        "Threads": 1,
+        "MaxConcurrentSeparations": 1,
+        "ModelsDirectory": "src/Samples/SpeakerSplit/models",
+        "CacheDirectory": null
+      }
+    }
+  }
+}
+```
+
+По умолчанию обе регистрации Speakers читают `Media:Speakers:Onix`.
+Чтобы выбрать другую секцию, добавьте `.FromConfiguration("Audio:Calls")` в цепочку.
+Без `IConfiguration` используйте настройки из кода и не указывайте явную секцию.
+
+Относительные пути вычисляются от рабочего каталога. Здесь предполагается запуск
+из корня репозитория. Если `ModelsDirectory` пропустить, пример найдёт `models`
+в папке проекта. Явно переданные параметры CLI имеют приоритет над JSON.
+
+Пример регистрации для приложения с `IConfiguration` в контейнере и адаптером
+[CpuModel](CpuModel.cs). Для самостоятельного проекта перенесите адаптер
+или замените его реализацией `ISpeakerModel`.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.FFmpeg;
+using Sa.Media.Speakers;
+using SpeakerSplit;
+
+services
+    .AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"))
+    .AddSaSpeakers(b => b
+        .Configure(o => o.MaxConcurrentSeparations = 1)
+        .Options(o => o.Validate(x => x.Threads <= 4, "Up to four threads"))
+        .UseSegmentation((_, o) => new CpuModel(o.ModelsDirectory, "segmentation", o.CacheDirectory, o.Threads))
+        .UseEmbedding((_, o) => new CpuModel(o.ModelsDirectory, "embedding", o.CacheDirectory, o.Threads))
+        .UseSeparation((_, o) => new CpuModel(o.ModelsDirectory, "sepformer", o.CacheDirectory, o.Threads)));
+```
+
+```csharp
+public sealed class CallProcessor(TwoSpeakerSeparator separator)
+{
+    public Task SplitAsync(string input, string first, string second, CancellationToken ct)
+        => separator.SeparateAsync(input, first, second, ct);
+}
+```
+
+Для отдельного профиля замените `AddSaSpeakers` на `AddKeyedSaSpeakers("calls", b => ...)`
+и используйте `[FromKeyedServices("calls")] TwoSpeakerSeparator separator`.
+Ключ DI служит также именем в `IOptionsMonitor<SpeakerOptions>.Get("calls")`.
+Путь секции `FromConfiguration` выбирается независимо от ключа.
+Без ключа настройки доступны через `IOptions<SpeakerOptions>.Value`.
+
+Каждый профиль создаёт singleton разделителя и по одному адаптеру на роль.
+Контейнер освобождает адаптеры. Фабрики должны создавать новые экземпляры.
+Настройки фиксируются при первом получении сервиса. Изменения JSON применятся
+после пересоздания контейнера. `Threads` задаёт число потоков одной операции ONNX.
+`MaxConcurrentSeparations` ограничивает одновременно обрабатываемые записи
+на один профиль (по умолчанию одна). При значении больше единицы адаптеры
+должны поддерживать параллельные вызовы.
+
 ## Устройство
 
 Код [Sa.Media.Speakers](../../Libraries/Media/Sa.Media/Speakers) выполняет

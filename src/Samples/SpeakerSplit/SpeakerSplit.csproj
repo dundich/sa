@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
     <None Remove="models/**" />
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\Libraries\Media\Sa.Media\Sa.Media.csproj" />
     <ProjectReference Include="..\..\Libraries\Media\Sa.Media.FFmpeg\Sa.Media.FFmpeg.csproj" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
