@@ -70,12 +70,34 @@ public sealed class MediaRegistrationTests
         Assert.Equal(1, options.Threads);
         Assert.Equal("local", options.ModelsDirectory);
         Assert.Equal("cache", options.CacheDirectory);
-        Assert.Equal("default-cache", provider.GetRequiredService<IOptions<SpeakerOptions>>().Value.CacheDirectory);
-        Assert.Equal("default-models", provider.GetRequiredService<IOptionsMonitor<SpeakerOptions>>().Get("default").ModelsDirectory);
+        Assert.Null(provider.GetRequiredService<IOptions<SpeakerOptions>>().Value.CacheDirectory);
+        Assert.Equal("models", provider.GetRequiredService<IOptionsMonitor<SpeakerOptions>>().Get("default").ModelsDirectory);
         Assert.Equal(0.37, provider.GetRequiredService<IOptionsMonitor<EchoOptions>>().Get("call").MaskFloor);
         Assert.Equal(0.01, provider.GetRequiredService<IOptions<EchoOptions>>().Value.MaskFloor);
         Assert.NotSame(provider.GetRequiredService<EchoSeparator>(), provider.GetRequiredKeyedService<EchoSeparator>("call"));
         Assert.NotSame(provider.GetRequiredService<TwoSpeakerSeparator>(), provider.GetRequiredKeyedService<TwoSpeakerSeparator>("call"));
+    }
+
+    [Fact]
+    public void Onix_DefaultSectionPrecedesOverridesAndExplicitSectionReplacesIt()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration["Media:Speakers:Onix:ModelsDirectory"] = "default-models";
+        configuration["Media:Speakers:Onix:CacheDirectory"] = "default-cache";
+        configuration["Other:ModelsDirectory"] = "other-models";
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConfiguration>(configuration)
+            .AddSaOnixSpeakers()
+            .AddKeyedSaOnixSpeakers("named", b => b.Configure(o => o.CacheDirectory = "override"))
+            .AddKeyedSaOnixSpeakers("other", b => b.FromConfiguration("Other"))
+            .BuildServiceProvider();
+
+        var options = provider.GetRequiredService<IOptionsMonitor<SpeakerOptions>>();
+        Assert.Equal("default-cache", options.CurrentValue.CacheDirectory);
+        Assert.Equal("default-models", options.Get("named").ModelsDirectory);
+        Assert.Equal("override", options.Get("named").CacheDirectory);
+        Assert.Equal("other-models", options.Get("other").ModelsDirectory);
+        Assert.Null(options.Get("other").CacheDirectory);
     }
 
     [Fact]

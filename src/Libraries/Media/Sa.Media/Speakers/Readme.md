@@ -271,7 +271,9 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 Методы `AddSaOnixSpeakers` и `AddKeyedSaOnixSpeakers` регистрируют три модели CPU.
 Для собственных фабрик доступны `AddSaSpeakers` и `AddKeyedSaSpeakers`.
 См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
-По умолчанию используется `Media:Speakers:Onix`. Другую секцию можно задать
+Только регистрации Onix автоматически читают `Media:Speakers:Onix`, если в DI
+доступен `IConfiguration`. Для собственных фабрик привязка секции всегда явная.
+В обоих случаях секцию можно задать
 через `FromConfiguration`, переопределения через `Configure`,
 а стандартный `OptionsBuilder<SpeakerOptions>` доступен в `Options`.
 Проверки выполняются при запуске хоста или первом получении настроек.

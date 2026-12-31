@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.Binder.SourceGeneration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -8,9 +6,7 @@ namespace Sa.Media.Speakers;
 /// <summary>Dependency injection for Speakers.</summary>
 public static class Setup
 {
-    private const string DefaultSection = "Media:Speakers:Onix";
-
-    /// <summary>Register a singleton separator. By default bind Media:Speakers:Onix if configuration is available.</summary>
+    /// <summary>Register a singleton separator with custom model factories.</summary>
     public static IServiceCollection AddSaSpeakers(this IServiceCollection services, Action<SpeakerBuilder> configure)
         => Register(services, null, configure);
 
@@ -33,15 +29,6 @@ public static class Setup
             if (builder.Section is { } section)
             {
                 options.BindConfiguration(section);
-            }
-            else
-            {
-                // A plain ServiceCollection can also be used without IConfiguration.
-                options.Configure<IServiceProvider>(static (settings, provider) =>
-                {
-                    if (provider.GetService<IConfiguration>() is { } configuration)
-                        configuration.GetSection(DefaultSection).Bind(settings);
-                });
             }
             foreach (var action in builder.Actions) action(options);
             options

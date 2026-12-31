@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Sa.Media.Speakers.Onix;
@@ -5,6 +6,8 @@ namespace Sa.Media.Speakers.Onix;
 /// <summary>Registers local CPU inference for two-speaker separation.</summary>
 public static class Setup
 {
+    private const string DefaultSection = "Media:Speakers:Onix";
+
     /// <summary>Register the default separator using local ONNX models and Media:Speakers:Onix settings.</summary>
     public static IServiceCollection AddSaOnixSpeakers(this IServiceCollection services, Action<SpeakerBuilder>? configure = null)
         => services.AddSaSpeakers(builder => Configure(builder, configure));
@@ -19,6 +22,15 @@ public static class Setup
             .UseEmbedding(static (_, o) => Create(o, "embedding"))
             .UseSeparation(static (_, o) => Create(o, "sepformer"));
         configure?.Invoke(builder);
+        if (builder.Section == null)
+        {
+            // Apply optional configuration before fluent overrides, including for named options.
+            builder.Actions.Insert(0, static options => options.Configure<IServiceProvider>(static (settings, provider) =>
+            {
+                if (provider.GetService<IConfiguration>() is { } configuration)
+                    configuration.GetSection(DefaultSection).Bind(settings);
+            }));
+        }
     }
 
     private static CpuModel Create(SpeakerOptions options, string name)
