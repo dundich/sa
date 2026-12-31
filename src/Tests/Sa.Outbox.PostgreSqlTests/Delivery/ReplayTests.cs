@@ -93,6 +93,43 @@ public sealed class ReplayTests(PgDataSourceFixture fixture) : IClassFixture<PgD
     }
 
     [Fact]
+    public async Task FractionalWindowExcludesThePrecedingSecondFromSearchAndAllReplayKeys()
+    {
+        var clock = new FixedTimeProvider(new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, "fractional_window", clock);
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        await services.GetRequiredService<IOutboxBulkWriter>().InsertBulk(Batch(), Ct);
+        clock.Now = clock.Now.AddMinutes(1);
+        var filter = TestOutboxHost.Filter("g1", "first", clock.Now);
+        var buffer = new IOutboxContextOperations<TestMessage>[1];
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), filter, Ct));
+        buffer[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(buffer, filter, Ct));
+
+        var tracker = services.GetRequiredService<IPgOutboxMessageTracker>();
+        var maintenance = services.GetRequiredService<IPgOutboxMessageMaintenance>();
+        var start = clock.Now.AddMilliseconds(500);
+        var end = clock.Now.AddMilliseconds(900);
+        var task = Assert.Single(await tracker.SearchAsync(new PgOutboxTaskQuery
+        {
+            TenantId = 1,
+            FromDate = clock.Now,
+            ToDate = end
+        }, Ct));
+        Assert.Equal(clock.Now, task.TaskCreatedAt);
+        Assert.Empty(await tracker.SearchAsync(new PgOutboxTaskQuery
+        {
+            TenantId = 1,
+            FromDate = start,
+            ToDate = end
+        }, Ct));
+        Assert.Equal(0, (await maintenance.RequeueAsync("test-id", 1, fromDate: start, toDate: end, cancellationToken: Ct)).Created);
+        Assert.Equal(0, (await maintenance.RequeueBySequenceAsync(task.MsgSeq, 1, fromDate: start, toDate: end, cancellationToken: Ct)).Created);
+        Assert.Equal(0, (await maintenance.RequeueTaskAsync(task.TaskId, 1, start, end, Ct)).Created);
+        Assert.Equal(1, (await maintenance.RequeueTaskAsync(task.TaskId, 1, clock.Now, end, Ct)).Created);
+    }
+
+    [Fact]
     public async Task LateReportRemainsInHistoryWithoutReplacingTheWinner()
     {
         var clock = new FixedTimeProvider(new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));

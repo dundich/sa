@@ -130,7 +130,7 @@ internal sealed class PgOutboxMessageMaintenance(
         DateTimeOffset windowTo)
     {
         command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
-        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(windowFrom)));
         command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
     }
 

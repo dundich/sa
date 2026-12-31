@@ -62,5 +62,5 @@ internal sealed class OutboxLossReader(IPgDataSource source, PgOutboxSettings se
 
     // Both >= and < compare integral stored seconds with the first second at or after the bound.
     private static long? CeilingSecond(DateTimeOffset? bound)
-        => bound is { } time ? time.ToUnixTimeSeconds() + (time.UtcTicks % TimeSpan.TicksPerSecond == 0 ? 0 : 1) : null;
+        => bound is { } time ? TrackingWindow.CeilingSecond(time) : null;
 }

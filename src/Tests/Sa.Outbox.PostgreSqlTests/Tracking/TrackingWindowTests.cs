@@ -7,6 +7,15 @@ namespace Sa.Outbox.PostgreSqlTests.Tracking;
 /// </summary>
 public class TrackingWindowTests
 {
+    [Theory]
+    [InlineData(-10000000, -1)]
+    [InlineData(-1, 0)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(10000000, 1)]
+    public void CeilingSecond_PreservesWholeSecondsAndRoundsFractionalBoundsUp(long ticks, long expected)
+        => Assert.Equal(expected, TrackingWindow.CeilingSecond(DateTimeOffset.UnixEpoch.AddTicks(ticks)));
+
     [Fact]
     public void Resolve_WithoutBounds_UsesTheSevenDayLookback()
     {

@@ -18,6 +18,10 @@ internal static class TrackingWindow
     /// </summary>
     public static readonly TimeSpan DefaultLookback = TimeSpan.FromDays(7);
 
+    // Integral stored seconds must reach an inclusive lower bound (or stay below an exclusive upper bound).
+    public static long CeilingSecond(DateTimeOffset bound)
+        => bound.ToUnixTimeSeconds() + (bound.UtcTicks % TimeSpan.TicksPerSecond == 0 ? 0 : 1);
+
     public static (DateTimeOffset From, DateTimeOffset To) Resolve(
         TimeProvider timeProvider,
         DateTimeOffset? fromDate,

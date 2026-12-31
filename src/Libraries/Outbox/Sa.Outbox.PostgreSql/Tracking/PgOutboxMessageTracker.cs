@@ -71,7 +71,7 @@ internal sealed class PgOutboxMessageTracker(
                 {
                     command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
                     command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.PayloadId, payloadId));
-                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(windowFrom)));
                     command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
 
                     if (part is not null)
@@ -144,7 +144,7 @@ internal sealed class PgOutboxMessageTracker(
                 {
                     command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
                     command.Parameters.Add(new NpgsqlParameter<string[]>(SqlParam.PayloadIds, ids));
-                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(windowFrom)));
                     command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
 
                     if (part is not null)
@@ -180,7 +180,7 @@ internal sealed class PgOutboxMessageTracker(
                 {
                     command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
                     command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.MsgSeq, msgSeq));
-                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(windowFrom)));
                     command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
                 },
                 token).ConfigureAwait(false);
@@ -231,7 +231,7 @@ internal sealed class PgOutboxMessageTracker(
                 {
                     command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
                     command.Parameters.Add(new NpgsqlParameter<Guid>(SqlParam.TraceId, traceId));
-                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+                    command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(windowFrom)));
                     command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
                 },
                 token).ConfigureAwait(false);
@@ -307,7 +307,7 @@ internal sealed class PgOutboxMessageTracker(
 
             await using var command = new NpgsqlCommand(sql.SqlTrackCounts, connection);
             command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
-            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(windowFrom)));
             command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
             command.Parameters.Add(new NpgsqlParameter<long>(
                 SqlParam.NowDate,
@@ -365,7 +365,7 @@ internal sealed class PgOutboxMessageTracker(
 
             command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, tenantId));
             command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.MsgSeq, msgSeq));
-            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+            command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(windowFrom)));
             command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
 
             await using NpgsqlDataReader reader = await command
@@ -471,7 +471,7 @@ internal sealed class PgOutboxMessageTracker(
         DateTimeOffset windowTo)
     {
         command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, query.TenantId));
-        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, windowFrom.ToUnixTimeSeconds()));
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(windowFrom)));
         command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, windowTo.ToUnixTimeSeconds()));
         command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.Limit, query.Limit));
 
@@ -628,7 +628,7 @@ internal sealed class PgOutboxMessageTracker(
         await using var command = new NpgsqlCommand(sql.SqlTrackHistory, connection);
         command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.TenantId, read.TenantId));
         command.Parameters.Add(new NpgsqlParameter<string>(SqlParam.PayloadId, read.PayloadId));
-        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, read.WindowFrom.ToUnixTimeSeconds()));
+        command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowFrom, TrackingWindow.CeilingSecond(read.WindowFrom)));
         command.Parameters.Add(new NpgsqlParameter<long>(SqlParam.WindowTo, read.WindowTo.ToUnixTimeSeconds()));
         command.Parameters.Add(new NpgsqlParameter<int>(SqlParam.Limit, read.Limit));
 
@@ -877,7 +877,7 @@ internal sealed class PgOutboxMessageTracker(
             // The subtraction is clamped rather than thrown: the lower bound is a caller-supplied date.
             command.Parameters.Add(new NpgsqlParameter<long>(
                 SqlParam.WindowFrom,
-                TrackingWindow.Floor(windowFrom, TimeSpan.FromDays(1)).ToUnixTimeSeconds()));
+                TrackingWindow.CeilingSecond(TrackingWindow.Floor(windowFrom, TimeSpan.FromDays(1)))));
             command.Parameters.Add(new NpgsqlParameter<long>(
                 SqlParam.WindowTo,
                 windowTo.ToUnixTimeSeconds()));
