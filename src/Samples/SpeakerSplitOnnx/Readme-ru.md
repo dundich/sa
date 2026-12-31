@@ -82,7 +82,7 @@ dotnet run -c Release --project src/Samples/SpeakerSplitOnnx -- \
 Явно переданные параметры CLI имеют приоритет над JSON.
 
 [Регистрация разделителя ONNX](../../Libraries/Media/Sa.Media.Onnx/Setup.cs)
-создаёт три адаптера CPU из пакета `Sa.Media.Onnx`. Пример для приложения
+создаёт три адаптера CPU из проекта `Sa.Media.Onnx`. Пример для приложения
 с зарегистрированным `IConfiguration` и локальными весами.
 
 ```csharp

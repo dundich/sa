@@ -3,15 +3,17 @@
 [Русский](Readme-ru.md)
 
 Separate a mono conversation into two time-aligned WAV tracks using local ONNX models on CPU.
-The package includes the integration with ONNX Runtime and depends on
+The project includes the integration with ONNX Runtime and depends on
 [Sa.Media](https://www.nuget.org/packages/Sa.Media) for the WAV reader and the
 `ISpeakerSeparator` contract. Applications that only need FFT, Echo or WAV reading can install
 `Sa.Media` alone.
 
 ## Getting started
 
+This experimental project is not published on NuGet. From your application directory, replace `/path/to/sa` with the path to your checkout.
+
 ```bash
-dotnet add package Sa.Media.Onnx
+dotnet add reference /path/to/sa/src/Libraries/Media/Sa.Media.Onnx/Sa.Media.Onnx.csproj
 dotnet add package Microsoft.Extensions.DependencyInjection
 ```
 

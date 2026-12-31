@@ -3,9 +3,10 @@
     <PropertyGroup>
         <Description>Two-speaker diarization and separation of mono WAV recordings using ONNX Runtime on CPU</Description>
         <PackageTags>audio wav speaker-separation diarization onnx</PackageTags>
-        <!-- First published with 0.23. Keep package validation enabled and resume
-             baseline comparisons automatically once the family baseline advances. -->
-        <PackageValidationBaselineVersion Condition="'$(PackageValidationBaselineVersion)' == '0.22.0'" />
+        <!-- Keep the samples buildable while NuGet publication is on hold.
+             Restore both packaging lists and review the baseline before the first release. -->
+        <IsPackable>false</IsPackable>
+        <PackageValidationBaselineVersion Condition="'$(IsPackable)' != 'true' or '$(PackageValidationBaselineVersion)' == '0.22.0'" />
         <!-- ONNX Runtime 1.32.0 lacks trim and AOT assembly annotations. Its dependency
              System.Numerics.Tensors 9.0.0 lacks the AOT annotation. Keep the analyzers
              for our own code enabled and skip reference metadata checks in this project. -->

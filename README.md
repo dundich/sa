@@ -46,7 +46,7 @@ The [transactional outbox](https://microservices.io/patterns/data/transactional-
 ## Media
 
 - **[Sa.Media](src/Libraries/Media/Sa.Media/Readme.md)** — async WAV reading, stereo cross-feed suppression and FFT-based speaker separation.
-- **[Sa.Media.Onnx](src/Libraries/Media/Sa.Media.Onnx/Readme.md)** — two-speaker separation with local ONNX models on CPU. Adds ONNX Runtime to `Sa.Media`.
+- **[Sa.Media.Onnx](src/Libraries/Media/Sa.Media.Onnx/Readme.md)** — experimental, source only. Two-speaker separation with local ONNX models on CPU. Adds ONNX Runtime to `Sa.Media`.
 - **[Sa.Media.FFmpeg](src/Libraries/Media/Sa.Media.FFmpeg/Readme.md)** — an FFmpeg wrapper with bundled static binaries (win-x64, linux-x64), so there is nothing to install: metadata, audio conversion, channel split/join, stream I/O.
 
 ## Scheduling & concurrency

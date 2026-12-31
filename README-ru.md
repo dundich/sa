@@ -46,7 +46,7 @@ dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp
 ## Медиа
 
 - **[Sa.Media](src/Libraries/Media/Sa.Media/Readme-ru.md)** — асинхронное чтение WAV, подавление взаимных помех в стереозаписи и разделение голосов с помощью FFT.
-- **[Sa.Media.Onnx](src/Libraries/Media/Sa.Media.Onnx/Readme-ru.md)** — разделение двух голосов на CPU с локальными моделями ONNX. Подключает `Sa.Media` и ONNX Runtime.
+- **[Sa.Media.Onnx](src/Libraries/Media/Sa.Media.Onnx/Readme-ru.md)** — экспериментальный проект без NuGet-пакета, разделение двух голосов на CPU с локальными моделями ONNX. Подключает `Sa.Media` и ONNX Runtime.
 - **[Sa.Media.FFmpeg](src/Libraries/Media/Sa.Media.FFmpeg/Readme-ru.md)** — обёртка над FFmpeg со встроенными статическими бинарниками (win-x64, linux-x64), ставить ничего не нужно: метаданные, конвертация аудио, разделение/объединение каналов, работа через потоки.
 
 ## Планирование и параллелизм

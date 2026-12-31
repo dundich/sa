@@ -8,5 +8,5 @@ Read and process WAV audio in .NET 10 or later. Install `Sa.Media` for the three
 - [Speakers](Speakers/Readme.md) — separate two voices in a mono recording using FFT.
 - [Echo](Echo/Readme.md) — suppress cross-feed between two microphone channels in a stereo WAV.
 
-For separation with local speech models, install [Sa.Media.Onnx](https://www.nuget.org/packages/Sa.Media.Onnx).
+For separation with local speech models, reference the experimental [Sa.Media.Onnx project](https://github.com/dundich/Sa/blob/main/src/Libraries/Media/Sa.Media.Onnx/Readme.md).
 Only that package brings in ONNX Runtime.

@@ -2,7 +2,7 @@
 
 [← Sa.Media](../Readme-ru.md) · [English](Readme.md)
 
-Для FFT достаточно `Sa.Media`. Для моделей установите [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme-ru.md),
+Для FFT достаточно `Sa.Media`. Для моделей подключите экспериментальный проект [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme-ru.md),
 который подключает `Sa.Media` и ONNX Runtime.
 
 Оба разделителя принимают моно WAV и формируют две синхронные дорожки Float64.

@@ -18,7 +18,6 @@ $projects = @(
 
 	"Sa.Media",
 	"Sa.Media.FFmpeg",
-	"Sa.Media.Onnx",
 
   "Sa.Data.TempFolder",
 	"Sa.Data.PostgreSql",

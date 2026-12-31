@@ -141,10 +141,13 @@ _api_file() {
 
 fold_api() {
   _step "Fold PublicAPI.Unshipped.txt into Shipped ($VERSION)"
-  local un sh rem add tmp_sh dup entry added_total=0 removed_total=0 count=0
+  local project un sh rem add tmp_sh dup entry added_total=0 removed_total=0 count=0
   local -a missing=()
 
-  while IFS= read -r -d '' un; do
+  # Only packages in this release can promote their public API to shipped.
+  for project in "${PROJECTS[@]}"; do
+    un="$(_api_file Unshipped "$project")" || _fail "не найден проект $project"
+    [[ -f "$un" ]] || _fail "нет $un"
     sh="${un%Unshipped.txt}Shipped.txt"
     [[ -f "$sh" ]] || _fail "нет $sh рядом с $un"
     rem="$(mktemp)"
@@ -190,7 +193,7 @@ fold_api() {
     removed_total=$((removed_total + $(wc -l <"$rem")))
     count=$((count + 1))
     rm -f "$rem" "$add" "$tmp_sh"
-  done < <(find "$ROOT/src/Libraries" \( -name bin -o -name obj \) -prune -o -name PublicAPI.Unshipped.txt -print0)
+  done
 
   # Guarded: bash before 4.4 treats an empty "${array[@]}" as unbound under `set -u`.
   if [[ ${#missing[@]} -gt 0 ]]; then

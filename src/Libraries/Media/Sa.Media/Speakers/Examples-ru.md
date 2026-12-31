@@ -23,7 +23,7 @@ await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 Для совместного использования с FFT задайте отдельный ключ через `AddKeyedSaOnnxSpeakers("model")`.
 [Пример SpeakerSplitOnnx](../../../../Samples/SpeakerSplitOnnx/Readme-ru.md)
 содержит инструкции по загрузке моделей. CPU-адаптер и зависимость от
-`Microsoft.ML.OnnxRuntime` входят в отдельный пакет [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme-ru.md).
+`Microsoft.ML.OnnxRuntime` входят в экспериментальный проект [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme-ru.md).
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
