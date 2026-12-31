@@ -279,7 +279,7 @@ public sealed class TempFolderOptions
             FolderPrefix is "." or ".." ||
             FolderPrefix.Contains(Path.DirectorySeparatorChar) ||
             FolderPrefix.Contains(Path.AltDirectorySeparatorChar) ||
-            PathGuard.HasUnsafeCharacters(FolderPrefix))
+            PathGuard.IsUnsafePrefix(FolderPrefix))
         {
             throw new ValidationException(
                 $"FolderPrefix must be a plain name prefix: no path separators, no '..', " +

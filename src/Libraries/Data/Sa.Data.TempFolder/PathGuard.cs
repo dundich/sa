@@ -67,15 +67,17 @@ public static class PathGuard
     public static bool HasUnsafeCharacters(string? value)
         => value is null || FindUnsafe(value) is not null;
 
-    /// <summary>Returns a printable description of the first hostile construct, or <see langword="null"/> when clean.</summary>
-    private static string? FindUnsafe(string value)
+    // A prefix like "job." still has the generated name appended before path resolution.
+    internal static bool IsUnsafePrefix(string value) => FindUnsafe(value, isPrefix: true) is not null;
+
+    private static string? FindUnsafe(string value, bool isPrefix = false)
     {
         if (FindUnsafeCharacter(value) is { } character)
         {
             return character;
         }
 
-        if (FindUnsafeSegment(value) is { } segment)
+        if (FindUnsafeSegment(value, isPrefix) is { } segment)
         {
             return segment;
         }
@@ -115,7 +117,7 @@ public static class PathGuard
     }
 
     /// <summary>Rejects a <c>..</c> segment on either separator.</summary>
-    private static string? FindUnsafeSegment(string value)
+    private static string? FindUnsafeSegment(string value, bool isPrefix)
     {
         // Both separators on both platforms: "..\" must not slip through on Unix just because
         // the platform does not treat backslash as a separator.
@@ -124,6 +126,12 @@ public static class PathGuard
             if (segment == "..")
             {
                 return "'..'";
+            }
+
+            // Win32 can silently remove trailing spaces and periods from a path component.
+            if (!isPrefix && OperatingSystem.IsWindows() && segment != "." && (segment.EndsWith(' ') || segment.EndsWith('.')))
+            {
+                return "a trailing space or period";
             }
         }
 
@@ -162,7 +170,8 @@ public static class PathGuard
     /// <param name="path">
     /// A path relative to the root, or an absolute path — both are accepted as long as the
     /// resolved result is the root itself or lives under it. Empty or <c>.</c> resolves to the
-    /// root. The value is never expanded: <c>~/…</c> is rejected, not rewritten to a home path.
+    /// root. Significant spaces are preserved. Windows segments ending in a space or period
+    /// are rejected. The value is never expanded: <c>~/…</c> is rejected, not rewritten to a home path.
     /// </param>
     /// <returns>The fully qualified path, guaranteed to be the root or to live under it.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
@@ -176,23 +185,22 @@ public static class PathGuard
         ArgumentNullException.ThrowIfNull(path);
 
         var root = Path.GetFullPath(rootPath);
-        var value = path.Trim();
-
-        if (value.Length == 0 || value is ".")
+        // Preserve the established blank-root shorthand, but never trim a file name.
+        if (path is "." || path.AsSpan().Trim(' ').IsEmpty)
         {
             return root;
         }
 
         // Injection checks first — before any normalisation, so a \0 or a bidi override cannot
         // hide behind GetFullPath's own (platform-dependent) behaviour.
-        if (FindUnsafe(value) is { } hostile)
+        if (FindUnsafe(path) is { } hostile)
         {
             throw new SecurityException(
                 $"Path '{path}' is rejected: {hostile} is not allowed in temp-folder paths " +
                 $"(root '{root}').");
         }
 
-        var candidate = Path.IsPathRooted(value) ? value : Path.Combine(root, value);
+        var candidate = Path.IsPathRooted(path) ? path : Path.Combine(root, path);
         var full = Path.GetFullPath(candidate);
 
         if (!IsInside(root, full))

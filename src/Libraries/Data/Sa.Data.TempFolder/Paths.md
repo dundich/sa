@@ -20,6 +20,7 @@
 
 Every path argument (`rel`, `path`, `subfolder`, `path`) goes through `PathGuard` before touching the filesystem:
 
+- File names retain leading and trailing spaces on Unix. Windows rejects names ending in a space or period to avoid silently selecting another file.
 - **Relative or absolute — both accepted.** An absolute path is used as-is; it must resolve to the root itself or to a location under it, otherwise `SecurityException`. Nothing is ever expanded: `~/…` is rejected, not rewritten to a home directory.
 - **`..` is rejected as a segment on either separator, anywhere** — even `jobs/../jobs/42`, which would normalise to a path inside the root. No caller needs it in a temp path.
 - **Injection-style characters are rejected** with `SecurityException`, before any normalisation:
