@@ -9,7 +9,7 @@ using System.Globalization;
 namespace Sa.HybridFileStorage.PostgresTests;
 
 /// <summary>Opt-in only. Uses one private Testcontainers database, one layout at a time.</summary>
-public sealed class IndexedLoadTests(IndexedLoadTests.Fixture fixture, ITestOutputHelper output)
+public sealed partial class IndexedLoadTests(IndexedLoadTests.Fixture fixture, ITestOutputHelper output)
     : IClassFixture<IndexedLoadTests.Fixture>
 {
     public sealed class Fixture : PostgresFileStorageFixture
@@ -22,7 +22,8 @@ public sealed class IndexedLoadTests(IndexedLoadTests.Fixture fixture, ITestOutp
         public override DateTimeOffset GetUtcNow() => new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
     }
 
-    private const int Rows = 10_000_000;
+    private static readonly bool Smoke = Environment.GetEnvironmentVariable("SA_PG_CLEANUP_SMOKE") == "1";
+    private static readonly int Rows = Smoke ? 200_000 : 10_000_000;
     private const int Expired = 100_000;
     private const int Chunk = 100_000;
     private const int Workers = 8;
@@ -34,7 +35,12 @@ public sealed class IndexedLoadTests(IndexedLoadTests.Fixture fixture, ITestOutp
     private void Log(FormattableString message) => output.WriteLine("LOAD " + FormattableString.Invariant(message));
 
     [Fact(Explicit = true)]
-    public async Task CompareTenMillion()
+    public Task CompareTenMillion() => CompareAsync(cleanupOnly: false);
+
+    [Fact(Explicit = true)]
+    public Task CompareCatalogCleanup() => CompareAsync(cleanupOnly: true);
+
+    private async Task CompareAsync(bool cleanupOnly)
     {
         string path = Environment.GetEnvironmentVariable("SA_PG_LOAD_VOLUME")
             ?? throw new InvalidOperationException("Set SA_PG_LOAD_VOLUME to the Docker data mount on the local host.");
@@ -57,9 +63,10 @@ public sealed class IndexedLoadTests(IndexedLoadTests.Fixture fixture, ITestOutp
                 Assert.True(await reader.ReadAsync(limit.Token));
                 Log($"buffers={reader[0]} fsync={reader[1]} sync={reader[2]} wal={reader[3]} fpw={reader[4]}");
             }
+            if (Smoke && !cleanupOnly) throw new InvalidOperationException("Smoke mode requires catalog cleanup.");
             foreach (int hash in new[] { 0, 16, 64 })
             {
-                await RunLayoutAsync(db, hash, limit.Token);
+                await RunLayoutAsync(db, hash, cleanupOnly, limit.Token);
                 Log($"hash={hash} released free={drive.AvailableFreeSpace}");
             }
         }
@@ -104,7 +111,7 @@ public sealed class IndexedLoadTests(IndexedLoadTests.Fixture fixture, ITestOutp
         return await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    private async Task RunLayoutAsync(NpgsqlConnection db, int hash, CancellationToken ct)
+    private async Task RunLayoutAsync(NpgsqlConnection db, int hash, bool cleanupOnly, CancellationToken ct)
     {
         var settings = new PostgresFileStorageOptions
         {
@@ -123,6 +130,11 @@ public sealed class IndexedLoadTests(IndexedLoadTests.Fixture fixture, ITestOutp
         {
             await SeedAsync(db, settings, ct);
             var pg = new PostgresFileStorage(fixture.DataSource, settings, _clock);
+            if (cleanupOnly)
+            {
+                await CompareBatchesAsync(db, pg, hash, ct);
+                return;
+            }
             await using var sp = new ServiceCollection().AddSingleton<IFileStorage>(pg).AddSaHybridFileStorage().BuildServiceProvider();
             var storage = sp.GetRequiredService<IHybridFileStorage>();
             await ReadAsync(storage, hash, ct);
@@ -131,7 +143,8 @@ public sealed class IndexedLoadTests(IndexedLoadTests.Fixture fixture, ITestOutp
         finally
         {
             // Only the schema created above in this fixture's disposable database.
-            await ExecuteAsync(db, "DROP SCHEMA loadtest CASCADE; RESET search_path", TestToken);
+            if (db.State == System.Data.ConnectionState.Open)
+                await ExecuteAsync(db, "DROP SCHEMA loadtest CASCADE; RESET search_path", TestToken);
         }
     }
 
