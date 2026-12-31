@@ -57,8 +57,7 @@ internal sealed partial class TempFolder
             }
             await CopyAndPublishAsync(from, target, to, parent, options, cancellationToken).ConfigureAwait(false);
         }
-        target.RequestActivity(to);
-        target._volumeScanner.Invalidate(to);
+        target.FilePublished(to);
         return (Path.GetRelativePath(target.RootPath, to), to);
     }
 

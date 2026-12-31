@@ -30,7 +30,11 @@ While the cleanup is off, its knobs (`MaxAge`, `MaxFoldersPerPass`, `CleanupInte
 
 ## Debounced activity marking
 
-With `AgeSource=LastWriteTime` an actively accessed folder (written to or read from) must not look expired — at **any** level of the hierarchy. After every write or successful read one timer per touched folder (the accessed file's own directory) is armed: further accesses within `TouchDebounce` (default 5 s) re-arm it, and only a quiet period of that length sets `LastWriteTimeUtc` = "now" — for that directory **and every ancestor up to (excluding) the root**, one level at a time. The chain matters because overwrites alone never move a directory's mtime, and because the nested cleanup ages intermediate levels too: a file landing in `up_2026/10/08/14/f.bin` keeps `14`, `08`, `10` and `up_2026` fresh. The instance root itself is never touched. Pending touches are dropped on dispose (the folders simply stay older — the safe direction). The walk itself rides the same exclusion as reads, writes and deletes — a cleanup pass can never overlap it — and the pending entry clears only after the walk has landed; that is exactly what lets cleanup tell "just accessed, spare it" (skip) from "quiet for ages, take it" (delete).
+With `AgeSource=LastWriteTime`, the first write, successful read or `CreateSubfolder` call immediately refreshes the directory and its ancestors below the root. This protects new files in old hierarchies across restarts. With `CreationTime`, reopening a subfolder does not reset its age.
+
+Further accesses re-arm the directory timer. After a quiet period of `TouchDebounce` (five seconds by default), the timestamps refresh again. Cleanup skips the pending directory and its ancestors. Zero delay updates on every access. On orderly shutdown, `Dispose` flushes pending updates. Operations finishing later update synchronously. An abrupt exit can lose the last deferred update.
+
+If timer creation fails, the library logs a warning and refreshes synchronously. A marker failure after publication leaves the operation successful.
 
 ## Volume tracking
 

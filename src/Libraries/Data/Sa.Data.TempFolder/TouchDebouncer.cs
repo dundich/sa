@@ -1,47 +1,29 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace Sa.Data.TempFolder;
 
 /// <summary>
-/// Coalesces a burst of file accesses — writes and successful reads — into a single delayed
-/// refresh of the activity markers of an accessed file's folder <b>and every ancestor up to the
-/// root</b>: every <see cref="Request"/> re-arms one timer per folder, and only a quiet period of
-/// <c>TouchDebounce</c> length actually touches the last write times.
+/// Persist the first access immediately so an old ancestor cannot expire on a restart.
+/// Coalesce subsequent accesses and flush outstanding markers on orderly shutdown.
 /// </summary>
-/// <remarks>
-/// One entry per folder — the directory holding the accessed files; the timer is recreated on every
-/// request and carries its own generation, so a callback already in flight for a superseded
-/// request recognises itself and does nothing. The touch runs outside the lock — file-system calls
-/// have no business serialising the dictionary — and walks upward one ancestor at a time, so both
-/// the file's own directory (overwrites alone never move a directory's mtime) and the intermediate
-/// levels of a date hierarchy stay fresh while the structure is in use. The instance root itself is
-/// never touched. The owner closes the cleanup gate before dropping pending touches
-/// on <see cref="Dispose"/> so no new pass can select an unrefreshed directory.
-/// <para>
-/// The walk itself rides the instance's <see cref="CleanupGate"/> activity side, and the pending
-/// entry is only cleared <b>after</b> the walk has landed. A cleanup pass therefore sees either a
-/// refreshed marker (the folder is not expired) or a still-pending entry (the folder is skipped —
-/// see <see cref="HasPendingWithin"/>): a just-accessed file is never deleted in the quiet window
-/// before its touch fires.
-/// </para>
-/// <para>
-/// Built on <see cref="TimeProvider.CreateTimer"/> so tests advance the debounce with a manual
-/// clock instead of sleeping.
-/// </para>
-/// </remarks>
-internal sealed class TouchDebouncer : IDisposable
+internal sealed partial class TouchDebouncer : IDisposable
 {
+    private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider;
     private readonly CleanupGate _cleanupGate;
     private readonly string _rootPath;
     private readonly TimeSpan _delay;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Entry> _entries = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private bool _disposed;
 
     public TouchDebouncer(
-        CleanupGate cleanupGate, string rootPath, TimeSpan delay, TimeProvider? timeProvider = null)
+        CleanupGate cleanupGate, string rootPath, TimeSpan delay, TimeProvider? timeProvider = null, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(cleanupGate);
 
+        _logger = logger ?? NullLogger.Instance;
         _cleanupGate = cleanupGate;
         _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -57,64 +39,81 @@ internal sealed class TouchDebouncer : IDisposable
     /// root case (<c>"C:\"</c>, <c>"/"</c>) can be asserted.</summary>
     internal string NormalisedRootPath => _rootPath;
 
-    /// <summary>
-    /// Schedules (or re-arms) the debounced touch of <paramref name="absoluteFolderPath"/> — a
-    /// directory under the instance root that received a write or a successful read (never the root
-    /// itself). A zero delay touches immediately. When the quiet period elapses, the folder and
-    /// every ancestor up to (excluding) the root get their last write time refreshed.
-    /// </summary>
     public void Request(string absoluteFolderPath)
     {
         ArgumentNullException.ThrowIfNull(absoluteFolderPath);
 
-        var touchNow = false;
+        if (_delay == TimeSpan.Zero || Schedule(absoluteFolderPath))
+            Touch(absoluteFolderPath);
+    }
 
+    // True means that the caller must write the marker under its existing activity lease.
+    private bool Schedule(string path)
+    {
+        ITimer? previous;
+        bool immediate;
+        Exception? failure = null;
         lock (_gate)
         {
-            if (_disposed)
-            {
-                return;
-            }
+            // An operation admitted before shutdown may finish after the timer queue closed.
+            if (_disposed) return true;
 
-            if (!_entries.TryGetValue(absoluteFolderPath, out var entry))
+            immediate = !_entries.TryGetValue(path, out var entry);
+            entry ??= new Entry();
+            previous = entry.Timer;
+            var generation = ++entry.Generation;
+            _entries[path] = entry;
+            try
             {
-                entry = new Entry();
-                _entries[absoluteFolderPath] = entry;
-            }
-
-            entry.Generation++;
-
-            if (_delay == TimeSpan.Zero)
-            {
-                entry.Timer?.Dispose();
-                _entries.Remove(absoluteFolderPath);
-                touchNow = true;
-            }
-            else
-            {
-                var generation = entry.Generation;
-                var timer = _timeProvider.CreateTimer(
+                entry.Timer = _timeProvider.CreateTimer(
                     static state =>
                     {
-                        var (owner, path, entry, generation) = ((TouchDebouncer, string, Entry, long))(state ?? throw new InvalidOperationException("Missing callback state."));
-                        owner.Fire(path, entry, generation);
+                        var (owner, folder, pending, version) = ((TouchDebouncer, string, Entry, long))(state ?? throw new InvalidOperationException("Missing callback state."));
+                        owner.Fire(folder, pending, version);
                     },
-                    (this, absoluteFolderPath, entry, generation),
-                    _delay,
-                    Timeout.InfiniteTimeSpan);
-
-                entry.Timer?.Dispose();
-                entry.Timer = timer;
+                    (this, path, entry, generation), _delay, Timeout.InfiniteTimeSpan);
+            }
+            catch (Exception ex)
+            {
+                _entries.Remove(path);
+                failure = ex;
+                immediate = true;
             }
         }
 
-        if (touchNow)
+        StopTimer(previous, path);
+        if (failure is not null) ReportFailure(failure, path);
+        return immediate;
+    }
+
+    private void StopTimer(ITimer? timer, string path)
+    {
+        try
         {
-            // Outside the lock: the touch may block briefly on the file system. Safe without its
-            // own lease: this path only runs from a write, whose activity lease is still held —
-            // no cleanup pass can overlap the walk.
-            Touch(absoluteFolderPath);
+            timer?.Dispose();
         }
+        catch (Exception ex)
+        {
+            ReportFailure(ex, path);
+        }
+    }
+
+    private void ReportFailure(Exception error, string path)
+    {
+        try
+        {
+            Log.MarkerFailure(_logger, error, path);
+        }
+        catch (Exception)
+        {
+            // Diagnostics must not turn a completed rename into a failed transfer.
+        }
+    }
+
+    private static partial class Log
+    {
+        [LoggerMessage(EventId = 3401, Level = LogLevel.Warning, Message = "Activity marker maintenance failed for {Path}.")]
+        public static partial void MarkerFailure(ILogger logger, Exception exception, string path);
     }
 
     private void Fire(string path, Entry entry, long generation)
@@ -123,18 +122,16 @@ internal sealed class TouchDebouncer : IDisposable
 
         lock (_gate)
         {
-            if (_disposed || entry.Generation != generation || !_entries.ContainsKey(path))
+            if (_disposed || entry.Generation != generation || !_entries.TryGetValue(path, out var current) || current != entry)
             {
                 return;
             }
 
             fired = entry.Timer;
+            entry.Timer = null;
         }
 
-        // The timer that fired; a request re-arming during our walk replaces entry.Timer with a
-        // fresh one, and disposing the old timer twice is harmless.
-        fired?.Dispose();
-
+        StopTimer(fired, path);
         _ = TouchWhenIdleAsync(path, entry, generation);
     }
 
@@ -159,24 +156,17 @@ internal sealed class TouchDebouncer : IDisposable
 
             lock (_gate)
             {
-                if (!_disposed && entry.Generation == generation && _entries.Remove(path))
-                {
-                    // Cleared only now, after the walk landed: until this point a cleanup pass
-                    // still treats the folder as just-accessed and skips it. A failed walk leaves
-                    // the entry pending — the folder then stays older (the safe direction) until
-                    // the next successful touch or dispose.
-                    entry.Timer?.Dispose();
-                }
+                if (!_disposed && entry.Generation == generation)
+                    _entries.Remove(path);
             }
         }
-        catch (OperationCanceledException)
+        catch (ObjectDisposedException)
         {
-            // CancellationToken.None — unreachable; keeps the timer path exception-free.
+            // Dispose flushes the pending entries after closing the activity gate.
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // A marker walk must never surface on the timer path; the entry stays pending and
-            // the folder is simply spared by the next cleanup pass too.
+            ReportFailure(ex, path);
         }
     }
 
@@ -211,46 +201,47 @@ internal sealed class TouchDebouncer : IDisposable
 
     private void Touch(string path)
     {
-        var current = path;
-
-        // Walk up: the written folder first, then its ancestors — the levels a nested cleanup
-        // ages. The root itself never gets its marker moved (it is nobody's candidate).
-        while (current is not null
-               && !string.Equals(current, _rootPath, StringComparison.Ordinal)
-               && PathGuard.IsInside(_rootPath, current))
+        try
         {
-            try
+            // A delayed marker may outlive the original directory.
+            PathGuard.AssertNoSymlinkComponents(_rootPath, path);
+            var stamp = _timeProvider.GetUtcNow().UtcDateTime;
+            var current = path;
+            while (current is not null && !string.Equals(current, _rootPath, PathGuard.PathComparison))
             {
-                Directory.SetLastWriteTimeUtc(current, _timeProvider.GetUtcNow().UtcDateTime);
+                try
+                {
+                    Directory.SetLastWriteTimeUtc(current, stamp);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A missing child must not prevent a refresh of its ancestors.
+                    ReportFailure(ex, current);
+                }
+                current = Path.GetDirectoryName(current);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
-            {
-                // The folder vanished between the write and the debounce — keep walking: the
-                // ancestors above it may well still exist and still deserve their marker.
-            }
-
-            current = Path.GetDirectoryName(current);
+        }
+        catch (Exception ex)
+        {
+            ReportFailure(ex, path);
         }
     }
 
     public void Dispose()
     {
+        KeyValuePair<string, Entry>[] pending;
         lock (_gate)
         {
-            if (_disposed)
-            {
-                return;
-            }
-
+            if (_disposed) return;
             _disposed = true;
-
-            foreach (var entry in _entries.Values)
-            {
-                entry.Generation++; // invalidate callbacks already in flight
-                entry.Timer?.Dispose();
-            }
-
+            pending = [.. _entries];
             _entries.Clear();
+        }
+
+        foreach (var (path, entry) in pending)
+        {
+            StopTimer(entry.Timer, path);
+            Touch(path);
         }
     }
 

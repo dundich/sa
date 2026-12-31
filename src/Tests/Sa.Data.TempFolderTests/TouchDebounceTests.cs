@@ -5,8 +5,7 @@ namespace Sa.Data.TempFolderTests;
 
 /// <summary>
 /// Debounced activation: a write or successful read refreshes the top-level folder's activity
-/// marker only after a quiet period of <c>TouchDebounce</c>, and a burst of accesses coalesces
-/// into one touch. Virtual clock — no sleeping.
+/// marker immediately and coalesces later accesses into a trailing refresh. Virtual clock — no sleeping.
 /// </summary>
 public sealed class TouchDebounceTests : IDisposable
 {
@@ -34,14 +33,14 @@ public sealed class TouchDebounceTests : IDisposable
     }
 
     [Fact]
-    public async Task Write_DoesNotTouchImmediately_TouchesAfterTheDebounce()
+    public async Task Write_TouchesImmediatelyAndAfterTheDebounce()
     {
         using var provider = Build();
         var folder = provider.GetRequiredKeyedService<ITempFolder>("debounce");
 
         // foo/sub pre-exists; foo's marker is backdated. Writing a file into foo/sub changes
         // foo/sub's own mtime (the file system does that itself) but leaves foo — the top-level
-        // folder the cleanup ages — alone until the debounce fires.
+        // folder the cleanup ages — alone until the marker walk.
         var foo = Path.Combine(_root, "foo");
         Directory.CreateDirectory(Path.Combine(foo, "sub"));
         var stale = Base.AddHours(-1).UtcDateTime;
@@ -50,7 +49,7 @@ public sealed class TouchDebounceTests : IDisposable
         await folder.WriteAsync(
             new MemoryStream("x"u8.ToArray()), Path.Combine("foo", "sub", "f.txt"), TestTemp.Token);
 
-        Assert.Equal(stale, Directory.GetLastWriteTimeUtc(foo)); // no immediate touch
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(foo));
 
         _clock.Advance(TimeSpan.FromSeconds(5)); // TouchDebounce default
 
@@ -58,7 +57,7 @@ public sealed class TouchDebounceTests : IDisposable
     }
 
     [Fact]
-    public async Task BurstOfWrites_CoalescesIntoASingleDelayedTouch()
+    public async Task BurstOfWrites_CoalescesSubsequentTouches()
     {
         using var provider = Build();
         var folder = provider.GetRequiredKeyedService<ITempFolder>("debounce");
@@ -80,7 +79,7 @@ public sealed class TouchDebounceTests : IDisposable
 
         _clock.Advance(TimeSpan.FromSeconds(4)); // t=6s — still inside the window
 
-        Assert.Equal(stale, Directory.GetLastWriteTimeUtc(foo)); // coalesced, not touched at t=5s
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(foo)); // coalesced, not touched at t=5s
 
         _clock.Advance(TimeSpan.FromSeconds(1)); // t=7s — the re-armed timer fires
 
@@ -106,9 +105,9 @@ public sealed class TouchDebounceTests : IDisposable
         await folder.WriteAsync(
             new MemoryStream("x"u8.ToArray()), Path.Combine("a", "b", "c", "f.txt"), TestTemp.Token);
 
-        // Немедленного касания нет ни на одном уровне.
-        Assert.Equal(stale, Directory.GetLastWriteTimeUtc(a));
-        Assert.Equal(stale, Directory.GetLastWriteTimeUtc(Path.Combine(a, "b")));
+        // The first touch protects every ancestor even if the process exits now.
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(a));
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(Path.Combine(a, "b")));
 
         _clock.Advance(TimeSpan.FromSeconds(5));
 
@@ -155,8 +154,8 @@ public sealed class TouchDebounceTests : IDisposable
             TestTemp.Token);
 
         Assert.True(read);
-        Assert.Equal(stale, Directory.GetLastWriteTimeUtc(a)); // no immediate touch
-        Assert.Equal(stale, Directory.GetLastWriteTimeUtc(Path.Combine(a, "b")));
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(a));
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(Path.Combine(a, "b")));
 
         _clock.Advance(TimeSpan.FromSeconds(5));
 
@@ -186,26 +185,109 @@ public sealed class TouchDebounceTests : IDisposable
         Assert.Equal(0, _clock.ArmedCount);
     }
 
-    [Fact]
-    public async Task DisposedInstance_DropsPendingTouches()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Restart_ProtectsDeepWriteBeforeTimerFires(bool disposeFirst)
     {
-        var provider = Build();
+        using var provider = Build();
         var folder = provider.GetRequiredKeyedService<ITempFolder>("debounce");
+        var top = Path.Combine(_root, "old");
+        Directory.CreateDirectory(Path.Combine(top, "sub"));
+        Directory.SetLastWriteTimeUtc(top, Base.AddDays(-3).UtcDateTime);
+        var file = await folder.WriteAsync(Stream.Null, "old/sub/new", TestTemp.Token);
+        if (disposeFirst) provider.Dispose();
 
-        var foo = Path.Combine(_root, "foo");
-        Directory.CreateDirectory(Path.Combine(foo, "sub"));
-        var stale = Base.AddHours(-1).UtcDateTime;
-        Directory.SetLastWriteTimeUtc(foo, stale);
+        using var restarted = Build();
+        var other = restarted.GetRequiredKeyedService<ITempFolder>("debounce");
+        Assert.Equal(0, await other.CleanupExpiredAsync(TestTemp.Token));
+        Assert.True(File.Exists(file.AbsolutePath));
+    }
 
-        await folder.WriteAsync(
-            new MemoryStream("x"u8.ToArray()), Path.Combine("foo", "sub", "f.txt"), TestTemp.Token);
-
-        folder.Dispose(); // pending touch is cancelled — safe direction: the folder only stays older
-
+    [Fact]
+    public async Task Dispose_FlushesLatestAccessAndStopsTimer()
+    {
+        using var provider = Build();
+        var folder = provider.GetRequiredKeyedService<ITempFolder>("debounce");
+        var file = await folder.WriteAsync(Stream.Null, "old/sub/a", TestTemp.Token);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.True(await folder.ReadAsync(file.AbsolutePath, static (_, _) => Task.CompletedTask, TestTemp.Token));
+        var top = Path.Combine(_root, "old");
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(top));
+        folder.Dispose();
+        Assert.Equal(0, _clock.ArmedCount);
         _clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(Base.AddSeconds(2).UtcDateTime, Directory.GetLastWriteTimeUtc(top));
+    }
 
-        Assert.Equal(stale, Directory.GetLastWriteTimeUtc(foo));
-        provider.Dispose();
+    [Fact]
+    public async Task WriteFinishingAfterDispose_StillRefreshesParents()
+    {
+        using var provider = Build();
+        var folder = provider.GetRequiredKeyedService<ITempFolder>("debounce");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var source = new GatedStream([1], entered, release.Task);
+        var write = folder.WriteAsync(source, "old/sub/a", TestTemp.Token).AsTask();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestTemp.Token);
+        folder.Dispose();
+        release.SetResult();
+        await write;
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(Path.Combine(_root, "old")));
+        Assert.Equal(0, _clock.ArmedCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateSubfolder_RefreshesOldAncestors(bool exists)
+    {
+        using var provider = Build();
+        var folder = provider.GetRequiredKeyedService<ITempFolder>("debounce");
+        var top = Path.Combine(_root, "old");
+        Directory.CreateDirectory(Path.Combine(top, exists ? "mid/new" : "mid"));
+        Directory.SetLastWriteTimeUtc(top, Base.AddDays(-3).UtcDateTime);
+        var child = folder.CreateSubfolder("old/mid/new");
+        Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(top));
+        Assert.Equal(0, await folder.CleanupExpiredAsync(TestTemp.Token));
+        Assert.True(Directory.Exists(child));
+    }
+
+    [Fact]
+    public void CreateSubfolder_CreationAgeDoesNotScheduleARefresh()
+    {
+        using var provider = Build(o => o.AgeSource = TempFolderAgeSource.CreationTime);
+        var folder = provider.GetRequiredKeyedService<ITempFolder>("debounce");
+        folder.CreateSubfolder("old/mid/new");
+        Assert.Equal(0, _clock.ArmedCount);
+    }
+
+    [Fact]
+    public async Task BrokenTimer_DoesNotFailPublishedWriteCopyOrMove()
+    {
+        using var provider = new ServiceCollection()
+            .AddSingleton<TimeProvider>(new BrokenTimerProvider())
+            .AddSaTempFolder("broken", b => b.Defaults(o => o.RootPath = _root))
+            .BuildServiceProvider();
+        var folder = Assert.IsAssignableFrom<ITempFolderTransfers>(provider.GetRequiredKeyedService<ITempFolder>("broken"));
+        var first = await folder.WriteAsync(Stream.Null, "a/sub/first", TestTemp.Token);
+        var second = await folder.CreateNewAsync(Stream.Null, "a/sub/second", TestTemp.Token);
+        var copy = await folder.TransferAsync(first.RelativePath, folder, "b/sub/copy", new(), TestTemp.Token);
+        var moved = await folder.TransferAsync(second.RelativePath, folder, "c/sub/moved",
+            new() { Mode = FileTransferMode.Move }, TestTemp.Token);
+        Assert.True(File.Exists(first.AbsolutePath));
+        Assert.False(File.Exists(second.AbsolutePath));
+        Assert.True(File.Exists(copy.AbsolutePath));
+        Assert.True(File.Exists(moved.AbsolutePath));
+        foreach (var name in new[] { "a", "b", "c" })
+            Assert.Equal(Base.UtcDateTime, Directory.GetLastWriteTimeUtc(Path.Combine(_root, name)));
+    }
+
+    private sealed class BrokenTimerProvider : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Base;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => throw new InvalidOperationException("Timer unavailable");
     }
 
     [Fact]

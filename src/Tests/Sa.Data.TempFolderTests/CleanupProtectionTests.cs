@@ -408,7 +408,9 @@ public sealed class CleanupProtectionTests : IDisposable
 
         await folder.WriteAsync(new MemoryStream("x"u8.ToArray()), "busy/f.txt", TestTemp.Token);
 
-        // The write just happened; its debounce touch is armed but has not fired — the pass
+        // Backdate again to isolate pending protection from the immediate first touch.
+        Directory.SetLastWriteTimeUtc(busy, clock.GetUtcNow().UtcDateTime.AddHours(-48));
+        // The pass
         // must not take the folder with the fresh file inside.
         var removed = await folder.CleanupExpiredAsync(TestTemp.Token);
         Assert.Equal(0, removed);

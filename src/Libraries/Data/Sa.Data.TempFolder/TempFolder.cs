@@ -42,7 +42,7 @@ internal sealed partial class TempFolder : ITempFolderTransfers
         _logger = logger;
         RootPath = Path.GetFullPath(options.RootPath);
 
-        _debouncer = new TouchDebouncer(_cleanupGate, RootPath, options.TouchDebounce, _timeProvider);
+        _debouncer = new TouchDebouncer(_cleanupGate, RootPath, options.TouchDebounce, _timeProvider, logger);
         _volumeScanner = new VolumeScanner(name, RootPath, logger);
         _freeSpaceMonitor = new FreeSpaceMonitor(name, RootPath, logger);
     }
@@ -82,12 +82,12 @@ internal sealed partial class TempFolder : ITempFolderTransfers
     /// <summary>Options snapshot this instance was constructed with (reloads do not rebind it).</summary>
     internal TempFolderOptions OptionsSnapshot => _options;
 
-    /// <summary>
-    /// Schedules the debounced refresh of the activity markers of <paramref name="absoluteFilePath"/>'s
-    /// directory chain — the file's own directory and every ancestor up to (excluding) the root.
-    /// A file lying directly in the root has no aging parent, so nothing is scheduled. Shared by
-    /// writes (<see cref="WriteCoreAsync"/>) and reads (<see cref="ReadAsync"/>).
-    /// </summary>
+    private void FilePublished(string path)
+    {
+        _volumeScanner.Invalidate(path);
+        RequestActivity(path);
+    }
+
     private void RequestActivity(string absoluteFilePath)
     {
         if (!_options.ReadOnly && PathGuard.TopSegment(RootPath, absoluteFilePath) is not null)

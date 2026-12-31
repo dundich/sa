@@ -41,6 +41,12 @@ internal sealed partial class TempFolder
 #pragma warning restore S4462
 
         Directory.CreateDirectory(full);
+        var directory = Path.TrimEndingDirectorySeparator(full);
+        if (_options.AgeSource == TempFolderAgeSource.LastWriteTime &&
+            !string.Equals(directory, Path.TrimEndingDirectorySeparator(RootPath), PathGuard.PathComparison))
+        {
+            _debouncer.Request(directory);
+        }
         return full;
     }
 
@@ -236,16 +242,7 @@ internal sealed partial class TempFolder
             throw;
         }
 
-        // Debounced activation of the file's own directory and every ancestor up to the root:
-        // nested cleanup ages those levels too, and overwrites alone never move a directory's
-        // mtime. A file lying directly in the root has no aging parent — no request.
-        RequestActivity(full);
-
-        // The volume cache is keyed by directory stamps, and an overwrite moves none of them —
-        // drop the affected top-level entry so the next scan re-measures instead of serving the
-        // pre-write total.
-        _volumeScanner.Invalidate(full);
-
+        FilePublished(full);
         return (Path.GetRelativePath(RootPath, full), full);
     }
 

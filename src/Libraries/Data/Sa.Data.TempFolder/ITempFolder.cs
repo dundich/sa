@@ -31,6 +31,8 @@ public interface ITempFolder : IDisposable
 
     /// <summary>
     /// Creates a subfolder under the root and returns its absolute path.
+    /// With last-write aging, creating or reopening a subfolder refreshes its activity
+    /// and that of its ancestors below the root. Creation-time aging retains the original age.
     /// </summary>
     /// <param name="subfolder">
     /// An optional caller-chosen subfolder — relative to the root or absolute (when absolute it

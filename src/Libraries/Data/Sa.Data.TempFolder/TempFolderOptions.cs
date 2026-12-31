@@ -149,12 +149,10 @@ public sealed class TempFolderOptions
     public bool TrackVolume { get; set; }
 
     /// <summary>
-    /// Gets or sets the debounce delay before a file access (write or successful read) refreshes
-    /// the activity markers of the touched folder chain (the accessed file's directory and every
-    /// ancestor up to the root).
-    /// Defaults to 5 seconds: a burst of accesses re-arms one timer per folder, and only a quiet
-    /// period of this length actually updates the folders' last write times. Must not be
-    /// negative.
+    /// Gets or sets the quiet period before the trailing refresh of directory activity.
+    /// The first access refreshes the directory and its ancestors immediately. Further accesses
+    /// re-arm the timer. Disposal flushes pending refreshes. Zero refreshes on every access.
+    /// Defaults to five seconds. Must not be negative.
     /// </summary>
     public TimeSpan TouchDebounce { get; set; } = TimeSpan.FromSeconds(5);
 
