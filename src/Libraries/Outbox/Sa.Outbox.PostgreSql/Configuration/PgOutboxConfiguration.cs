@@ -313,11 +313,12 @@ internal sealed class PgOutboxConfiguration(
             // Validated here — after every configure action, before the SQL templates are built — so a
             // name that would break the generated DDL fails at startup instead of on the first batch.
             //
-            // The consumer groups are read from their manager when the delivery side is registered:
-            // a group id is half of a task- and delivery-partition name, and a group that cannot fit
-            // PostgreSQL's identifier limit would otherwise only fail on the first *failed* delivery.
-            // GetService, not GetRequiredService: a publish-only deployment registers no manager.
-            settings.Validate(sp.GetService<IOutboxConsumerManager>()?.GetAllConsumerGroupIds());
+            // Partition budgets and reserved names apply only to groups that use these tables.
+            var groups = sp.GetService<IOutboxConsumerGroupCatalog>()?.GetGroupKeys()
+                .Where(group => group.ProviderKey == providerKey)
+                .Select(group => group.GroupId)
+                .ToArray();
+            settings.Validate(groups);
 
             return settings;
         });

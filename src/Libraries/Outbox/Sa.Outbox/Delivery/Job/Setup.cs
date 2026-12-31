@@ -141,9 +141,7 @@ internal static class Setup
 
             if (manual || single) builder.WithNoBatchingWindow();
 
-            IDeliveryGroupOptionsProvider provider =
-                sp.GetKeyedService<IDeliveryGroupOptionsProvider>(scopeKey)
-                ?? sp.GetRequiredService<IDeliveryGroupOptionsProvider>();
+            var provider = ResolveOptions(sp, scopeKey);
             builder.WithMaxBatchSize(single ? 1 : provider.DefaultMaxBatchSize);
             string? sectionKey = configurationKey
                 ?? sp.GetService<OutboxDeliveryConfiguration>()?.ResolveSection(consumerGroupId);
@@ -159,6 +157,25 @@ internal static class Setup
                 .AsSingleton(isSingleton)
                 .BuildWithDefaults(provider);
         }
+    }
+
+    private static readonly NoopDeliveryGroupOptionsProvider CoreDefaults = new();
+
+    private static IDeliveryGroupOptionsProvider ResolveOptions(IServiceProvider sp, string scopeKey)
+    {
+        if (sp.GetKeyedService<IDeliveryGroupOptionsProvider>(scopeKey) is { } provider)
+            return provider;
+
+        // An application-wide options provider is a valid fallback. The compatibility alias of
+        // the default storage provider belongs only to that provider.
+        var fallback = sp.GetRequiredService<IDeliveryGroupOptionsProvider>();
+        if (scopeKey != OutboxScope.DefaultKey && fallback is not NoopDeliveryGroupOptionsProvider
+            && ReferenceEquals(fallback, sp.GetKeyedService<IDeliveryGroupOptionsProvider>(OutboxScope.DefaultKey)))
+        {
+            return CoreDefaults;
+        }
+
+        return fallback;
     }
 
     // Only the composite registration owns disposal. DI tracks a disposable returned

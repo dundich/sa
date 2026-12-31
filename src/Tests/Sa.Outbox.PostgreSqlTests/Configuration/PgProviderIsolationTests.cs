@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Sa.Outbox;
 using Sa.Outbox.Delivery;
+using Sa.Outbox.InMemory;
 using Sa.Outbox.PostgreSql;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.Publication;
@@ -44,6 +45,50 @@ public class PgProviderIsolationTests
     private static void ConfigureProvider(IPgOutboxConfiguration pg)
         => pg.WithDataSource(ds => ds.Options(options => options.Configure(
             o => o.ConnectionString = "Host=localhost;Database=outbox")));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PartitionValidation_OnlyChecksTheCurrentProvider(bool invalidPgGroup)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingInMemory(null, b => b.WithDeliveries(d => d.AddReader<string>("in__memory")), "mem");
+        services.AddSaOutboxUsingPostgreSql(ConfigureProvider,
+            invalidPgGroup ? b => b.WithDeliveries(d => d.AddReader<string>("pg__group")) : null);
+        using var provider = services.BuildServiceProvider();
+        if (invalidPgGroup)
+            Assert.Throws<ArgumentException>(() => provider.GetRequiredService<PgOutboxSettings>());
+        else
+            Assert.NotNull(provider.GetRequiredService<PgOutboxSettings>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DefaultPostgres_DoesNotChangeNamedInMemoryDefaults(bool postgresFirst)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        void RegisterPostgres() => services.AddSaOutboxUsingPostgreSql(ConfigureProvider,
+            b => b.WithDeliveries(d => d.AddReader<string>("shared")));
+        if (postgresFirst) RegisterPostgres();
+        services.AddSaOutboxUsingInMemory(null, b => b.WithDeliveries(d => d.AddReader<string>("shared")), "mem");
+        if (!postgresFirst) RegisterPostgres();
+
+        using var provider = services.BuildServiceProvider();
+        var manager = provider.GetRequiredService<IOutboxConsumerManager>();
+        var memory = manager.GetSettings(new OutboxGroupKey("mem", "shared"));
+        var pg = manager.GetSettings(new OutboxGroupKey(OutboxScope.DefaultKey, "shared"));
+        Assert.NotNull(memory);
+        Assert.NotNull(pg);
+        Assert.Equal(OutboxDefaults.MaxBatchSize, memory.MaxBatchSize);
+        Assert.Equal(OutboxDefaults.LockDuration, memory.LockDuration);
+        Assert.Equal(OutboxDefaults.LockRenewal, memory.LockRenewal);
+        Assert.Equal(1024, pg.MaxBatchSize);
+        Assert.Equal(TimeSpan.FromSeconds(30), pg.LockDuration);
+        Assert.Equal(TimeSpan.FromSeconds(10), pg.LockRenewal);
+    }
 
     private static ServiceCollection BuildServices()
     {
