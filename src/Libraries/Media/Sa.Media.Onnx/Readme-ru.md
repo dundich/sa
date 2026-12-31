@@ -15,7 +15,7 @@ dotnet add package Microsoft.Extensions.DependencyInjection
 ```
 
 Поместите файлы `segmentation.onnx`, `embedding.onnx` и `sepformer.onnx` в каталог моделей.
-[Инструкция по загрузке](models/Readme.md) содержит ссылки, контрольные суммы и сведения
+[Инструкция по загрузке](models/Readme-ru.md) содержит ссылки, контрольные суммы и сведения
 о лицензиях. Веса распространяются отдельно. Библиотека читает их с диска и ничего не скачивает.
 
 ```csharp
@@ -39,4 +39,4 @@ await separator.SeparateAsync("call.wav", "first.wav", "second.wav", Cancellatio
 Для совместного использования с FFT зарегистрируйте `AddKeyedSaOnnxSpeakers("model")`
 и `AddSaFft()` в одном контейнере.
 
-[Алгоритм и требования к ресурсам](Core/Readme.md) · [Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme.md)
+[Алгоритм и требования к ресурсам](Core/Readme-ru.md) · [Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme.md)

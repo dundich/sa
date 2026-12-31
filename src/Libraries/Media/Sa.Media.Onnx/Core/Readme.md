@@ -1,71 +1,70 @@
-# Разделение голосов с помощью ONNX на CPU
+# Two-speaker separation with ONNX on CPU
 
-[← Sa.Media.Onnx](../Readme-ru.md) · [English overview](../Readme.md)
+[← Sa.Media.Onnx](../Readme.md) · [Русский](Readme-ru.md)
 
-[TwoSpeakerSeparator](TwoSpeakerSeparator.cs) делит разговор на два синхронных моно WAV.
-Если открыть их в редакторе с одной начальной отметкой, реплики останутся на своих местах.
-Во время паузы обе дорожки могут молчать, при наложении могут звучать обе.
-Текст разговора и имена людей алгоритму не нужны.
+[TwoSpeakerSeparator](TwoSpeakerSeparator.cs) splits a conversation into two time-aligned
+mono WAV tracks. Open both at the same start time in an editor to hear each turn in its
+original position. Both tracks can be silent during pauses or active during overlaps.
+The algorithm needs neither a transcript nor the speakers’ names.
 
-**Когда применять.** В записи должны говорить два человека, у каждого нужны хотя бы
-несколько секунд самостоятельной речи. Количество спикеров фиксировано.
-Профили строятся заново для каждой записи. Номер дорожки условный и может поменяться
-между запусками на разных записях. Если микрофоны уже записаны раздельно в левый и
-правый каналы, сохраните каналы и рассмотрите [Echo](../../Sa.Media/Echo) для подавления взаимного проникновения.
+**When to use it.** Choose a recording with exactly two speakers and at least a few
+seconds of isolated speech from each. The separator builds new profiles for each recording,
+so the same person may appear on different tracks across recordings. If separate microphones
+already feed the left and right channels, keep the channels and consider
+[Echo](../../Sa.Media/Echo/Readme.md) for crosstalk suppression.
 
-[Запуск](#запуск) · [Модели](#модели) · [CPU и память](#cpu-и-память) ·
-[Диск](#диск) · [API](#api) · [Проверка результата](#проверка-результата) ·
-[Ограничения](#ограничения)
+[Quick start](#quick-start) · [Models](#models) · [CPU and memory](#cpu-and-memory) ·
+[Disk](#disk) · [API](#api) · [Check the output](#check-the-output) · [Limitations](#limitations)
 
-## Запуск
+## Quick start
 
-Команды выполняются из корня репозитория в Bash. Для сборки смотрите
-[global.json](../../../../../global.json). Здесь использованы SDK 11.0.100 и
-10.0.404, пример запускается на .NET 10. Для скачивания весов нужны `curl` и
-`sha256sum`. [SpeakerSplit](../../../../Samples/SpeakerSplit/Readme.md) использует
-[встроенный FFmpeg](../../Sa.Media.FFmpeg/Readme-ru.md) для MP3 на Linux x64 и Windows x64.
-Для готового моно WAV конвертация пропускается.
+Run the Bash commands from the repository root. See [global.json](../../../../../global.json)
+for SDK selection. The example used SDKs 11.0.100 and 10.0.404 and runs on .NET 10.
+Install `curl` and `sha256sum` to download the weights.
+[SpeakerSplit](../../../../Samples/SpeakerSplit/Readme.md) uses
+[bundled FFmpeg](../../Sa.Media.FFmpeg/Readme.md) for MP3 files on Linux x64 and Windows x64.
+Mono WAV input skips conversion.
 
 ```bash
 models=src/Libraries/Media/Sa.Media.Onnx/models
 out=src/artifacts/SpeakerSplit/demo
 sample=src/Tests/SpeakerSplit.Tests/data/call.mp3
 
-# Выполните вручную один раз, если весов ещё нет
+# Run once manually if the weights are missing
 bash src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh
 dotnet run -c Release --project src/Samples/SpeakerSplit -- --help
 dotnet run -c Release --project src/Samples/SpeakerSplit -- \
   "$sample" "$out" --stats
 ```
 
-В результате появятся `$out/speaker-1.wav` и `$out/speaker-2.wav`. Оба файла
-содержат моно IEEE Float64 (`double`, диапазон [−1, 1]) с частотой и числом отсчётов
-декодированного оригинала. Путь к каждому файлу выводится в консоль.
-Для повторного запуска выберите другой каталог. Программа не перезаписывает готовые дорожки.
+The sample prints the paths to `$out/speaker-1.wav` and `$out/speaker-2.wav`.
+Both are mono IEEE Float64 WAV files (`double` samples in [−1, 1]) with the sample rate
+and sample count of the decoded input. Choose a new directory for each run.
+The sample refuses to overwrite existing tracks.
 
-### Аргументы и флаги
+### Arguments and options
 
 ```text
 SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
 ```
 
-У `dotnet run` разделитель `--` передаёт всё последующее приложению.
-`-c Release` выбирает оптимизированную сборку. После первой сборки с той же
-конфигурацией можно добавить `--no-build` перед разделителем.
+`dotnet run` passes everything after `--` to the application. Use `-c Release` for
+an optimized build. After building once in the same configuration, add `--no-build`
+before the separator to reuse that build.
 
-| Аргумент или флаг | Что делает | По умолчанию |
+| Argument or option | Effect | Default |
 |---|---|---|
-| `input.mp3` или `mono.wav` | Читает файл. Для MP3 выбирает первый аудиопоток, сводит в моно и сохраняет частоту | Обязательный |
-| `model-directory` | Каталог с локальными весами ONNX | `src/Libraries/Media/Sa.Media.Onnx/models` в репозитории или `models` рядом с приложением при автономном развёртывании |
-| `output-directory` | Создаёт каталог, если его ещё нет | Обязательный |
-| `--threads N` | Число потоков внутри операции ONNX Runtime. Допустимо целое от 1 до `Environment.ProcessorCount` | Меньшее из 2 и числа доступных логических процессоров |
-| `--cache DIR` | Сохраняет результаты вызовов моделей на диске для повторных прогонов | Выключен |
-| `--stats` | Пишет в stderr число потоков, секунды, выделенные управляемые байты и пик памяти процесса | Выключен |
-| `-h`, `--help` | Показывает справку. Используется без путей | — |
+| `input.mp3` or `mono.wav` | Reads the file. For MP3, selects the first audio stream and mixes it down to mono at its original sample rate | Required |
+| `model-directory` | Locates the ONNX weights | `src/Libraries/Media/Sa.Media.Onnx/models` in the repository or `models` beside the deployed application |
+| `output-directory` | Creates the directory if needed | Required |
+| `--threads N` | Sets ONNX Runtime threads per operation, from 1 to `Environment.ProcessorCount` | The smaller of 2 and the logical processor count |
+| `--cache DIR` | Saves model outputs to disk for later runs | Off |
+| `--stats` | Reports threads, elapsed seconds, managed bytes allocated and peak process memory to stderr | Off |
+| `-h`, `--help` | Displays help. Omit file paths | — |
 
-Пример для другой записи на машине, где важно оставить CPU свободным для других задач.
-Каталог кэша здесь можно также передать четвёртым позиционным аргументом.
-Используйте один способ задания кэша.
+Use one thread to leave CPU time for other tasks. This example specifies a private cache
+with `--cache`. You can also pass the cache directory as the fourth positional argument.
+Use only one of these forms per run.
 
 ```bash
 umask 077
@@ -73,127 +72,120 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
   "meeting.wav" "$models" "out/meeting-1" --threads 1 --stats --cache "out/private-cache"
 ```
 
-Нажатие `Ctrl+C` запрашивает отмену. Если модель уже запущена, отмена может
-потребовать ожидания конца её вызова. Код возврата 2 означает ошибку синтаксиса.
-Код 1 возвращается, например, если выходной файл существует или модель отсутствует.
-Успешный запуск возвращает 0.
+Press `Ctrl+C` to request cancellation. An active model call may need to finish first.
+Exit code 0 means success, 2 indicates a syntax error and 1 indicates a failure such as
+an existing output file or a missing model.
 
-## Модели
+## Models
 
-ONNX хранит граф вычислений и обученные веса. [CPU-адаптер](../CpuModel.cs)
-в Sa.Media.Onnx открывает их через [ONNX Runtime для C#](https://onnxruntime.ai/docs/get-started/with-csharp.html).
-Пакет `Sa.Media.Onnx` подключает `Sa.Media` и `Microsoft.ML.OnnxRuntime`.
+ONNX files contain computation graphs and trained weights. The
+[CPU adapter](../CpuModel.cs) loads them through
+[ONNX Runtime for C#](https://onnxruntime.ai/docs/get-started/with-csharp.html).
+`Sa.Media.Onnx` depends on `Sa.Media` and `Microsoft.ML.OnnxRuntime`.
 
-Заранее положите веса в [папку models](../models/Readme.md).
-Пример работает локально и ничего не скачивает. Скрипт запускается вручную.
+[Download the weights](../models/Readme.md) before running the sample.
+The sample reads local files. Run the download script manually.
 
-**Нужны ли все три модели для 16 кГц?** Частота записи и число моделей независимы.
-Первые две определяют, кто говорит. Третья требуется при обнаруженном наложении
-на любой входной частоте, в том числе 16 кГц. Для обработки произвольных разговоров
-заранее скачайте все три. Если наложений нет, файл SepFormer не открывается.
+**Do I need all three models at 16 kHz?** The first two models identify who speaks when.
+Any input rate, including 16 kHz, requires the third model if the separator detects overlap.
+Download all three for general use. When there is no overlap, SepFormer stays unopened.
 
-| Карточка модели | Файл на диске | Размер | Задача и форма тензоров Float32 |
+| Model card | Local file | Size | Task and Float32 tensor shapes |
 |---|---|---:|---|
-| [Pyannote segmentation 3.0](https://huggingface.co/onnx-community/pyannote-segmentation-3.0) | `segmentation.onnx` | 5,71 МиБ | Окно 10 с при 16 кГц, `[1,1,160000]` → 589 кадров × 7 оценок активности |
-| [ReDimNet2 B3](https://huggingface.co/ne0xlabs/redimnet2-onnx) | `embedding.onnx` | 17,21 МиБ | Отрезок речи при 16 кГц, `[1,T]` → вектор из 192 признаков голоса |
-| [SepFormer Libri2Mix](https://huggingface.co/codebucketsolutions/sepformer-libri2mix-onnx) | `sepformer.onnx` | 101,15 МиБ | Смесь при 8 кГц, `[1,T]` → `[1,T,2]` с чередующимися отсчётами. Вход дополняется до кратности 8 |
+| [Pyannote segmentation 3.0](https://huggingface.co/onnx-community/pyannote-segmentation-3.0) | `segmentation.onnx` | 5.71 MiB | 10 seconds at 16 kHz, `[1,1,160000]` → 589 frames × 7 activity scores |
+| [ReDimNet2 B3](https://huggingface.co/ne0xlabs/redimnet2-onnx) | `embedding.onnx` | 17.21 MiB | Speech at 16 kHz, `[1,T]` → 192-dimensional voice embedding |
+| [SepFormer Libri2Mix](https://huggingface.co/codebucketsolutions/sepformer-libri2mix-onnx) | `sepformer.onnx` | 101.15 MiB | Mixture at 8 kHz, `[1,T]` → `[1,T,2]` with interleaved samples. Input is padded to a multiple of 8 |
 
-`T` обозначает число входных отсчётов модели. [Скрипт загрузки](../models/download-models.sh)
-читает [URL и SHA-256](../models/manifest.txt). Он пропускает проверенные файлы и переименовывает
-`.part` только после сверки контрольной суммы. Для переноса на автономную машину
-скопируйте готовый каталог моделей. Используйте именно эти варианты экспорта и
-проверьте условия использования в карточках моделей.
+`T` is the model input sample count. The [download script](../models/download-models.sh)
+reads the [URLs and SHA-256 checksums](../models/manifest.txt). It skips verified files
+and renames each `.part` file only after verification. Copy the completed directory to
+an offline machine if needed. Use these specific exports and check the terms on each model card.
 
-### Как волна делится на две дорожки
+### How the separator produces two tracks
 
-1. [AnalysisSource](../../Sa.Media/Speakers/Shared/AnalysisSource.cs) строит сигнал для анализа на сетке 8 кГц.
-   [ModelInput](ModelInput.cs) подаёт его на первые две модели при 16 кГц.
-   Оригинал сохраняется для вывода. [Diarizer](Diarizer.cs) сдвигает окно
-   на 2 секунды, переводит оценки на сетку 10 мс и объединяет решения соседних окон.
-   Семь классов описывают тишину, три локальных голоса и три возможных пары.
-2. Метки внутри окна могут меняться местами. Для одиночной речи от 200 мс
-   извлекаются признаки. [VoiceProfiles](VoiceProfiles.cs) группирует примеры
-   от 800 мс в два профиля методом сферических k-средних. Сходство с профилями
-   определяет соответствие голосов дорожкам. [Высота тона](PitchGuide.cs)
-   помогает на коротких спорных вставках, если голоса достаточно различаются.
-3. При одиночной речи [TrackWriter](../../Sa.Media/Speakers/Shared/TrackWriter.cs) копирует исходные отсчёты
-   на выбранную дорожку. Вторая остаётся тихой. На границах применяется
-   плавное изменение уровня по 10 мс с каждой стороны.
-4. На наложениях [OverlapSeparator](OverlapSeparator.cs) запускает SepFormer
-   блоками до 5 с с контекстом до 750 мс с каждой стороны. Метод наименьших
-   квадратов подбирает усиление и полярность обеих оценок `a` и `b`.
-   Для исходной смеси `x` остаток `x − a − b` делится поровну. Сравнение
-   признаков двух оценок с голосовыми профилями восстанавливает порядок дорожек.
-   У простого вычитания в моно нет чистого опорного сигнала одного собеседника.
+1. [AnalysisSource](../../Sa.Media/Speakers/Shared/AnalysisSource.cs) prepares an 8 kHz
+   analysis signal. [ModelInput](ModelInput.cs) feeds it to the first two models at 16 kHz.
+   The original audio remains available for output. [Diarizer](Diarizer.cs) advances the
+   window by 2 seconds, maps scores to 10 ms frames and combines decisions from adjacent
+   windows. The seven classes cover silence, three local speakers and three possible pairs.
+2. Speaker labels can swap between windows. The separator extracts embeddings from isolated
+   speech lasting at least 200 ms. [VoiceProfiles](VoiceProfiles.cs) uses spherical k-means
+   to group examples of at least 800 ms into two profiles. Similarity to each profile
+   determines track assignment. [Pitch](PitchGuide.cs) helps resolve short ambiguous turns
+   when the voices differ enough.
+3. For isolated speech, [TrackWriter](../../Sa.Media/Speakers/Shared/TrackWriter.cs) copies
+   original samples to the selected track and keeps the other quiet. Fades extend 10 ms
+   on each side of a boundary.
+4. For overlaps, [OverlapSeparator](OverlapSeparator.cs) runs SepFormer on blocks of up to
+   5 seconds with up to 750 ms of context on each side. Least squares fitting adjusts the
+   gain and polarity of estimates `a` and `b`. For input mixture `x`, the separator splits
+   the residual `x − a − b` equally. Comparing both embeddings with the profiles restores
+   track order. Simple subtraction would require a clean reference voice that mono input lacks.
 
-## CPU и память
+## CPU and memory
 
-| Ресурс | Что использовалось при проверке | Как планировать свой запуск |
+| Resource | Measurement environment | Planning a run |
 |---|---|---|
-| CPU | Intel Core i7-7700HQ, 4 ядра, 8 логических процессоров, 2,8 ГГц, AVX2 | Движок CPU, GPU не требуется. Начните с `--threads 2`, при ограниченной квоте используйте `--threads 1` |
-| RAM | 15,5 ГиБ доступно системе | Проверьте пик на самой сложной записи и оставьте запас под ОС, модель наложений и другие задания |
-| Диск | SSD LITEON CV3-8D128, 119,2 ГиБ, ext4. Временная папка и результат на одном диске | Вход читается несколько раз. Локальный SSD удобен при частой перемотке и большом числе файлов кэша |
-| Среда | Linux Mint 22.3 x64, .NET 10 Release, Microsoft.ML.OnnxRuntime 1.32.0 | Нужна нативная библиотека ONNX Runtime для своей платформы. Версия задаётся в [Directory.Packages.props](../../../../Directory.Packages.props) |
+| CPU | Intel Core i7-7700HQ, 4 cores, 8 logical processors, 2.8 GHz, AVX2 | CPU inference requires no GPU. Start with `--threads 2` or use `--threads 1` under a tight CPU quota |
+| RAM | 15.5 GiB available to the system | Measure peak usage on your most demanding recording. Leave room for the OS, overlap model and other jobs |
+| Disk | LITEON CV3-8D128 SSD, 119.2 GiB, ext4. Temporary files and outputs shared a drive | The separator reads the input several times. A local SSD helps with frequent seeks and many cache files |
+| Runtime | Linux Mint 22.3 x64, .NET 10 Release, Microsoft.ML.OnnxRuntime 1.32.0 | Install the native ONNX Runtime library for your platform. See [Directory.Packages.props](../../../../Directory.Packages.props) for the version |
 
-Это конфигурация замера. Минимальный процессор и объём RAM экспериментально не определялись.
-`--threads` задаёт `IntraOpNumThreads` для каждой сессии. У процесса также есть
-потоки .NET и ввода-вывода. Увеличение значения не гарантирует ускорения.
-При пакетной обработке начните с одной записи за раз. Параллельные процессы
-загружают собственные модели и конкурируют за RAM и CPU.
+Minimum CPU and RAM requirements have not been measured. `--threads` sets `IntraOpNumThreads`
+for each session. The process also uses .NET and I/O threads. More threads may not improve
+throughput. For batch jobs, start with one recording at a time. Concurrent processes each
+load their own models and compete for RAM and CPU.
 
-### Что занимают буферы
+### Buffer sizes
 
-- [SampleSource](../../Sa.Media/Speakers/Shared/SampleSource.cs) читает заголовок через [AsyncWavReader](../../Sa.Media/Wav/AsyncWavReader.cs)
-  и хранит до 80 000 исходных отсчётов `double` (625 КиБ). Для частот, отличных от
-  8 кГц, добавляются окно анализа до 625 КиБ и коэффициенты фильтра.
-- На одну обработку выделяется общий входной тензор до 160 000 `float` (625 КиБ).
-  [Адаптер](../CpuModel.cs) передаёт `Memory<float>`
-  в ONNX Runtime без копии входа. На выходе модели создаётся отдельный массив.
+- [SampleSource](../../Sa.Media/Speakers/Shared/SampleSource.cs) reads the header through
+  [AsyncWavReader](../../Sa.Media/Wav/AsyncWavReader.cs) and holds up to 80,000 original
+  `double` samples (625 KiB). Rates other than 8 kHz also require an analysis window
+  of up to 625 KiB and filter coefficients.
+- Each run shares an input tensor of up to 160,000 `float` values (625 KiB) across calls.
+  The [adapter](../CpuModel.cs) passes `Memory<float>` to ONNX Runtime without copying
+  the input. Each model output gets a separate array.
   [CreateTensorValueFromMemory](https://onnxruntime.ai/docs/api/csharp/api/Microsoft.ML.OnnxRuntime.OrtValue.html)
-  закрепляет память до освобождения `OrtValue`. Передать `Stream` напрямую нельзя.
-  Размер блока чтения можно выбирать независимо от окна модели. Для Pyannote
-  из блоков собирается окно 10 с при 16 кГц, затем оно сдвигается на 2 с.
-  Уменьшение блока чтения не меняет размер этого тензора.
-- Для каждой выходной дорожки файловый и потоковый методы держат блок
-  8192 отсчёта плюс два участка сглаживания. На наложении повторно используются
-  два буфера по 52 000 `double`. Разметка и векторы голосов растут с длительностью.
-- Нативные сессии открываются при первом вычислении. Если наложений нет,
-  SepFormer не загружается в память для вычислений. В адаптере отключены
-  активное ожидание потоков (`session.intra_op.allow_spinning=0`) и предварительная
-  упаковка весов (`session.disable_prepacking=1`). Эти настройки находятся в `CpuModel.Open`.
-  При включённом кэше хешируются только используемые модели.
+  pins the memory until disposal of `OrtValue`. It cannot accept a `Stream` directly.
+  Read block size is independent of model window size. Pyannote uses a 10-second window
+  at 16 kHz assembled from blocks and advanced by 2 seconds. Smaller reads leave the
+  tensor size unchanged.
+- Both file and stream methods keep 8,192 samples plus two fade regions per output track.
+  Overlap processing reuses two buffers of 52,000 `double` samples each. Activity labels
+  and voice embeddings grow with recording duration.
+- Native sessions open on first inference. Recordings without overlaps skip SepFormer.
+  `CpuModel.Open` disables thread spinning (`session.intra_op.allow_spinning=0`) and
+  weight prepacking (`session.disable_prepacking=1`). Caching hashes only the models used.
 
-### Как измерять
+### Measuring resource use
 
-`--stats` выводит `seconds` за вызов `SeparateAsync`, `allocated_bytes` по разнице
-`GC.GetTotalAllocatedBytes(true)` и `peak_working_set_bytes` из `Process.PeakWorkingSet64`.
-Время и управляемые аллокации включают ленивую инициализацию сессий при первом обращении.
-Декодирование MP3 выполняется до измерения. Пик относится ко всему процессу
-SpeakerSplit с начала запуска, включая нативную память. Дочерний процесс
-FFmpeg в него не входит. Сумма аллокаций за время работы и пиковая RAM измеряют разные вещи.
+`--stats` reports `seconds` for `SeparateAsync`, `allocated_bytes` as the change in
+`GC.GetTotalAllocatedBytes(true)` and `peak_working_set_bytes` from `Process.PeakWorkingSet64`.
+Time and managed allocations include lazy session initialization on first use.
+MP3 decoding happens before measurement. The peak covers the entire SpeakerSplit process
+since startup, including native memory. It excludes the FFmpeg child process.
+Cumulative allocations and peak RAM measure different things.
 
-Контрольный замер на первых 36 с тестового звонка, моно 8 кГц Float64,
-два потока ONNX, кэш выключен. Для обеих реализаций использованы одинаковые
-счётчики вокруг вызова разделителя.
+The comparison used the first 36 seconds of the sample call as mono Float64 at 8 kHz,
+two ONNX threads and no cache. Both implementations used the same counters around
+the separator call.
 
-| Реализация | Управляемые аллокации | Пик памяти процесса |
+| Implementation | Managed allocations | Peak process memory |
 |---|---:|---:|
-| До оптимизации (`e4ec3a0b`) | 39,47 МиБ | 661,49 МиБ |
-| Обработка блоками | 3,32 МиБ | 593,20 МиБ |
+| Before optimization (`e4ec3a0b`) | 39.47 MiB | 661.49 MiB |
+| Block processing | 3.32 MiB | 593.20 MiB |
 
-В этом запуске объём аллокаций снизился на 91,6%, пик процесса на 10,3%.
-Результат зависит от числа наложений, версии движка и нагрузки.
-Сравнивать скорость по этим двум запускам нельзя. Нагрузка на машину менялась,
-а прежняя версия открывала сессии до начала замера. Для оценки производительности
-на своей машине запустите одинаковый WAV без `--cache` несколько раз.
-Отношение `seconds` к длительности в секундах показывает время обработки
-одной секунды записи.
+In this run, allocations fell by 91.6% and peak process memory by 10.3%.
+Results vary with overlap frequency, runtime version and system load. These runs cannot
+establish a speed difference. System load changed and the earlier version opened sessions
+before timing began. To measure performance locally, run the same WAV several times
+without `--cache`. Divide `seconds` by the recording duration in seconds to get processing
+time per second of audio.
 
-При отдельном запуске на том же фрагменте с одним вызовом SepFormer
-и `--threads 1` обработка заняла 37,2 с. Пик процесса составил около 593 МиБ.
-После преобразования фрагмента в 16 кГц через FFmpeg получились два WAV
-по 576 000 отсчётов. Пик процесса составил 593,5 МиБ. Это единичные измерения
-под нагрузкой. Длинные наложения могут заметно увеличить время и пик памяти.
+A separate run on the same clip with one SepFormer call and `--threads 1` took 37.2 seconds.
+Peak process memory was about 593 MiB. After conversion to 16 kHz with FFmpeg, the separator
+produced two WAV files of 576,000 samples each and peaked at 593.5 MiB. These were single
+runs under load. Long overlaps can substantially increase both time and peak memory.
 
 ```bash
 ffmpeg -nostdin -n -v error -i "$sample" -t 36 -ac 1 -c:a pcm_f64le "$out/clip.wav"
@@ -201,87 +193,81 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
   "$out/clip.wav" "$models" "$out/measure" --threads 2 --stats
 ```
 
-### Откуда берётся пик памяти
+### Where memory use peaks
 
-В отдельном диагностическом запуске на тех же 36 с при 8 кГц и двух потоках
-показания сняты до и после вызовов ONNX Runtime. В таблице приведены текущая
-резидентная память процесса (`Process.WorkingSet64`) и оценка управляемой памяти
-(`GC.GetTotalMemory(false)`). Это снимки в конкретные моменты времени.
-Флаг `--stats` показывает итоговые значения за запуск.
+A separate diagnostic run used the same 36 seconds at 8 kHz with two threads.
+The table shows snapshots of resident process memory (`Process.WorkingSet64`) and
+estimated managed memory (`GC.GetTotalMemory(false)`) around ONNX Runtime calls.
+Use `--stats` for the overall run summary.
 
-| Этап | Весь процесс, МиБ | Управляемая память, МиБ |
+| Stage | Process, MiB | Managed, MiB |
 |---|---:|---:|
-| Перед инициализацией ONNX Runtime | 30,6 | 0,10 |
-| Перед разделением WAV | 53,1 | 0,13 |
-| После первого вызова Pyannote | 88,5 | 2,22 |
-| После первого вызова ReDimNet2 | 197,6 | 2,30 |
-| После анализа реплик, до открытия SepFormer | 357,6 | 2,69 |
-| Сразу после открытия SepFormer | 468,4 | 2,71 |
-| Сразу после первого вычисления SepFormer | 598,8 | 2,74 |
-| После записи обеих дорожек | 599,3 | 3,71 |
+| Before ONNX Runtime initialization | 30.6 | 0.10 |
+| Before WAV separation | 53.1 | 0.13 |
+| After first Pyannote call | 88.5 | 2.22 |
+| After first ReDimNet2 call | 197.6 | 2.30 |
+| After turn analysis, before opening SepFormer | 357.6 | 2.69 |
+| Immediately after opening SepFormer | 468.4 | 2.71 |
+| Immediately after first SepFormer inference | 598.8 | 2.74 |
+| After writing both tracks | 599.3 | 3.71 |
 
-В этом запуске открытие и первое вычисление SepFormer добавили около 241 МиБ
-к памяти процесса при росте управляемой памяти примерно на 0,05 МиБ.
-Веса, промежуточные тензоры и буферы нативного движка могут занимать больше
-места, чем файлы ONNX на диске. По этим счётчикам нельзя точно распределить
-всю память между моделями, библиотеками и средой выполнения.
+Opening SepFormer and running its first inference added about 241 MiB to process memory
+and about 0.05 MiB to managed memory. Weights, intermediate tensors and native runtime
+buffers can exceed the ONNX files’ disk footprint. These counters cannot attribute all
+memory precisely to individual models, libraries and the runtime.
 
-Со стороны C# на пик влияют длина окон, число одновременно открытых сессий
-и параллельность обработки записей. Уменьшение `--threads` управляет нагрузкой
-на CPU и не задаёт лимит RAM. Сессии могут удерживать выделенные буферы для
-следующих вычислений. Контейнер DI освобождает адаптеры при завершении работы.
+On the C# side, window length, the number of open sessions and concurrent recordings
+affect peak usage. Reducing `--threads` controls CPU load without imposing a RAM limit.
+Sessions may retain buffers for subsequent calls. The DI container disposes the adapters
+at shutdown.
 
-## Диск
+## Disk
 
-Одна дорожка занимает `58 + 8 × N` байт, где `N` — число отсчётов на канал.
-Для оценки `N` умножьте частоту в герцах на длительность в секундах.
-В обеих дорожках записываются все паузы. У тестового звонка каждый выход
-занимает 19 957 306 байт, вместе около 38,1 МиБ.
+Each track uses `58 + 8 × N` bytes, where `N` is the sample count per channel.
+Estimate `N` by multiplying the sample rate in Hz by the duration in seconds.
+Both tracks retain all pauses. For the sample call, each file takes 19,957,306 bytes,
+about 38.1 MiB combined.
 
-| Частота | Один выход за час | Оба выхода за час | Пик для MP3 за час с временным WAV | Максимум целых минут в одном выходном WAV |
+| Rate | One track per hour | Both tracks per hour | Peak per hour of MP3 including temporary WAV | Maximum whole minutes per output WAV |
 |---|---:|---:|---:|---:|
-| 8 кГц | 219,7 МиБ | 439,5 МиБ | 659,2 МиБ | 1118 |
-| 16 кГц | 439,5 МиБ | 878,9 МиБ | 1318,4 МиБ | 559 |
-| 44,1 кГц | 1211,2 МиБ | 2422,5 МиБ | 3633,7 МиБ | 202 |
-| 48 кГц | 1318,4 МиБ | 2636,7 МиБ | 3955,1 МиБ | 186 |
-| 96 кГц | 2636,7 МиБ | 5273,4 МиБ | 7910,2 МиБ | 93 |
+| 8 kHz | 219.7 MiB | 439.5 MiB | 659.2 MiB | 1118 |
+| 16 kHz | 439.5 MiB | 878.9 MiB | 1318.4 MiB | 559 |
+| 44.1 kHz | 1211.2 MiB | 2422.5 MiB | 3633.7 MiB | 202 |
+| 48 kHz | 1318.4 MiB | 2636.7 MiB | 3955.1 MiB | 186 |
+| 96 kHz | 2636.7 MiB | 5273.4 MiB | 7910.2 MiB | 93 |
 
-Размеры округлены. Для примера, на час MP3 при 48 кГц потребуется около
-3,86 ГиБ свободного места для звука. Дополнительно учитывайте следующие расходы.
+Sizes are rounded. An hour of 48 kHz MP3 needs about 3.86 GiB of free space for audio.
+Allow for these additional costs and limits.
 
-- **Веса** занимают около 124,1 МиБ один раз. Репозиторий, пакеты NuGet,
-  файлы сборки, встроенный FFmpeg и сам исходник в таблицу не входят.
-- **Входной WAV с перемоткой** читается напрямую. Для MP3
-  [InputAudio](../../../../Samples/SpeakerSplit/InputAudio.cs) создаёт во временной
-  папке системы один WAV Float64 и удаляет при освобождении объекта.
-  Для WAV-потока без перемотки разделитель делает временную копию в исходной кодировке
-  до конца потока и удаляет при закрытии. Проверьте свободное место также
-  на разделе временной папки, если он отдельный.
-- **Кэш** необязателен. Ключ состоит из SHA-256 весов и входного тензора.
-  Повторная обработка тех же фрагментов пропускает вычисления моделей.
-  Для тестового звонка кэш занял около 9,3 МиБ на ext4. Лимита и автоочистки нет.
-  Внутри есть фрагменты аудио и голосовые признаки. Используйте приватную папку,
-  не публикуйте её и удалите после работы. Для сравнения настроек CPU отключайте кэш.
-- **RIFF** ограничивает каждую выходную дорожку 536 870 905 отсчётами
-  (около 4 ГиБ). RF64 для выхода не поддерживается. При 384 кГц это около
-  23 минут. Для длинного разговора при необходимости заранее уменьшите
-  частоту через FFmpeg. Разбиение на независимые файлы может изменить порядок голосов.
+- **Weights** take about 124.1 MiB once. The table excludes the repository, NuGet packages,
+  build outputs, bundled FFmpeg and the source file itself.
+- **Seekable WAV input** is read directly. For MP3,
+  [InputAudio](../../../../Samples/SpeakerSplit/InputAudio.cs) creates one Float64 WAV
+  in the system temporary directory and deletes it on disposal. For a non-seekable WAV
+  stream, the separator copies the input to disk in its original encoding through the end
+  of the stream and deletes the copy on close. Check free space on the temporary volume too.
+- **Caching** is optional. The key uses SHA-256 hashes of the weights and input tensor.
+  Repeated segments can skip inference. The sample call used about 9.3 MiB on ext4.
+  The cache has no size limit or automatic cleanup. It contains audio fragments and voice
+  embeddings. Keep it private and delete it after use. Disable caching when comparing CPU settings.
+- **RIFF** limits each output to 536,870,905 samples (about 4 GiB). The writer does not
+  support RF64. At 384 kHz the limit is about 23 minutes. Downsample long conversations
+  with FFmpeg if needed. Splitting a recording into independent files can change speaker order.
 
 ## API
 
-[Методы регистрации](../Setup.cs) принимают делегат настройки
-[OnnxSpeakerOptions](../OnnxSpeakerOptions.cs). `AddSaOnnxSpeakers` и
-`AddKeyedSaOnnxSpeakers` читают `Media:Speakers:Onnx`, если в DI доступен
-`IConfiguration`. Параметр `sectionPath` заменяет путь. Настройки из кода
-применяются после привязки секции.
-См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
-Проверки выполняются при запуске хоста или первом получении настроек.
+The [registration methods](../Setup.cs) accept a delegate that configures
+[OnnxSpeakerOptions](../OnnxSpeakerOptions.cs). `AddSaOnnxSpeakers` and
+`AddKeyedSaOnnxSpeakers` read `Media:Speakers:Onnx` when DI provides `IConfiguration`.
+Use `sectionPath` to override the path. Code settings apply after section binding.
+See the [appsettings.json registration example](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
+Validation runs at host startup or when options are first resolved.
 
-### Файлы WAV
+### WAV files
 
-Для консольного приложения добавьте `Sa.Media.Onnx` и `Microsoft.Extensions.DependencyInjection`.
-В хосте используйте его коллекцию сервисов и внедрите `ISpeakerSeparator`
-через конструктор. В примере `ct` обозначает токен вызывающего кода.
+For a console application, add `Sa.Media.Onnx` and `Microsoft.Extensions.DependencyInjection`.
+In a hosted application, register services with the host and inject `ISpeakerSeparator`
+through the constructor. In these examples, `ct` is the caller’s cancellation token.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
@@ -300,12 +286,11 @@ var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("meeting.wav", "voice-a.wav", "voice-b.wav", ct);
 ```
 
-Каталоги результата должны существовать. Файловый метод создаёт только новые
-файлы и при исключении удаляет создаваемые им выходы. При регистрации через DI
-модели освобождаются вместе с контейнером. Для последовательной
-обработки нескольких записей можно использовать те же сессии.
+Output directories must exist. The file method creates new files only and removes the
+outputs it created if an exception occurs. DI disposes the models with the container.
+Reuse the same sessions to process multiple recordings sequentially.
 
-### Потоки
+### Streams
 
 ```csharp
 await using var input = File.OpenRead("meeting.wav");
@@ -314,34 +299,32 @@ await using var b = new FileStream("b.wav", FileMode.CreateNew, FileAccess.Write
 await separator.SeparateAsync(input, a, b, ct);
 ```
 
-Используйте три разных потока. Начало WAV должно находиться в текущей позиции
-входа. Оба выхода записываются последовательно с готовыми заголовками, без
-перемотки. Все потоки остаются открытыми. При отмене или сбое отбросьте
-частичные выходы. Рабочие блоки читаются и пишутся синхронно, инференс также
-выполняется синхронно. Для сервера с асинхронными HTTP-потоками используйте
-фонового обработчика с локальными файлами и ограничьте число одновременных заданий.
+Use three distinct streams. Position the input at the beginning of the WAV.
+The separator writes both outputs sequentially with complete headers, without seeking.
+All streams remain open. Discard partial outputs after cancellation or failure.
+Block reads, writes and inference run synchronously. For servers with asynchronous HTTP
+streams, use a background worker with local files and limit concurrent jobs.
 
-**Задержка.** Сначала выполняется анализ всей записи и уточнение границ,
-затем формируются дорожки. Обработка блоками экономит RAM. Этот режим
-предназначен для завершённых записей и не подходит для прямого эфира.
+**Latency.** The separator analyzes the whole recording and refines turn boundaries
+before writing tracks. Block processing saves RAM. Use this mode for completed recordings.
+Live streaming is unsupported.
 
-## Проверка результата
+## Check the output
 
-Тестовый `call.mp3` хранится только в сжатом виде. Его длительность 311,832 с.
-В контрольном запуске получились следующие уровни RMS относительно полной шкалы.
-Значения округлены. Для другой записи порядок дорожек определяется заново.
+The repository stores only the compressed version of `call.mp3`. It lasts 311.832 seconds.
+The table shows rounded RMS levels relative to full scale from a reference run.
+Track order is determined independently for each recording.
 
-| Время | Дорожка 1 | Дорожка 2 | Что проверить на слух |
+| Time | Track 1 | Track 2 | Listen for |
 |---|---:|---:|---|
-| 00:19–00:22 | Тишина | −31,6 дБFS | Первая одиночная реплика |
-| 00:27–00:31 | −22,8 дБFS | Тишина | Ответ другого собеседника |
-| 04:21–04:23 | −21,0 дБFS | −30,2 дБFS | Наложение, возможны остатки второго голоса |
+| 00:19–00:22 | Silence | −31.6 dBFS | First isolated turn |
+| 00:27–00:31 | −22.8 dBFS | Silence | The other speaker’s reply |
+| 04:21–04:23 | −21.0 dBFS | −30.2 dBFS | Overlap, possibly with traces of the other voice |
 
-Примеры с [FFmpeg](https://ffmpeg.org/ffmpeg.html) и `ffprobe` из `PATH` для
-ручной проверки. Переменные `out` и `sample` заданы в разделе запуска.
-Первая команда создаёт моно WAV при 16 кГц. Вторая разделяет его.
-Цикл проверяет оригинальные результаты и вырезает из каждого одинаковые две секунды
-с наложением, чтобы их можно было послушать по отдельности.
+For a manual check, put [FFmpeg](https://ffmpeg.org/ffmpeg.html) and `ffprobe` on `PATH`.
+Use `out` and `sample` from the quick start. The first command creates a 16 kHz mono WAV.
+The second separates it. The loop checks the original outputs and extracts the same
+two seconds of overlap from each track for separate listening.
 
 ```bash
 ffmpeg -nostdin -n -v error -i "$sample" -map 0:a:0 -ac 1 -ar 16000 \
@@ -357,44 +340,41 @@ for n in 1 2; do
 done
 ```
 
-Ожидается `pcm_f64le`, один канал и по 2 494 656 отсчётов при 8000 Гц
-для исходного MP3. У версии 16 кГц число отсчётов удвоится. Повышение частоты
-дискретизации не восстановит потерянные при записи частоты.
+For the original MP3, expect `pcm_f64le`, one channel and 2,494,656 samples per track
+at 8,000 Hz. The 16 kHz version has twice as many samples. Upsampling cannot recover
+frequencies lost during recording.
 
-### Автоматические тесты
+### Automated tests
 
 ```bash
 dotnet test --project src/Tests/Sa.Media.OnnxTests -c Release
 dotnet test --project src/Tests/SpeakerSplit.Tests -c Release
 
-# Только по отдельному запросу, с проверкой и загрузкой недостающих весов
+# Only on explicit request. Verifies weights and downloads missing files.
 dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"
 ```
 
-- [Тесты разделителя](../../../../Tests/Sa.Media.OnnxTests/TwoSpeakerSeparatorTests.cs)
-  проверяют, в частности, совпадение файлов, потоков и массивов, хвост неполного
-  блока и отмену.
-- [Тесты примера](../../../../Tests/SpeakerSplit.Tests/CallTests.cs) через
-  `Sa.Media.FFmpeg` создают во временной папке PCM16 при 8 кГц, PCM24 при
-  16 кГц, Float32 при 44,1 кГц и Float64 при 48 кГц. Фиксированная разметка
-  позволяет проверить преобразование вне зависимости от наличия весов.
-- Обычный запуск пропускает тест `kind=live`. Только отдельная команда запускает
-  [скрипт](../models/download-models.sh) и проверяет разделение всей записи.
-  `SA_SPEAKER_MODELS` позволяет сменить каталог весов.
-  `SA_SPEAKER_CACHE` задаёт необязательный приватный каталог кэша теста.
-  Эти переменные относятся к тестам. В CLI путь и `--cache` задаются аргументами.
-  На одиночных фрагментах тест сравнивает энергии с порогом 100:1, на наложении
-  проверяет активность обеих дорожек. Это проверка конкретной записи.
-  Для оценки точности на других голосах нужны размеченные примеры.
+- [Separator tests](../../../../Tests/Sa.Media.OnnxTests/TwoSpeakerSeparatorTests.cs)
+  cover agreement between files, streams and arrays, partial final blocks and cancellation.
+- [Sample tests](../../../../Tests/SpeakerSplit.Tests/CallTests.cs) use `Sa.Media.FFmpeg`
+  to create temporary PCM16 at 8 kHz, PCM24 at 16 kHz, Float32 at 44.1 kHz and Float64
+  at 48 kHz. Fixed labels allow conversion checks without model weights.
+- A regular run skips `kind=live`. Only the explicit command runs the
+  [script](../models/download-models.sh) and checks the entire call.
+  `SA_SPEAKER_MODELS` changes the test weights directory and `SA_SPEAKER_CACHE` selects
+  an optional private test cache. The CLI takes the model path and `--cache` as arguments.
+  The test checks a 100:1 energy ratio threshold for isolated turns and activity on
+  both tracks during overlap. It covers this particular recording. Evaluating accuracy
+  on other voices requires labeled examples.
 
-## Ограничения
+## Limitations
 
-| Ситуация | Поведение и рекомендации |
+| Situation | Behavior and recommendations |
 |---|---|
-| Входной WAV | Моно, 4000–384000 Гц, PCM 8/16/24/32 или IEEE Float32/64. Для float нужны конечные отсчёты в [−1, 1]. Проверьте пики при перегрузке |
-| Мало одиночной речи | Если профили построить не удалось, возможен `InvalidDataException`. Попробуйте более длинный разговор с раздельными репликами |
-| Один или больше двух участников | Число голосов не определяется автоматически. Возможны ошибочное деление одного голоса или объединение нескольких |
-| Шум, эхо, музыка, похожие голоса, короткие ответы | Возможны пропуски и переход реплики на другую дорожку. Отдельного шумоподавления нет |
-| Перекрытие голосов | SepFormer разделяет полосу до 4 кГц. При 16, 44,1 или 48 кГц остаток выше этой границы делится поровну. На одиночной речи сохраняется исходная полоса |
-| Сумма выходов | Тишина, сглаживание, ограничение амплитуды и погрешность моделей могут менять сигнал. Побитовое восстановление оригинала не гарантируется |
-| Нет файла ONNX | Пример сообщает путь. Выполните [скрипт загрузки](../models/download-models.sh) вручную. При ошибке SHA-256 проверьте файл и перенесите повреждённую копию перед повторным запуском |
+| WAV input | Mono, 4,000–384,000 Hz, PCM 8/16/24/32 or IEEE Float32/64. Floating-point samples must be finite and in [−1, 1]. Check peaks for clipping |
+| Too little isolated speech | Profile creation may fail with `InvalidDataException`. Try a longer conversation with distinct turns |
+| One or more than two speakers | The speaker count is fixed. One voice may split across tracks or multiple voices may merge |
+| Noise, echo, music, similar voices or short replies | Turns can be missed or assigned to the wrong track. There is no dedicated noise suppression |
+| Overlap | SepFormer separates frequencies up to 4 kHz. At 16, 44.1 or 48 kHz the residual above this limit is shared equally. Isolated speech keeps its original bandwidth |
+| Summing the outputs | Silence, fades, clipping and model errors can change the signal. Bitwise reconstruction is not guaranteed |
+| Missing ONNX file | The sample reports the path. Run the [download script](../models/download-models.sh) manually. On a SHA-256 mismatch, inspect the file and move the damaged copy aside before retrying |

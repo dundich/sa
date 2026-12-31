@@ -1,43 +1,44 @@
-# Модели SpeakerSplit
+# SpeakerSplit models
 
-В Git хранятся инструкция, скрипт и список контрольных сумм с URL.
-Три локальных файла ONNX занимают около **124,1 МиБ**. Пример работает на CPU
-и не скачивает веса. Первые две модели нужны всегда, SepFormer используется
-только при наложении голосов, в том числе для входа 16 кГц.
+[← Sa.Media.Onnx](../Readme.md) · [Русский](Readme-ru.md)
 
-### Загрузка отдельным скриптом
+The three ONNX files take about **124.1 MiB**. Git tracks the guides, the download script
+and a manifest with URLs and checksums. The sample runs locally on the CPU and reads
+the weights from disk. It always needs the first two models and uses SepFormer only
+when speakers overlap, including on 16 kHz recordings.
 
-Из корня репозитория запустите в Bash с установленными `curl` и `sha256sum`.
+## Download with the script
+
+Install `curl` and `sha256sum`, then run this command in Bash from the repository root.
 
 ```bash
 bash src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh
 ```
 
-Из этой папки достаточно `bash ./download-models.sh`.
-[Скрипт](download-models.sh) скачивает файлы сюда, проверяет SHA-256 и
-пропускает уже проверенные веса. Чтобы выбрать другой каталог, передайте
-его первым аргументом. Для работы без сети перенесите три файла на целевую машину.
+From this directory, run `bash ./download-models.sh`.
+The [script](download-models.sh) saves files here, verifies SHA-256 checksums and skips
+files that already match. Pass a different destination as the first argument if needed.
+For offline use, copy all three verified files to the target machine.
 
-### Скачивание по прямым ссылкам
+## Download individual files
 
-Сохраните файлы **под именами из первого столбца**. Ссылки на скачивание
-фиксируют версию экспорта. В карточках моделей приведены сведения об авторах
-и условиях использования.
+Save each file **under the name in the first column**. The links point to specific
+export revisions. See the model cards for authorship and terms of use.
 
-| Имя файла и прямая загрузка | Карточка | Размер | Назначение |
+| File and direct download | Model card | Size | Purpose |
 |---|---|---:|---|
-| [segmentation.onnx](https://huggingface.co/onnx-community/pyannote-segmentation-3.0/resolve/733a93b6473d019a773298e08cefa686894b1854/onnx/model.onnx) | [Pyannote 3.0](https://huggingface.co/onnx-community/pyannote-segmentation-3.0) | 5,71 МиБ | Находит речь, паузы и наложения в окнах по 10 с при 16 кГц |
-| [embedding.onnx](https://huggingface.co/ne0xlabs/redimnet2-onnx/resolve/c8a3e3ac8e363aaf5e398fbb0fabe0b4973c6509/redimnet2_b3_vox2_lm_e2e.onnx) | [ReDimNet2 B3](https://huggingface.co/ne0xlabs/redimnet2-onnx) | 17,21 МиБ | Строит вектор из 192 признаков голоса из монофрагмента при 16 кГц |
-| [sepformer.onnx](https://huggingface.co/codebucketsolutions/sepformer-libri2mix-onnx/resolve/f8c3c60de6155dbe3828717ac89db246bd792d07/sepformer.onnx) | [SepFormer Libri2Mix](https://huggingface.co/codebucketsolutions/sepformer-libri2mix-onnx) | 101,15 МиБ | Разделяет одновременно звучащие голоса на два сигнала при 8 кГц |
+| [segmentation.onnx](https://huggingface.co/onnx-community/pyannote-segmentation-3.0/resolve/733a93b6473d019a773298e08cefa686894b1854/onnx/model.onnx) | [Pyannote 3.0](https://huggingface.co/onnx-community/pyannote-segmentation-3.0) | 5.71 MiB | Detects speech, silence and overlap in 10-second windows at 16 kHz |
+| [embedding.onnx](https://huggingface.co/ne0xlabs/redimnet2-onnx/resolve/c8a3e3ac8e363aaf5e398fbb0fabe0b4973c6509/redimnet2_b3_vox2_lm_e2e.onnx) | [ReDimNet2 B3](https://huggingface.co/ne0xlabs/redimnet2-onnx) | 17.21 MiB | Extracts a 192-dimensional voice embedding from mono speech at 16 kHz |
+| [sepformer.onnx](https://huggingface.co/codebucketsolutions/sepformer-libri2mix-onnx/resolve/f8c3c60de6155dbe3828717ac89db246bd792d07/sepformer.onnx) | [SepFormer Libri2Mix](https://huggingface.co/codebucketsolutions/sepformer-libri2mix-onnx) | 101.15 MiB | Separates overlapping voices into two signals at 8 kHz |
 
-Для проверки из этой папки выполните `sha256sum *.onnx` и сравните значения
-с [контрольными суммами](manifest.txt). Скрипт прекращает работу при несовпадении.
-Проверьте существующую копию и переместите её перед повторной загрузкой. В Windows PowerShell
-используйте `Get-FileHash *.onnx -Algorithm SHA256`.
+Run `sha256sum *.onnx` in this directory and compare the results with the
+[manifest](manifest.txt). In Windows PowerShell, use `Get-FileHash *.onnx -Algorithm SHA256`.
+The script stops on a checksum mismatch. Inspect the existing file and move it aside
+before downloading it again.
 
-### Проверка на тестовом звонке
+## Try the sample call
 
-Из корня репозитория выполните команду с новым каталогом результата.
+Run this command from the repository root with a new output directory.
 
 ```bash
 dotnet run -c Release --project src/Samples/SpeakerSplit -- \
@@ -45,18 +46,20 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
   src/artifacts/SpeakerSplit/demo --stats
 ```
 
-### Отдельный тест с моделями
+## Run the live test
 
-Обычный `dotnet test` пропускает тест `kind=live`. Для проверки всей записи
-нужны FFmpeg и зависимости скрипта. Из корня репозитория запустите
+A regular `dotnet test` run skips the `kind=live` test. To check the entire call,
+install FFmpeg and the script dependencies, then run this command from the repository root.
 
 ```bash
 dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"
 ```
 
-Тест вызывает скрипт из этой папки. При наличии всех трёх файлов с верными
-SHA-256 сеть не нужна. Переменная `SA_SPEAKER_MODELS` меняет папку назначения,
-`SA_SPEAKER_CACHE` задаёт необязательный кэш. Сами переменные тест не включают.
+The test runs the download script. It works offline when all three files match the
+expected SHA-256 checksums. Set `SA_SPEAKER_MODELS` to change the destination directory
+and `SA_SPEAKER_CACHE` to enable an optional cache. Setting these variables alone
+does not enable the test.
 
-[Параметры запуска](../../../../Samples/SpeakerSplit/Readme.md) ·
-[Требования к CPU, памяти и диску, алгоритм и примеры C#](../Core/Readme.md)
+[CLI options](../Core/Readme.md#arguments-and-options) ·
+[CPU, memory, disk usage, algorithm and C# examples](../Core/Readme.md) ·
+[SpeakerSplit sample (Russian)](../../../../Samples/SpeakerSplit/Readme.md)
