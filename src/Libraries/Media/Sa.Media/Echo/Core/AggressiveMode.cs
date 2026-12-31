@@ -5,22 +5,23 @@ using System.Runtime.CompilerServices;
 
 namespace Sa.Media.Echo.Core;
 
-
 internal static class AggressiveMode
 {
     private const int HopRatio = 4;
     private const int WindowDurationMs = 32;
 
     public static async Task ExecuteAsync(
-        EchoInput input, EchoOutput output, AudioSeparationOptions options, int sampleRate,
-        double alpha, double beta, CancellationToken cancellationToken)
+        EchoInput input, EchoOutput output, AudioSeparationOptions options, EchoAnalysis.HeadInfo head,
+        CancellationToken cancellationToken)
     {
+        var estimate = await EchoAnalysis.EstimateLeakageStreamingAsync(input, head, options.DominanceThresholdDb, cancellationToken);
+        int sampleRate = head.SampleRate;
         var (audio, count) = await WavIO.ReadInterleavedFloatsAsync(input, cancellationToken);
         try
         {
             var span = audio.AsSpan(0, count);
 
-            AudioMath.InvertCrossFeedModel(span, alpha, beta);
+            AudioMath.InvertCrossFeedModel(span, estimate.Alpha, estimate.Beta);
             ApplySpectralMasking(span, sampleRate, options.SpectralMaskPower, options.MaskFloor);
             AudioMath.NormalizePeak(span);
 
