@@ -60,8 +60,14 @@ internal static class PgOutboxRoot
         if (section["Period"] is { } period) SetPeriod(table, period);
         if (section.GetValue<int?>("PreCreate") is { } n) table.PreCreate(n);
         if (section.GetValue<int?>("FillFactor") is { } fill) table.WithFillFactor(fill);
-        if (section.GetValue<decimal?>("VacuumScaleFactor") is { } scale)
-            table.WithAutovacuum(scale, section.GetValue<decimal?>("AnalyzeScaleFactor") ?? throw new InvalidOperationException("Missing AnalyzeScaleFactor."));
+        var vacuum = section.GetValue<decimal?>("VacuumScaleFactor");
+        var analyze = section.GetValue<decimal?>("AnalyzeScaleFactor");
+        if (vacuum.HasValue || analyze.HasValue)
+        {
+            table.WithAutovacuum(
+                vacuum ?? throw new InvalidOperationException($"Missing VacuumScaleFactor at {section.Path}."),
+                analyze ?? throw new InvalidOperationException($"Missing AnalyzeScaleFactor at {section.Path}."));
+        }
         if (section.GetValue<TimeSpan?>("DropAfter") is { } drop) table.DropAfter(drop);
         if (section.GetValue<TimeSpan?>("ArchiveAfter") is { } age) table.ArchiveAfter(age);
         if (section["ToSchema"] is { } schema) table.ToSchema(schema);

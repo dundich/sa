@@ -45,6 +45,29 @@ public sealed class RootSettingsTests
         Assert.Equal(50, provider.GetRequiredService<IOutboxConsumerManager>().GetSettings("shared")?.MaxBatchSize);
     }
 
+    [Theory]
+    [InlineData("VacuumScaleFactor", "AnalyzeScaleFactor")]
+    [InlineData("AnalyzeScaleFactor", "VacuumScaleFactor")]
+    public void AutovacuumRequiresBothFactors(string supplied, string missing)
+    {
+        using var provider = Build(new() { [$"Domain:Orders:Partitions:TaskQueue:{supplied}"] = "0.05" });
+        var error = Assert.Throws<InvalidOperationException>(() => provider.GetRequiredKeyedService<PgOutboxSettings>("orders"));
+        Assert.Contains(missing, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AutovacuumAppliesBothFactorsOnlyToTheConfiguredTable()
+    {
+        using var provider = Build(new()
+        {
+            ["Domain:Orders:Partitions:TaskQueue:VacuumScaleFactor"] = "0.05",
+            ["Domain:Orders:Partitions:TaskQueue:AnalyzeScaleFactor"] = "0.02"
+        });
+        var partitions = provider.GetRequiredKeyedService<PgOutboxSettings>("orders").Partitions;
+        Assert.Equal((0.05m, 0.02m), partitions.TaskQueue.Vacuum);
+        Assert.Null(partitions.Message.Vacuum);
+    }
+
     [Fact]
     public void SeparateProvidersShareOnlySignalNames()
     {
