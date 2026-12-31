@@ -95,6 +95,18 @@ builder.Services.AddSaHybridFileStorage(cfg => cfg.AddLogging());
 
 ## Свой провайдер
 
+В 0.23 изменён контракт `IFileStorage`. Реализуйте `DownloadAsync(FilePath, …)`,
+`DeleteAsync(FilePath, …)` и `GetPathMetadataAsync(FilePath, …)`. Строковые методы обслуживают
+точные ключи. Для записи через ссылку используйте `UploadFileInput.Address`, для обычного
+ввода или нового уникального имени проверяйте `FileName`. Сохраняйте имена корзины и типа
+провайдера неизменными после регистрации, поскольку Hybrid кеширует маршруты.
+
+Для прямого поиска реализуйте `IFileBrowser.ResolveAsync(FilePath, bool, CancellationToken)`.
+Возвращайте `null` при отсутствии, выбрасывайте исключение при неоднозначности. При чтении
+приложите сведения об истечении срока. Для обычных ключей без временной метки используйте
+`new StorageCandidate(FileId.FromPath(this, address))`. Реализация по умолчанию вызывает
+старые строковые методы поиска, которые могут создавать подстроки.
+
 Реализуйте `IFileStorage` из `Sa.HybridFileStorage.Domain`. В этом примере классы хранилищ,
 клиент и настройки определены приложением. Для каждой регистрации выберите один способ подключения.
 
@@ -131,7 +143,7 @@ services.AddSaHybridFileStorage(h => h
 | `IAccessTransfer` | Перенос и копирование в сессии Access | — | ✓ | ✓ | ✓ |
 | `IConditionalSourceDelete` | Отдельное удаление проверенной версии после копирования | — | — | ✓ | — |
 | `IStorageCounter` | Точный подсчёт без перечисления | ✓ | — | — | ✓ |
-| `IResolveCandidate` | Поиск по пути с метаданными | — | — | ✓ | ✓ |
+| `IFileBrowser.ResolveAsync` | Поиск по пути | ✓ | ✓ | ✓ | ✓ |
 | `IVersionedStorage` | Условное удаление и расширенные параметры записи | — | — | — | ✓ |
 | `ITenantPartitions` | Управление партициями и статистика тенанта | — | — | — | ✓ |
 

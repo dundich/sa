@@ -5,6 +5,22 @@ namespace Sa.HybridFileStorage;
 /// </summary>
 public sealed class FileMetadata
 {
+    private readonly FileId? _id;
+
+    /// <summary>Create metadata with explicit identity fields.</summary>
+    public FileMetadata() { }
+
+    /// <summary>Use the provider identity and defer reading its relative name until requested.</summary>
+    [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+    public FileMetadata(FileId id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        _id = id;
+        StorageType = id.StorageType;
+        Basket = id.Basket;
+        TenantId = id.TenantId;
+    }
+
     /// <summary>Optional UTC expiration, eligible for scheduled cleanup.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
 
@@ -30,7 +46,8 @@ public sealed class FileMetadata
     /// <summary>Provider content type, falling back to the file extension or application/octet-stream.</summary>
     public string? ContentType
     {
-        get => field ?? Sa.Classes.MimeTypeMap.GetMimeType(Path.GetExtension(FileName));
+        get => field ?? Sa.Classes.MimeTypeMap.FromPath(
+            _id?.Address is { } address ? address.PathSpan : FileName.AsSpan());
         init;
     }
 
@@ -54,7 +71,15 @@ public sealed class FileMetadata
     /// <summary>
     /// Gets or sets the file name.
     /// </summary>
-    public required string FileName { get; init; }
+    public required string FileName
+    {
+        get => field ?? _id!.FileName;
+        init
+        {
+            field = value;
+            _id = null;
+        }
+    }
 
     /// <summary>
     /// Gets or sets the tenant identifier associated with the file.

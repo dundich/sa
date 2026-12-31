@@ -209,7 +209,16 @@ public sealed class PostgresFileStorageKeyedRegistrationTests
                 provider.GetRequiredKeyedService<PostgresFileStorageSchema>("files").Value);
 
             // And the storage itself resolves through the same source.
-            Assert.NotNull(provider.GetRequiredKeyedService<IFileStorage>("files"));
+            var storage = provider.GetRequiredKeyedService<IFileStorage>("files");
+            string key = $"{storage.Basket}/42/reports/отчёт.pdf";
+            var id = FileId.FromPath(storage, FilePath.Parse(key));
+            var parameter = PostgresFileStorage.PathParameter(id);
+            Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetString(parameter.TypedValue,
+                out var original, out int offset, out int length));
+            Assert.Same(key, original);
+            Assert.Equal("reports/отчёт.pdf", key.Substring(offset, length));
+            var raw = FileId.Parse(id.ToString());
+            Assert.Equal(raw.FileName, PostgresFileStorage.PathParameter(raw).TypedValue.ToString());
         }
         finally
         {

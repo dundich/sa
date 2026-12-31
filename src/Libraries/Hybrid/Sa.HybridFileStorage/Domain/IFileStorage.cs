@@ -75,4 +75,13 @@ public interface IFileStorage
     Task<FileMetadata?> GetMetadataAsync(
         string fileId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Deliver a borrowed stream once, returning false on a miss.</summary>
+    Task<bool> DownloadAsync(FilePath address, Func<Stream, CancellationToken, Task> consume, CancellationToken cancellationToken);
+
+    /// <summary>Delete the current entry, returning false on a miss.</summary>
+    Task<bool> DeleteAsync(FilePath address, CancellationToken cancellationToken);
+
+    /// <summary>Read metadata without opening the content stream.</summary>
+    Task<FileMetadata?> GetPathMetadataAsync(FilePath address, CancellationToken cancellationToken);
 }

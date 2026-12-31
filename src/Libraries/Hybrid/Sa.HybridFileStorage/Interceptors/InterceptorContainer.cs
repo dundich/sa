@@ -68,13 +68,13 @@ internal sealed class InterceptorContainer : IInterceptorContainer
 
     public async Task<bool> ExecuteBeforeDownloadAsync(
         IFileStorage storage,
-        string fileId,
+        FileId fileId,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
     {
         foreach (var interceptor in _downloadInterceptors)
         {
-            if (!await interceptor.CanDownloadAsync(storage, fileId, loadStream, cancellationToken).ConfigureAwait(false))
+            if (!await interceptor.CanDownloadAsync(storage, fileId.ToString(), loadStream, cancellationToken).ConfigureAwait(false))
             {
                 return false;
             }
@@ -84,36 +84,36 @@ internal sealed class InterceptorContainer : IInterceptorContainer
 
     public async Task ExecuteAfterDownloadAsync(
         IFileStorage storage,
-        string fileId,
+        FileId fileId,
         bool success,
         CancellationToken cancellationToken)
     {
         foreach (var interceptor in _downloadInterceptors)
         {
-            await interceptor.AfterDownloadAsync(storage, fileId, success, cancellationToken).ConfigureAwait(false);
+            await interceptor.AfterDownloadAsync(storage, fileId.ToString(), success, cancellationToken).ConfigureAwait(false);
         }
     }
 
     public async Task ExecuteOnDownloadErrorAsync(
         IFileStorage storage,
-        string fileId,
+        FileId fileId,
         Exception exception,
         CancellationToken cancellationToken)
     {
         foreach (var interceptor in _downloadInterceptors)
         {
-            await interceptor.OnDownloadErrorAsync(storage, fileId, exception, cancellationToken).ConfigureAwait(false);
+            await interceptor.OnDownloadErrorAsync(storage, fileId.ToString(), exception, cancellationToken).ConfigureAwait(false);
         }
     }
 
     public async Task<bool> ExecuteBeforeDeleteAsync(
         IFileStorage storage,
-        string fileId,
+        FileId fileId,
         CancellationToken cancellationToken)
     {
         foreach (var interceptor in _deleteInterceptors)
         {
-            if (!await interceptor.CanDeleteAsync(storage, fileId, cancellationToken).ConfigureAwait(false))
+            if (!await interceptor.CanDeleteAsync(storage, fileId.ToString(), cancellationToken).ConfigureAwait(false))
             {
                 return false;
             }
@@ -123,25 +123,25 @@ internal sealed class InterceptorContainer : IInterceptorContainer
 
     public async Task ExecuteAfterDeleteAsync(
         IFileStorage storage,
-        string fileId,
+        FileId fileId,
         bool success,
         CancellationToken cancellationToken)
     {
         foreach (var interceptor in _deleteInterceptors)
         {
-            await interceptor.AfterDeleteAsync(storage, fileId, success, cancellationToken).ConfigureAwait(false);
+            await interceptor.AfterDeleteAsync(storage, fileId.ToString(), success, cancellationToken).ConfigureAwait(false);
         }
     }
 
     public async Task ExecuteOnDeleteErrorAsync(
         IFileStorage storage,
-        string fileId,
+        FileId fileId,
         Exception exception,
         CancellationToken cancellationToken)
     {
         foreach (var interceptor in _deleteInterceptors)
         {
-            await interceptor.OnDeleteErrorAsync(storage, fileId, exception, cancellationToken).ConfigureAwait(false);
+            await interceptor.OnDeleteErrorAsync(storage, fileId.ToString(), exception, cancellationToken).ConfigureAwait(false);
         }
     }
 }

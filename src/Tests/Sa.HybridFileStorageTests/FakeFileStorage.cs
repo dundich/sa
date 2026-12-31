@@ -12,7 +12,7 @@ internal sealed class FakeFileStorage(
     string storageType,
     bool isReadOnly = false,
     bool hasFileOnDownload = false,
-    Func<Stream>? open = null) : IFileStorage
+    Func<Stream>? open = null) : ITestStorage
 {
     public int UploadCount { get; private set; }
 

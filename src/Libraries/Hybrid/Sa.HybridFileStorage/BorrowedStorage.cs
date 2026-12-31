@@ -30,4 +30,13 @@ internal sealed class BorrowedStorage(IFileStorage provider) : IFileStorage
 
     public Task<FileMetadata?> GetMetadataAsync(string fileId, CancellationToken cancellationToken = default)
         => Provider.GetMetadataAsync(fileId, cancellationToken);
+
+    public Task<bool> DownloadAsync(FilePath address, Func<Stream, CancellationToken, Task> consume, CancellationToken cancellationToken)
+        => Provider.DownloadAsync(address, consume, cancellationToken);
+
+    public Task<bool> DeleteAsync(FilePath address, CancellationToken cancellationToken)
+        => Provider.DeleteAsync(address, cancellationToken);
+
+    public Task<FileMetadata?> GetPathMetadataAsync(FilePath address, CancellationToken cancellationToken)
+        => Provider.GetPathMetadataAsync(address, cancellationToken);
 }

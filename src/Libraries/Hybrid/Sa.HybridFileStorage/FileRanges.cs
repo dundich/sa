@@ -67,13 +67,14 @@ public readonly partial struct FileReference
     public Task DownloadRangeAsync(long offset, long length, Stream destination, CancellationToken ct = default)
     {
         FileRanges.Validate(offset, length, destination);
-        return Basket.RangeAsync(Path, offset, length, destination, ct);
+        var address = Address;
+        return Scope(address).RangeAsync(address, offset, length, destination, ct);
     }
 }
 
 public readonly partial struct FileBasket
 {
-    internal async Task RangeAsync(string path, long offset, long length, Stream destination, CancellationToken ct)
+    internal async Task RangeAsync(FilePath path, long offset, long length, Stream destination, CancellationToken ct)
     {
         var id = await ResolveAsync(path, ct).ConfigureAwait(false);
         await Storage.Nested.RangeAsync(id, offset, length, destination, ct).ConfigureAwait(false);

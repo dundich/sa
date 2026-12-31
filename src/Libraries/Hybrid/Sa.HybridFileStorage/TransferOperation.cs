@@ -30,7 +30,9 @@ internal sealed class TransferOperation(HybridFileStorage storage, FileId id, Tr
     {
         var input = storage.Bind(target.Input, target.Basket);
         if (input.TenantId == id.TenantId && string.Equals(target.Basket, id.Basket, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(input.FileName, id.FileName, StringComparison.OrdinalIgnoreCase))
+            && (input.Address is { } targetPath && id.Address is { } sourcePath
+                ? targetPath.PathSpan.Equals(sourcePath.PathSpan, StringComparison.OrdinalIgnoreCase)
+                : string.Equals(input.FileName, id.FileName, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidOperationException("Source and destination must be different.");
         }

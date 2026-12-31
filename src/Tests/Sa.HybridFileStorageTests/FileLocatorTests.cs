@@ -13,7 +13,7 @@ public sealed class FileLocatorTests
     private static readonly DownloadOptions Options = new() { Locator = Location };
     private static readonly DateTimeOffset Deadline = DateTimeOffset.UnixEpoch;
 
-    private sealed class Source : IFileStorage, IFileLocatorSource, IFileBrowser, IResolveCandidate
+    private sealed class Source : ITestStorage, IFileLocatorSource, IFileBrowser, IResolveCandidate
     {
         public int Hints { get; private set; }
         public int Reads { get; private set; }

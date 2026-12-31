@@ -5,15 +5,27 @@ using Sa.HybridFileStorage.Providers;
 
 namespace Sa.HybridFileStorage.Postgres;
 
-internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTransfer, IRangeSource, IResolveCandidate
+internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTransfer, IRangeSource
 {
     private IPgDataSource Database => dataSource;
     private long MaxBytes => options.MaxUploadSizeBytes;
     bool INativeTransfer.AtomicMove => true;
 
-    async Task<StorageCandidate?> IResolveCandidate.ResolveAsync(int tenant, string path, CancellationToken ct)
+    Task<bool> IFileStorage.DownloadAsync(FilePath address, Func<Stream, CancellationToken, Task> consume, CancellationToken cancellationToken)
+        => DownloadCoreAsync(FileId.FromPath(this, address), null, consume, cancellationToken);
+
+    Task<bool> IFileStorage.DeleteAsync(FilePath address, CancellationToken cancellationToken)
     {
-        var id = MakeId(tenant, path);
+        EnsureWritable();
+        return DeleteCoreAsync(FileId.FromPath(this, address), null, cancellationToken);
+    }
+
+    Task<FileMetadata?> IFileStorage.GetPathMetadataAsync(FilePath address, CancellationToken cancellationToken)
+        => GetMetadataCoreAsync(FileId.FromPath(this, address), cancellationToken);
+
+    async ValueTask<StorageCandidate?> IFileBrowser.ResolveAsync(FilePath address, bool forDelete, CancellationToken ct)
+    {
+        var id = FileId.FromPath(this, address);
         var info = await GetMetadataCoreAsync(id, ct).ConfigureAwait(false);
         return info == null ? null : new StorageCandidate(id, info);
     }
@@ -60,11 +72,10 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
     private async Task<StorageResult?> TransferAsync(FileId source, PostgresFileStorage target, UploadFileInput input,
         FileMetadata metadata, bool move, Action? beforeCommit, CancellationToken ct)
     {
-        var (fileName, extension) = ValidatePath(input.FileName, nameof(input));
+        var (id, extension) = target.ValidatePath(input, nameof(input));
         if (move && !await _table.OwnsTableAsync(ct).ConfigureAwait(false)) throw new FileNotFoundException();
         if (target.MaxBytes > 0 && metadata.Length > target.MaxBytes) ThrowUploadTooLarge(metadata.Length.Value, target.MaxBytes);
         var now = target._timeProvider.GetUtcNow();
-        var id = target.MakeId(input.TenantId, fileName);
         if (source == id) throw new InvalidOperationException("Source and destination must be different.");
         bool shared = PgDataSourceResolver.SharesPool(dataSource, target.Database);
         // Provision before renting the shared connection, even with Maximum Pool Size=1.
@@ -89,7 +100,7 @@ internal sealed partial class PostgresFileStorage : INativeTransfer, IAccessTran
         cmd.Parameters.AddRange(ReadTime());
         cmd.Parameters.AddRange(target.MetadataParameters(now, expires));
         cmd.Parameters.AddWithValue("dest", input.TenantId);
-        cmd.Parameters.AddWithValue("name", fileName);
+        cmd.Parameters.Add(PathParameter(id, "name"));
         cmd.Parameters.AddWithValue("ext", extension);
         cmd.Parameters.AddWithValue("now", now);
         var version = Guid.NewGuid();

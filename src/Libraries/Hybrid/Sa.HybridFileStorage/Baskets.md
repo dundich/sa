@@ -48,9 +48,41 @@ string. The address and reference keep that string alive. Across awaits, keep th
 value and obtain spans where you need them.
 
 Reading `parsed.Basket`, `parsed.Path`, `bound.Path` or `bound.Basket` can allocate substrings
-on each access. Provider I/O still uses strings. Third-party implementations of
+on each access. Third-party implementations of
 `IHybridFileStorage` may require strings when binding. JSON retains the three original
 properties `Basket`, `TenantId` and `Path`, excluding the span views.
+
+### Provider paths
+
+`FilePath.PathMemory` retains a slice of the source string across `await`. A provider using
+`FileId.FromPath` retains the address in `FileId.Address`. Parsing an exact ID leaves it null.
+
+| Provider | Key handling |
+|---|---|
+| InMemory | Builds a lookup key in a stack buffer up to 512 characters and rents larger buffers from a pool. Writes store a string key. |
+| FileSystem | Passes the canonical key to the file API. Name and symlink checks remain in place. The filesystem layer builds an absolute path. |
+| S3 | Passes the original canonical string to the client as the object key. |
+| PostgreSQL | Binds the relative path to Npgsql as `ReadOnlyMemory<char>`. |
+
+A folder chain joins the relative path when executing the operation. Without an original key,
+S3 and FileSystem also need a full address string. Access checks, string interceptors, unique
+names, metadata, streams and I/O can still allocate.
+
+### InMemory measurements
+
+Pre-bound reference to `share/42/reports/2026/report.pdf`, one provider, no Access session or
+interceptors. Downloads copied three bytes into `Stream.Null`. The comparison covers the change
+to passing `FilePath` to the provider on .NET 10 x64 Release with tiered compilation disabled.
+Median of five alternating runs per build, each taking the median of seven warmed batches of
+2,000 operations. Timings depend on machine load and exclude disk and network latency.
+
+| Operation | Before, B | After, B | Before, ns | After, ns |
+|---|---:|---:|---:|---:|
+| `ExistsAsync` via parsed key | 1200 | 0 | 3637 | 605 |
+| `ExistsAsync` via basket | 1096 | 0 | 3683 | 657 |
+| Download via parsed key | 2512 | 1112 | 8130 | 3317 |
+| Download via basket | 2408 | 1112 | 9208 | 3356 |
+| Download via uploaded `FileId` | 1168 | 1040 | 2725 | 2784 |
 
 ### Round-trip measurements
 

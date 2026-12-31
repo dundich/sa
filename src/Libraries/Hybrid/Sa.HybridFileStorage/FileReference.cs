@@ -53,75 +53,114 @@ public readonly partial struct FileReference : IEquatable<FileReference>
     /// <summary>Formats basket/tenant/path directly without creating a separate relative path string.</summary>
     public string ToAddressString() => _origin.Key ?? FilePath.Format(Basket.Name, _origin.TenantId, _path);
 
+    internal FileBasket Scope(FilePath address) => _storage.Scope(address);
+
     /// <summary>Resolves the current unique file ID for persistence or direct storage operations.</summary>
     public Task<FileId> ResolveAsync(CancellationToken cancellationToken = default)
-        => Basket.ResolveAsync(Path, cancellationToken);
+    {
+        var address = Address;
+        return Scope(address).ResolveAsync(address, cancellationToken);
+    }
 
     /// <summary>Uploads the caller's stream from its current position.</summary>
     public Task<StorageResult> UploadAsync(Stream source, CancellationToken cancellationToken = default)
-        => Basket.UploadAsync(Path, source, cancellationToken);
+    {
+        var address = Address;
+        return Scope(address).WriteAsync(new UploadFileInput { TenantId = address.TenantId, Address = address }, source, cancellationToken);
+    }
 
     /// <summary>Downloads into the caller's stream, leaving it open.</summary>
     public Task DownloadAsync(Stream destination, CancellationToken cancellationToken = default)
-        => Basket.DownloadAsync(Path, destination, cancellationToken);
+        => DownloadCoreAsync(destination, null, cancellationToken);
+
+    internal Task DownloadCoreAsync(Stream destination, DownloadOptions? options, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        var address = Address;
+        return Scope(address).DownloadCoreAsync(address, destination, options, ct);
+    }
 
     /// <summary>Checks whether the file exists.</summary>
     public Task<bool> ExistsAsync(CancellationToken cancellationToken = default)
-        => Basket.ExistsAsync(Path, cancellationToken);
+    {
+        var address = Address;
+        return Scope(address).ExistsCoreAsync(address, cancellationToken);
+    }
 
     /// <summary>Reads metadata for the current file.</summary>
     public Task<FileMetadata> GetInfoAsync(CancellationToken cancellationToken = default)
-        => Basket.GetInfoAsync(Path, cancellationToken);
+        => GetInfoCoreAsync(null, cancellationToken);
+
+    internal Task<FileMetadata> GetInfoCoreAsync(FileLocator? locator, CancellationToken ct)
+    {
+        var address = Address;
+        return Scope(address).GetInfoCoreAsync(address, locator, ct);
+    }
 
     /// <summary>Deletes the current file.</summary>
     public Task DeleteAsync(CancellationToken cancellationToken = default)
-        => Basket.DeleteAsync(Path, cancellationToken);
+    {
+        var address = Address;
+        return Scope(address).DeleteCoreAsync(address, cancellationToken);
+    }
 
     // Both target types and their progress overloads ship together with optional cancellation.
 #pragma warning disable RS0026
     /// <summary>Copies the file to another scope, preserving its relative path.</summary>
     public Task<StorageResult> CopyToAsync(FileBasket destination, CancellationToken cancellationToken = default)
     {
-        string path = Path;
-        return Basket.CopyToAsync(path, destination.File(path), null, cancellationToken);
+        var address = Address;
+        return Scope(address).CopyToAsync(address, destination.File(address.Path), null, cancellationToken);
     }
 
     /// <summary>Copies the file to another scope, preserving its relative path.</summary>
     public Task<StorageResult> CopyToAsync(FileBasket destination, IProgress<int> progress, CancellationToken cancellationToken = default)
     {
-        string path = Path;
-        return Basket.CopyToAsync(path, destination.File(path), progress, cancellationToken);
+        var address = Address;
+        return Scope(address).CopyToAsync(address, destination.File(address.Path), progress, cancellationToken);
     }
 
     /// <summary>Copies the file to an explicit destination path.</summary>
     public Task<StorageResult> CopyToAsync(FileReference destination, CancellationToken cancellationToken = default)
-        => Basket.CopyToAsync(Path, destination, null, cancellationToken);
+    {
+        var address = Address;
+        return Scope(address).CopyToAsync(address, destination, null, cancellationToken);
+    }
 
     /// <summary>Copies the file to an explicit destination path.</summary>
     public Task<StorageResult> CopyToAsync(FileReference destination, IProgress<int> progress, CancellationToken cancellationToken = default)
-        => Basket.CopyToAsync(Path, destination, progress, cancellationToken);
+    {
+        var address = Address;
+        return Scope(address).CopyToAsync(address, destination, progress, cancellationToken);
+    }
 
     /// <summary>Moves the file to another scope, preserving its relative path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileBasket destination, CancellationToken cancellationToken = default)
     {
-        string path = Path;
-        return Basket.MoveToAsync(path, destination.File(path), null, cancellationToken);
+        var address = Address;
+        return Scope(address).MoveToAsync(address, destination.File(address.Path), null, cancellationToken);
     }
 
     /// <summary>Moves the file to another scope, preserving its relative path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileBasket destination, IProgress<int> progress, CancellationToken cancellationToken = default)
     {
-        string path = Path;
-        return Basket.MoveToAsync(path, destination.File(path), progress, cancellationToken);
+        var address = Address;
+        return Scope(address).MoveToAsync(address, destination.File(address.Path), progress, cancellationToken);
     }
 
     /// <summary>Moves the file to an explicit destination path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileReference destination, CancellationToken cancellationToken = default)
-        => Basket.MoveToAsync(Path, destination, null, cancellationToken);
+    {
+        var address = Address;
+        return Scope(address).MoveToAsync(address, destination, null, cancellationToken);
+    }
 
     /// <summary>Moves the file to an explicit destination path.</summary>
     public Task<FileMoveResult> MoveToAsync(FileReference destination, IProgress<int> progress, CancellationToken cancellationToken = default)
-        => Basket.MoveToAsync(Path, destination, progress, cancellationToken);
+    {
+        var address = Address;
+        return Scope(address).MoveToAsync(address, destination, progress, cancellationToken);
+    }
 
 #pragma warning restore RS0026
 }

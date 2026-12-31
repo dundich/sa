@@ -171,7 +171,7 @@ Relative paths (.. / .) are prohibited for security reasons.
     /// null device instead of a file, while <c>report.txt.</c> silently aliases <c>report.txt</c>
     /// (Win32 strips the trailing dot), so two File IDs would fight over one file.
     /// </remarks>
-    private static void EnsurePortableName(ReadOnlySpan<char> segment)
+    internal static void EnsurePortableName(ReadOnlySpan<char> segment)
     {
         if (IsReservedDeviceName(segment))
         {

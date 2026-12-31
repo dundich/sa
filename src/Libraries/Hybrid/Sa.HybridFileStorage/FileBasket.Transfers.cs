@@ -20,11 +20,7 @@ public readonly partial struct FileBasket
         var providers = Storage.Providers(_basket, _tenantId);
         if (providers.Count == 0) throw new HybridFileStorageNoAvailableException();
         foreach (var provider in providers)
-        {
-            if (provider is not IFileBrowser browser || !provider.Capabilities.HasFlag(StorageCapabilities.List))
-                throw new NotSupportedException($"Provider '{provider.StorageType}' cannot list files.");
-            yield return (provider, browser);
-        }
+            yield return (provider, Browser(provider));
     }
 
     private static readonly char[] InvalidChars = Path.GetInvalidFileNameChars();
@@ -78,18 +74,18 @@ public readonly partial struct FileBasket
         access.Demand(target._tenantId, StoragePermissions.Write, operation, target._basket, destination);
     }
 
-    private (FileBasket Basket, string Path) CheckDestination(string path, FileReference destination, bool move)
+    private (FileBasket Basket, FilePath Path) CheckDestination(FilePath path, FileReference destination, bool move)
     {
-        var target = destination.Basket;
-        string targetPath = destination.Path;
-        if (SharesScope(target) && path.Equals(targetPath, StringComparison.OrdinalIgnoreCase))
+        var targetPath = destination.Address;
+        var target = destination.Scope(targetPath);
+        if (SharesScope(target) && path.PathSpan.Equals(targetPath.PathSpan, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Source and destination must be different.");
-        CheckTransfer(target, path, targetPath, move);
+        if (Storage.Access != null) CheckTransfer(target, path.Path, targetPath.Path, move);
         return (target, targetPath);
     }
 
-    private UploadFileInput Target(string path, FileMetadata metadata)
-        => new() { TenantId = _tenantId, FileName = path, ContentType = metadata.ContentType };
+    private UploadFileInput Target(FilePath path, FileMetadata metadata)
+        => new() { TenantId = _tenantId, Address = path, ContentType = metadata.ContentType };
 
     /// <summary>Copies a file to a new relative path.</summary>
     public Task<StorageResult> CopyAsync(string source, string destination, CancellationToken cancellationToken = default)
@@ -98,9 +94,9 @@ public readonly partial struct FileBasket
     /// <summary>Copies a file with byte progress, reporting 100 after the upload commits.</summary>
     public Task<StorageResult> CopyAsync(string source, string destination, IProgress<int>? progress,
         CancellationToken cancellationToken = default)
-        => CopyToAsync(Normalize(source), File(destination), progress, cancellationToken);
+        => CopyToAsync(Address(Normalize(source)), File(destination), progress, cancellationToken);
 
-    internal async Task<StorageResult> CopyToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
+    internal async Task<StorageResult> CopyToAsync(FilePath path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
         if (progress == null && Storage.Direct)
         {
@@ -120,9 +116,9 @@ public readonly partial struct FileBasket
     /// <summary>Moves a file with byte progress, reporting 100 after source deletion.</summary>
     public Task<FileMoveResult> MoveAsync(string source, string destination, IProgress<int>? progress,
         CancellationToken cancellationToken = default)
-        => MoveToAsync(Normalize(source), File(destination), progress, cancellationToken);
+        => MoveToAsync(Address(Normalize(source)), File(destination), progress, cancellationToken);
 
-    internal async Task<FileMoveResult> MoveToAsync(string path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
+    internal async Task<FileMoveResult> MoveToAsync(FilePath path, FileReference destination, IProgress<int>? progress, CancellationToken ct)
     {
         if (progress == null && Storage.Direct)
         {
@@ -204,7 +200,7 @@ public readonly partial struct FileBasket
         Task<StorageResult> Transfer(FileId id, CancellationToken token)
         {
             string path = to + Normalize(id.FileName[from.Length..]);
-            UploadFileInput Configure(FileMetadata metadata) => target.Target(path, metadata);
+            UploadFileInput Configure(FileMetadata metadata) => target.Target(target.Address(path), metadata);
             return move
                 ? FileTransfers.RequireDeletionAsync(FileOperations.MoveAsync(storage, id, target._basket, Configure, null, token))
                 : storage.CopyToBasketAsync(id, target._basket, Configure, token);

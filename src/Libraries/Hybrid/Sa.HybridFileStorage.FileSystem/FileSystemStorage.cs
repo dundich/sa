@@ -78,7 +78,10 @@ internal sealed class FileSystemStorage(
 
     async Task IRangeSource.ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
     {
-        bool found = await DownloadAsync(id.ToString(), async (stream, token) =>
+        if (id.Address is null && (!CanProcess(id.ToString()) || !NamesAFile(id.ToString()))) throw new FileNotFoundException();
+        string key = SourcePath(id);
+        if (IsStaging(key)) throw new FileNotFoundException();
+        bool found = await tempFolder.ReadAsync(key, async (stream, token) =>
         {
             long size = stream.Length;
             stream.Position = Math.Min(offset, size);
@@ -88,27 +91,29 @@ internal sealed class FileSystemStorage(
         if (!found) throw new FileNotFoundException();
     }
 
+    private string SourcePath(FileId id) => id.Address is { } address ? CanonicalKey(address) : FileIdToPath(id.ToString());
+
     private ITempFolder Folder => tempFolder;
 
     async Task<StorageResult?> INativeTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
         FileMetadata metadata, bool move, CancellationToken ct)
     {
         if (destination is not FileSystemStorage target || input.Mode != FileWriteMode.Overwrite
-            || tempFolder is not ITempFolderTransfers folder || !ReferenceEquals(tempFolder, target.Folder))
+            || tempFolder is not ITempFolderTransfers folder || !ReferenceEquals(tempFolder, target.Folder)
+            || !folder.CanTransferTo(target.Folder))
         {
             return null;
         }
-        if (IsStaging(source.FileName)) throw new FileNotFoundException();
-        string name = PathSanitizer.SanitizeRelativePath(input.FileName).Replace(Path.DirectorySeparatorChar, '/');
-        CheckName(name);
-        string relative = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{name}");
-        var id = FileId.Parse(target._schemePrefix + relative, FileIdFormat.WithoutTimestamp);
-        var path = await folder.TransferWithinAsync(FileIdToPath(source.ToString()), relative, move, ct).ConfigureAwait(false);
+        string original = SourcePath(source);
+        if (IsStaging(original)) throw new FileNotFoundException();
+        var (relative, id) = target.Destination(input);
+        var transfer = new FileTransferOptions { Mode = move ? FileTransferMode.Move : FileTransferMode.Copy };
+        var (_, path) = await folder.TransferAsync(original, target.Folder, relative, transfer, ct).ConfigureAwait(false);
         return new StorageResult { Id = id, LocalPath = path, UploadedAt = target._timeProvider.GetUtcNow() };
     }
 
     bool IAccessTransfer.SupportsRoute(IFileStorage destination)
-        => tempFolder is ITempFolderTransfers && destination is FileSystemStorage { Folder: ITempFolderTransfers };
+        => tempFolder is ITempFolderTransfers folder && destination is FileSystemStorage target && folder.CanTransferTo(target.Folder);
 
     async Task<StorageResult?> IAccessTransfer.TryTransferAsync(FileId source, IFileStorage destination,
         UploadFileInput input, FileMetadata expected, TransferGuard guard, CancellationToken ct)
@@ -116,18 +121,20 @@ internal sealed class FileSystemStorage(
         var target = (FileSystemStorage)destination;
         target.EnsureWritable();
         if (guard.Move) EnsureWritable();
-        if (IsStaging(source.FileName)) throw new FileNotFoundException();
-        string name = PathSanitizer.SanitizeRelativePath(input.FileName).Replace(Path.DirectorySeparatorChar, '/');
-        if (name != input.FileName) throw new UnauthorizedAccessException("Destination requires path rewriting.");
-        CheckName(name);
-        string relative = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{name}");
-        var id = FileId.Parse(target._schemePrefix + relative, FileIdFormat.WithoutTimestamp);
-        var check = new FileTransferGuard(expected.Length ?? throw new IOException("Missing file length."), expected.LastModifiedAt ?? throw new IOException("Missing timestamp."),
-            guard.Move, input.Mode == FileWriteMode.CreateNew, guard.Check);
+        string original = SourcePath(source);
+        if (IsStaging(original)) throw new FileNotFoundException();
+        var (relative, id) = target.Destination(input, strict: true);
+        var transfer = new FileTransferOptions
+        {
+            ExpectedSource = new FileStamp(expected.Length ?? throw new IOException("Missing file length."),
+                expected.LastModifiedAt ?? throw new IOException("Missing timestamp.")),
+            Mode = guard.Move ? FileTransferMode.Move : FileTransferMode.Copy,
+            WriteMode = input.Mode == FileWriteMode.CreateNew ? FileTransferWriteMode.CreateNew : FileTransferWriteMode.Default,
+            CheckAccess = guard.Check
+        };
         try
         {
-            await ((ITempFolderTransfers)tempFolder).TransferGuardedAsync(FileIdToPath(source.ToString()), (ITempFolderTransfers)target.Folder,
-                relative, check, ct).ConfigureAwait(false);
+            await ((ITempFolderTransfers)tempFolder).TransferAsync(original, target.Folder, relative, transfer, ct).ConfigureAwait(false);
         }
         catch (DestinationExistsException)
         {
@@ -161,22 +168,7 @@ internal sealed class FileSystemStorage(
         Stream fileStream,
         CancellationToken cancellationToken)
     {
-        string filename = PathSanitizer.SanitizeRelativePath(metadata.FileName);
-        CheckName(filename);
-
-        // The layout and the file ID stay exactly as before: {Basket}/{tenant}/{file}, joined
-        // with forward slashes. The sanitizer emits the platform separator for nested names, so it
-        // is converted here — a file ID is a cross-platform identifier (`fs://share/1/sub/file.txt`
-        // on every OS), and the temp folder accepts '/' on every platform. The temp folder
-        // resolves and guards the path against its root.
-        string relativePath = string.Concat(
-            Basket,
-            "/",
-            metadata.TenantId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            "/",
-            filename.Replace(Path.DirectorySeparatorChar, '/'));
-
-        var id = FileId.Parse(string.Concat(_schemePrefix, relativePath), FileIdFormat.WithoutTimestamp);
+        var (relativePath, id) = Destination(metadata);
         string absolutePath;
         try
         {
@@ -295,13 +287,12 @@ internal sealed class FileSystemStorage(
     public Task<FileMetadata?> GetMetadataAsync(string fileId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!CanProcess(fileId) || IsStaging(fileId) || !FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp,
-                out _, out int tenantId, out _, out string fileName))
+        if (!CanProcess(fileId) || IsStaging(fileId) || !FileId.TryParse(fileId, out var id, FileIdFormat.WithoutTimestamp))
         {
             return Task.FromResult<FileMetadata?>(null);
         }
         string full = Guard(FileIdToPath(fileId));
-        return Task.FromResult(Describe(new FileInfo(full), tenantId, fileName));
+        return Task.FromResult(Describe(new FileInfo(full), id));
     }
 
     private string Guard(string path)
@@ -311,19 +302,15 @@ internal sealed class FileSystemStorage(
         return full;
     }
 
-    private FileMetadata? Describe(FileInfo file, int tenantId, string name)
+    private static FileMetadata? Describe(FileInfo file, FileId id)
     {
         file.Refresh();
         if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0) return null;
-        return new FileMetadata
+        return new FileMetadata(id)
         {
-            StorageType = StorageType,
             Length = file.Length,
             CreatedAt = file.CreationTimeUtc,
-            LastModifiedAt = file.LastWriteTimeUtc,
-            Basket = Basket,
-            FileName = name,
-            TenantId = tenantId
+            LastModifiedAt = file.LastWriteTimeUtc
         };
     }
 
@@ -357,26 +344,61 @@ internal sealed class FileSystemStorage(
         if (!scan.MatchesPath(id.FileName)) return null;
         Guard(key);
         if (scan.OmitDetails || entry is not FileInfo file) return new StorageCandidate(id);
-        var info = Describe(file, scan.TenantId, id.FileName);
+        var info = Describe(file, id);
         if (info == null || info.Length < scan.Query.MinBytes || info.Length > scan.Query.MaxBytes) return null;
         return new StorageCandidate(id, info);
     }
 
-    /// <inheritdoc />
-    public Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
+    private (string Path, FileId Id) Destination(UploadFileInput input, bool strict = false)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (path.Contains('\\') || path.Split('/').Any(static part => part is "" or "." or ".."))
-            throw new ArgumentException("Expected a relative file path.", nameof(path));
-        cancellationToken.ThrowIfCancellationRequested();
-        return ResolveCoreAsync(tenantId, path, cancellationToken);
+        if (input.Address is { } address)
+        {
+            string key = CanonicalKey(address);
+            CheckName(key);
+            return (key, FileId.FromPath(this, address));
+        }
+        string name = PathSanitizer.SanitizeRelativePath(input.FileName).Replace(Path.DirectorySeparatorChar, '/');
+        if (strict && name != input.FileName) throw new UnauthorizedAccessException("Destination requires path rewriting.");
+        CheckName(name);
+        string relative = FormattableString.Invariant($"{Basket}/{input.TenantId}/{name}");
+        return (relative, FileId.Parse(_schemePrefix + relative, FileIdFormat.WithoutTimestamp));
     }
 
-    private async Task<FileId?> ResolveCoreAsync(int tenantId, string path, CancellationToken ct)
+    private string CanonicalKey(FilePath address)
     {
-        string key = FormattableString.Invariant($"{_schemePrefix}{Basket}/{tenantId}/{path}");
-        if (await GetMetadataAsync(key, ct).ConfigureAwait(false) is null) return null;
-        return FileId.Parse(key, FileIdFormat.WithoutTimestamp);
+        if (!address.BasketSpan.SequenceEqual(Basket)) throw new ArgumentException("Wrong basket.", nameof(address));
+        var path = address.PathSpan;
+        foreach (var range in path.Split('/')) PathSanitizer.EnsurePortableName(path[range]);
+        return address.ToString();
+    }
+
+    ValueTask<StorageCandidate?> IFileBrowser.ResolveAsync(FilePath address, bool forDelete, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string key = CanonicalKey(address);
+        if (IsStaging(key)) return default;
+        var file = new FileInfo(Guard(key));
+        if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0) return default;
+        return new(new StorageCandidate(FileId.FromPath(this, address)));
+    }
+
+    Task<bool> IFileStorage.DownloadAsync(FilePath address, Func<Stream, CancellationToken, Task> consume, CancellationToken cancellationToken)
+    {
+        string key = CanonicalKey(address);
+        return IsStaging(key) ? Task.FromResult(false) : tempFolder.ReadAsync(key, consume, cancellationToken);
+    }
+
+    Task<bool> IFileStorage.DeleteAsync(FilePath address, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        string key = CanonicalKey(address);
+        return IsStaging(key) ? Task.FromResult(false) : tempFolder.DeleteFileAsync(key, cancellationToken);
+    }
+
+    Task<FileMetadata?> IFileStorage.GetPathMetadataAsync(FilePath address, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string key = CanonicalKey(address);
+        return Task.FromResult(IsStaging(key) ? null : Describe(new FileInfo(Guard(key)), FileId.FromPath(this, address)));
     }
 }

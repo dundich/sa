@@ -30,9 +30,9 @@ internal sealed partial class S3FileStorage
         var target = (S3FileStorage)destination;
         target.EnsureWritable();
         var to = (IS3ObjectTransfers)target.Client;
-        string original = GetFilePath(source.ToString());
-        string key = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{input.FileName}");
-        var id = FileId.Parse(target._schemePrefix + key, FileIdFormat.WithoutTimestamp);
+        string original = ObjectKey(source);
+        string key = input.Address?.ToString() ?? FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{input.FileName}");
+        var id = input.Address is { } address ? FileId.FromPath(target, address) : FileId.Parse(target._schemePrefix + key, FileIdFormat.WithoutTimestamp);
         string tag = SourceTag(expected);
         var conditions = new S3CopyConditions(from.Bucket, input.Mode == FileWriteMode.CreateNew, guard.Check, guard.Progress);
         await target.EnsureBucketAsync(ct).ConfigureAwait(false);
@@ -58,5 +58,5 @@ internal sealed partial class S3FileStorage
     }
 
     Task IConditionalSourceDelete.DeleteOriginalAsync(FileId source, FileMetadata expected, CancellationToken ct)
-        => ((IS3ObjectTransfers)client).DeleteMatchingAsync(GetFilePath(source.ToString()), SourceTag(expected), ct);
+        => ((IS3ObjectTransfers)client).DeleteMatchingAsync(ObjectKey(source), SourceTag(expected), ct);
 }

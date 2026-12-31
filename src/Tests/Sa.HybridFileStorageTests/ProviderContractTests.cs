@@ -90,7 +90,7 @@ public sealed class ProviderContractTests
         Assert.Same(probe.Error, error);
     }
 
-    private sealed class ExternalProvider : IFileStorage, IRangeSource, INativeTransfer
+    private sealed class ExternalProvider : ITestStorage, IRangeSource, INativeTransfer
     {
         public string Basket => Source.Basket;
         public string StorageType => Source.StorageType;

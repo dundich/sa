@@ -120,7 +120,7 @@ public sealed partial class AccessTests
         Assert.Equal(2, access.Usage.OperationCount);
     }
 
-    private sealed class Probe(string type, params string[] paths) : IFileStorage, IFileBrowser
+    private sealed class Probe(string type, params string[] paths) : ITestStorage, IFileBrowser
     {
         public int ReadCount { get; private set; }
         public int Disposals { get; private set; }

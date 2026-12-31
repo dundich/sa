@@ -2,6 +2,7 @@
 <!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
 <!-- 0.23 intentionally replaces string IDs in the facade, results and batch records with FileId,
      splits operations into injectable interfaces, and separates local paths from download URLs.
+     Providers must implement FilePath reads, deletes and metadata lookup on IFileStorage.
      Remove these 0.22 baseline entries after the next release is pinned. -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
@@ -119,6 +120,27 @@
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Sa.HybridFileStorage.IHybridFileStorage.GetMetadataAsync(System.String,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.HybridFileStorage.dll</Left>
+    <Right>lib/net10.0/Sa.HybridFileStorage.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.HybridFileStorage.Domain.IFileStorage.DeleteAsync(Sa.HybridFileStorage.FilePath,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.HybridFileStorage.dll</Left>
+    <Right>lib/net10.0/Sa.HybridFileStorage.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.HybridFileStorage.Domain.IFileStorage.DownloadAsync(Sa.HybridFileStorage.FilePath,System.Func{System.IO.Stream,System.Threading.CancellationToken,System.Threading.Tasks.Task},System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/Sa.HybridFileStorage.dll</Left>
+    <Right>lib/net10.0/Sa.HybridFileStorage.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Sa.HybridFileStorage.Domain.IFileStorage.GetPathMetadataAsync(Sa.HybridFileStorage.FilePath,System.Threading.CancellationToken)</Target>
     <Left>lib/net10.0/Sa.HybridFileStorage.dll</Left>
     <Right>lib/net10.0/Sa.HybridFileStorage.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

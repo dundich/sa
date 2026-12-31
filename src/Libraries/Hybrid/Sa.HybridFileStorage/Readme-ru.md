@@ -35,6 +35,9 @@ await restored.DeleteAsync(ct);
 
 `FilePath.Parse` сохраняет строку целиком. Для чтения без копирования используйте
 `address.BasketSpan` и `address.PathSpan`. `restored.ToAddressString()` вернёт исходный ключ.
+Для асинхронных API используйте `address.PathMemory`. Hybrid передаёт `FilePath` до всех
+встроенных провайдеров. При обновлении своего провайдера реализуйте
+[новые методы IFileStorage](Registration-ru.md#свой-провайдер).
 
 Путь указывает на текущий файл. При нескольких совпадениях возникает `InvalidOperationException`. Выберите конкретный ключ `FileId`.
 

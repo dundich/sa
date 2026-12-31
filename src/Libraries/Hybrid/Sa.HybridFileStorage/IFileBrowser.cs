@@ -13,6 +13,16 @@ public interface IFileBrowser
     /// <summary>Stream candidates in stable provider order. Do not apply a raw offset or limit before visibility checks.</summary>
     IAsyncEnumerable<StorageCandidate> EnumerateAsync(StorageScan scan, CancellationToken cancellationToken = default);
 
+    /// <summary>Return the unique path match. Include retained metadata on reads to report expiry.
+    /// Override this method for direct path lookup. The default adapts string-based browsers.</summary>
+    async ValueTask<StorageCandidate?> ResolveAsync(FilePath address, bool forDelete, CancellationToken cancellationToken)
+    {
+        if (!forDelete && this is Providers.IResolveCandidate resolver)
+            return await resolver.ResolveAsync(address.TenantId, address.Path, cancellationToken).ConfigureAwait(false);
+        var id = await TryResolveAsync(address.TenantId, address.Path, cancellationToken).ConfigureAwait(false);
+        return id == null ? null : new(id);
+    }
+
     /// <summary>Returns the unique existing key at an exact path, or null. Ambiguous versions throw.</summary>
     async Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
     {

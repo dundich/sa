@@ -11,7 +11,7 @@ public sealed class StorageRegistrationTests
         public string Basket { get; set; } = "default";
     }
 
-    private sealed class Probe(Settings options, TimeProvider clock) : IFileStorage, IDisposable
+    private sealed class Probe(Settings options, TimeProvider clock) : ITestStorage, IDisposable
     {
         public string Basket => options.Basket;
         public TimeProvider Clock => clock;

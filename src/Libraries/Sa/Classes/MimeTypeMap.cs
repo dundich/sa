@@ -753,6 +753,16 @@ internal static class MimeTypeMap
         return mappings;
     }
 
+    /// <summary>Resolve the extension directly from a path, including the leading dot.</summary>
+    internal static string FromPath(ReadOnlySpan<char> path)
+    {
+        var extension = Path.GetExtension(path);
+        int query = extension.IndexOf('?');
+        if (query >= 0) extension = extension[..query];
+        return _mappings.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(extension, out var type)
+            ? type : DefaultMimeType;
+    }
+
     /// <summary>
     /// Tries to get the type of the MIME from the provided string.
     /// </summary>

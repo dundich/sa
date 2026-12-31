@@ -35,6 +35,8 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         Access?.Demand(tenantId, StoragePermissions.None, "tenant");
     }
 
+    internal FileBasket Scope(FilePath address) => new(this, runtime.Container.BasketName(address), address.TenantId);
+
     internal IReadOnlyList<IFileStorage> Providers(string basket, int tenantId)
     {
         CheckTenant(tenantId);
@@ -77,6 +79,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         string name = FileBasket.Normalize(input.FileName);
         var grant = Access.Demand(tenant, StoragePermissions.Write, "upload", basket, name);
         var mode = grant.HasFlag(StoragePermissions.CreateOnly) ? FileWriteMode.CreateNew : input.Mode;
+        if (input.Address.HasValue) return input with { Mode = mode };
         return input with { TenantId = tenant, FileName = name, Mode = mode };
     }
 
@@ -296,6 +299,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         Func<Stream, CancellationToken, Task> loadStream, bool returnFalseOnExpiry,
         CancellationToken cancellationToken)
     {
+        var interceptors = runtime.Interceptors;
         bool started = false;
 
         string provider = fileId.StorageType;
@@ -319,7 +323,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
             {
                 return locator is not null && storage is IFileLocatorSource source
                     ? await ProbeLocatedAsync(storage, source, locator, ct).ConfigureAwait(false)
-                    : await storage.DownloadAsync(fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
+                    : await DownloadProviderAsync(storage, fileId, ConsumeAsync, ct).ConfigureAwait(false);
             }
             catch (FileExpiredException error) when (!started)
             {
@@ -335,7 +339,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
             ValidateDelivery(found, started);
             if (found) return true;
             ct.ThrowIfCancellationRequested();
-            return await storage.DownloadAsync(fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
+            return await DownloadProviderAsync(storage, fileId, ConsumeAsync, ct).ConfigureAwait(false);
         }
 
         try
@@ -345,11 +349,11 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
                 async (storage, ct) =>
                 {
                     provider = storage.StorageType;
-                    return await runtime.Interceptors.ExecuteBeforeDownloadAsync(storage, fileId.ToString(), ConsumeAsync, ct).ConfigureAwait(false);
+                    return await interceptors.ExecuteBeforeDownloadAsync(storage, fileId, ConsumeAsync, ct).ConfigureAwait(false);
                 },
                 ProbeAsync,
-                async (storage, result, ct) => await runtime.Interceptors.ExecuteAfterDownloadAsync(storage, fileId.ToString(), result, ct).ConfigureAwait(false),
-                async (storage, e, ct) => await runtime.Interceptors.ExecuteOnDownloadErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
+                (storage, result, ct) => interceptors.ExecuteAfterDownloadAsync(storage, fileId, result, ct),
+                (storage, e, ct) => interceptors.ExecuteOnDownloadErrorAsync(storage, fileId, e, ct),
                 // `false` means "this storage has no such file" — the probing continues.
                 new StorageMissPolicy<bool>(
                     "download",
@@ -418,11 +422,11 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
     {
         return await ExecuteStorageOperationAsync(
             candidates.Where(static c => !c.IsReadOnly && Supports(c, StorageCapabilities.Delete)),
-            async (storage, ct) => await runtime.Interceptors.ExecuteBeforeDeleteAsync(storage, fileId.ToString(), ct).ConfigureAwait(false),
-            (storage, ct) => tag == null ? storage.DeleteAsync(fileId.ToString(), ct)
+            async (storage, ct) => await runtime.Interceptors.ExecuteBeforeDeleteAsync(storage, fileId, ct).ConfigureAwait(false),
+            (storage, ct) => tag == null ? DeleteProviderAsync(storage, fileId, ct)
                 : ((IVersionedStorage)storage).DeleteVersionAsync(fileId, tag, ct),
-            async (storage, result, ct) => await runtime.Interceptors.ExecuteAfterDeleteAsync(storage, fileId.ToString(), result, ct).ConfigureAwait(false),
-            async (storage, e, ct) => await runtime.Interceptors.ExecuteOnDeleteErrorAsync(storage, fileId.ToString(), e, ct).ConfigureAwait(false),
+            (storage, result, ct) => runtime.Interceptors.ExecuteAfterDeleteAsync(storage, fileId, result, ct),
+            (storage, e, ct) => runtime.Interceptors.ExecuteOnDeleteErrorAsync(storage, fileId, e, ct),
             new StorageMissPolicy<bool>(
                 "delete",
                 static result => !result,
@@ -458,7 +462,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
                 if (info != null) return info;
                 ct.ThrowIfCancellationRequested();
             }
-            return await storage.GetMetadataAsync(fileId.ToString(), ct).ConfigureAwait(false);
+            return await MetadataAsync(storage, fileId, ct).ConfigureAwait(false);
         }
 
         // The same probing as download: `null` means "not here" and the chain keeps going
@@ -479,7 +483,19 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
     }
 
     private IEnumerable<IFileStorage> ReadCandidates(FileId id)
-        => runtime.Container.OrderCandidates(id.Basket, runtime.Container.Storages.Where(c => c.CanProcess(id.ToString())));
+        => id.Address.HasValue
+            ? runtime.Container.GetBasket(id.Basket).Where(c => c.StorageType == id.StorageType)
+            : runtime.Container.OrderCandidates(id.Basket, runtime.Container.Storages.Where(c => c.CanProcess(id.ToString())));
+
+    private static Task<bool> DownloadProviderAsync(IFileStorage storage, FileId id,
+        Func<Stream, CancellationToken, Task> consume, CancellationToken ct)
+        => id.Address is { } path ? storage.DownloadAsync(path, consume, ct) : storage.DownloadAsync(id.ToString(), consume, ct);
+
+    private static Task<bool> DeleteProviderAsync(IFileStorage storage, FileId id, CancellationToken ct)
+        => id.Address is { } path ? storage.DeleteAsync(path, ct) : storage.DeleteAsync(id.ToString(), ct);
+
+    internal static Task<FileMetadata?> MetadataAsync(IFileStorage storage, FileId id, CancellationToken ct)
+        => id.Address is { } path ? storage.GetPathMetadataAsync(path, ct) : storage.GetMetadataAsync(id.ToString(), ct);
 
     /// <summary>
     /// Runs an operation over the chain until it produces a definitive answer.
@@ -508,7 +524,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var exceptions = new List<Exception>();
+        List<Exception>? exceptions = null;
         string? missedType = null;
         ValueTuple<T>? notFound = null;
 
@@ -531,7 +547,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
 
                 cancellationToken.ThrowIfCancellationRequested();
                 using var attempt = HybridStorageTelemetry.Begin(missPolicy.Name, storage.StorageType,
-                    exceptions.Count != 0 || missedType is not null, cancellationToken);
+                    exceptions != null || missedType is not null, cancellationToken);
                 result = await operation(storage, cancellationToken).ConfigureAwait(false);
                 attempt?.Complete(missPolicy.IsNotFound(result));
             }
@@ -545,7 +561,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
             catch (Exception e) when (missPolicy.CanFailOver?.Invoke(e) != false)
             {
                 await onError(storage, e, cancellationToken).ConfigureAwait(false);
-                exceptions.Add(e);
+                (exceptions ??= []).Add(e);
                 continue;
             }
 
@@ -570,7 +586,7 @@ internal partial class HybridFileStorage(HybridRuntime runtime, TenantPolicy? po
             return miss.Item1;
         }
 
-        if (exceptions.Count > 0)
+        if (exceptions != null)
         {
             throw new HybridFileStorageAggregateException(exceptions);
         }

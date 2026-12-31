@@ -134,7 +134,7 @@ public sealed class UploadFailoverTests
         return services.BuildServiceProvider();
     }
 
-    private abstract class FakeStorage : IFileStorage
+    private abstract class FakeStorage : ITestStorage
     {
         public string Basket => "share";
         public abstract string StorageType { get; }

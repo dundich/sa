@@ -5,7 +5,7 @@ namespace Sa.HybridFileStorage;
 #pragma warning disable RS0026 // All options overloads have a trailing optional cancellation token.
 public readonly partial struct FileBasket
 {
-    internal Task<TransferResult> TransferAsync(string path, FileReference destination, TransferOptions options,
+    internal Task<TransferResult> TransferAsync(FilePath path, FileReference destination, TransferOptions options,
         bool move, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -14,7 +14,7 @@ public readonly partial struct FileBasket
         return TransferResolvedAsync(path, target, targetPath, options, move, ct);
     }
 
-    private async Task<TransferResult> TransferResolvedAsync(string path, FileBasket target, string targetPath, TransferOptions options,
+    private async Task<TransferResult> TransferResolvedAsync(FilePath path, FileBasket target, FilePath targetPath, TransferOptions options,
         bool move, CancellationToken ct)
     {
         var resolved = await ResolveWithInfoAsync(path, ct).ConfigureAwait(false);
@@ -22,8 +22,8 @@ public readonly partial struct FileBasket
             .SingleAsync(resolved.Id, resolved.Metadata, ct).ConfigureAwait(false);
     }
 
-    private TransferTarget Target(string path, bool move)
-        => new(_basket, new() { TenantId = _tenantId, FileName = Normalize(path) }, move);
+    private TransferTarget Target(FilePath path, bool move)
+        => new(_basket, new() { TenantId = _tenantId, Address = path }, move);
 
     internal (TransferPipeline Pipeline, IAsyncEnumerable<FileId> Files) Plan(string path, FolderReference destination,
         TransferOptions options, bool move, CancellationToken ct)
@@ -34,7 +34,7 @@ public readonly partial struct FileBasket
         string from = Prefix(path);
         string to = Prefix(destination.Path);
         CheckFolders(target, from, to, move);
-        return (new(Storage, options, id => target.Target(to + id.FileName[from.Length..], move)), KeysAsync(from, ct));
+        return (new(Storage, options, id => target.Target(target.Address(Normalize(to + id.FileName[from.Length..])), move)), KeysAsync(from, ct));
     }
 }
 
@@ -42,24 +42,30 @@ public readonly partial struct FileReference
 {
     /// <summary>Copy using the requested conflict and progress policy.</summary>
     public Task<TransferResult> CopyToAsync(FileReference destination, TransferOptions options, CancellationToken ct = default)
-        => Basket.TransferAsync(Path, destination, options, false, ct);
+    {
+        var address = Address;
+        return Scope(address).TransferAsync(address, destination, options, false, ct);
+    }
 
     /// <summary>Copy using the requested conflict and progress policy.</summary>
     public Task<TransferResult> CopyToAsync(FileBasket destination, TransferOptions options, CancellationToken ct = default)
     {
-        string path = Path;
-        return Basket.TransferAsync(path, destination.File(path), options, false, ct);
+        var address = Address;
+        return Scope(address).TransferAsync(address, destination.File(address.Path), options, false, ct);
     }
 
     /// <summary>Move using the requested conflict and progress policy.</summary>
     public Task<TransferResult> MoveToAsync(FileReference destination, TransferOptions options, CancellationToken ct = default)
-        => Basket.TransferAsync(Path, destination, options, true, ct);
+    {
+        var address = Address;
+        return Scope(address).TransferAsync(address, destination, options, true, ct);
+    }
 
     /// <summary>Move using the requested conflict and progress policy.</summary>
     public Task<TransferResult> MoveToAsync(FileBasket destination, TransferOptions options, CancellationToken ct = default)
     {
-        string path = Path;
-        return Basket.TransferAsync(path, destination.File(path), options, true, ct);
+        var address = Address;
+        return Scope(address).TransferAsync(address, destination.File(address.Path), options, true, ct);
     }
 
 }

@@ -40,13 +40,14 @@ internal sealed class TenantPolicy
     internal static void ValidateKey(FileId id)
     {
         // Providers operate on the original key, so do not silently rewrite an unsafe path.
-        if (FileBasket.Normalize(id.FileName) != id.FileName)
+        if (!id.Address.HasValue && FileBasket.Normalize(id.FileName) != id.FileName)
             throw new ArgumentException("Expected a canonical file ID.", nameof(id));
     }
 
     internal UploadFileInput Bind(UploadFileInput input)
     {
         if (input.HasTenantId) Check(input.TenantId);
+        if (input.Address.HasValue) return input;
         string name = FileBasket.Normalize(input.FileName);
         if (input.HasTenantId && input.FileName == name) return input;
         return input with { TenantId = TenantId, FileName = name };

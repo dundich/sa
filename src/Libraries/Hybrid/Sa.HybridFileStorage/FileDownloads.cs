@@ -73,7 +73,7 @@ public static class BasketDownloads
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(options);
-        return basket.DownloadCoreAsync(FileBasket.Normalize(path), destination, options, cancellationToken);
+        return basket.File(path).DownloadCoreAsync(destination, options, cancellationToken);
     }
 
     /// <summary>Read the metadata of an unambiguous relative path.</summary>
@@ -81,7 +81,7 @@ public static class BasketDownloads
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return basket.GetInfoCoreAsync(path, options.Locator, cancellationToken);
+        return basket.File(path).GetInfoCoreAsync(options.Locator, cancellationToken);
     }
 }
 
@@ -92,13 +92,15 @@ public static class FileReferenceDownloads
     public static Task DownloadAsync(this FileReference file, Stream destination, DownloadOptions options,
         CancellationToken cancellationToken = default)
     {
-        return file.Basket.DownloadAsync(file.Path, destination, options, cancellationToken);
+        ArgumentNullException.ThrowIfNull(options);
+        return file.DownloadCoreAsync(destination, options, cancellationToken);
     }
 
     /// <summary>Read metadata after resolving the current path.</summary>
     public static Task<FileMetadata> GetInfoAsync(this FileReference file, DownloadOptions options,
         CancellationToken cancellationToken = default)
     {
-        return file.Basket.GetInfoAsync(file.Path, options, cancellationToken);
+        ArgumentNullException.ThrowIfNull(options);
+        return file.GetInfoCoreAsync(options.Locator, cancellationToken);
     }
 }

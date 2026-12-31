@@ -93,7 +93,7 @@ internal sealed partial class PostgresFileStorage(
         metadata.Validate();
         metadata = metadata.Prepare();
 
-        var (fileName, fileExtension) = ValidatePath(metadata.FileName, nameof(metadata));
+        var (id, fileExtension) = ValidatePath(metadata, nameof(metadata));
 
         // A seekable stream knows its size up front, so an oversized upload is rejected before any
         // partition DDL runs. A non-seekable one is measured while it is buffered (see below). The
@@ -109,13 +109,14 @@ internal sealed partial class PostgresFileStorage(
             ThrowUploadTooLarge(uploadSize, maxBytes);
         }
 
-        return UploadCoreAsync(metadata, fileStream, fileName, fileExtension, uploadSize, cancellationToken);
+        return UploadCoreAsync(metadata, fileStream, id, fileExtension, uploadSize, cancellationToken);
     }
 
-    private static (string Name, string Extension) ValidatePath(string path, string parameter)
+    private (FileId Id, string Extension) ValidatePath(UploadFileInput input, string parameter)
     {
         // Use the same key for the path column, the extension and the returned FileId.
-        string fileName = FileIdParser.NormalizeFileName(path);
+        string? normalized = input.Address.HasValue ? null : FileIdParser.NormalizeFileName(input.FileName);
+        var fileName = input.Address is { } key ? key.PathSpan : normalized.AsSpan();
         if (fileName.Length == 0)
         {
             throw new ArgumentException(
@@ -141,7 +142,7 @@ internal sealed partial class PostgresFileStorage(
                 "FileName must not contain a NUL character.", parameter);
         }
 
-        string fileExtension = FileIdParser.GetFileExtension(fileName);
+        string fileExtension = Path.GetExtension(fileName).TrimStart('.').ToString().ToLowerInvariant();
 
         // Checked before any partition DDL runs: a rejected upload must not leave a table behind.
         if (fileExtension.Length > PostgresFileStorageTable.FileExtMaxLength)
@@ -152,7 +153,8 @@ internal sealed partial class PostgresFileStorage(
                 parameter);
         }
 
-        return (fileName, fileExtension);
+        var id = input.Address is { } address ? FileId.FromPath(this, address) : MakeId(input.TenantId, normalized!);
+        return (id, fileExtension);
     }
 
     private FileId MakeId(int tenant, string path)
@@ -164,10 +166,9 @@ internal sealed partial class PostgresFileStorage(
     private static NpgsqlParameter Optional(string key, NpgsqlDbType type, object? value)
         => new(key, type) { Value = value ?? DBNull.Value };
 
-    private async Task<StorageResult> UploadCoreAsync(UploadFileInput plan, Stream fileStream, string path,
+    private async Task<StorageResult> UploadCoreAsync(UploadFileInput plan, Stream fileStream, FileId id,
         string extension, long uploadSize, CancellationToken cancellationToken)
     {
-        var id = MakeId(plan.TenantId, path);
         Guid? expected = plan.IfMatch == null ? null : Guid.Parse(plan.IfMatch);
         var now = _timeProvider.GetUtcNow();
         var expires = plan.NeverExpire ? null : plan.ExpiresAt?.ToUniversalTime() ?? DefaultExpiry(now);
@@ -190,7 +191,7 @@ internal sealed partial class PostgresFileStorage(
 
             int written = await dataSource.ExecuteNonQueryAsync(expected == null ? _insertSql : _updateSql,
             [
-                new NpgsqlParameter<string>("path", path),
+                PathParameter(id),
                 new NpgsqlParameter<string>("extension", extension),
                 new NpgsqlParameter<Stream>("data", ms),
                 new NpgsqlParameter<long>("size", uploadSize),
@@ -234,8 +235,11 @@ internal sealed partial class PostgresFileStorage(
         return DeleteCoreAsync(id, Guid.Parse(tag), ct);
     }
 
+    internal static NpgsqlParameter<ReadOnlyMemory<char>> PathParameter(FileId id, string name = "path")
+        => new(name, NpgsqlDbType.Text) { TypedValue = id.Address?.PathMemory ?? id.FileName.AsMemory() };
+
     private static NpgsqlParameter[] Keys(FileId id) =>
-        [new NpgsqlParameter<int>("tenant_id", id.TenantId), new NpgsqlParameter<string>("path", id.FileName)];
+        [new NpgsqlParameter<int>("tenant_id", id.TenantId), PathParameter(id)];
 
     private async Task<bool> DeleteCoreAsync(FileId id, Guid? expected, CancellationToken ct)
     {
@@ -329,12 +333,8 @@ internal sealed partial class PostgresFileStorage(
     private static DateTimeOffset? OptionalTime(System.Data.Common.DbDataReader row, int ordinal)
         => row.IsDBNull(ordinal) ? null : row.GetDateTime(ordinal);
 
-    private FileMetadata ReadInfo(System.Data.Common.DbDataReader row, int tenant) => new()
+    private FileMetadata ReadInfo(System.Data.Common.DbDataReader row, FileId id) => new(id)
     {
-        Basket = Basket,
-        StorageType = StorageType,
-        TenantId = tenant,
-        FileName = row.GetString(0),
         Length = row.GetInt64(1),
         CreatedAt = row.GetDateTime(2),
         LastModifiedAt = row.GetDateTime(3),
@@ -358,7 +358,7 @@ internal sealed partial class PostgresFileStorage(
                 ? [.. Keys(id), .. ReadTime(), new NpgsqlParameter<Guid>("file_key", location.Key), Optional("period", NpgsqlDbType.Date, location.Period)]
                 : Indexed ? [.. Keys(id), .. ReadTime()] : Keys(id);
             var rows = await dataSource.ExecuteReaderListAsync(hint.HasValue ? _locatedMetadataSql! : _selectMetadataSql,
-                reader => ReadInfo(reader, id.TenantId), parameters, ct).ConfigureAwait(false);
+                reader => ReadInfo(reader, id), parameters, ct).ConfigureAwait(false);
             return rows.SingleOrDefault();
         }
         catch (PostgresException ex) when (IsMissingTable(ex))

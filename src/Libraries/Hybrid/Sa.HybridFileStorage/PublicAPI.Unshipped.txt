@@ -824,3 +824,12 @@ static Sa.HybridFileStorage.FolderReference.operator ==(Sa.HybridFileStorage.Fol
 Sa.HybridFileStorage.FileReference.ToAddressString() -> string!
 Sa.HybridFileStorage.FilePath.BasketSpan.get -> System.ReadOnlySpan<char>
 Sa.HybridFileStorage.FilePath.PathSpan.get -> System.ReadOnlySpan<char>
+Sa.HybridFileStorage.Domain.IFileStorage.DeleteAsync(Sa.HybridFileStorage.FilePath address, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+Sa.HybridFileStorage.Domain.IFileStorage.DownloadAsync(Sa.HybridFileStorage.FilePath address, System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! consume, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+Sa.HybridFileStorage.Domain.IFileStorage.GetPathMetadataAsync(Sa.HybridFileStorage.FilePath address, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata?>!
+Sa.HybridFileStorage.Domain.UploadFileInput.Address.get -> Sa.HybridFileStorage.FilePath?
+Sa.HybridFileStorage.IFileBrowser.ResolveAsync(Sa.HybridFileStorage.FilePath address, bool forDelete, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Sa.HybridFileStorage.StorageCandidate?>
+static Sa.HybridFileStorage.FileId.FromPath(Sa.HybridFileStorage.Domain.IFileStorage! provider, Sa.HybridFileStorage.FilePath address) -> Sa.HybridFileStorage.FileId!
+Sa.HybridFileStorage.FileId.Address.get -> Sa.HybridFileStorage.FilePath?
+Sa.HybridFileStorage.FileMetadata.FileMetadata(Sa.HybridFileStorage.FileId! id) -> void
+Sa.HybridFileStorage.FilePath.PathMemory.get -> System.ReadOnlyMemory<char>

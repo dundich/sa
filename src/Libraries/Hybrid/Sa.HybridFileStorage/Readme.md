@@ -35,6 +35,9 @@ await restored.DeleteAsync(ct);
 
 `FilePath.Parse` keeps the original key. Read `address.BasketSpan` and `address.PathSpan`
 without copying. `restored.ToAddressString()` returns the same string.
+Use `address.PathMemory` for asynchronous APIs. Hybrid passes `FilePath` to every built-in
+provider. When upgrading a custom provider, implement the
+[new IFileStorage methods](Registration.md#custom-providers).
 
 A path selects the current file. Multiple matches throw `InvalidOperationException`. Use a specific `FileId` to disambiguate.
 

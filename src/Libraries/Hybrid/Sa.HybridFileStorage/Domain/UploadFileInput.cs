@@ -21,12 +21,38 @@ public sealed record UploadFileInput
     /// <summary>
     /// Defaults to the facade's tenant when omitted, or zero without a tenant policy.
     /// </summary>
-    public int TenantId { get => _tenantId ?? 0; init => _tenantId = value; }
+    public int TenantId
+    {
+        get => _tenantId ?? 0;
+        init
+        {
+            if (Address is { } address && address.TenantId != value)
+            {
+                _fileName = address.Path;
+                Address = null;
+            }
+            _tenantId = value;
+        }
+    }
 
     /// <summary>
     /// Gets or sets the file name. Defaults to an empty string.
     /// </summary>
-    public string FileName { get; init; } = string.Empty;
+    public string FileName
+    {
+        get => _fileName ?? Address?.Path ?? string.Empty;
+        init
+        {
+            _fileName = value;
+            Address = null;
+        }
+    }
+
+    private readonly string? _fileName;
+
+    /// <summary>Validated path for reference uploads. Absent for raw inputs or renamed files.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FilePath? Address { get; internal init; }
 
     /// <summary>Collision policy for the selected provider.</summary>
     public FileWriteMode Mode { get; init; }
@@ -35,7 +61,8 @@ public sealed record UploadFileInput
     public string? ContentType { get; init; }
 
     /// <summary>Use the explicit media type or infer it from the file extension, falling back to application/octet-stream.</summary>
-    public string ResolveContentType() => ContentType ?? Sa.Classes.MimeTypeMap.GetMimeType(Path.GetExtension(FileName));
+    public string ResolveContentType() => ContentType ?? Sa.Classes.MimeTypeMap.FromPath(
+        Address is { } address ? address.PathSpan : FileName.AsSpan());
 
     /// <summary>Resolves a unique name once before dispatching to providers.</summary>
     public UploadFileInput Prepare()
@@ -88,7 +115,7 @@ public sealed record UploadFileInput
         if (ContentType is not null && !System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(ContentType, out _))
             throw new ArgumentException("Invalid media type.", nameof(ContentType));
 
-        if (string.IsNullOrWhiteSpace(FileName))
+        if (Address is null && string.IsNullOrWhiteSpace(FileName))
             throw new ArgumentException("File name cannot be null or empty.", nameof(FileName));
 
         if (TenantId < 0)

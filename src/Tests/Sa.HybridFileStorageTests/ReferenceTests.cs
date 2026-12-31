@@ -41,14 +41,20 @@ public sealed class ReferenceTests
         var address = new FilePath("docs", 42, "reports/2026/report.pdf");
         var expected = storage.File(address);
         var reports = expected.Basket.Folder("reports/2026");
-        bool match = true;
+        bool Navigate()
+        {
+            var basket = storage.GetBasket("docs").ForTenant(42);
+            return basket.Folder("reports/2026") == reports
+                && basket.File(address.Path) == expected
+                && basket.Folder().File(address.Path) == storage.File(address);
+        }
+
+        // Exercise every comparison before counting steady-state allocations.
+        bool match = Navigate();
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1000; i++)
         {
-            var basket = storage.GetBasket("docs").ForTenant(42);
-            match &= basket.Folder("reports/2026") == reports;
-            match &= basket.File(address.Path) == expected;
-            match &= basket.Folder().File(address.Path) == storage.File(address);
+            match &= Navigate();
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.True(match);

@@ -8,7 +8,7 @@ namespace Sa.HybridFileStorage.S3;
 internal sealed partial class S3FileStorage(
     IS3BucketClient client,
     S3FileStorageOptions options,
-    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IFileUrlProvider, IDisposable, INativeTransfer, IRangeSource, IResolveCandidate, IAccessTransfer, IConditionalSourceDelete
+    TimeProvider? timeProvider = null) : IFileStorage, IFileBrowser, IFileUrlProvider, IDisposable, INativeTransfer, IRangeSource, IAccessTransfer, IConditionalSourceDelete
 {
     private const string SchemeSeparator = "://";
 
@@ -67,14 +67,18 @@ internal sealed partial class S3FileStorage(
             && string.Equals(basket, _pathPrefix, StringComparison.Ordinal);
     }
 
-    public async Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
+    public Task<bool> DeleteAsync(string fileId, CancellationToken cancellationToken)
     {
         EnsureWritable();
 
         if (!CanProcess(fileId))
-            return false;
+            return Task.FromResult(false);
 
-        var filePath = GetFilePath(fileId);
+        return DeleteCoreAsync(GetFilePath(fileId), cancellationToken);
+    }
+
+    private async Task<bool> DeleteCoreAsync(string filePath, CancellationToken cancellationToken)
+    {
         if (!await client.IsFileExistsAsync(filePath, cancellationToken).ConfigureAwait(false))
         {
             return false;
@@ -84,16 +88,20 @@ internal sealed partial class S3FileStorage(
         return true;
     }
 
-    public async Task<bool> DownloadAsync(
+    public Task<bool> DownloadAsync(
         string fileId,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
     {
 
         if (!CanProcess(fileId))
-            return false;
+            return Task.FromResult(false);
 
-        var filePath = GetFilePath(fileId);
+        return DownloadCoreAsync(GetFilePath(fileId), loadStream, cancellationToken);
+    }
+
+    private async Task<bool> DownloadCoreAsync(string filePath, Func<Stream, CancellationToken, Task> loadStream, CancellationToken cancellationToken)
+    {
         using var stream = await client.GetFileStreamAsync(filePath, cancellationToken).ConfigureAwait(false);
         if (stream is null || stream == Stream.Null) return false;
 
@@ -126,11 +134,11 @@ internal sealed partial class S3FileStorage(
         CancellationToken cancellationToken)
     {
         // Оптимизированная сборка пути без лишних аллокаций
-        var filePath = string.Concat(_pathPrefix, "/", metadata.TenantId.ToString(System.Globalization.CultureInfo.InvariantCulture), "/", metadata.FileName);
+        var filePath = metadata.Address?.ToString() ?? string.Concat(_pathPrefix, "/", metadata.TenantId.ToString(System.Globalization.CultureInfo.InvariantCulture), "/", metadata.FileName);
 
         var contentType = metadata.ResolveContentType();
 
-        var id = FileId.Parse(string.Concat(_schemePrefix, filePath), FileIdFormat.WithoutTimestamp);
+        var id = metadata.Address is { } address ? FileId.FromPath(this, address) : FileId.Parse(string.Concat(_schemePrefix, filePath), FileIdFormat.WithoutTimestamp);
         await EnsureBucketAsync(cancellationToken).ConfigureAwait(false);
         if (metadata.Mode == FileWriteMode.CreateNew)
         {
@@ -216,21 +224,18 @@ internal sealed partial class S3FileStorage(
 
     public async Task<Uri?> TryGetDownloadUrlAsync(FileId fileId, TimeSpan lifetime, CancellationToken cancellationToken = default)
     {
-        if (!CanProcess(fileId.ToString())) return null;
-        var url = await client.GetFileUrlAsync(GetFilePath(fileId.ToString()), lifetime, cancellationToken).ConfigureAwait(false);
+        if (fileId.Address.HasValue ? fileId.StorageType != StorageType || fileId.Basket != Basket : !CanProcess(fileId.ToString())) return null;
+        var url = await client.GetFileUrlAsync(ObjectKey(fileId), lifetime, cancellationToken).ConfigureAwait(false);
         return url is null ? null : new Uri(url, UriKind.Absolute);
     }
 
-    public async Task<FileMetadata?> GetMetadataAsync(
-        string fileId,
-        CancellationToken cancellationToken = default)
+    public Task<FileMetadata?> GetMetadataAsync(string fileId, CancellationToken cancellationToken = default)
+        => CanProcess(fileId)
+            ? MetadataAsync(GetFilePath(fileId), FileId.Parse(fileId, FileIdFormat.WithoutTimestamp), cancellationToken)
+            : Task.FromResult<FileMetadata?>(null);
+
+    private async Task<FileMetadata?> MetadataAsync(string path, FileId id, CancellationToken cancellationToken)
     {
-        if (!CanProcess(fileId)) return null;
-
-        if (!FileIdParser.TryParse(fileId, FileIdFormat.WithoutTimestamp, out var basket, out var tenantId, out _, out var fileName))
-            return null;
-
-        var path = GetFilePath(fileId);
         S3ObjectMetadata? headers = null;
         if (client is IS3ObjectMetadataProvider provider)
         {
@@ -242,16 +247,12 @@ internal sealed partial class S3FileStorage(
             return null;
         }
 
-        return new FileMetadata
+        return new FileMetadata(id)
         {
             ContentType = headers?.ContentType,
             Length = headers?.Length,
             ETag = headers?.ETag,
-            LastModifiedAt = headers?.LastModifiedAt,
-            Basket = basket,
-            StorageType = StorageType,
-            FileName = fileName,
-            TenantId = tenantId
+            LastModifiedAt = headers?.LastModifiedAt
         };
     }
 
@@ -302,36 +303,41 @@ internal sealed partial class S3FileStorage(
         };
     }
 
-    /// <inheritdoc />
-    public Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(tenantId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (path.Contains('\\') || path.Split('/').Any(static part => part is "" or "." or ".."))
-            throw new ArgumentException("Expected a relative file path.", nameof(path));
-        cancellationToken.ThrowIfCancellationRequested();
-        return ResolveCoreAsync(tenantId, path, cancellationToken);
-    }
-
-    private async Task<FileId?> ResolveCoreAsync(int tenantId, string path, CancellationToken ct)
-    {
-        string key = FormattableString.Invariant($"{Basket}/{tenantId}/{path}");
-        if (!await client.IsFileExistsAsync(key, ct).ConfigureAwait(false)) return null;
-        return FileId.Parse(_schemePrefix + key, FileIdFormat.WithoutTimestamp);
-    }
-
     private IS3BucketClient Client => client;
     bool INativeTransfer.CopyOnly => true;
 
-    async Task<StorageCandidate?> IResolveCandidate.ResolveAsync(int tenant, string path, CancellationToken ct)
+    private string ObjectKey(FilePath address)
+        => address.BasketSpan.SequenceEqual(Basket) ? address.ToString() : throw new ArgumentException("Wrong basket.", nameof(address));
+
+    private string ObjectKey(FileId id) => id.Address is { } address ? ObjectKey(address) : GetFilePath(id.ToString());
+
+    Task<bool> IFileStorage.DownloadAsync(FilePath address, Func<Stream, CancellationToken, Task> consume, CancellationToken cancellationToken)
+        => DownloadCoreAsync(ObjectKey(address), consume, cancellationToken);
+
+    Task<bool> IFileStorage.DeleteAsync(FilePath address, CancellationToken cancellationToken)
     {
-        var id = FileId.Parse(FormattableString.Invariant($"{_fileIdPrefix}{tenant}/{path}"), FileIdFormat.WithoutTimestamp);
-        var metadata = await GetMetadataAsync(id.ToString(), ct).ConfigureAwait(false);
+        EnsureWritable();
+        return DeleteCoreAsync(ObjectKey(address), cancellationToken);
+    }
+
+    Task<FileMetadata?> IFileStorage.GetPathMetadataAsync(FilePath address, CancellationToken cancellationToken)
+        => MetadataAsync(ObjectKey(address), FileId.FromPath(this, address), cancellationToken);
+
+    async ValueTask<StorageCandidate?> IFileBrowser.ResolveAsync(FilePath address, bool forDelete, CancellationToken ct)
+    {
+        var key = ObjectKey(address);
+        if (forDelete || client is not IS3ObjectMetadataProvider)
+        {
+            return await client.IsFileExistsAsync(key, ct).ConfigureAwait(false)
+                ? new StorageCandidate(FileId.FromPath(this, address)) : null;
+        }
+        var id = FileId.FromPath(this, address);
+        var metadata = await MetadataAsync(key, id, ct).ConfigureAwait(false);
         return metadata == null ? null : new(id, metadata);
     }
 
     Task IRangeSource.ReadRangeAsync(FileId id, long offset, long length, Func<Stream, long?, CancellationToken, Task> consume, CancellationToken ct)
-        => ((IS3ObjectTransfers)client).ReadRangeAsync(GetFilePath(id.ToString()), offset, length, consume, ct);
+        => ((IS3ObjectTransfers)client).ReadRangeAsync(ObjectKey(id), offset, length, consume, ct);
 
     async Task<StorageResult?> INativeTransfer.TryTransferAsync(FileId source, IFileStorage destination, UploadFileInput input,
         FileMetadata metadata, bool move, CancellationToken ct)
@@ -342,13 +348,13 @@ internal sealed partial class S3FileStorage(
         {
             return null;
         }
-        string key = FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{input.FileName}");
-        var id = FileId.Parse(target._schemePrefix + key, FileIdFormat.WithoutTimestamp);
+        string key = input.Address?.ToString() ?? FormattableString.Invariant($"{target.Basket}/{input.TenantId}/{input.FileName}");
+        var id = input.Address is { } address ? FileId.FromPath(target, address) : FileId.Parse(target._schemePrefix + key, FileIdFormat.WithoutTimestamp);
         await target.EnsureBucketAsync(ct).ConfigureAwait(false);
         S3CopyConditions? conditions = input.Mode == FileWriteMode.CreateNew
             ? new(from.Bucket, true, static () => { }, null)
             : null;
-        await CopyAsync(from, to, GetFilePath(source.ToString()), key,
+        await CopyAsync(from, to, ObjectKey(source), key,
             new(metadata.Length, metadata.ContentType, metadata.ETag, metadata.LastModifiedAt), conditions, ct).ConfigureAwait(false);
         return new StorageResult
         {

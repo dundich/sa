@@ -167,7 +167,7 @@ internal sealed partial class PostgresFileStorage
                 files = await dataSource.ExecuteReaderListAsync(sql, reader =>
                 {
                     var id = MakeId(scan.TenantId, reader.GetString(0));
-                    return new StorageCandidate(id, scan.OmitDetails ? null : ReadInfo(reader, scan.TenantId));
+                    return new StorageCandidate(id, scan.OmitDetails ? null : ReadInfo(reader, id));
                 },
                 [
                     .. FileParameters(scan),

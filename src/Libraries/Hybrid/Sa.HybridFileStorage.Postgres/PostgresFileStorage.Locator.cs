@@ -50,7 +50,7 @@ internal sealed partial class PostgresFileStorage : IFileLocatorSource
         Func<Stream, CancellationToken, Task> consume, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (_locatedSql == null || id.Timestamp != null || !CanProcess(id.ToString())
+        if (_locatedSql == null || id.Timestamp != null || !Owns(id)
             || !Guid.TryParseExact(locator.Key, "D", out var key))
         {
             return Task.FromResult(false);
@@ -68,7 +68,7 @@ internal sealed partial class PostgresFileStorage : IFileLocatorSource
     Task<FileMetadata?> IFileLocatorSource.TryGetMetadataAsync(FileId id, FileLocator locator, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (!Indexed || id.Timestamp != null || !CanProcess(id.ToString())
+        if (!Indexed || id.Timestamp != null || !Owns(id)
             || !Guid.TryParseExact(locator.Key, "D", out var key)
             || !ParsePeriod(locator.MetadataPartition, options.MetadataPartition, out var period))
         {
@@ -76,6 +76,10 @@ internal sealed partial class PostgresFileStorage : IFileLocatorSource
         }
         return ReadMetadataAsync(id, new PayloadHint(key, period), ct);
     }
+
+    private bool Owns(FileId id) => id.Address.HasValue
+        ? id.StorageType == StorageType && id.Basket == Basket
+        : CanProcess(id.ToString());
 
     private static bool ParsePeriod(string? token, FilePartitionPeriod unit, out DateOnly? period)
     {

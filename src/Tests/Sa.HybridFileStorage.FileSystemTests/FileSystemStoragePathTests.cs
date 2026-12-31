@@ -39,6 +39,26 @@ public sealed class FileSystemStoragePathTests : IAsyncLifetime
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task ParsedPaths_RetainSourceAndDestinationThroughNativeCopy()
+    {
+        using var root = new ServiceCollection().AddSingleton(Storage).AddSaHybridFileStorage().BuildServiceProvider();
+        var storage = root.GetRequiredService<IHybridFileStorage>();
+        string key = $"{Storage.Basket}/7/reports/2026/input.bin";
+        string copy = $"{Storage.Basket}/8/reports/output.bin";
+        var source = storage.File(FilePath.Parse(key));
+        var target = storage.File(FilePath.Parse(copy));
+        using var data = new MemoryStream([1, 2, 3]);
+        await source.UploadAsync(data, Token);
+        Assert.Same(key, (await source.ResolveAsync(Token)).Address!.Value.ToString());
+        var result = await source.CopyToAsync(target, Token);
+        Assert.Same(copy, result.Id.Address!.Value.ToString());
+        Assert.Equal("reports/output.bin", (await target.GetInfoAsync(Token)).FileName);
+        await target.DeleteAsync(Token);
+        Assert.False(await target.ExistsAsync(Token));
+        Assert.True(await source.ExistsAsync(Token));
+    }
+
+    [Fact]
     public async Task TransferAndRange_PreserveExactBytes()
     {
         var ct = Token;

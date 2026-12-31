@@ -1,7 +1,9 @@
 using Sa.HybridFileStorage.Domain;
 using Sa.HybridFileStorage.Providers;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace Sa.HybridFileStorage;
 
@@ -22,7 +24,7 @@ public sealed class InMemoryFileStorage(
     /// </summary>
     public const string DefaultStorageType = "mem";
 
-    private readonly record struct Entry(byte[] Data, string? ContentType, DateTimeOffset Created, DateTimeOffset Modified);
+    private readonly record struct Entry(FileId Id, byte[] Data, string? ContentType, DateTimeOffset Created, DateTimeOffset Modified);
     private readonly ConcurrentDictionary<string, Entry> _storage = [];
     // Snapshot only the ordered keys. A slow enumerator must not retain deleted payloads.
     private volatile ImmutableSortedSet<string> _keys = ImmutableSortedSet.Create<string>(StringComparer.Ordinal);
@@ -149,11 +151,11 @@ public sealed class InMemoryFileStorage(
 
     private StorageResult Store(UploadFileInput metadata, byte[] fileData, long credit = 0)
     {
-        string path = Path.Combine(Basket, metadata.TenantId.ToString(System.Globalization.CultureInfo.InvariantCulture), metadata.FileName).Replace('\\', '/');
-        //"storageType://basket/tenant/filename"
-        string fileId = $"{StorageType}{SchemeSeparator}{path}";
-
-        var id = FileId.Parse(fileId, FileIdFormat.WithoutTimestamp);
+        var id = metadata.Address is { } address
+            ? FileId.FromPath(this, address)
+            : FileId.Parse(SchemePrefix + Path.Combine(Basket, metadata.TenantId.ToString(CultureInfo.InvariantCulture),
+                metadata.FileName).Replace('\\', '/'), FileIdFormat.WithoutTimestamp);
+        string fileId = id.ToString();
         DateTimeOffset now;
         // Check the size limit and insert under one gate. A re-upload replaces the payload under
         // the same file ID, so only the delta is charged: charging the full length again would
@@ -184,7 +186,7 @@ public sealed class InMemoryFileStorage(
                     $"In-memory storage size limit ({_options.MaxSizeBytes} bytes) exceeded.");
             }
 
-            _storage[fileId] = new(fileData, metadata.ContentType, created, now);
+            _storage[fileId] = new(id, fileData, metadata.ContentType, created, now);
             _keys = _keys.Add(fileId);
             _totalSizeBytes = newSize;
         }
@@ -210,22 +212,18 @@ public sealed class InMemoryFileStorage(
         if (!CanProcess(fileId))
             return Task.FromResult(false);
 
-        return DownloadCoreAsync(fileId, loadStream, cancellationToken);
+        return _storage.TryGetValue(fileId, out var entry)
+            ? DownloadCoreAsync(entry.Data, loadStream, cancellationToken) : Task.FromResult(false);
     }
 
-    private async Task<bool> DownloadCoreAsync(
-        string fileId,
+    private static async Task<bool> DownloadCoreAsync(
+        byte[] data,
         Func<Stream, CancellationToken, Task> loadStream,
         CancellationToken cancellationToken)
     {
-        if (_storage.TryGetValue(fileId, out var fileData))
-        {
-            using var memoryStream = new MemoryStream(fileData.Data, writable: false);
-            await loadStream(memoryStream, cancellationToken)
-                .ConfigureAwait(false);
-            return true;
-        }
-        return false;
+        using var memoryStream = new MemoryStream(data, writable: false);
+        await loadStream(memoryStream, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <inheritdoc />
@@ -265,24 +263,36 @@ public sealed class InMemoryFileStorage(
         if (!CanProcess(fileId) || !_storage.TryGetValue(fileId, out var bytes))
             return Task.FromResult<FileMetadata?>(null);
 
-        if (!FileId.TryParse(fileId, out var id))
-            return Task.FromResult<FileMetadata?>(null);
-
-        return Task.FromResult<FileMetadata?>(Describe(id, bytes));
+        return Task.FromResult<FileMetadata?>(Describe(bytes.Id, bytes));
     }
 
-    private FileMetadata Describe(FileId id, Entry bytes)
-        => new()
+    private static FileMetadata Describe(FileId id, Entry bytes)
+        => new(id)
         {
-            StorageType = StorageType,
             Length = bytes.Data.LongLength,
             ContentType = bytes.ContentType,
             CreatedAt = bytes.Created,
-            LastModifiedAt = bytes.Modified,
-            Basket = id.Basket,
-            FileName = id.FileName,
-            TenantId = id.TenantId
+            LastModifiedAt = bytes.Modified
         };
+
+    private bool Find(FilePath address, CancellationToken ct, out Entry entry)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (address.Origin.IsDefault || !address.BasketSpan.SequenceEqual(Basket))
+            throw new ArgumentException("Expected a path in this basket.", nameof(address));
+        int length = checked(SchemePrefix.Length + Basket.Length + 12 + address.PathSpan.Length);
+        char[]? rented = length <= 512 ? null : ArrayPool<char>.Shared.Rent(length);
+        Span<char> buffer = rented is null ? stackalloc char[length] : rented;
+        try
+        {
+            address.WriteProviderKey(buffer, StorageType, out int written);
+            return _storage.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(buffer[..written], out entry);
+        }
+        finally
+        {
+            if (rented != null) ArrayPool<char>.Shared.Return(rented);
+        }
+    }
 
     /// <inheritdoc />
     public Task<FileId?> TryResolveAsync(int tenantId, string path, CancellationToken cancellationToken = default)
@@ -292,8 +302,25 @@ public sealed class InMemoryFileStorage(
         cancellationToken.ThrowIfCancellationRequested();
         string scope = Basket.Length == 0 ? "" : Basket + "/";
         string key = FormattableString.Invariant($"{SchemePrefix}{scope}{tenantId}/{path}");
-        return Task.FromResult(_storage.ContainsKey(key) ? FileId.Parse(key, FileIdFormat.WithoutTimestamp) : null);
+        return Task.FromResult(_storage.TryGetValue(key, out var entry) ? entry.Id : null);
     }
+
+    ValueTask<StorageCandidate?> IFileBrowser.ResolveAsync(FilePath address, bool forDelete, CancellationToken cancellationToken)
+        => new(Find(address, cancellationToken, out var entry) ? new StorageCandidate(entry.Id) : null);
+
+    Task<bool> IFileStorage.DownloadAsync(FilePath address, Func<Stream, CancellationToken, Task> consume, CancellationToken cancellationToken)
+        => Find(address, cancellationToken, out var entry)
+            ? DownloadCoreAsync(entry.Data, consume, cancellationToken) : Task.FromResult(false);
+
+    Task<bool> IFileStorage.DeleteAsync(FilePath address, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        return Find(address, cancellationToken, out var entry)
+            ? DeleteAsync(entry.Id.ToString(), cancellationToken) : Task.FromResult(false);
+    }
+
+    Task<FileMetadata?> IFileStorage.GetPathMetadataAsync(FilePath address, CancellationToken cancellationToken)
+        => Task.FromResult(Find(address, cancellationToken, out var entry) ? Describe(entry.Id, entry) : null);
 
     IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan, CancellationToken ct)
         => MatchingFiles(scan, ct).ToAsyncEnumerable();

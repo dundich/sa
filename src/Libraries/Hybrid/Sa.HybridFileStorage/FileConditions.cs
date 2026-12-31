@@ -64,10 +64,11 @@ public readonly partial struct FileReference
     internal Task<StorageResult> WriteAsync(Stream source, UploadOptions options, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return Basket.WriteAsync(new UploadFileInput
+        var address = Address;
+        return Scope(address).WriteAsync(new UploadFileInput
         {
             TenantId = _origin.TenantId,
-            FileName = Path,
+            Address = address,
             ContentType = options.ContentType,
             Mode = options.Mode,
             ExpiresAt = options.ExpiresAt,
@@ -79,7 +80,10 @@ public readonly partial struct FileReference
 
     /// <summary>Delete only the inspected version.</summary>
     internal Task DeleteVersionAsync(DeleteOptions options, CancellationToken ct)
-        => Basket.DeleteVersionAsync(Path, options, ct);
+    {
+        var address = Address;
+        return Scope(address).DeleteVersionAsync(address, options, ct);
+    }
 }
 
 public readonly partial struct FileBasket
@@ -87,10 +91,10 @@ public readonly partial struct FileBasket
     internal Task<StorageResult> WriteAsync(UploadFileInput input, Stream stream, CancellationToken ct)
         => Storage.UploadAsync(Name, input, stream, ct);
 
-    internal async Task DeleteVersionAsync(string path, DeleteOptions options, CancellationToken ct)
+    internal async Task DeleteVersionAsync(FilePath address, DeleteOptions options, CancellationToken ct)
     {
-        var id = await TryResolveAsync(path, StoragePermissions.Delete, ct).ConfigureAwait(false)
-            ?? throw new FileNotFoundException("File not found.", path);
+        var id = await TryResolveAsync(address, StoragePermissions.Delete, ct).ConfigureAwait(false)
+            ?? throw new FileNotFoundException("File not found.", address.Path);
         await Storage.Nested.DeleteAsync(id, options, ct).ConfigureAwait(false);
     }
 }

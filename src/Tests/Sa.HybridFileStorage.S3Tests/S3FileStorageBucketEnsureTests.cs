@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Data.S3;
 using Sa.HybridFileStorage.Domain;
 using Sa.HybridFileStorage.S3;
@@ -12,6 +13,25 @@ namespace Sa.HybridFileStorage.S3Tests;
 public sealed class S3FileStorageBucketEnsureTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ParsedPath_PassesTheOriginalKeyToEveryClientOperation()
+    {
+        var client = new FakeS3BucketClient { FileExists = true };
+        using var provider = new ServiceCollection()
+            .AddSingleton<IFileStorage>(new S3FileStorage(client, new S3FileStorageOptions()))
+            .AddSaHybridFileStorage().BuildServiceProvider();
+        string key = $"share/42/reports/{Guid.NewGuid():N}.pdf";
+        var file = provider.GetRequiredService<IHybridFileStorage>().File(FilePath.Parse(key));
+        var id = (await file.UploadAsync(Stream.Null, Token)).Id;
+        Assert.Equal("s3://" + key, id.ToString());
+        Assert.True(await file.ExistsAsync(Token));
+        Assert.Equal(file.Path, (await file.GetInfoAsync(Token)).FileName);
+        await file.DownloadAsync(Stream.Null, Token);
+        await file.DeleteAsync(Token);
+        Assert.True(client.Keys.Count >= 5);
+        Assert.All(client.Keys, sent => Assert.Same(key, sent));
+    }
 
     [Fact]
     public async Task ClientWithoutOptionalCapabilitiesReportsUnsupportedOperations()
@@ -124,6 +144,7 @@ public sealed class S3FileStorageBucketEnsureTests
     /// </summary>
     private sealed class FakeS3BucketClient : IS3BucketClient
     {
+        public List<string> Keys { get; } = [];
         private int _bucketChecks;
         private volatile bool _bucketCreated;
 
@@ -171,7 +192,10 @@ public sealed class S3FileStorageBucketEnsureTests
         public bool RejectUpload { get; init; }
 
         public Task<bool> UploadFileAsync(string fileName, string contentType, Stream data, CancellationToken ct)
-            => Task.FromResult(!RejectUpload);
+        {
+            Keys.Add(fileName);
+            return Task.FromResult(!RejectUpload);
+        }
 
         public string BuildFileUrl(string fileName) => $"http://localhost:9000/mybucket/{fileName}";
 
@@ -183,19 +207,25 @@ public sealed class S3FileStorageBucketEnsureTests
 
         public Task DeleteFileAsync(string fileName, CancellationToken ct)
         {
+            Keys.Add(fileName);
             DeleteCalls++;
             return Task.CompletedTask;
         }
 
         public Task<S3File> GetFileAsync(string fileName, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<Stream> GetFileStreamAsync(string fileName, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Stream> GetFileStreamAsync(string fileName, CancellationToken ct)
+        {
+            Keys.Add(fileName);
+            return Task.FromResult<Stream>(new MemoryStream());
+        }
 
         public Task<string?> GetFileUrlAsync(string fileName, TimeSpan expiration, CancellationToken ct)
             => throw new NotSupportedException();
 
         public Task<bool> IsFileExistsAsync(string fileName, CancellationToken ct)
         {
+            Keys.Add(fileName);
             FileExistenceChecks++;
             return Task.FromResult(FileExists);
         }

@@ -95,6 +95,17 @@ builder.Services.AddSaHybridFileStorage(cfg => cfg.AddLogging());
 
 ## Custom providers
 
+Version 0.23 changes the `IFileStorage` contract. Implement `DownloadAsync(FilePath, …)`,
+`DeleteAsync(FilePath, …)` and `GetPathMetadataAsync(FilePath, …)`. String methods handle
+exact keys. Read `UploadFileInput.Address` for reference uploads and fall back to `FileName`
+for raw inputs or generated unique names. Keep the basket and storage type stable after
+registration because Hybrid caches provider routes.
+
+Implement `IFileBrowser.ResolveAsync(FilePath, bool, CancellationToken)` for direct lookup.
+Return null on a miss, throw on ambiguity and include expiration metadata on reads.
+Use `new StorageCandidate(FileId.FromPath(this, address))` for keys without a timestamp.
+The default implementation calls older string lookup methods and can allocate substrings.
+
 Implement `IFileStorage` from `Sa.HybridFileStorage.Domain`. The storage classes, client and
 options below are application types. Choose one registration path per instance.
 
@@ -130,7 +141,7 @@ is needed. Set `Capabilities` to reflect the actual backend configuration and re
 | `IAccessTransfer` | Transfers in an access session | — | ✓ | ✓ | ✓ |
 | `IConditionalSourceDelete` | Separate conditional source deletion after copy | — | — | ✓ | — |
 | `IStorageCounter` | Exact count without enumeration | ✓ | — | — | ✓ |
-| `IResolveCandidate` | Exact path lookup with metadata | — | — | ✓ | ✓ |
+| `IFileBrowser.ResolveAsync` | Exact path lookup | ✓ | ✓ | ✓ | ✓ |
 | `IVersionedStorage` | Conditional delete and advanced upload options | — | — | — | ✓ |
 | `ITenantPartitions` | Tenant partitions and statistics | — | — | — | ✓ |
 

@@ -12,6 +12,8 @@ internal sealed class HybridFileStorageContainer : IDisposable
 
     private readonly List<IFileStorage> _storages;
     private readonly StorageTypeOrdering _ordering;
+    private volatile Dictionary<string, IFileStorage[]>? _routes;
+
 
     // One configuration wrapper for the lifetime of the container: AddStorage hands the same
     // instance back on every call, as its contract promises.
@@ -42,6 +44,7 @@ internal sealed class HybridFileStorageContainer : IDisposable
             if (!_storages.Contains(storage))
             {
                 _storages.Add(storage);
+                _routes = null;
             }
         }
         finally
@@ -83,7 +86,51 @@ internal sealed class HybridFileStorageContainer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(basket);
 
-        return [.. _ordering.Apply(basket, Storages.Where(storage => storage.Basket == basket))];
+        return Routes().TryGetValue(basket, out var chain) ? chain : [];
+    }
+
+    internal string BasketName(FilePath address)
+    {
+        var routes = Routes();
+        if (routes.GetAlternateLookup<ReadOnlySpan<char>>()
+            .TryGetValue(address.BasketSpan, out string? name, out _))
+        {
+            return name;
+        }
+        return address.Basket;
+    }
+
+    // Registrations have stable basket and type names. Never cache arbitrary caller keys.
+    private Dictionary<string, IFileStorage[]> Routes()
+    {
+        var routes = _routes;
+        if (routes != null) return routes;
+        IFileStorage[] snapshot;
+        _lock.EnterReadLock();
+        try
+        {
+            if (_routes != null) return _routes;
+            snapshot = [.. _storages];
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+
+        routes = new(StringComparer.Ordinal);
+        foreach (var group in snapshot.GroupBy(static s => s.Basket, StringComparer.Ordinal))
+            routes.Add(group.Key, [.. _ordering.Apply(group.Key, group)]);
+
+        _lock.EnterWriteLock();
+        try
+        {
+            if (_storages.Count == snapshot.Length) _routes = routes;
+        }
+        finally
+        {
+            _lock.ExitWriteLock();
+        }
+        return routes;
     }
 
     /// <summary>

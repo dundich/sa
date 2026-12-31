@@ -44,6 +44,10 @@ public readonly record struct FilePath
     [JsonIgnore]
     public ReadOnlySpan<char> PathSpan => (_relativePath ?? Origin.Key).AsSpan(Origin.PathOffset);
 
+    /// <summary>Relative path backed by the same string, suitable for asynchronous provider APIs.</summary>
+    [JsonIgnore]
+    public ReadOnlyMemory<char> PathMemory => (_relativePath ?? Origin.Key).AsMemory(Origin.PathOffset);
+
     /// <inheritdoc/>
     public bool Equals(FilePath other) => Origin.SameScope(other.Origin) && PathSpan.SequenceEqual(other.PathSpan);
 
@@ -61,6 +65,19 @@ public readonly record struct FilePath
         middle[written + 1] = '/';
         return string.Concat(Basket, middle[..(written + 2)], Path);
     }
+
+    internal void WriteProviderKey(Span<char> buffer, string type, out int written)
+    {
+        bool fit = BasketSpan.IsEmpty
+            ? buffer.TryWrite(CultureInfo.InvariantCulture, $"{type}://{TenantId}/{PathSpan}", out written)
+            : buffer.TryWrite(CultureInfo.InvariantCulture, $"{type}://{BasketSpan}/{TenantId}/{PathSpan}", out written);
+        if (!fit) throw new ArgumentException("Provider key buffer too short.", nameof(buffer));
+    }
+
+    internal string ProviderKey(string type)
+        => BasketSpan.IsEmpty
+            ? string.Create(CultureInfo.InvariantCulture, $"{type}://{TenantId}/{PathSpan}")
+            : string.Create(CultureInfo.InvariantCulture, $"{type}://{BasketSpan}/{TenantId}/{PathSpan}");
 
     internal static string Format(string basket, int tenantId, PathSegments path)
     {
