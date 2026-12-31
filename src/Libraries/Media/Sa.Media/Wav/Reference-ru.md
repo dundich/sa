@@ -1,6 +1,6 @@
 # WAV API и работа с буферами
 
-[← Sa.Media](Readme-ru.md) · [English](Reference.md)
+[← WAV](Readme-ru.md) · [English](Reference.md)
 
 ## Справочник публичного API
 
@@ -14,14 +14,6 @@
 | `AudioEncoding` | Enum: PCM 8/16/24/32, IEEE Float 32/64 |
 | `WaveFormatType` | Enum: `Pcm`, `Adpcm`, `IeeeFloat`, `Extensible` |
 | `TimeRange` | Record: `(From, To)` с фабриками `Create`, `Ms`, `Seconds`, `RangeFromDuration`, `Default` |
-
-### Типы Echo (`Sa.Media.Echo`)
-
-| Тип | Описание |
-|-----|----------|
-| `CrossFeedSeparator` | Конвейер подавления кросс-феда (точка входа) |
-| `CrossFeedSeparator.ProcessingMode` | Enum: `Auto`, `MaximumSpeed`, `MinimumMemory`, `MinimumMemoryFastNormalize`, `Aggressive` |
-| `AudioSeparationOptions` | Record: `InputPath`, `OutputPath`, `Processing`, `DominanceThresholdDb`, `SpectralMaskPower`, `MaskFloor` |
 
 ### Ключевые методы `AsyncWavReader`
 
@@ -68,30 +60,3 @@
 - Смещения и разбор кадров работают на `ReadOnlySequence<byte>` — без аллокаций на сэмпл и без `double`-прослойки для `PCM16 → PCM16`.
 - Все внутренние await используют `ConfigureAwait(false)` — безопасно в любом контексте синхронизации.
 - Ридер не позиционируется: для «обрезки» считайте смещения через `CalculateCutOffsets` и режьте в своём I/O.
-
-## Структура проекта
-
-```
-src/Sa.Media/
-├── AsyncWavReader.cs        # Ридер: заголовок, батчи по каналам
-├── AudioChunk.cs            # Пулированный батч сэмплов одного канала
-├── AudioEncoding.cs         # Enum целевой кодировки
-├── AudioEncodingExtensions.cs
-├── BinaryPipeReader.cs      # Little-endian читатель поверх PipeReader
-├── PipeReaderExtensions.cs  # Хелпер пропуска байт
-├── SampleConverter.cs       # PCM/float ↔ нормализованный double
-├── TimeRange.cs             # Временной интервал
-├── TimeRangeExtensions.cs   # Contains, Sort, Merge, ExpandTimeRanges
-├── WavHeader.cs             # Модель RIFF-заголовка + смещения/длительность
-├── WavHeaderReader.cs       # Разбор заголовка (с пропуском чанков)
-├── WaveFormatType.cs        # Enum формата
-└── WaveFormatTypeExtensions.cs
-
-src/Sa.Media/Echo/
-├── CrossFeedSeparator.cs     # Точка входа — оценка и инверсия кросс-тока
-├── AudioSeparationOptions.cs # Публичные опции
-├── AggressiveMode.cs         # Спектральное маскирование на STFT
-├── AudioMath.cs              # Коэффициенты, перцентиль, нормализация
-├── AudioConstants.cs         # Настраиваемые константы
-└── WavIO.cs                  # Interleaved float I/O
-```

@@ -1,0 +1,97 @@
+# Sa.Media · WAV
+
+[← Sa.Media](../Readme.md) · [English](Readme.md)
+
+Асинхронное чтение WAV в .NET 10+. Публичные типы доступны в пространстве имён `Sa.Media`.
+
+Откройте WAV и проверьте частоту дискретизации и число каналов до чтения отсчётов.
+
+## Установка
+
+```bash
+dotnet add package Sa.Media
+```
+
+## Быстрый старт
+
+### Чтение заголовка
+
+```csharp
+using Sa.Media;
+
+var ct = CancellationToken.None;
+await using var reader = AsyncWavReader.CreateFromFile("test.wav");
+
+var header = await reader.GetHeaderAsync(ct);
+Console.WriteLine($"{header.NumChannels}ch @ {header.SampleRate}Hz, " +
+    $"{header.BitsPerSample}-bit {header.AudioFormat}, {header.GetDuration()}");
+```
+
+`Create(Stream)` оставляет поток вызывающего открытым; `CreateFromFile` владеет `FileStream` и закрывает его.
+
+### Чтение сэмплов канала батчами
+
+```csharp
+await using var reader = AsyncWavReader.CreateFromFile("test.wav");
+
+await foreach (AudioChunk chunk in reader.ReadChannelChunksAsync(
+    channel: 0,          // с нуля
+    samplesPerBatch: 4096,
+    cancellationToken: ct))
+{
+    // chunk.Samples  — сэмплы одного канала, `samplesPerBatch * bytesPerSample` байт
+    // chunk.Position — байтовое смещение первого сэмпла от начала чанка `data`
+    // chunk.IsEof    — true для последнего чанка (может быть короче samplesPerBatch)
+}
+```
+
+Чанки собираются целыми кадрами, поэтому `Position` всегда выровнен по кадру, а нумерация
+заканчивается там, где заканчивается `data`: следующие за ним чанки как аудио не читаются.
+
+Нумерация канала читает пайп строго последовательно: перечислять канал 0 и канал 1
+одновременно на одном ридере нельзя. Если нужны оба канала — откройте файл дважды
+(так и делает конвейер Echo).
+
+### Чтение в другой кодировке
+
+```csharp
+await foreach (AudioChunk chunk in reader.ReadChannelChunksAsync(
+    channel: 1,
+    samplesPerBatch: 1024,
+    format: AudioEncoding.Pcm24BitSigned,   // по умолчанию Pcm16BitSigned
+    cancellationToken: ct))
+{
+    // Сырой 24-битный little-endian PCM, 3 байта на сэмпл.
+}
+```
+
+`PCM16 → PCM16` — прямое копирование. Любая другая пара конвертируется через нормализованное
+значение `[-1.0, 1.0]`; целочисленные форматы клампятся (NaN становится тишиной), IEEE-float
+сохраняет значения за пределами ±1.0 как есть.
+
+### Владение буфером
+
+`AudioChunk.Samples` ссылается на **пулированный** буфер, которым владеет нумерация:
+
+- он действителен до следующего `MoveNextAsync()` (и до завершения нумерации);
+- копируйте его, если данные должны жить дольше текущей итерации;
+- выход из `await foreach` возвращает буфер в пул.
+
+### Байтовые смещения для временного диапазона
+
+Ридер всегда читает `data` с начала и не позиционируется. `WavHeader.CalculateCutOffsets`
+даёт байтовые границы `TimeRange` внутри файла, чтобы вызывающий код с собственным I/O мог
+обрезать точно по границам кадров:
+
+```csharp
+WavHeader header = await reader.GetHeaderAsync(ct);
+
+// [начало, конец) в байтах для секунд 5–15, выровнено по кадрам и ограничено
+// областью аудиоданных (для потоковых записей передайте fileSize).
+(long from, long to) = header.CalculateCutOffsets(TimeRange.Seconds(5, 15), fileSize);
+```
+
+## Оглавление
+
+- [Поддерживаемые форматы](Audio-ru.md)
+- [WAV API и работа с буферами](Reference-ru.md)

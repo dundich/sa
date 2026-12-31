@@ -1,17 +1,6 @@
-# Supported formats and echo suppression
+# Sa.Media.Echo
 
-[← Sa.Media](Readme.md) · [Русский](Audio-ru.md)
-
-## Features
-
-- **Fully asynchronous** — `PipeReader`-based streaming, no blocking I/O
-- **Memory efficient** — `ArrayPool` buffer reuse, one rented buffer per enumeration
-- **Multi-format input** — PCM 8/16/24/32-bit, IEEE Float 32/64-bit, `WAVE_FORMAT_EXTENSIBLE`
-- **Any target encoding** — `AudioEncoding.Pcm8/16/24/32`, `IeeeFloat32/64`; PCM16→PCM16 is copied straight through, everything else goes via normalized `[-1.0, 1.0]`
-- **Chunk-aware** — `JUNK`, `LIST`, `bext` and any other chunk before `data` is skipped, including zero-size ones
-- **Stream-safe** — a partial frame at a buffer boundary can never spin `PipeReader`; the tail is dropped
-- **Streaming recordings** — `data` size `0xFFFFFFFF` is resolved from the file length when the stream is seekable
-- **Cross-feed suppression** — stereo separation pipeline in `Sa.Media.Echo`
+[← Sa.Media](../Readme.md) · [Русский](Readme-ru.md)
 
 ## Cross-feed suppression (`Sa.Media.Echo`)
 
@@ -55,20 +44,26 @@ await CrossFeedSeparator.ExecuteAsync(new AudioSeparationOptions(
 - The linear path picks the mode from the input size: up to 32 M frames (~12 minutes at
   44.1 kHz) are processed in memory.
 
-## Supported Formats
+MIT
 
-| Format | Read | Write |
-|--------|------|-------|
-| PCM 8-bit (unsigned) | ✅ | ✅ |
-| PCM 16-bit (signed) | ✅ | ✅ |
-| PCM 24-bit (signed) | ✅ | ✅ |
-| PCM 32-bit (signed) | ✅ | ✅ |
-| IEEE Float 32-bit | ✅ | ✅ |
-| IEEE Float 64-bit | ✅ | ✅ |
+## Dependency injection
 
-Mono and stereo (up to 6 channels) are accepted. `WAVE_FORMAT_EXTENSIBLE` is read when its
-`SubFormat` is PCM or IEEE float. Unknown chunks (`JUNK`, `LIST`, `bext`, …) between `fmt `
-and `data` are skipped — including zero-size ones — and a missing `fmt ` chunk is reported
-as `InvalidDataException` instead of being misread as data.
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Echo;
 
-The Echo pipeline reads any of the formats above and always writes 16-bit PCM.
+services.AddSaEcho(b => b.FromConfiguration("Media:Echo").Configure(o => o.MaskFloor = 0.02))
+    .AddKeyedSaEcho("call", b => b.FromConfiguration("Media:CallEcho"));
+```
+
+Inject `EchoSeparator` or `[FromKeyedServices("call")] EchoSeparator` and pass paths to
+`ExecuteAsync`. Each singleton snapshots its validated settings on first resolution.
+Use `Options` for standard Microsoft options configuration.
+
+## Echo types (`Sa.Media.Echo`)
+
+| Type | Description |
+|------|-------------|
+| `CrossFeedSeparator` | Stereo cross-feed suppression pipeline (entry point) |
+| `CrossFeedSeparator.ProcessingMode` | Enum: `Auto`, `MaximumSpeed`, `MinimumMemory`, `MinimumMemoryFastNormalize`, `Aggressive` |
+| `AudioSeparationOptions` | Record: `InputPath`, `OutputPath`, `Processing`, `DominanceThresholdDb`, `SpectralMaskPower`, `MaskFloor` |

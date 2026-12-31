@@ -1,17 +1,6 @@
-# Форматы и подавление эха
+# Sa.Media.Echo
 
-[← Sa.Media](Readme-ru.md) · [English](Audio.md)
-
-## Возможности
-
-- **Полностью асинхронный** — потоковая передача на основе `PipeReader`, без блокирующего I/O
-- **Экономия памяти** — переиспользование буферов `ArrayPool`, один буфер на всю нумерацию
-- **Мультиформатный вход** — PCM 8/16/24/32-bit, IEEE Float 32/64-bit, `WAVE_FORMAT_EXTENSIBLE`
-- **Любая целевая кодировка** — `AudioEncoding.Pcm8/16/24/32`, `IeeeFloat32/64`; `PCM16 → PCM16` копируется напрямую, остальное идёт через нормализованное значение `[-1.0, 1.0]`
-- **Учёт чанков** — `JUNK`, `LIST`, `bext` и любой другой чанк перед `data` пропускается, включая чанки нулевого размера
-- **Без зависаний на хвосте** — неполный кадр на границе буфера не зацикливает `PipeReader`; хвост отбрасывается
-- **Потоковые записи** — `data` размером `0xFFFFFFFF` восстанавливается из длины файла, если поток seekable
-- **Подавление кросс-феда** — конвейер разделения стерео в `Sa.Media.Echo`
+[← Sa.Media](../Readme.md) · [English](Readme.md)
 
 ## Подавление кросс-феда (`Sa.Media.Echo`)
 
@@ -54,20 +43,32 @@ await CrossFeedSeparator.ExecuteAsync(new AudioSeparationOptions(
 - Линейный путь выбирает режим по размеру входа: до 32 M кадров (~12 минут при 44.1 кГц)
   обрабатываются в памяти.
 
-## Поддерживаемые форматы
+## Регистрация Echo в DI
 
-| Формат | Чтение | Запись |
-|--------|--------|--------|
-| PCM 8-bit (unsigned) | ✅ | ✅ |
-| PCM 16-bit (signed) | ✅ | ✅ |
-| PCM 24-bit (signed) | ✅ | ✅ |
-| PCM 32-bit (signed) | ✅ | ✅ |
-| IEEE Float 32-bit | ✅ | ✅ |
-| IEEE Float 64-bit | ✅ | ✅ |
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Echo;
 
-Принимаются моно и стерео (до 6 каналов). `WAVE_FORMAT_EXTENSIBLE` читается, если его
-`SubFormat` — PCM или IEEE float. Неизвестные чанки (`JUNK`, `LIST`, `bext`, …) между `fmt `
-и `data` пропускаются — в том числе нулевого размера, — а отсутствующий `fmt ` репортится
-как `InvalidDataException`, а не читается как данные.
+services.AddSaEcho(b => b
+    .FromConfiguration("Media:Echo")
+    .Configure(o => o.MaskFloor = 0.02)
+    .Options(b => b.Validate(o => o.DominanceThresholdDb > 0, "Invalid threshold")))
+    .AddKeyedSaEcho("call", b => b.FromConfiguration("Media:CallEcho"));
 
-Конвейер Echo читает любой из форматов выше и всегда пишет 16-битный PCM.
+var echo = provider.GetRequiredKeyedService<EchoSeparator>("call");
+await echo.ExecuteAsync("stereo.wav", "clean.wav", ct);
+```
+
+Для `FromConfiguration` зарегистрируйте `IConfiguration`. Настройки секции
+применяются раньше `Configure`. По умолчанию используется `IOptions<EchoOptions>`,
+для ключа — `IOptionsMonitor<EchoOptions>.Get("call")`. Каждый singleton фиксирует
+параметры при создании. Входной и выходной пути передаются при каждом вызове.
+Прямой вызов `CrossFeedSeparator.ExecuteAsync` остаётся доступен.
+
+## Типы Echo (`Sa.Media.Echo`)
+
+| Тип | Описание |
+|-----|----------|
+| `CrossFeedSeparator` | Конвейер подавления кросс-феда (точка входа) |
+| `CrossFeedSeparator.ProcessingMode` | Enum: `Auto`, `MaximumSpeed`, `MinimumMemory`, `MinimumMemoryFastNormalize`, `Aggressive` |
+| `AudioSeparationOptions` | Record: `InputPath`, `OutputPath`, `Processing`, `DominanceThresholdDb`, `SpectralMaskPower`, `MaskFloor` |

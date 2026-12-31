@@ -45,7 +45,7 @@ dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp
 
 ## Медиа
 
-- **[Sa.Media](src/Libraries/Media/Sa.Media/Readme-ru.md)** — экономный по памяти полностью асинхронный читатель WAV: разбор заголовка, сэмплы по каналам, PCM16/24/32 и IEEE float.
+- **[Sa.Media](src/Libraries/Media/Sa.Media/Readme.md)** — экономный по памяти полностью асинхронный читатель WAV: разбор заголовка, сэмплы по каналам, PCM16/24/32 и IEEE float.
 - **[Sa.Media.FFmpeg](src/Libraries/Media/Sa.Media.FFmpeg/Readme-ru.md)** — обёртка над FFmpeg со встроенными статическими бинарниками (win-x64, linux-x64), ставить ничего не нужно: метаданные, конвертация аудио, разделение/объединение каналов, работа через потоки.
 
 ## Планирование и параллелизм
