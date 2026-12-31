@@ -8,6 +8,8 @@ public sealed record FileId
 {
     private string? _value;
     private string? _name;
+    internal string? FormattedKey => _value;
+
     /// <summary>Original logical address when bound through FromPath. Raw identifiers preserve their exact key.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public FilePath? Address { get; }

@@ -48,6 +48,8 @@ within its scope and pass `FilePath` between requests.
 [How to avoid extra allocations](Baskets.md#allocations-and-equality).
 With one InMemory provider and no interceptors, Access, locator or active telemetry,
 [downloads to a preallocated buffer](Baskets.md#allocation-free-downloads) use 0 managed bytes after warm-up.
+This also applies to [sequential callback reads](Baskets.md#inmemory-callback-reads)
+with a cached delegate that completes synchronously without allocating.
 
 ## Test without external storage
 

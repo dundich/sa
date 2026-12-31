@@ -91,9 +91,46 @@ active telemetry or a supplied locator select the general pipeline.
 
 After warm-up, InMemory writes synchronously to `Stream.Null` or a writable `MemoryStream`
 with sufficient capacity using 0 managed bytes. Downloads start at the current position
-and leave the stream open. Growing the buffer, subclasses of `MemoryStream`, custom streams
-and the callback API can allocate. Public `ResolveAsync()` still returns `Task<FileId>`.
+and leave the stream open. Growing the buffer, subclasses of `MemoryStream`, and custom streams
+can allocate. Public `ResolveAsync()` still returns `Task<FileId>`.
 A download needs no separate resolution call.
+
+### InMemory callback reads
+
+Under the same conditions, sequential `DownloadAsync` and `TryDownloadAsync` calls with
+a cached delegate use 0 managed bytes after warm-up when the callback completes synchronously
+and allocates nothing itself. For example, check the first byte of a PDF.
+
+```csharp
+await storage.DownloadAsync(id, static (stream, token) =>
+{
+    token.ThrowIfCancellationRequested();
+    if (stream.ReadByte() != '%') throw new InvalidDataException();
+    return Task.CompletedTask;
+}, ct);
+```
+
+The stream is borrowed only until the callback completes. It is read-only, supports seeking
+and starts at position 0. Do not retain it or depend on a concrete `MemoryStream` type.
+Finish all stream operations before returning from the callback.
+
+The first read creates a stream. Each file version keeps at most one idle reader.
+Concurrent or nested calls have independent positions and may allocate another reader.
+On completion, including cancellation or failure, the stream closes and releases its array
+reference. It may reopen only for the same entry version. Copies and overwrites get their
+own readers. Reads already in progress keep their original contents.
+
+Measured on .NET 10 x64 Release with a three-byte file, one provider and tiered compilation
+disabled. Median of seven alternating runs per build, each taking the median of seven
+warmed batches of 20,000 calls. Allocations use the current thread counter.
+Timings depend on machine load.
+
+| Callback | Before, B | After, B | Before, ns | After, ns |
+|---|---:|---:|---:|---:|
+| `Task.CompletedTask` | 168 | 0 | 521 | 242 |
+| `ReadByte()` via ID returned by upload | 168 | 0 | 538 | 244 |
+| `ReadByte()` via pre-parsed ID | 168 | 0 | 356 | 172 |
+| `CopyToAsync(Stream.Null)` | 168 | 0 | 607 | 279 |
 
 ### Download measurements
 
@@ -110,7 +147,6 @@ allocation counter to include asynchronous I/O. Timings depend on machine load.
 | InMemory, bound reference → `MemoryStream` | 1112 | 0 | 3591 | 1326 |
 | InMemory, `DownloadToAsync` via ID returned by upload | 1040 | 0 | 1869 | 394 |
 | InMemory, `DownloadToAsync` via pre-parsed ID | 1144 | 0 | 2906 | 209 |
-| InMemory, `DownloadAsync(id, callback)` with a cached delegate | 952 | 168 | 2054 | 684 |
 | FileSystem, bound reference → `MemoryStream` | 10465 | 8961 | 164716 | 157921 |
 
 ### Round-trip measurements

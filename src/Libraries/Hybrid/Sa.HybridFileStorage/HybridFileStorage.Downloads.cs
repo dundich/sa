@@ -21,11 +21,12 @@ internal partial class HybridFileStorage
         if (locator == null && Direct && !HybridStorageTelemetry.Enabled && !ct.IsCancellationRequested
             && SingleReader(id) is { } provider)
         {
-            if (provider is InMemoryFileStorage memory && destination != null
-                && (id.Address.HasValue || memory.CanProcess(id.ToString()))
-                && (destination == Stream.Null || (destination.GetType() == typeof(MemoryStream) && destination.CanWrite)))
+            if (provider is InMemoryFileStorage memory && (id.Address.HasValue || memory.CanProcess(id.ToString())))
             {
-                return memory.CopyToAsync(id, destination, ct);
+                // InMemory delivers at most once and has no provider-side expiry or retry.
+                // Consumer exceptions (including FileExpiredException) must flow unchanged.
+                if (consume != null) return memory.ReadAsync(id, consume, ct);
+                if (MemoryReadStream.CanCopyDirectly(destination!)) return memory.CopyToAsync(id, destination!, ct);
             }
             return DownloadSingleAsync(provider, id, new Delivery(consume, destination), returnFalseOnExpiry, ct);
         }

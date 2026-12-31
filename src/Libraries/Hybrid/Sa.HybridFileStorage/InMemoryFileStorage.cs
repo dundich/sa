@@ -24,7 +24,36 @@ public sealed class InMemoryFileStorage(
     /// </summary>
     public const string DefaultStorageType = "mem";
 
-    private readonly record struct Entry(FileId Id, byte[] Data, string? ContentType, DateTimeOffset Created, DateTimeOffset Modified);
+    private sealed class Entry(FileId id, byte[] data, string? contentType, DateTimeOffset created, DateTimeOffset modified)
+    {
+        internal FileId Id { get; } = id;
+        internal byte[] Data { get; } = data;
+        internal string? ContentType { get; } = contentType;
+        internal DateTimeOffset Created { get; } = created;
+        internal DateTimeOffset Modified { get; } = modified;
+
+        // A stream never moves to another entry, even when a native copy shares the byte array.
+        private MemoryReadStream? _idle;
+
+        internal async Task<bool> ReadAsync(Func<Stream, CancellationToken, Task> consume, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var stream = Interlocked.Exchange(ref _idle, null) ?? new MemoryReadStream();
+            stream.Open(Data);
+            try
+            {
+                await consume(stream, ct).ConfigureAwait(false);
+                return true;
+            }
+            finally
+            {
+                // Even if the consumer closes the stream early, only its completion ends the loan.
+                stream.Dispose();
+                Interlocked.CompareExchange(ref _idle, stream, null);
+            }
+        }
+    }
+
     private readonly ConcurrentDictionary<string, Entry> _storage = [];
     // Snapshot only the ordered keys. A slow enumerator must not retain deleted payloads.
     private volatile ImmutableSortedSet<string> _keys = ImmutableSortedSet.Create<string>(StringComparer.Ordinal);
@@ -213,30 +242,26 @@ public sealed class InMemoryFileStorage(
             return Task.FromResult(false);
 
         return _storage.TryGetValue(fileId, out var entry)
-            ? DownloadCoreAsync(entry.Data, loadStream, cancellationToken) : Task.FromResult(false);
+            ? entry.ReadAsync(loadStream, cancellationToken) : Task.FromResult(false);
     }
+
+    // Upload and resolution already have the dictionary key. A freshly bound FileId
+    // can still use the span lookup without formatting a string just for this read.
+    private Entry? Find(FileId id, CancellationToken ct)
+        => id.FormattedKey is { } key ? _storage.GetValueOrDefault(key) : Find(id.Address!.Value, ct);
+
+    internal Task<bool> ReadAsync(FileId id, Func<Stream, CancellationToken, Task> consume, CancellationToken ct)
+        => Find(id, ct)?.ReadAsync(consume, ct) ?? Task.FromResult(false);
 
     // The stored array is immutable for the lifetime of a read, even after overwrite or deletion.
     // Only the BCL destinations selected by the facade can receive it directly.
     internal async Task<bool> CopyToAsync(FileId id, Stream destination, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        bool found = id.Address is { } address
-            ? Find(address, ct, out var entry)
-            : _storage.TryGetValue(id.ToString(), out entry);
-        if (!found) return false;
+        var entry = Find(id, ct);
+        if (entry == null) return false;
         ct.ThrowIfCancellationRequested();
         if (entry.Data.Length > 0) await destination.WriteAsync(entry.Data.AsMemory(), ct).ConfigureAwait(false);
-        return true;
-    }
-
-    private static async Task<bool> DownloadCoreAsync(
-        byte[] data,
-        Func<Stream, CancellationToken, Task> loadStream,
-        CancellationToken cancellationToken)
-    {
-        using var memoryStream = new MemoryStream(data, writable: false);
-        await loadStream(memoryStream, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -289,7 +314,7 @@ public sealed class InMemoryFileStorage(
             LastModifiedAt = bytes.Modified
         };
 
-    private bool Find(FilePath address, CancellationToken ct, out Entry entry)
+    private Entry? Find(FilePath address, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (address.Origin.IsDefault || !address.BasketSpan.SequenceEqual(Basket))
@@ -300,7 +325,7 @@ public sealed class InMemoryFileStorage(
         try
         {
             address.WriteProviderKey(buffer, StorageType, out int written);
-            return _storage.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(buffer[..written], out entry);
+            return _storage.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(buffer[..written], out var entry) ? entry : null;
         }
         finally
         {
@@ -320,21 +345,21 @@ public sealed class InMemoryFileStorage(
     }
 
     ValueTask<StorageCandidate?> IFileBrowser.ResolveAsync(FilePath address, bool forDelete, CancellationToken cancellationToken)
-        => new(Find(address, cancellationToken, out var entry) ? new StorageCandidate(entry.Id) : null);
+        => new(Find(address, cancellationToken) is { } entry ? new StorageCandidate(entry.Id) : null);
 
     Task<bool> IFileStorage.DownloadAsync(FilePath address, Func<Stream, CancellationToken, Task> consume, CancellationToken cancellationToken)
-        => Find(address, cancellationToken, out var entry)
-            ? DownloadCoreAsync(entry.Data, consume, cancellationToken) : Task.FromResult(false);
+        => Find(address, cancellationToken) is { } entry
+            ? entry.ReadAsync(consume, cancellationToken) : Task.FromResult(false);
 
     Task<bool> IFileStorage.DeleteAsync(FilePath address, CancellationToken cancellationToken)
     {
         EnsureWritable();
-        return Find(address, cancellationToken, out var entry)
+        return Find(address, cancellationToken) is { } entry
             ? DeleteAsync(entry.Id.ToString(), cancellationToken) : Task.FromResult(false);
     }
 
     Task<FileMetadata?> IFileStorage.GetPathMetadataAsync(FilePath address, CancellationToken cancellationToken)
-        => Task.FromResult(Find(address, cancellationToken, out var entry) ? Describe(entry.Id, entry) : null);
+        => Task.FromResult(Find(address, cancellationToken) is { } entry ? Describe(entry.Id, entry) : null);
 
     IAsyncEnumerable<StorageCandidate> IFileBrowser.EnumerateAsync(StorageScan scan, CancellationToken ct)
         => MatchingFiles(scan, ct).ToAsyncEnumerable();
