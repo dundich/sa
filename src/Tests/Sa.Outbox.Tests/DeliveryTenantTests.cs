@@ -514,4 +514,25 @@ public sealed class DeliveryTenantTests
         public Sa.Outbox.Partitional.TenantSettings TenantSettings(string providerKey)
             => throw new NotSupportedException();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ScheduledLeaseEndsWithoutDisposingTheHandlerToken(bool fail)
+    {
+        CancellationToken token = default;
+        var manager = new FakeManager(_ => Task.FromResult(1));
+        var courier = new FakeCourier(ct =>
+        {
+            token = ct;
+            ct.Register(static () => throw new InvalidOperationException("callback"));
+            return fail ? Task.FromException(new IOException("handler")) : Task.CompletedTask;
+        });
+        var pass = CreateTenant(manager, courier).ProcessInTenant<TestMessage>(1, CreateSettings(), TestToken);
+        if (fail) await Assert.ThrowsAsync<IOException>(() => pass);
+        else Assert.Equal(1, await pass);
+        Assert.True(token.IsCancellationRequested);
+        Assert.True(token.WaitHandle.WaitOne(0));
+        Assert.False(TestToken.IsCancellationRequested);
+    }
 }

@@ -30,6 +30,10 @@ cycle is alive is a real failure of that attempt and keeps the old behaviour: `W
 
 ### What happens to the batch
 
+Scheduled handlers share a token for the rented batch. The pipeline cancels it on host shutdown,
+tenant timeout, lease loss or batch completion, including successful confirmation. The token remains
+readable after delivery. Finish all work with borrowed contexts before returning from the handler.
+
 `ReleaseMessagesAsync` is never reached, so nothing is written and nothing is acknowledged. The messages
 stay rented and are re-delivered by a later pass — **cancellation delays work, it does not drop it**.
 

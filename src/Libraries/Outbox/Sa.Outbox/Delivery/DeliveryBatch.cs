@@ -11,7 +11,8 @@ internal sealed partial class DeliveryBatch<TMessage> : IOutboxBatch<TMessage>
     private readonly DeliveryBatchReader _reader;
     private readonly IOutboxDeliveryManager _manager;
     private readonly OutboxConsumerSettings _settings;
-    private readonly CancellationTokenSource _consumer;
+    private readonly CancellationTokenSource _consumer = new();
+    private readonly CancellationTokenRegistration _callerRegistration;
     private readonly LockRenewerHandle _locker;
     private readonly int _count;
     private IOutboxContextOperations<TMessage>[]? _buffer;
@@ -28,16 +29,15 @@ internal sealed partial class DeliveryBatch<TMessage> : IOutboxBatch<TMessage>
         Filter = filter;
         _buffer = buffer;
         _count = count;
-        _consumer = cancellationToken.CanBeCanceled
-            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
-            : new CancellationTokenSource();
+        // Detach from the host at the end of the batch without disposing a token held by a handler.
+        _callerRegistration = cancellationToken.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), _consumer);
         try
         {
             _locker = LockRenewer.KeepLocked(settings.LockRenewal, RenewAsync, cancellationToken: cancellationToken);
         }
         catch
         {
-            _consumer.Dispose();
+            _callerRegistration.Unregister();
             throw;
         }
     }
@@ -115,6 +115,12 @@ internal sealed partial class DeliveryBatch<TMessage> : IOutboxBatch<TMessage>
         }
         finally
         {
+            if (!manual)
+            {
+                _callerRegistration.Unregister();
+                try { await _consumer.CancelAsync().ConfigureAwait(false); }
+                catch (AggregateException) { /* A handler callback cannot undo a confirmed delivery. */ }
+            }
             ReleaseBuffer(confirmed == _count, manual);
         }
     }
@@ -155,7 +161,6 @@ internal sealed partial class DeliveryBatch<TMessage> : IOutboxBatch<TMessage>
             else
             {
                 _buffer = null;
-                _consumer.Dispose();
             }
         }
     }
