@@ -1,3 +1,5 @@
+using Sa.Media.Speakers.Onix;
+
 namespace SpeakerSplit.Tests;
 
 public sealed class SplitOptionsTests

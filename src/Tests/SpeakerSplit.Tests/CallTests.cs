@@ -1,6 +1,8 @@
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Media;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
+using Sa.Media.Speakers.Onix;
 using System.Globalization;
 
 namespace SpeakerSplit.Tests;
@@ -39,10 +41,14 @@ public sealed class CallTests
         if (string.IsNullOrEmpty(models)) Assert.Skip("Set SA_SPEAKER_MODELS to run local CPU inference.");
         using var input = await InputAudio.OpenAsync(Call, TestToken);
         string? cache = Environment.GetEnvironmentVariable("SA_SPEAKER_CACHE");
-        using CpuModel segmentation = new(models, "segmentation", cache);
-        using CpuModel embedding = new(models, "embedding", cache);
-        using CpuModel separation = new(models, "sepformer", cache);
-        var separator = new TwoSpeakerSeparator(segmentation, embedding, separation);
+        using var provider = new ServiceCollection()
+            .AddSaOnixSpeakers(b => b.Configure(o =>
+            {
+                o.ModelsDirectory = models;
+                o.CacheDirectory = cache;
+            }))
+            .BuildServiceProvider();
+        var separator = provider.GetRequiredService<TwoSpeakerSeparator>();
         string a = Path.ChangeExtension(input.WavePath, "a.wav");
         string b = Path.ChangeExtension(input.WavePath, "b.wav");
         await separator.SeparateAsync(input.WavePath, a, b, TestToken);

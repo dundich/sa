@@ -78,10 +78,11 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 
 ## Модели
 
-ONNX хранит граф вычислений и обученные веса. [CPU-адаптер](../../../../Samples/SpeakerSplit/CpuModel.cs)
-в примере открывает их через [ONNX Runtime для C#](https://onnxruntime.ai/docs/get-started/with-csharp.html).
-Сама библиотека `Sa.Media` зависит только от контракта [ISpeakerModel](ISpeakerModel.cs)
-для запуска этих вычислений. Заранее положите веса в [папку models](../../../../Samples/SpeakerSplit/models/Readme.md).
+ONNX хранит граф вычислений и обученные веса. [CPU-адаптер](Onix/CpuModel.cs)
+в Sa.Media открывает их через [ONNX Runtime для C#](https://onnxruntime.ai/docs/get-started/with-csharp.html).
+Пакет `Sa.Media` включает зависимость от Microsoft.ML.OnnxRuntime.
+Для своего движка можно реализовать [ISpeakerModel](ISpeakerModel.cs).
+Заранее положите веса в [папку models](../../../../Samples/SpeakerSplit/models/Readme.md).
 Пример работает локально и ничего не скачивает. Скрипт запускается вручную.
 
 **Нужны ли все три модели для 16 кГц?** Частота записи и число моделей независимы.
@@ -144,7 +145,7 @@ ONNX хранит граф вычислений и обученные веса. 
   и хранит до 80 000 исходных отсчётов `double` (625 КиБ). Для частот, отличных от
   8 кГц, добавляются окно анализа до 625 КиБ и коэффициенты фильтра.
 - На одну обработку выделяется общий входной тензор до 160 000 `float` (625 КиБ).
-  [Адаптер](../../../../Samples/SpeakerSplit/CpuModel.cs) передаёт `Memory<float>`
+  [Адаптер](Onix/CpuModel.cs) передаёт `Memory<float>`
   в ONNX Runtime без копии входа. На выходе модели создаётся отдельный массив.
 - Для каждой выходной дорожки файловый и потоковый методы держат блок
   8192 отсчёта плюс два участка сглаживания. На наложении повторно используются
@@ -261,7 +262,9 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 
 ## API
 
-Для DI используйте `services.AddSaSpeakers(...)` или `AddKeyedSaSpeakers(key, ...)`.
+Используйте [Onix/Setup.cs](Onix/Setup.cs) из `Sa.Media.Speakers.Onix`.
+Методы `AddSaOnixSpeakers` и `AddKeyedSaOnixSpeakers` регистрируют три модели CPU.
+Для собственных фабрик доступны `AddSaSpeakers` и `AddKeyedSaSpeakers`.
 См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
 По умолчанию используется `Media:Speakers:Onix`. Другую секцию можно задать
 через `FromConfiguration`, переопределения через `Configure`,
@@ -271,28 +274,31 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 
 ### Файлы WAV
 
-Этот фрагмент можно выполнить в проекте примера. Для своего приложения
-добавьте ссылку на `Sa.Media`, пакет `Microsoft.ML.OnnxRuntime` и перенесите
-[CpuModel.cs](../../../../Samples/SpeakerSplit/CpuModel.cs) в свой проект
-или реализуйте `ISpeakerModel`. Класс `CpuModel` внутренний и поставляется
-в исходниках примера. `ct` ниже обозначает токен вызывающего кода.
+Для консольного приложения добавьте `Sa.Media` и `Microsoft.Extensions.DependencyInjection`.
+В хосте используйте его коллекцию сервисов и внедрите `TwoSpeakerSeparator`
+через конструктор. В примере `ct` обозначает токен вызывающего кода.
 
 ```csharp
+using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.Speakers;
-using SpeakerSplit;
+using Sa.Media.Speakers.Onix;
 
-string models = "src/Samples/SpeakerSplit/models";
-using CpuModel segmentation = new(models, "segmentation", cache: null);
-using CpuModel embedding = new(models, "embedding", cache: null);
-using CpuModel separation = new(models, "sepformer", cache: null);
-var separator = new TwoSpeakerSeparator(segmentation, embedding, separation);
+using var provider = new ServiceCollection()
+    .AddSaOnixSpeakers(b => b.Configure(o =>
+    {
+        o.ModelsDirectory = "src/Samples/SpeakerSplit/models";
+        o.Threads = 1;
+    }))
+    .BuildServiceProvider();
 
+var separator = provider.GetRequiredService<TwoSpeakerSeparator>();
 await separator.SeparateAsync("meeting.wav", "voice-a.wav", "voice-b.wav", ct);
 ```
 
 Каталоги результата должны существовать. Файловый метод создаёт только новые
-файлы и при исключении удаляет создаваемые им выходы. Владельцем моделей остаётся
-вызывающий код. В примере они освобождаются через `using`. Для последовательной
+файлы и при исключении удаляет создаваемые им выходы. При регистрации через DI
+модели освобождаются вместе с контейнером. При прямом создании разделителя
+их освобождает вызывающий код. Для последовательной
 обработки нескольких записей можно использовать те же сессии.
 
 ### Потоки

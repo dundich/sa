@@ -77,24 +77,21 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
 из корня репозитория. Если `ModelsDirectory` пропустить, пример найдёт `models`
 в папке проекта. Явно переданные параметры CLI имеют приоритет над JSON.
 
-Пример регистрации для приложения с `IConfiguration` в контейнере и адаптером
-[CpuModel](CpuModel.cs). Для самостоятельного проекта перенесите адаптер
-или замените его реализацией `ISpeakerModel`.
+[Регистрация Onix](../../Libraries/Media/Sa.Media/Speakers/Onix/Setup.cs)
+создаёт три адаптера CPU из библиотеки Sa.Media. Пример для приложения
+с зарегистрированным `IConfiguration` и локальными весами.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
-using SpeakerSplit;
+using Sa.Media.Speakers.Onix;
 
 services
     .AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"))
-    .AddSaSpeakers(b => b
+    .AddSaOnixSpeakers(b => b
         .Configure(o => o.MaxConcurrentSeparations = 1)
-        .Options(o => o.Validate(x => x.Threads <= 4, "Up to four threads"))
-        .UseSegmentation((_, o) => new CpuModel(o.ModelsDirectory, "segmentation", o.CacheDirectory, o.Threads))
-        .UseEmbedding((_, o) => new CpuModel(o.ModelsDirectory, "embedding", o.CacheDirectory, o.Threads))
-        .UseSeparation((_, o) => new CpuModel(o.ModelsDirectory, "sepformer", o.CacheDirectory, o.Threads)));
+        .Options(o => o.Validate(x => x.Threads <= 4, "Up to four threads")));
 ```
 
 ```csharp
@@ -105,7 +102,7 @@ public sealed class CallProcessor(TwoSpeakerSeparator separator)
 }
 ```
 
-Для отдельного профиля замените `AddSaSpeakers` на `AddKeyedSaSpeakers("calls", b => ...)`
+Для отдельного профиля замените `AddSaOnixSpeakers` на `AddKeyedSaOnixSpeakers("calls", b => ...)`
 и используйте `[FromKeyedServices("calls")] TwoSpeakerSeparator separator`.
 Ключ DI служит также именем в `IOptionsMonitor<SpeakerOptions>.Get("calls")`.
 Путь секции `FromConfiguration` выбирается независимо от ключа.
@@ -122,7 +119,7 @@ public sealed class CallProcessor(TwoSpeakerSeparator separator)
 ## Устройство
 
 Код [Sa.Media.Speakers](../../Libraries/Media/Sa.Media/Speakers) выполняет
-обработку блоками. В примере [CpuModel](CpuModel.cs) связывает интерфейс
+обработку блоками. [CpuModel](../../Libraries/Media/Sa.Media/Speakers/Onix/CpuModel.cs) связывает интерфейс
 `ISpeakerModel` с нативным CPU-движком Microsoft.ML.OnnxRuntime.
 В проекте-потребителе можно использовать другой движок с теми же контрактами.
 

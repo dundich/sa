@@ -115,14 +115,15 @@ services.AddSaEcho(b => b.FromConfiguration("Media:Echo").Configure(o => o.MaskF
 Inject `EchoSeparator` or `[FromKeyedServices("call")] EchoSeparator` and pass paths to
 `ExecuteAsync`. Each singleton snapshots its validated settings on first resolution.
 Use `Options` for standard Microsoft options configuration. For mono conversations,
-see the [AddSaSpeakers and AddKeyedSaSpeakers example](https://github.com/dundich/Sa/blob/main/src/Samples/SpeakerSplit/Readme.md).
+see the [AddSaOnixSpeakers and AddKeyedSaOnixSpeakers example](https://github.com/dundich/Sa/blob/main/src/Samples/SpeakerSplit/Readme.md).
 
 ## Two speakers in a mono WAV
 
 `Sa.Media.Speakers.TwoSpeakerSeparator` processes mono WAV files from 4 to 384 kHz in blocks.
-Supply three `ISpeakerModel` adapters for segmentation, voice embeddings and
+The package depends on Microsoft.ML.OnnxRuntime. Use `services.AddSaOnixSpeakers()`
+from `Sa.Media.Speakers.Onix` with local weights, or supply three `ISpeakerModel` adapters for segmentation, voice embeddings and
 overlap separation. The [SpeakerSplit sample](https://github.com/dundich/Sa/tree/main/src/Samples/SpeakerSplit)
-includes an ONNX Runtime CPU adapter and a model download script.
+includes a model download script.
 The [speaker separation guide (Russian)](https://github.com/dundich/Sa/blob/main/src/Libraries/Media/Sa.Media/Speakers/Readme.md)
 covers model selection, CLI options, CPU and disk usage, and C# examples.
 

@@ -127,9 +127,11 @@ await echo.ExecuteAsync("stereo.wav", "clean.wav", ct);
 ## Два собеседника в монофоническом WAV
 
 `Sa.Media.Speakers.TwoSpeakerSeparator` обрабатывает моно WAV от 4 до 384 кГц блоками.
-Передайте три реализации `ISpeakerModel` для разметки речи, сравнения голосов
+Вызовите `services.AddSaOnixSpeakers()` из `Sa.Media.Speakers.Onix` для локальных моделей
+или передайте три реализации `ISpeakerModel` для разметки речи, сравнения голосов
 и разделения наложений. [Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme.md)
-содержит CPU-адаптер ONNX Runtime и инструкции по загрузке моделей.
+содержит инструкции по загрузке моделей. CPU-адаптер и зависимость от
+Microsoft.ML.OnnxRuntime входят в Sa.Media.
 В [руководстве по разделению голосов](Speakers/Readme.md) приведены примеры
 для файлов, потоков и массивов, параметры запуска и расчёт ресурсов.
 

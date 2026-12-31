@@ -1,23 +1,20 @@
 using Microsoft.ML.OnnxRuntime;
-using Sa.Media.Speakers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
-namespace SpeakerSplit;
+namespace Sa.Media.Speakers.Onix;
 
 internal sealed class CpuModel : ISpeakerModel, IDisposable
 {
     private readonly Lazy<InferenceSession> _session;
     private readonly Lazy<string>? _cache;
     private readonly string _path;
-    private readonly string _name;
-    private int _calls;
+    private bool _checked;
 
     internal static int DefaultThreads => Math.Min(2, Environment.ProcessorCount);
 
     public CpuModel(string directory, string name, string? cache, int? threads = null)
     {
-        _name = name;
         _path = Path.Combine(directory, name + ".onnx");
         if (cache != null)
         {
@@ -49,10 +46,9 @@ internal sealed class CpuModel : ISpeakerModel, IDisposable
     public float[] RunBuffered(Memory<float> input, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_calls == 0 && !File.Exists(_path))
-            throw new FileNotFoundException($"Missing model: {_path}. Run bash src/Samples/SpeakerSplit/models/download-models.sh", _path);
-        int calls = Interlocked.Increment(ref _calls);
-        if (_name == "sepformer" || calls % 25 == 0) Console.WriteLine($"{_name} {calls}");
+        if (!Volatile.Read(ref _checked) && !File.Exists(_path))
+            throw new FileNotFoundException($"Missing model: {_path}.", _path);
+        Volatile.Write(ref _checked, true);
         if (_cache == null) return Infer(input);
 
         string key = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(input.Span)));

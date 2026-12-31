@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sa.Media.Echo;
 using Sa.Media.Speakers;
+using Sa.Media.Speakers.Onix;
 
 namespace Sa.MediaTests;
 
@@ -70,6 +71,28 @@ public sealed class MediaRegistrationTests
         Assert.Equal(0.01, provider.GetRequiredService<IOptions<EchoOptions>>().Value.MaskFloor);
         Assert.NotSame(provider.GetRequiredService<EchoSeparator>(), provider.GetRequiredKeyedService<EchoSeparator>("call"));
         Assert.NotSame(provider.GetRequiredService<TwoSpeakerSeparator>(), provider.GetRequiredKeyedService<TwoSpeakerSeparator>("call"));
+    }
+
+    [Fact]
+    public void Onix_UsesTheConfiguredDirectoryForEachKeyAndLoadsOnlyOnDemand()
+    {
+        using var configuration = new ConfigurationManager();
+        string root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        configuration["Media:Speakers:Onix:ModelsDirectory"] = root;
+        configuration["Audio:Calls:ModelsDirectory"] = Path.Combine(root, "calls");
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConfiguration>(configuration)
+            .AddSaOnixSpeakers()
+            .AddKeyedSaOnixSpeakers("call", b => b.FromConfiguration("Audio:Calls"))
+            .BuildServiceProvider();
+        var first = provider.GetRequiredService<TwoSpeakerSeparator>();
+        var second = provider.GetRequiredKeyedService<TwoSpeakerSeparator>("call");
+        Assert.NotSame(first, second);
+        Assert.Equal(Path.Combine(root, "segmentation.onnx"),
+            Assert.Throws<FileNotFoundException>(() => first.Separate([0], TestToken)).FileName);
+        Assert.Equal(Path.Combine(root, "calls", "segmentation.onnx"),
+            Assert.Throws<FileNotFoundException>(() => second.Separate([0], TestToken)).FileName);
+        Assert.False(Directory.Exists(root));
     }
 
     [Fact]

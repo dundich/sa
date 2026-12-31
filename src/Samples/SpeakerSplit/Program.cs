@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.ML.OnnxRuntime;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
+using Sa.Media.Speakers.Onix;
 using SpeakerSplit;
 using System.Diagnostics;
 using SplitOptions = SpeakerSplit.SplitOptions;
@@ -42,17 +43,14 @@ var services = new ServiceCollection();
 services.AddSingleton<IConfiguration>(configuration);
 services.AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"));
 services.Configure<SpeakerOptions>(o => o.ModelsDirectory = SplitOptions.DefaultModels());
-services.AddSaSpeakers(b => b
+services.AddSaOnixSpeakers(b => b
     // The default section is Media:Speakers:Onix. CLI overrides come last.
     .Configure(o =>
     {
         if (options.Models != null) o.ModelsDirectory = options.Models;
         if (options.Threads is int threads) o.Threads = threads;
         if (options.Cache != null) o.CacheDirectory = options.Cache;
-    })
-    .UseSegmentation((_, o) => new CpuModel(o.ModelsDirectory, "segmentation", o.CacheDirectory, o.Threads))
-    .UseEmbedding((_, o) => new CpuModel(o.ModelsDirectory, "embedding", o.CacheDirectory, o.Threads))
-    .UseSeparation((_, o) => new CpuModel(o.ModelsDirectory, "sepformer", o.CacheDirectory, o.Threads)));
+    }));
 
 using var provider = services.BuildServiceProvider();
 TwoSpeakerSeparator separator;
