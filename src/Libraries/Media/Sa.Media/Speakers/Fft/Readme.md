@@ -133,7 +133,7 @@ await separator.SeparateAsync(input, low, high, ct);
 - Reading the header and spooling non-seekable input are asynchronous. Block I/O and
   computation are synchronous. Analysis covers the entire conversation before rendering
   starts, so use files or completed streams.
-- The [console sample](../../../../../Samples/AcousticSplit/Readme.md) includes commands for WAV and MP3.
+- The [console sample](../../../../../Samples/SpeakerSplit/Readme.md) includes commands for WAV and MP3.
 
 ## How it works
 

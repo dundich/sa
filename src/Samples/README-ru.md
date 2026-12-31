@@ -18,7 +18,8 @@ dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp
 
 - [Веб-приложение и настройки](Configuration-ru.md)
 - [FFmpeg и подавление эха](Media-ru.md)
-- [Разделение двух голосов в MP3 или моно WAV на CPU](SpeakerSplit/Readme-ru.md)
+- [SpeakerSplit — два голоса из моно WAV без ONNX и моделей (FFT)](SpeakerSplit/Readme-ru.md)
+- [SpeakerSplitOnnx — два голоса из MP3 или моно WAV с ONNX](SpeakerSplitOnnx/Readme-ru.md)
 - [Файловое хранилище и партиции](Storage-ru.md)
 - [Доставка в памяти и через PostgreSQL](Outbox-ru.md)
 - [Планировщик и очереди задач](Background-ru.md)

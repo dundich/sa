@@ -1,6 +1,6 @@
 using Sa.Media.FFmpeg;
 
-namespace SpeakerSplit;
+namespace SpeakerSplitOnnx;
 
 internal sealed class InputAudio : IDisposable
 {
@@ -24,7 +24,7 @@ internal sealed class InputAudio : IDisposable
         if (!Path.GetExtension(input).Equals(".mp3", StringComparison.OrdinalIgnoreCase))
             return new InputAudio(input);
 
-        var temporary = Directory.CreateTempSubdirectory("SpeakerSplit-");
+        var temporary = Directory.CreateTempSubdirectory("SpeakerSplitOnnx-");
         try
         {
             string decoded = Path.Combine(temporary.FullName, "input.wav");

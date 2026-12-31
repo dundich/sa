@@ -5,8 +5,10 @@ using Sa.Media.Onnx;
 using Sa.Media.Onnx.Core;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
+using SpeakerSplitOnnx;
 using System.Diagnostics;
 using System.Globalization;
+using SplitOptions = SpeakerSplitOnnx.SplitOptions;
 
 namespace SpeakerSplit.Tests;
 

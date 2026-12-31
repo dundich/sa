@@ -38,7 +38,7 @@ var onnx = provider.GetRequiredKeyedService<ISpeakerSeparator>("model");
 Можно передать три пути к файлам или три потока. Потоки остаются открытыми.
 FFT выводит более низкий голос первым. При использовании моделей ONNX порядок голосов произвольный.
 
-[Примеры для файлов и потоков](Examples-ru.md) · [Регистрация в DI](../../../../Samples/SpeakerSplit/Readme-ru.md#регистрация-в-di)
+[Примеры для файлов и потоков](Examples-ru.md) · [Регистрация в DI](../../../../Samples/SpeakerSplitOnnx/Readme-ru.md#регистрация-в-di)
 
 ## Общий код
 

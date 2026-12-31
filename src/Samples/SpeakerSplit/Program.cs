@@ -1,33 +1,24 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using Microsoft.ML.OnnxRuntime;
-using Sa.Media.FFmpeg;
-using Sa.Media.Onnx;
 using Sa.Media.Speakers;
-using SpeakerSplit;
+using Sa.Media.Speakers.Fft;
 using System.Diagnostics;
-using SplitOptions = SpeakerSplit.SplitOptions;
+
+const string Help = """
+    SpeakerSplit <mono.wav> <output-directory>
+
+    Separates two voices using FFT on the CPU without ONNX or model files.
+    Creates speaker-1.wav and speaker-2.wav. Use a new output directory.
+    """;
 
 if (args is ["--help"] or ["-h"])
 {
-    Console.WriteLine(SplitOptions.Help);
+    Console.WriteLine(Help);
     return 0;
 }
-var options = SplitOptions.Parse(args);
-if (options == null)
+if (args.Length != 2)
 {
-    Console.Error.WriteLine(SplitOptions.Help);
+    Console.Error.WriteLine(Help);
     return 2;
-}
-
-string first = Path.Combine(options.Output, "speaker-1.wav");
-string second = Path.Combine(options.Output, "speaker-2.wav");
-Directory.CreateDirectory(options.Output);
-if (File.Exists(first) || File.Exists(second))
-{
-    Console.Error.WriteLine("Output file already exists. Choose another directory.");
-    return 1;
 }
 
 using var stop = new CancellationTokenSource();
@@ -36,53 +27,18 @@ Console.CancelKeyPress += (_, e) =>
     e.Cancel = true;
     stop.Cancel();
 };
-OrtEnv.Instance().DisableTelemetryEvents();
-using var configuration = new ConfigurationManager();
-configuration.SetBasePath(AppContext.BaseDirectory).AddJsonFile("appsettings.json", optional: true);
-var services = new ServiceCollection();
-services.AddSingleton<IConfiguration>(configuration);
-services.AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"));
-services.Configure<OnnxSpeakerOptions>(o => o.ModelsDirectory = SplitOptions.DefaultModels());
-// The default section is Media:Speakers:Onnx. CLI overrides come last.
-services.AddSaOnnxSpeakers(o =>
-{
-    if (options.Models != null) o.ModelsDirectory = options.Models;
-    if (options.Threads is int threads) o.Threads = threads;
-    if (options.Cache != null) o.CacheDirectory = options.Cache;
-});
-
-using var provider = services.BuildServiceProvider();
-ISpeakerSeparator separator;
-try
-{
-    separator = provider.GetRequiredService<ISpeakerSeparator>();
-}
-catch (OptionsValidationException error)
-{
-    Console.Error.WriteLine(error.Message);
-    return 1;
-}
-var settings = provider.GetRequiredService<IOptions<OnnxSpeakerOptions>>().Value;
-using var input = await InputAudio.OpenAsync(options.Input, provider.GetRequiredService<FFmpegClient>(), stop.Token);
-long allocated = options.Stats ? GC.GetTotalAllocatedBytes(precise: true) : 0;
+string folder = Directory.CreateDirectory(args[1]).FullName;
+string first = Path.Combine(folder, "speaker-1.wav");
+string second = Path.Combine(folder, "speaker-2.wav");
+using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
 long start = Stopwatch.GetTimestamp();
-try
-{
-    await separator.SeparateAsync(input.WavePath, first, second, stop.Token);
-}
-catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-{
-    Console.Error.WriteLine(error.Message);
-    return 1;
-}
-if (options.Stats)
-{
-    var elapsed = Stopwatch.GetElapsedTime(start);
-    long bytes = GC.GetTotalAllocatedBytes(precise: true) - allocated;
-    using var process = Process.GetCurrentProcess();
-    Console.Error.WriteLine(FormattableString.Invariant(
-        $"threads={settings.Threads} seconds={elapsed.TotalSeconds:F3} allocated_bytes={bytes} peak_working_set_bytes={process.PeakWorkingSet64}"));
-}
+long allocated = GC.GetTotalAllocatedBytes(true);
+await separator.SeparateAsync(args[0], first, second, stop.Token);
+long bytes = GC.GetTotalAllocatedBytes(true) - allocated;
+using var process = Process.GetCurrentProcess();
+Console.WriteLine(FormattableString.Invariant(
+    $"seconds={Stopwatch.GetElapsedTime(start).TotalSeconds:F3} allocated_bytes={bytes} peak_working_set_bytes={process.PeakWorkingSet64}"));
 Console.WriteLine(first);
 Console.WriteLine(second);
 return 0;

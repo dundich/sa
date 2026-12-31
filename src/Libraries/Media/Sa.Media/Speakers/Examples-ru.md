@@ -21,7 +21,7 @@ await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 
 Разделитель с моделями ONNX реализует тот же `ISpeakerSeparator` и обрабатывает моно WAV от 4 до 384 кГц блоками.
 Для совместного использования с FFT задайте отдельный ключ через `AddKeyedSaOnnxSpeakers("model")`.
-[Пример SpeakerSplit](../../../../Samples/SpeakerSplit/Readme-ru.md)
+[Пример SpeakerSplitOnnx](../../../../Samples/SpeakerSplitOnnx/Readme-ru.md)
 содержит инструкции по загрузке моделей. CPU-адаптер и зависимость от
 `Microsoft.ML.OnnxRuntime` входят в отдельный пакет [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme-ru.md).
 

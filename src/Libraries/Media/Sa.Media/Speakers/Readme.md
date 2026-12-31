@@ -19,7 +19,7 @@ await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 
 The ONNX separator implements the same `ISpeakerSeparator` and processes mono WAV files from 4 to 384 kHz in blocks.
 To use it alongside FFT, register it under a distinct key with `AddKeyedSaOnnxSpeakers("model")`.
-Install [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme.md) for ONNX Runtime support. The [SpeakerSplit sample](../../../../Samples/SpeakerSplit/Readme.md)
+Install [Sa.Media.Onnx](../../Sa.Media.Onnx/Readme.md) for ONNX Runtime support. The [SpeakerSplitOnnx sample](../../../../Samples/SpeakerSplitOnnx/Readme.md)
 uses the weights listed in the [model guide](../../Sa.Media.Onnx/models/Readme.md).
 The [speaker separation guide](../../Sa.Media.Onnx/Core/Readme.md)
 covers model selection, CLI options, CPU and disk usage, and C# examples.

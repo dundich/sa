@@ -1,11 +1,11 @@
 using System.Globalization;
 
-namespace SpeakerSplit;
+namespace SpeakerSplitOnnx;
 
 internal sealed record SplitOptions(string Input, string? Models, string Output, string? Cache, int? Threads, bool Stats)
 {
     public const string Help = """
-        SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
+        SpeakerSplitOnnx <input.mp3|mono.wav> [model-directory] <output-directory> [options]
 
           --threads N   ONNX intra-op threads, 1..ProcessorCount (default up to 2)
           --cache DIR   Reuse model outputs in a private directory (includes audio)

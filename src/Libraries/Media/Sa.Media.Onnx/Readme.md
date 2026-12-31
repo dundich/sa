@@ -39,4 +39,4 @@ The default configuration section is `Media:Speakers:Onnx`. To combine ONNX and 
 container, use `AddKeyedSaOnnxSpeakers("model")` alongside `AddSaFft()`.
 
 [Algorithm and resource usage](https://github.com/dundich/Sa/blob/main/src/Libraries/Media/Sa.Media.Onnx/Core/Readme.md)
-· [SpeakerSplit sample](https://github.com/dundich/Sa/blob/main/src/Samples/SpeakerSplit/Readme.md)
+· [SpeakerSplitOnnx sample](https://github.com/dundich/Sa/blob/main/src/Samples/SpeakerSplitOnnx/Readme.md)

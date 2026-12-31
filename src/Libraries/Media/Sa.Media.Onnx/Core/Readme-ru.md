@@ -22,19 +22,19 @@
 Команды выполняются из корня репозитория в Bash. Для сборки смотрите
 [global.json](../../../../../global.json). Здесь использованы SDK 11.0.100 и
 10.0.404, пример запускается на .NET 10. Для скачивания весов нужны `curl` и
-`sha256sum`. [SpeakerSplit](../../../../Samples/SpeakerSplit/Readme-ru.md) использует
+`sha256sum`. [SpeakerSplitOnnx](../../../../Samples/SpeakerSplitOnnx/Readme-ru.md) использует
 [встроенный FFmpeg](../../Sa.Media.FFmpeg/Readme-ru.md) для MP3 на Linux x64 и Windows x64.
 Для готового моно WAV конвертация пропускается.
 
 ```bash
 models=src/Libraries/Media/Sa.Media.Onnx/models
-out=src/artifacts/SpeakerSplit/demo
+out=src/artifacts/SpeakerSplitOnnx/demo
 sample=src/Tests/SpeakerSplit.Tests/data/call.mp3
 
 # Выполните вручную один раз, если весов ещё нет
 bash src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh
-dotnet run -c Release --project src/Samples/SpeakerSplit -- --help
-dotnet run -c Release --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --project src/Samples/SpeakerSplitOnnx -- --help
+dotnet run -c Release --project src/Samples/SpeakerSplitOnnx -- \
   "$sample" "$out" --stats
 ```
 
@@ -46,7 +46,7 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
 ### Аргументы и флаги
 
 ```text
-SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
+SpeakerSplitOnnx <input.mp3|mono.wav> [model-directory] <output-directory> [options]
 ```
 
 У `dotnet run` разделитель `--` передаёт всё последующее приложению.
@@ -69,7 +69,7 @@ SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
 
 ```bash
 umask 077
-dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --no-build --project src/Samples/SpeakerSplitOnnx -- \
   "meeting.wav" "$models" "out/meeting-1" --threads 1 --stats --cache "out/private-cache"
 ```
 
@@ -169,7 +169,7 @@ ONNX хранит граф вычислений и обученные веса. 
 `GC.GetTotalAllocatedBytes(true)` и `peak_working_set_bytes` из `Process.PeakWorkingSet64`.
 Время и управляемые аллокации включают ленивую инициализацию сессий при первом обращении.
 Декодирование MP3 выполняется до измерения. Пик относится ко всему процессу
-SpeakerSplit с начала запуска, включая нативную память. Дочерний процесс
+SpeakerSplitOnnx с начала запуска, включая нативную память. Дочерний процесс
 FFmpeg в него не входит. Сумма аллокаций за время работы и пиковая RAM измеряют разные вещи.
 
 Контрольный замер на первых 36 с тестового звонка, моно 8 кГц Float64,
@@ -197,7 +197,7 @@ FFmpeg в него не входит. Сумма аллокаций за вре�
 
 ```bash
 ffmpeg -nostdin -n -v error -i "$sample" -t 36 -ac 1 -c:a pcm_f64le "$out/clip.wav"
-dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --no-build --project src/Samples/SpeakerSplitOnnx -- \
   "$out/clip.wav" "$models" "$out/measure" --threads 2 --stats
 ```
 
@@ -252,7 +252,7 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 - **Веса** занимают около 124,1 МиБ один раз. Репозиторий, пакеты NuGet,
   файлы сборки, встроенный FFmpeg и сам исходник в таблицу не входят.
 - **Входной WAV с перемоткой** читается напрямую. Для MP3
-  [InputAudio](../../../../Samples/SpeakerSplit/InputAudio.cs) создаёт во временной
+  [InputAudio](../../../../Samples/SpeakerSplitOnnx/InputAudio.cs) создаёт во временной
   папке системы один WAV Float64 и удаляет при освобождении объекта.
   Для WAV-потока без перемотки разделитель делает временную копию в исходной кодировке
   до конца потока и удаляет при закрытии. Проверьте свободное место также
@@ -274,7 +274,7 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 `AddKeyedSaOnnxSpeakers` читают `Media:Speakers:Onnx`, если в DI доступен
 `IConfiguration`. Параметр `sectionPath` заменяет путь. Настройки из кода
 применяются после привязки секции.
-См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme-ru.md#регистрация-в-di).
+См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplitOnnx/Readme-ru.md#регистрация-в-di).
 Проверки выполняются при запуске хоста или первом получении настроек.
 
 ### Файлы WAV
@@ -327,7 +327,7 @@ await separator.SeparateAsync(input, a, b, ct);
 
 ## Проверка результата
 
-Тестовый `call.mp3` хранится только в сжатом виде. Его длительность 311,832 с.
+Длительность [исходного звонка и каждой дорожки](../../../../Samples/SpeakerSplitOnnx/audio/) составляет 311,832 с.
 В контрольном запуске получились следующие уровни RMS относительно полной шкалы.
 Значения округлены. Для другой записи порядок дорожек определяется заново.
 
@@ -346,7 +346,7 @@ await separator.SeparateAsync(input, a, b, ct);
 ```bash
 ffmpeg -nostdin -n -v error -i "$sample" -map 0:a:0 -ac 1 -ar 16000 \
   -c:a pcm_f64le "$out/mono16.wav"
-dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --no-build --project src/Samples/SpeakerSplitOnnx -- \
   "$out/mono16.wav" "$out/split16" --stats
 
 for n in 1 2; do

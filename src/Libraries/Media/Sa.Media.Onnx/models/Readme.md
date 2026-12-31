@@ -1,4 +1,4 @@
-# SpeakerSplit models
+# SpeakerSplitOnnx models
 
 [← Sa.Media.Onnx](../Readme.md) · [Русский](Readme-ru.md)
 
@@ -41,9 +41,9 @@ before downloading it again.
 Run this command from the repository root with a new output directory.
 
 ```bash
-dotnet run -c Release --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --project src/Samples/SpeakerSplitOnnx -- \
   src/Tests/SpeakerSplit.Tests/data/call.mp3 \
-  src/artifacts/SpeakerSplit/demo --stats
+  src/artifacts/SpeakerSplitOnnx/demo --stats
 ```
 
 ## Run the live test
@@ -62,4 +62,4 @@ does not enable the test.
 
 [CLI options](../Core/Readme.md#arguments-and-options) ·
 [CPU, memory, disk usage, algorithm and C# examples](../Core/Readme.md) ·
-[SpeakerSplit sample](../../../../Samples/SpeakerSplit/Readme.md)
+[SpeakerSplitOnnx sample](../../../../Samples/SpeakerSplitOnnx/Readme.md)

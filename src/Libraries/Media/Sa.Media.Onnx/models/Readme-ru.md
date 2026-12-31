@@ -1,4 +1,4 @@
-# Модели SpeakerSplit
+# Модели SpeakerSplitOnnx
 
 [← Sa.Media.Onnx](../Readme-ru.md) · [English](Readme.md)
 
@@ -42,9 +42,9 @@ bash src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh
 Из корня репозитория выполните команду с новым каталогом результата.
 
 ```bash
-dotnet run -c Release --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --project src/Samples/SpeakerSplitOnnx -- \
   src/Tests/SpeakerSplit.Tests/data/call.mp3 \
-  src/artifacts/SpeakerSplit/demo --stats
+  src/artifacts/SpeakerSplitOnnx/demo --stats
 ```
 
 ### Отдельный тест с моделями
@@ -60,5 +60,5 @@ dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -expl
 SHA-256 сеть не нужна. Переменная `SA_SPEAKER_MODELS` меняет папку назначения,
 `SA_SPEAKER_CACHE` задаёт необязательный кэш. Сами переменные тест не включают.
 
-[Параметры запуска](../../../../Samples/SpeakerSplit/Readme-ru.md) ·
+[Параметры запуска](../../../../Samples/SpeakerSplitOnnx/Readme-ru.md) ·
 [Требования к CPU, памяти и диску, алгоритм и примеры C#](../Core/Readme-ru.md)

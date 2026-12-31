@@ -21,19 +21,19 @@ already feed the left and right channels, keep the channels and consider
 Run the Bash commands from the repository root. See [global.json](../../../../../global.json)
 for SDK selection. The example used SDKs 11.0.100 and 10.0.404 and runs on .NET 10.
 Install `curl` and `sha256sum` to download the weights.
-[SpeakerSplit](../../../../Samples/SpeakerSplit/Readme.md) uses
+[SpeakerSplitOnnx](../../../../Samples/SpeakerSplitOnnx/Readme.md) uses
 [bundled FFmpeg](../../Sa.Media.FFmpeg/Readme.md) for MP3 files on Linux x64 and Windows x64.
 Mono WAV input skips conversion.
 
 ```bash
 models=src/Libraries/Media/Sa.Media.Onnx/models
-out=src/artifacts/SpeakerSplit/demo
+out=src/artifacts/SpeakerSplitOnnx/demo
 sample=src/Tests/SpeakerSplit.Tests/data/call.mp3
 
 # Run once manually if the weights are missing
 bash src/Libraries/Media/Sa.Media.Onnx/models/download-models.sh
-dotnet run -c Release --project src/Samples/SpeakerSplit -- --help
-dotnet run -c Release --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --project src/Samples/SpeakerSplitOnnx -- --help
+dotnet run -c Release --project src/Samples/SpeakerSplitOnnx -- \
   "$sample" "$out" --stats
 ```
 
@@ -45,7 +45,7 @@ The sample refuses to overwrite existing tracks.
 ### Arguments and options
 
 ```text
-SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
+SpeakerSplitOnnx <input.mp3|mono.wav> [model-directory] <output-directory> [options]
 ```
 
 `dotnet run` passes everything after `--` to the application. Use `-c Release` for
@@ -68,7 +68,7 @@ Use only one of these forms per run.
 
 ```bash
 umask 077
-dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --no-build --project src/Samples/SpeakerSplitOnnx -- \
   "meeting.wav" "$models" "out/meeting-1" --threads 1 --stats --cache "out/private-cache"
 ```
 
@@ -162,7 +162,7 @@ load their own models and compete for RAM and CPU.
 `--stats` reports `seconds` for `SeparateAsync`, `allocated_bytes` as the change in
 `GC.GetTotalAllocatedBytes(true)` and `peak_working_set_bytes` from `Process.PeakWorkingSet64`.
 Time and managed allocations include lazy session initialization on first use.
-MP3 decoding happens before measurement. The peak covers the entire SpeakerSplit process
+MP3 decoding happens before measurement. The peak covers the entire SpeakerSplitOnnx process
 since startup, including native memory. It excludes the FFmpeg child process.
 Cumulative allocations and peak RAM measure different things.
 
@@ -189,7 +189,7 @@ runs under load. Long overlaps can substantially increase both time and peak mem
 
 ```bash
 ffmpeg -nostdin -n -v error -i "$sample" -t 36 -ac 1 -c:a pcm_f64le "$out/clip.wav"
-dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --no-build --project src/Samples/SpeakerSplitOnnx -- \
   "$out/clip.wav" "$models" "$out/measure" --threads 2 --stats
 ```
 
@@ -242,7 +242,7 @@ Allow for these additional costs and limits.
 - **Weights** take about 124.1 MiB once. The table excludes the repository, NuGet packages,
   build outputs, bundled FFmpeg and the source file itself.
 - **Seekable WAV input** is read directly. For MP3,
-  [InputAudio](../../../../Samples/SpeakerSplit/InputAudio.cs) creates one Float64 WAV
+  [InputAudio](../../../../Samples/SpeakerSplitOnnx/InputAudio.cs) creates one Float64 WAV
   in the system temporary directory and deletes it on disposal. For a non-seekable WAV
   stream, the separator copies the input to disk in its original encoding through the end
   of the stream and deletes the copy on close. Check free space on the temporary volume too.
@@ -260,7 +260,7 @@ The [registration methods](../Setup.cs) accept a delegate that configures
 [OnnxSpeakerOptions](../OnnxSpeakerOptions.cs). `AddSaOnnxSpeakers` and
 `AddKeyedSaOnnxSpeakers` read `Media:Speakers:Onnx` when DI provides `IConfiguration`.
 Use `sectionPath` to override the path. Code settings apply after section binding.
-See the [appsettings.json registration example](../../../../Samples/SpeakerSplit/Readme.md#dependency-injection).
+See the [appsettings.json registration example](../../../../Samples/SpeakerSplitOnnx/Readme.md#dependency-injection).
 Validation runs at host startup or when options are first resolved.
 
 ### WAV files
@@ -311,7 +311,7 @@ Live streaming is unsupported.
 
 ## Check the output
 
-The repository stores only the compressed version of `call.mp3`. It lasts 311.832 seconds.
+The [original call and separated tracks](../../../../Samples/SpeakerSplitOnnx/audio/) each last 311.832 seconds.
 The table shows rounded RMS levels relative to full scale from a reference run.
 Track order is determined independently for each recording.
 
@@ -329,7 +329,7 @@ two seconds of overlap from each track for separate listening.
 ```bash
 ffmpeg -nostdin -n -v error -i "$sample" -map 0:a:0 -ac 1 -ar 16000 \
   -c:a pcm_f64le "$out/mono16.wav"
-dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
+dotnet run -c Release --no-build --project src/Samples/SpeakerSplitOnnx -- \
   "$out/mono16.wav" "$out/split16" --stats
 
 for n in 1 2; do
