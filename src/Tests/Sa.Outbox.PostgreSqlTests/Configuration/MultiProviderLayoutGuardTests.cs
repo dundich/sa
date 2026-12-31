@@ -82,6 +82,39 @@ public class MultiProviderLayoutGuardTests
         await StartGuard(sp); // does not throw
     }
 
+    [Theory]
+    [InlineData("loss_log", true, true)]
+    [InlineData("first", true, true)]
+    [InlineData("second_lost", true, false)]
+    [InlineData("loss_log", false, false)]
+    public async Task LossTables_AreExclusiveAcrossProviders(string secondTable, bool enabled, bool collision)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSaOutboxUsingPostgreSql("a", pg => pg.WithConnectionString(ConnectionString)
+            .WithTablePrefix("first").WithPartitions(p =>
+            {
+                p.Message.TrackLosses();
+                p.LostTableName = "loss_log";
+            }));
+        services.AddSaOutboxUsingPostgreSql("b", pg => pg.WithConnectionString(ConnectionString)
+            .WithTablePrefix("second").WithPartitions(p =>
+            {
+                p.TaskQueue.TrackLosses(enabled);
+                p.LostTableName = secondTable;
+            }));
+        using var provider = services.BuildServiceProvider();
+        if (collision)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartGuard(provider));
+            Assert.Contains(secondTable, error.Message);
+        }
+        else
+        {
+            await StartGuard(provider);
+        }
+    }
+
     [Fact]
     public async Task SingleProvider_Passes()
     {

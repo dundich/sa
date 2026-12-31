@@ -116,7 +116,7 @@ public sealed class PgOutboxTableSettings
 
         foreach (string groupId in consumerGroupIds)
         {
-            PgOutboxPartitionNames.RequireKey(groupId);
+            PgOutboxPartitionNames.RequireKey(groupId, UseDefaultPartition);
 
             // The tenant id shares the same budget but is only known at runtime. Reserving its full
             // ten digits would reject group ids that work perfectly well with the one- or two-digit

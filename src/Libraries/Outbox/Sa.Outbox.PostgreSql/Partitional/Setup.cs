@@ -30,9 +30,11 @@ internal static class Setup
     {
         // Keyed by the provider: the support enumerates this provider's own tenants/parts.
         services.TryAddKeyedTransient<MsgMigrationSupport>(scopeKey, (sp, _) =>
-            new MsgMigrationSupport(sp.GetKeyedService<IOutboxPartitionalSupport>(scopeKey)));
+            new MsgMigrationSupport(sp.GetKeyedService<IOutboxPartitionalSupport>(scopeKey),
+                sp.GetRequiredKeyedService<PgOutboxTableSettings>(scopeKey).UseDefaultPartition));
         services.TryAddKeyedTransient<TaskMigrationSupport>(scopeKey, (sp, _) =>
-            new TaskMigrationSupport(sp.GetKeyedService<IOutboxPartitionalSupport>(scopeKey)));
+            new TaskMigrationSupport(sp.GetKeyedService<IOutboxPartitionalSupport>(scopeKey),
+                sp.GetRequiredKeyedService<PgOutboxTableSettings>(scopeKey).UseDefaultPartition));
 
         // Keyed module: the outbox tables, migration/cleanup settings and the migration/cleanup
         // jobs live in the outbox's own scope, never in the application's default partitional

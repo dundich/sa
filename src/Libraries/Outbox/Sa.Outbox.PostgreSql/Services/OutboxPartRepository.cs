@@ -67,7 +67,7 @@ internal sealed class OutboxPartRepository(
             PgOutboxPartitionNames.EnsureFits(
                 databaseTableName,
                 partitionKeyNames,
-                [part.TenantId.ToString(CultureInfo.InvariantCulture), part.Part], period);
+                [part.TenantId.ToString(CultureInfo.InvariantCulture), part.Part], period, settings.TableSettings.UseDefaultPartition);
 
             i++;
 

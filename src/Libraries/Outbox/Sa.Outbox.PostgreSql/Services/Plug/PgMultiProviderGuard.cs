@@ -28,34 +28,43 @@ internal sealed partial class PgMultiProviderGuard(
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        Dictionary<string, string> seen = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<(string Database, string Schema, string Table), string> owners = [];
 
         foreach (PgProviderLayout layout in layouts)
         {
-            IPgDataSource dataSource = PgDataSourceResolver.Resolve(services, layout.ProviderKey);
-            PgOutboxTableSettings tables = services.GetRequiredKeyedService<PgOutboxTableSettings>(layout.ProviderKey);
-
-            string fingerprint = string.Join(
-                '|',
-                DatabaseIdentity(dataSource.GetConnectionString()),
-                tables.DatabaseSchemaName,
-                tables.TaskQueue.TableName,
-                tables.Message.TableName,
-                tables.Delivery.TableName);
-
-            if (seen.TryGetValue(fingerprint, out string? other))
+            cancellationToken.ThrowIfCancellationRequested();
+            var dataSource = PgDataSourceResolver.Resolve(services, layout.ProviderKey);
+            var database = DatabaseIdentity(dataSource.GetConnectionString());
+            var settings = services.GetRequiredKeyedService<PgOutboxSettings>(layout.ProviderKey);
+            var tables = settings.TableSettings;
+            foreach (string name in TableNames(settings))
             {
-                throw new InvalidOperationException(
-                    $"PostgreSQL outbox providers '{other}' and '{layout.ProviderKey}' point at the same " +
-                    $"tables ({tables.DatabaseSchemaName}.{tables.TaskQueue.TableName}). Both would consume " +
-                    "the same rows and deliver every message twice. Give one of them its own schema or " +
-                    "table names via WithOutboxSettings.");
-            }
+                var key = (database, tables.DatabaseSchemaName, name);
+                if (owners.TryGetValue(key, out string? other) && other != layout.ProviderKey)
+                {
+                    throw new InvalidOperationException(
+                        $"PostgreSQL outbox providers '{other}' and '{layout.ProviderKey}' share table " +
+                        $"'{tables.DatabaseSchemaName}.{name}'. Sharing tables can mix data or deliver every message twice. " +
+                        "Give each provider its own schema or table names via WithOutboxSettings.");
+                }
 
-            seen[fingerprint] = layout.ProviderKey;
+                owners[key] = layout.ProviderKey;
+            }
         }
 
         return Task.CompletedTask;
+    }
+
+    private static IEnumerable<string> TableNames(PgOutboxSettings settings)
+    {
+        var tables = settings.TableSettings;
+        yield return tables.TaskQueue.TableName;
+        yield return tables.Message.TableName;
+        yield return tables.Delivery.TableName;
+        yield return tables.Error.TableName;
+        yield return tables.Offset.TableName;
+        yield return tables.Type.TableName;
+        if (settings.Partitions.UseLost) yield return settings.Partitions.LostName(tables);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -63,6 +72,6 @@ internal sealed partial class PgMultiProviderGuard(
     private static string DatabaseIdentity(string connectionString)
     {
         var builder = new NpgsqlConnectionStringBuilder(connectionString);
-        return $"Host={builder.Host};Port={builder.Port};Database={builder.Database}";
+        return $"Host={builder.Host?.ToUpperInvariant()};Port={builder.Port};Database={builder.Database}";
     }
 }

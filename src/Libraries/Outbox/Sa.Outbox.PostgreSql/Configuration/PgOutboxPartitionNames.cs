@@ -35,10 +35,12 @@ internal static class PgOutboxPartitionNames
         return name;
     }
 
-    internal static string RequireKey(string key)
+    internal static string RequireKey(string key, bool useDefaultPartition)
     {
         if (RequireName(key).Contains(Separator, StringComparison.Ordinal))
             throw new ArgumentException($"Partition keys cannot contain the separator '{Separator}'.", nameof(key));
+        if (useDefaultPartition && key == "def$")
+            throw new ArgumentException("Partition key 'def$' is reserved for the DEFAULT partition.", nameof(key));
         return key;
     }
 
@@ -87,14 +89,16 @@ internal static class PgOutboxPartitionNames
     /// </param>
     /// <param name="values">The partition key values, in the order the name joins them.</param>
     /// <param name="period">The range suffix, daily by default.</param>
+    /// <param name="useDefaultPartition">Whether the table has a DEFAULT leaf at each level.</param>
     /// <exception cref="InvalidOperationException">The composed name would be truncated by PostgreSQL.</exception>
-    public static void EnsureFits(string tableName, string what, ReadOnlySpan<string> values, PgPartBy? period = null)
+    public static void EnsureFits(string tableName, string what, ReadOnlySpan<string> values, PgPartBy? period = null,
+        bool useDefaultPartition = false)
     {
         int budget = ValueBudget(RequireName(tableName), values.Length, period);
         int needed = 0;
 
         foreach (string value in values)
-            needed += RequireKey(value).Length;
+            needed += RequireKey(value, useDefaultPartition).Length;
 
         if (needed <= budget) return;
 

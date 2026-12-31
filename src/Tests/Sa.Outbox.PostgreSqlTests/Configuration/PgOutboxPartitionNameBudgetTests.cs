@@ -121,6 +121,26 @@ public class PgOutboxPartitionNameBudgetTests
     }
 
     [Fact]
+    public async Task DefaultLeafKey_IsReservedOnlyWhenDefaultPartitionsAreEnabled()
+    {
+        const string key = "def$";
+        var parts = new Branches(key);
+        var ct = TestContext.Current.CancellationToken;
+        var tables = new PgOutboxTableSettings { UseDefaultPartition = true };
+        Assert.Throws<ArgumentException>(() => tables.Validate([key]));
+        Assert.Throws<ArgumentException>(() =>
+            PgOutboxPartitionNames.EnsureFits("events", "part", ["1", key], useDefaultPartition: true));
+        await Assert.ThrowsAsync<ArgumentException>(() => new MsgMigrationSupport(parts, true).GetPartsAsync(ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => new TaskMigrationSupport(parts, true).GetPartsAsync(ct));
+
+        tables.UseDefaultPartition = false;
+        tables.Validate([key]);
+        PgOutboxPartitionNames.EnsureFits("events", "part", ["1", key]);
+        Assert.Single(await new MsgMigrationSupport(parts).GetPartsAsync(ct));
+        Assert.Single(await new TaskMigrationSupport(parts).GetPartsAsync(ct));
+    }
+
+    [Fact]
     public void BudgetMatchesActualDayMonthAndYearSuffixes()
     {
         const string table = "events__msg$";
