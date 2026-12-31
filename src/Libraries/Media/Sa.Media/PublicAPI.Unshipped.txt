@@ -50,3 +50,9 @@ static Sa.Media.Speakers.Setup.AddSaSpeakers(this Microsoft.Extensions.Dependenc
 Sa.Media.Speakers.Onix.Setup
 static Sa.Media.Speakers.Onix.Setup.AddKeyedSaOnixSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, System.Action<Sa.Media.Speakers.SpeakerBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Sa.Media.Speakers.Onix.Setup.AddSaOnixSpeakers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Sa.Media.Speakers.SpeakerBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Sa.Media.Speakers.ISpeakerModel.RunStreamAsync(System.IO.Stream! input, int windowSamples, int hopSamples, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<float[]!>!
+Sa.Media.Speakers.Onix.CpuModel
+Sa.Media.Speakers.Onix.CpuModel.CpuModel(string! modelPath, int? threads = null, string? cache = null) -> void
+Sa.Media.Speakers.Onix.CpuModel.Dispose() -> void
+Sa.Media.Speakers.Onix.CpuModel.Run(float[]! input, System.Threading.CancellationToken cancellationToken) -> float[]!
+Sa.Media.Speakers.Onix.CpuModel.RunBuffered(System.Memory<float> input, System.Threading.CancellationToken cancellationToken) -> float[]!

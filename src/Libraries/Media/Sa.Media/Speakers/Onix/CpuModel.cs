@@ -4,7 +4,8 @@ using System.Security.Cryptography;
 
 namespace Sa.Media.Speakers.Onix;
 
-internal sealed class CpuModel : ISpeakerModel, IDisposable
+/// <summary>Lazy CPU session for a single local ONNX waveform model.</summary>
+public sealed class CpuModel : ISpeakerModel, IDisposable
 {
     private readonly Lazy<InferenceSession> _session;
     private readonly Lazy<string>? _cache;
@@ -13,9 +14,15 @@ internal sealed class CpuModel : ISpeakerModel, IDisposable
 
     internal static int DefaultThreads => Math.Min(2, Environment.ProcessorCount);
 
-    public CpuModel(string directory, string name, string? cache, int? threads = null)
+    internal CpuModel(string directory, string name, string? cache, int? threads = null)
+        : this(Path.Combine(directory, name + ".onnx"), threads, cache) { }
+
+    /// <summary>Opens the model on first inference. The optional cache stores model results on disk.</summary>
+    public CpuModel(string modelPath, int? threads = null, string? cache = null)
     {
-        _path = Path.Combine(directory, name + ".onnx");
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
+        if (threads.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(threads.Value, nameof(threads));
+        _path = Path.GetFullPath(modelPath);
         if (cache != null)
         {
             _cache = new Lazy<string>(() =>
@@ -40,9 +47,11 @@ internal sealed class CpuModel : ISpeakerModel, IDisposable
         return new InferenceSession(path, options);
     }
 
+    /// <inheritdoc/>
     public float[] Run(float[] input, CancellationToken cancellationToken)
         => RunBuffered(input, cancellationToken);
 
+    /// <inheritdoc/>
     public float[] RunBuffered(Memory<float> input, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -88,6 +97,7 @@ internal sealed class CpuModel : ISpeakerModel, IDisposable
         return results.Single().GetTensorDataAsSpan<float>().ToArray();
     }
 
+    /// <inheritdoc/>
     public void Dispose()
     {
         if (_session.IsValueCreated) _session.Value.Dispose();
