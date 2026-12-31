@@ -1,11 +1,9 @@
 #nullable enable
 Sa.Media.Speakers.ISpeakerModel
-Sa.Media.Speakers.ISpeakerModel.Run(float[]! input, System.Threading.CancellationToken cancellationToken) -> float[]!
 Sa.Media.Speakers.TwoSpeakerSeparator
 Sa.Media.Speakers.TwoSpeakerSeparator.Separate(double[]! samples, System.Threading.CancellationToken cancellationToken) -> (double[]! First, double[]! Second)
 Sa.Media.Speakers.TwoSpeakerSeparator.SeparateAsync(string! inputPath, string! firstPath, string! secondPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Sa.Media.Speakers.TwoSpeakerSeparator.TwoSpeakerSeparator(Sa.Media.Speakers.ISpeakerModel! segmentation, Sa.Media.Speakers.ISpeakerModel! embedding, Sa.Media.Speakers.ISpeakerModel! separation) -> void
-Sa.Media.Speakers.ISpeakerModel.RunBuffered(System.Memory<float> input, System.Threading.CancellationToken cancellationToken) -> float[]!
 Sa.Media.Speakers.TwoSpeakerSeparator.Separate(double[]! samples, int sampleRate, System.Threading.CancellationToken cancellationToken) -> (double[]! First, double[]! Second)
 Sa.Media.Speakers.TwoSpeakerSeparator.SeparateAsync(System.IO.Stream! input, System.IO.Stream! first, System.IO.Stream! second, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Sa.Media.Echo.EchoBuilder
@@ -54,5 +52,3 @@ Sa.Media.Speakers.ISpeakerModel.RunStreamAsync(System.IO.Stream! input, int wind
 Sa.Media.Speakers.Onix.CpuModel
 Sa.Media.Speakers.Onix.CpuModel.CpuModel(string! modelPath, int? threads = null, string? cache = null) -> void
 Sa.Media.Speakers.Onix.CpuModel.Dispose() -> void
-Sa.Media.Speakers.Onix.CpuModel.Run(float[]! input, System.Threading.CancellationToken cancellationToken) -> float[]!
-Sa.Media.Speakers.Onix.CpuModel.RunBuffered(System.Memory<float> input, System.Threading.CancellationToken cancellationToken) -> float[]!

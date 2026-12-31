@@ -8,12 +8,12 @@ public sealed class TwoSpeakerSeparatorTests
 {
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
-    private sealed class Model(Func<float[], float[]> run) : ISpeakerModel
+    private sealed class Model(Func<ReadOnlySpan<float>, float[]> run) : ISpeakerModel
     {
-        public float[] Run(float[] input, CancellationToken cancellationToken)
+        float[] ISpeakerModel.InferWindow(Memory<float> input, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return run(input);
+            return run(input.Span);
         }
     }
 
@@ -43,7 +43,12 @@ public sealed class TwoSpeakerSeparatorTests
                 output[row * 7 + label] = 1;
             }
             return output;
-        }), new Model(input => input.Sum() > 0 ? [1, 0] : [0, 1]), new Model(input =>
+        }), new Model(input =>
+        {
+            double sum = 0;
+            foreach (float sample in input) sum += sample;
+            return sum > 0 ? [1, 0] : [0, 1];
+        }), new Model(input =>
         {
             Assert.True(overlap);
             var output = new float[2 * input.Length];

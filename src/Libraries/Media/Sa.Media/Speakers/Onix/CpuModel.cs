@@ -47,12 +47,7 @@ public sealed class CpuModel : ISpeakerModel, IDisposable
         return new InferenceSession(path, options);
     }
 
-    /// <inheritdoc/>
-    public float[] Run(float[] input, CancellationToken cancellationToken)
-        => RunBuffered(input, cancellationToken);
-
-    /// <inheritdoc/>
-    public float[] RunBuffered(Memory<float> input, CancellationToken cancellationToken)
+    float[] ISpeakerModel.InferWindow(Memory<float> input, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!Volatile.Read(ref _checked) && !File.Exists(_path))

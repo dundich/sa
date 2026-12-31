@@ -32,7 +32,7 @@ internal static class ModelStream
             cancellationToken.ThrowIfCancellationRequested();
             if (filled == kept) yield break;
             window.AsSpan(filled).Clear();
-            yield return model.RunBuffered(window, cancellationToken);
+            yield return model.InferWindow(window, cancellationToken);
             if (filled < windowSamples) yield break;
             kept = windowSamples - hopSamples;
             window.AsSpan(hopSamples).CopyTo(window);

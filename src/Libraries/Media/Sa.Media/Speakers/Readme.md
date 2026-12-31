@@ -380,11 +380,13 @@ static async Task AnalyzeAsync(Stream pcm, string models, CancellationToken toke
 
 ### Свой адаптер
 
-[ISpeakerModel.Run](ISpeakerModel.cs) принимает `float[]` и возвращает новый
-плоский массив результата. Реализация `RunBuffered(Memory<float>, CancellationToken)`
-по умолчанию копирует вход для совместимости. Чтобы исключить эту аллокацию,
-переопределите метод, как в `CpuModel`. Переданную память нельзя сохранять после
-возврата. При замене моделей сохраните порядок классов, частоты и раскладку
+У [ISpeakerModel](ISpeakerModel.cs) единственный публичный метод запуска —
+`RunStreamAsync`. Для своего адаптера реализуйте
+`float[] ISpeakerModel.InferWindow(Memory<float> input, CancellationToken cancellationToken)`
+явно, как в [CpuModel](Onix/CpuModel.cs). Этот метод доступен внутри библиотеки
+и реализациям интерфейса. Он получает одно окно без копирования и возвращает
+самостоятельный массив результата. Хранить переданную память после возврата нельзя.
+При замене моделей сохраните порядок классов, частоты и раскладку
 отсчётов из таблицы.
 
 ## Проверка результата

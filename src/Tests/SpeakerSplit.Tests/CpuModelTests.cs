@@ -1,3 +1,4 @@
+using Sa.Media.Speakers;
 using Sa.Media.Speakers.Onix;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -24,9 +25,9 @@ public sealed class CpuModelTests
             float[] output = [0.25f, -0.75f];
             File.WriteAllBytes(path, MemoryMarshal.AsBytes(output.AsSpan()));
             using var model = new CpuModel(temp.FullName, "embedding", temp.FullName);
-            Assert.Equal(output, model.RunBuffered(input, TestToken));
+            Assert.Equal(output, ((ISpeakerModel)model).InferWindow(input, TestToken));
             File.WriteAllBytes(path, [1]);
-            Assert.Throws<InvalidDataException>(() => model.RunBuffered(input, TestToken));
+            Assert.Throws<InvalidDataException>(() => ((ISpeakerModel)model).InferWindow(input, TestToken));
         }
         finally
         {

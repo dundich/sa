@@ -1,3 +1,4 @@
+using Sa.Media.Speakers;
 using Sa.Media.Speakers.Onix;
 
 namespace SpeakerSplit.Tests;
@@ -20,7 +21,7 @@ public sealed class SplitOptionsTests
     {
         string directory = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         using var model = new CpuModel(directory, "sepformer", directory);
-        var error = Assert.Throws<FileNotFoundException>(() => model.Run([0], TestContext.Current.CancellationToken));
+        var error = Assert.Throws<FileNotFoundException>(() => ((ISpeakerModel)model).InferWindow(new float[1], TestContext.Current.CancellationToken));
         Assert.Equal(Path.Combine(directory, "sepformer.onnx"), error.FileName);
         Assert.False(Directory.Exists(directory));
     }

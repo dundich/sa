@@ -9,7 +9,7 @@ public sealed class ModelStreamTests
 
     private sealed class Echo : ISpeakerModel
     {
-        public float[] Run(float[] input, CancellationToken cancellationToken) => input;
+        float[] ISpeakerModel.InferWindow(Memory<float> input, CancellationToken cancellationToken) => input.ToArray();
     }
 
     private sealed class Forward(byte[] data) : MemoryStream(data)

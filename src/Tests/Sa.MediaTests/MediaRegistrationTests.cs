@@ -15,7 +15,7 @@ public sealed class MediaRegistrationTests
     {
         public int Disposals { get; private set; }
 
-        public float[] Run(float[] input, CancellationToken cancellationToken)
+        float[] ISpeakerModel.InferWindow(Memory<float> input, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (role == "segment")
@@ -25,11 +25,16 @@ public sealed class MediaRegistrationTests
                 for (int i = 0; i < 589; i++) scores[i * 7 + (i < 120 ? 1 : i < 240 ? 4 : 2)] = 1;
                 return scores;
             }
-            if (role == "embed") return input.Sum() > 0 ? [1, 0] : [0, 1];
+            if (role == "embed")
+            {
+                double sum = 0;
+                foreach (float sample in input.Span) sum += sample;
+                return sum > 0 ? [1, 0] : [0, 1];
+            }
             Assert.Equal("split", role);
             var pair = new float[input.Length * 2];
             for (int i = 0; i < input.Length; i++)
-                pair[2 * i + (input[i] < 0 ? 1 : 0)] = input[i];
+                pair[2 * i + (input.Span[i] < 0 ? 1 : 0)] = input.Span[i];
             return pair;
         }
 

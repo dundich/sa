@@ -179,11 +179,11 @@ public sealed class CallTests
     {
         private int _calls;
 
-        public float[] Run(float[] input, CancellationToken cancellationToken)
+        float[] ISpeakerModel.InferWindow(Memory<float> input, CancellationToken cancellationToken)
         {
             if (++_calls > 1) return _calls % 2 == 0 ? [1, 0] : [0, 1];
             Assert.Equal(160000, input.Length);
-            Assert.Contains(input, v => Math.Abs(v) > 0.01);
+            Assert.True(input.Span.ContainsAnyExceptInRange(-0.01f, 0.01f));
             float[] scores = new float[589 * 7];
             for (int i = 0; i < 589; ++i)
                 scores[i * 7 + (i < 235 ? 1 : 2)] = 1;

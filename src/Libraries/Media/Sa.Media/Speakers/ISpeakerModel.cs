@@ -7,17 +7,10 @@ namespace Sa.Media.Speakers;
 public interface ISpeakerModel
 {
     /// <summary>
-    /// Runs one model on normalized samples. Return a new flat array for each call.
-    /// See <see cref="TwoSpeakerSeparator"/> for the three model contracts.
+    /// Adapter hook for one borrowed window of normalized samples. Do not retain the input.
+    /// Return an independent result matching the model contract in <see cref="TwoSpeakerSeparator"/>.
     /// </summary>
-    float[] Run(float[] input, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Runs on a borrowed input buffer. Implementations must not retain it after returning.
-    /// Override this method to avoid copying variable-length input into a new array.
-    /// </summary>
-    float[] RunBuffered(Memory<float> input, CancellationToken cancellationToken)
-        => Run(input.ToArray(), cancellationToken);
+    protected internal float[] InferWindow(Memory<float> input, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads normalized mono Float32 little-endian samples without a header at the model's rate.
