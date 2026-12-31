@@ -62,4 +62,4 @@ does not enable the test.
 
 [CLI options](../Core/Readme.md#arguments-and-options) ·
 [CPU, memory, disk usage, algorithm and C# examples](../Core/Readme.md) ·
-[SpeakerSplit sample (Russian)](../../../../Samples/SpeakerSplit/Readme.md)
+[SpeakerSplit sample](../../../../Samples/SpeakerSplit/Readme.md)

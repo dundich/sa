@@ -260,7 +260,7 @@ The [registration methods](../Setup.cs) accept a delegate that configures
 [OnnxSpeakerOptions](../OnnxSpeakerOptions.cs). `AddSaOnnxSpeakers` and
 `AddKeyedSaOnnxSpeakers` read `Media:Speakers:Onnx` when DI provides `IConfiguration`.
 Use `sectionPath` to override the path. Code settings apply after section binding.
-See the [appsettings.json registration example](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
+See the [appsettings.json registration example](../../../../Samples/SpeakerSplit/Readme.md#dependency-injection).
 Validation runs at host startup or when options are first resolved.
 
 ### WAV files

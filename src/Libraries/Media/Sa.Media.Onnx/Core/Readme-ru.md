@@ -22,7 +22,7 @@
 Команды выполняются из корня репозитория в Bash. Для сборки смотрите
 [global.json](../../../../../global.json). Здесь использованы SDK 11.0.100 и
 10.0.404, пример запускается на .NET 10. Для скачивания весов нужны `curl` и
-`sha256sum`. [SpeakerSplit](../../../../Samples/SpeakerSplit/Readme.md) использует
+`sha256sum`. [SpeakerSplit](../../../../Samples/SpeakerSplit/Readme-ru.md) использует
 [встроенный FFmpeg](../../Sa.Media.FFmpeg/Readme-ru.md) для MP3 на Linux x64 и Windows x64.
 Для готового моно WAV конвертация пропускается.
 
@@ -274,7 +274,7 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 `AddKeyedSaOnnxSpeakers` читают `Media:Speakers:Onnx`, если в DI доступен
 `IConfiguration`. Параметр `sectionPath` заменяет путь. Настройки из кода
 применяются после привязки секции.
-См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
+См. [полный пример регистрации с appsettings.json](../../../../Samples/SpeakerSplit/Readme-ru.md#регистрация-в-di).
 Проверки выполняются при запуске хоста или первом получении настроек.
 
 ### Файлы WAV

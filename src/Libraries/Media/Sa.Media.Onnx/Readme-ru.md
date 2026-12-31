@@ -39,4 +39,4 @@ await separator.SeparateAsync("call.wav", "first.wav", "second.wav", Cancellatio
 Для совместного использования с FFT зарегистрируйте `AddKeyedSaOnnxSpeakers("model")`
 и `AddSaFft()` в одном контейнере.
 
-[Алгоритм и требования к ресурсам](Core/Readme-ru.md) · [Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme.md)
+[Алгоритм и требования к ресурсам](Core/Readme-ru.md) · [Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme-ru.md)

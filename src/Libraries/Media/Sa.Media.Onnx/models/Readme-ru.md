@@ -60,5 +60,5 @@ dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -expl
 SHA-256 сеть не нужна. Переменная `SA_SPEAKER_MODELS` меняет папку назначения,
 `SA_SPEAKER_CACHE` задаёт необязательный кэш. Сами переменные тест не включают.
 
-[Параметры запуска](../../../../Samples/SpeakerSplit/Readme.md) ·
+[Параметры запуска](../../../../Samples/SpeakerSplit/Readme-ru.md) ·
 [Требования к CPU, памяти и диску, алгоритм и примеры C#](../Core/Readme-ru.md)
