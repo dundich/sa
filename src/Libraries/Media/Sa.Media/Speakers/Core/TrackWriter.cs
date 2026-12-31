@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Core;
 
 internal readonly record struct SeparatedBlock(double[] A, double[] B, int Start, int End)
 {

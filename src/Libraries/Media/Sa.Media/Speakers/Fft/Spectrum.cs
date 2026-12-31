@@ -1,3 +1,5 @@
+using Sa.Media.Speakers.Core;
+
 namespace Sa.Media.Speakers.Fft;
 
 // 50 ms of Hann-windowed audio, zero padded for a radix-2 transform.

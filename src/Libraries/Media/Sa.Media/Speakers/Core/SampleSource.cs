@@ -1,7 +1,7 @@
 using System.IO.Pipelines;
 using System.Runtime.InteropServices;
 
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Core;
 
 // Borrowed spans are valid until the next Read. Reuse the overlap between
 // neighbouring windows instead of decoding ten seconds at every two-second hop.

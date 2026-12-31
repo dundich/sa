@@ -1,3 +1,5 @@
+using Sa.Media.Speakers.Core;
+
 namespace Sa.Media.Speakers.Onix.Core;
 
 // Fallback for sub-second interjections whose embeddings are ambiguous. Only use

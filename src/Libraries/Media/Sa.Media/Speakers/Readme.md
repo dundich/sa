@@ -11,7 +11,7 @@
 
 ## Общий код
 
-[SeparationIO](SeparationIO.cs) управляет файлами и потоками.
-[SampleSource](SampleSource.cs) читает WAV блоками, [AnalysisSource](AnalysisSource.cs)
-готовит сигнал для анализа при 8 кГц. [TrackWriter](TrackWriter.cs) записывает
-дорожки на исходной частоте, а [Wave](Wave.cs) формирует заголовки WAV.
+[SeparationIO](Core/SeparationIO.cs) управляет файлами и потоками.
+[SampleSource](Core/SampleSource.cs) читает WAV блоками, [AnalysisSource](Core/AnalysisSource.cs)
+готовит сигнал для анализа при 8 кГц. [TrackWriter](Core/TrackWriter.cs) записывает
+дорожки на исходной частоте, а [Wave](Core/Wave.cs) формирует заголовки WAV.

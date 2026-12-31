@@ -1,3 +1,5 @@
+using Sa.Media.Speakers.Core;
+
 namespace Sa.Media.Speakers.Fft;
 
 // Search for two persistent sets of peaks. A single residual peak can be a

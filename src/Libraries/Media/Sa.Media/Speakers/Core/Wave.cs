@@ -1,4 +1,4 @@
-namespace Sa.Media.Speakers;
+namespace Sa.Media.Speakers.Core;
 
 internal static class Wave
 {

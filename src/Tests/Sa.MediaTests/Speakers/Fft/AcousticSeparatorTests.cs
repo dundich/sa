@@ -1,7 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sa.Media;
-using Sa.Media.Speakers;
+using Sa.Media.Speakers.Core;
 using Sa.Media.Speakers.Fft;
 using System.Runtime.InteropServices;
 
