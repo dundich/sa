@@ -40,7 +40,7 @@ dotnet run --project src/Samples/InMemoryOutbox.ConsoleApp
 
 ## Файловое хранилище
 
-- **[Sa.HybridFileStorage](src/Libraries/Hybrid/Sa.HybridFileStorage/Readme-ru.md)** — единый интерфейс загрузки/скачивания/удаления поверх нескольких бэкендов с автоматическим последовательным фейловером между ними.
+- **[Sa.HybridFileStorage](src/Libraries/Hybrid/Sa.HybridFileStorage/Readme-ru.md)** — работа с файлами и папками по логическому пути (`FilePath`) с автоматическим переключением провайдеров. Для прямого доступа есть `FileId`.
   - Провайдеры: **[FileSystem](src/Libraries/Hybrid/Sa.HybridFileStorage.FileSystem/Readme-ru.md)**, **[S3](src/Libraries/Hybrid/Sa.HybridFileStorage.S3/Readme-ru.md)**, **[PostgreSQL](src/Libraries/Hybrid/Sa.HybridFileStorage.Postgres/Readme-ru.md)**.
 
 ## Медиа

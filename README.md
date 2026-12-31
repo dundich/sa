@@ -40,7 +40,7 @@ The [transactional outbox](https://microservices.io/patterns/data/transactional-
 
 ## File storage
 
-- **[Sa.HybridFileStorage](src/Libraries/Hybrid/Sa.HybridFileStorage/Readme.md)** — one upload/download/delete interface over several backends, with automatic sequential failover between them.
+- **[Sa.HybridFileStorage](src/Libraries/Hybrid/Sa.HybridFileStorage/Readme.md)** — work with files and folders by logical path (`FilePath`) across providers with automatic failover. Use `FileId` for direct access.
   - Providers: **[FileSystem](src/Libraries/Hybrid/Sa.HybridFileStorage.FileSystem/Readme.md)**, **[S3](src/Libraries/Hybrid/Sa.HybridFileStorage.S3/Readme.md)**, **[PostgreSQL](src/Libraries/Hybrid/Sa.HybridFileStorage.Postgres/Readme.md)**.
 
 ## Media

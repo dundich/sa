@@ -41,16 +41,15 @@ namespace HybridFileStorage.Console
             using var stream = expected.ToStream();
 
             var docs = storage.GetBasket("share").ForTenant(42);
-            var file = docs.File("file.txt");
-            var result = await file.UploadAsync(stream, cancellationToken);
+            var file = docs.Folder("reports").File("file.txt");
+            await file.UploadAsync(stream, cancellationToken);
 
-            string? actual = default;
-
-            await storage.DownloadAsync(
-                result.Id,
-                async (fs, t) => actual = await fs.ToStrAsync(t),
-                cancellationToken);
-
+            // Persist only the logical address between requests.
+            string saved = file.Address.ToString();
+            var restored = storage.File(FilePath.Parse(saved));
+            using var output = new MemoryStream();
+            await restored.DownloadAsync(output, cancellationToken);
+            string actual = Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
 
             System.Console.WriteLine("completed:{0}", actual ?? string.Empty);
 
@@ -83,21 +82,6 @@ namespace HybridFileStorage.Console
             encoding ??= Encoding.UTF8;
             byte[] byteArray = encoding.GetBytes(input);
             return new MemoryStream(byteArray);
-        }
-
-        public static string ToStr(this Stream stream)
-        {
-            stream.Position = 0;
-            using StreamReader reader = new(stream, Encoding.UTF8);
-            return reader.ReadToEnd();
-        }
-
-        public async static Task<string> ToStrAsync(
-            this Stream stream, CancellationToken cancellationToken)
-        {
-            stream.Position = 0;
-            using StreamReader reader = new(stream, Encoding.UTF8);
-            return await reader.ReadToEndAsync(cancellationToken);
         }
     }
 }

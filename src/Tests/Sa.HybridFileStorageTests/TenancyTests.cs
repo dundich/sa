@@ -94,6 +94,7 @@ public sealed class TenancyTests
         Assert.Throws<UnauthorizedAccessException>(() => storage.Storages);
         Assert.Throws<UnauthorizedAccessException>(() => storage.ForTenant(0));
         Assert.Throws<UnauthorizedAccessException>(() => docs.ForTenant(7));
+        Assert.Throws<UnauthorizedAccessException>(() => storage.File(new FilePath("docs", 7, "file.txt")));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => storage.ExistsAsync(foreign, TestToken));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => storage.TryGetInfoAsync(foreign, TestToken));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => storage.TryDownloadToAsync(foreign, Stream.Null, TestToken));

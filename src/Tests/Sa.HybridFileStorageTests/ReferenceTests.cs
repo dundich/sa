@@ -127,7 +127,8 @@ public sealed class ReferenceTests
         var input = new UploadFileInput { FileName = "a" };
         var id = (await first.UploadAsync(input, Stream.Null, TestToken)).Id;
         await second.UploadAsync(input, Stream.Null, TestToken);
-        var file = provider.GetRequiredService<IHybridFileStorage>().GetBasket("docs").File("a");
+        var file = provider.GetRequiredService<IHybridFileStorage>().File(FilePath.Parse("docs/0/a"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => file.ExistsAsync(TestToken));
         await Assert.ThrowsAsync<InvalidOperationException>(() => file.DeleteAsync(TestToken));
         Assert.NotNull(await first.GetMetadataAsync(id.ToString(), TestToken));
         Assert.NotNull(await second.GetMetadataAsync(id.ToString(), TestToken));

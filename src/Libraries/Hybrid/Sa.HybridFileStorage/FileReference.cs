@@ -17,6 +17,9 @@ public sealed partial class FileReference
     /// <summary>Normalized path relative to the tenant root.</summary>
     public string Path { get; }
 
+    /// <summary>Logical address independent of this storage instance and provider.</summary>
+    public FilePath Address => new(this);
+
     /// <summary>Resolves the current unique file ID for persistence or direct storage operations.</summary>
     public Task<FileId> ResolveAsync(CancellationToken cancellationToken = default)
         => Basket.ResolveAsync(Path, cancellationToken);

@@ -10,9 +10,63 @@
 dotnet add package Sa.HybridFileStorage
 ```
 
+## Работа с файлами и папками
+
+Получите `IHybridFileStorage` через DI. Выберите корзину, тенанта и относительный путь.
+В примере используется стандартная корзина `share` провайдера InMemory.
+
+```csharp
+var docs = storage.GetBasket("share").ForTenant(42);
+var file = docs.Folder("reports").File("report.pdf");
+await file.UploadAsync(source, ct);
+await file.DownloadAsync(destination, ct);
+
+string saved = file.Address.ToString(); // share/42/reports/report.pdf
+```
+
+В другом запросе привяжите сохранённый [логический адрес](Baskets-ru.md) к текущему экземпляру хранилища.
+
+```csharp
+var restored = storage.File(FilePath.Parse(saved));
+var info = await restored.GetInfoAsync(ct);
+await restored.DeleteAsync(ct);
+```
+
+Путь указывает на текущий файл. При нескольких совпадениях возникает `InvalidOperationException`. Выберите конкретный ключ `FileId`.
+
+[Примеры копирования и переноса с прогрессом](Operations-ru.md#копирование-и-перенос-с-прогрессом)
+
+## Проверка без внешнего хранилища
+
+Из корня репозитория с .NET SDK 10 и 11
+
+```bash
+dotnet run --project src/Samples/HybridFileStorage.Console
+```
+
+Пример хранит файлы в памяти процесса. Для постоянного хранения подключите провайдер из таблицы ниже.
+
+```csharp
+using Sa.HybridFileStorage;
+
+builder.Services.AddSaHybridFileStorage(h => h.AddSaInMemoryFileStorage());
+```
+
+Получите `IHybridFileStorage` через DI. Корзина задаёт логическое место назначения и связывает его с одним или несколькими хранилищами.
+
+## Прямой доступ по FileId
+
+Для прямой адресации получите ключ провайдера из результата загрузки или разрешите однозначный путь.
+
+```csharp
+FileId id = await file.ResolveAsync(ct);
+string key = id.ToString();
+await storage.DownloadToAsync(FileId.Parse(key), destination, ct);
+```
+
 ## Переход на 0.23
 
-Вместо `result.FileId` используйте `result.Id`. Для сохранения ключа вызовите
+Вместо `result.FileId` используйте `result.Id`. Для сохранения ключа провайдера вызовите
 `result.Id.ToString()`, для восстановления — `FileId.Parse(key)`.
 Ключи PostgreSQL теперь не содержат даты. При миграции старых ключей укажите `FileIdFormat.WithTimestamp`.
 Путь на диске доступен в `LocalPath`, HTTP-адрес — в `DownloadUrl`.
@@ -34,37 +88,6 @@ dotnet add package Sa.HybridFileStorage
 работать со строковым ключом. Возможности конкретного провайдера доступны в `Capabilities`.
 Проверка `CreateNew` происходит до открытия потока. S3 выполняет HEAD перед DELETE и требует
 прав на проверку объекта.
-
-Создайте ссылку на путь через `FileBasket.File` или `FileBasket.Folder`. Для обращения к конкретному ключу сохраните `Id` из результата загрузки.
-
-```csharp
-var docs = storage.GetBasket("docs").ForTenant(42);
-var file = docs.Folder("reports").File("report.pdf");
-var uploaded = await file.UploadAsync(source, ct);
-var id = FileId.Parse(uploaded.Id.ToString());
-await storage.DownloadToAsync(id, destination, ct);
-bool deleted = await storage.TryDeleteAsync(id, ct);
-```
-
-[Примеры копирования и переноса с прогрессом](Operations-ru.md#копирование-и-перенос-с-прогрессом)
-
-## Проверка без внешнего хранилища
-
-Из корня репозитория с .NET SDK 10 и 11
-
-```bash
-dotnet run --project src/Samples/HybridFileStorage.Console
-```
-
-Пример хранит файлы в памяти процесса. Для постоянного хранения подключите провайдер из таблицы ниже.
-
-```csharp
-using Sa.HybridFileStorage;
-
-builder.Services.AddSaHybridFileStorage(h => h.AddSaInMemoryFileStorage());
-```
-
-Получите `IHybridFileStorage` через DI. Сохраните ID, возвращённый при загрузке, для последующего чтения. Корзина задаёт логическое место назначения и связывает его с одним или несколькими хранилищами.
 
 ## Поддерживаемые провайдеры
 

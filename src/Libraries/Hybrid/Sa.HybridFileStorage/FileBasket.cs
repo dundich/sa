@@ -34,7 +34,7 @@ public sealed partial class FileBasket
     public FolderReference Folder(string path = "")
     {
         _storage.Access?.EnsureActive();
-        return new(this, Prefix(path).TrimEnd('/'));
+        return new(this, NormalizeFolder(path));
     }
 
     /// <summary>Returns a new scope for this tenant.</summary>

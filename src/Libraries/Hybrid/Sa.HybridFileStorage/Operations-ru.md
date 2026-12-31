@@ -10,10 +10,10 @@ var archive = storage.GetBasket("archive").ForTenant(42);
 var reports = docs.Folder("reports");
 var file = reports.File("annual.pdf");
 
-var upload = await file.UploadAsync(source, ct);
-FileId id = upload.Id;
+await file.UploadAsync(source, ct);
+FilePath address = file.Address;
 var info = await file.GetInfoAsync(ct);
-await file.DownloadAsync(destination, ct);
+await storage.File(address).DownloadAsync(destination, ct);
 
 var copy = await file.CopyToAsync(archive, ct);
 var moved = await file.MoveToAsync(docs.File("sent/annual.pdf"), ct);
@@ -31,7 +31,7 @@ result.ThrowIfHasErrors();
 `ExistsAsync` и `DeleteAsync`. Пути относительные, без пустых сегментов, `.` и `..`.
 
 Ссылка всегда указывает на тот же путь. После переноса старый путь может снова
-занять другой файл. Для работы по ключу сохраните `upload.Id` или вызовите
+занять другой файл. Для работы по ключу сохраните `StorageResult.Id` или вызовите
 `await file.ResolveAsync(ct)` до переноса. При отсутствии файла `ExistsAsync` возвращает
 `false`, а чтение, удаление и `ResolveAsync` выбрасывают `FileNotFoundException`.
 При нескольких совпадениях, выберите
@@ -44,11 +44,12 @@ result.ThrowIfHasErrors();
 
 ## Подсказка для поиска и срок хранения
 
-Сохраните адрес файла `StorageResult.Id`. При загрузке, копировании и перемещении провайдер
+Для прямого доступа используйте `StorageResult.Id`. При загрузке, копировании и перемещении провайдер
 может также вернуть `Locator`, `ExpiresAt` и `MetadataExpiresAt` для файла назначения.
 Все три поля необязательны. Передавайте подсказку обратно без изменений.
 
 ```csharp
+var id = await docs.File("sent/annual.pdf").ResolveAsync(ct);
 var copy = await storage.CopyAsync(id, "archive", ct);
 var hints = new DownloadOptions { Locator = copy.Locator };
 await storage.DownloadToAsync(copy.Id, hints, destination, ct);

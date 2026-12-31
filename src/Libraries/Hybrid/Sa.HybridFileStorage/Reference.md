@@ -6,7 +6,7 @@
 
 ### StorageResult
 
-Persist `Id.ToString()`. An HTTP(S) address may require authentication.
+Persist `file.Address` for logical lookup or `Id.ToString()` for direct provider access. An HTTP(S) address may require authentication.
 For S3, use `IFileUrlProvider.TryGetDownloadUrlAsync` for expiring links.
 
 ```csharp

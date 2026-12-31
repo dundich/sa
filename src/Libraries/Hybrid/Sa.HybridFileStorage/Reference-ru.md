@@ -6,7 +6,7 @@
 
 ### StorageResult
 
-Сохраняйте `Id.ToString()`. Адрес HTTP(S) может требовать авторизации.
+Для поиска по пути сохраняйте `file.Address`, для прямого доступа по ключу провайдера — `Id.ToString()`. Адрес HTTP(S) может требовать авторизации.
 Для S3 используйте `IFileUrlProvider.TryGetDownloadUrlAsync`, если нужна временная ссылка.
 
 ```csharp

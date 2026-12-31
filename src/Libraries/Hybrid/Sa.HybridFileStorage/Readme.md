@@ -10,39 +10,29 @@ Hybrid file storage abstraction with automatic provider failover. Unifies multip
 dotnet add package Sa.HybridFileStorage
 ```
 
-## Migrating to 0.23
+## Work with files and folders
 
-Replace `result.FileId` with `result.Id`. Persist `result.Id.ToString()` and restore with
-`FileId.Parse(key)`. PostgreSQL keys now omit the date. Use `FileIdFormat.WithTimestamp`
-when migrating legacy PostgreSQL IDs. Use `LocalPath` for local paths and `DownloadUrl` for HTTP addresses.
-
-The default mode is `MultiTenant`. For per-request isolation configure [tenants](Registration.md#tenants) with `StrictMultiTenant` and `ITenantContext`.
-
-Inject any of the four interfaces below. They resolve to the same `IHybridFileStorage` instance within a scope.
-Strict methods throw `FileNotFoundException` on a miss.
-
-| Contract | Operations | On a miss |
-|---|---|---|
-| `IFileReader` | `DownloadAsync`, `TryDownloadAsync`, stream and memory helpers | `TryDownloadAsync` returns false |
-| `IFileWriter` | `GetBasket`, uploads and deletion | `TryDeleteAsync` returns false |
-| `IFileInfoProvider` | `GetInfoAsync`, `TryGetInfoAsync`, `ExistsAsync` | null or false for probes |
-| `IFileCopier` | `CopyAsync`, `CopyToBasketAsync`, `MoveAsync`, batch copy and move | Batches capture individual failures |
-
-`Try` preserves cancellation and provider failures when no provider answers. An unavailable route throws
-`HybridFileStorageNoAvailableException`. The low-level `IFileStorage` and interceptors still use raw keys.
-Check effective operations via `Capabilities`. The chain selects a `CreateNew` provider before opening
-the stream. S3 now issues HEAD before DELETE and requires permission to check the object.
-
-Use `FileBasket.File` or `FileBasket.Folder` for a path. Keep the upload result’s `Id` to address the exact key.
+Inject `IHybridFileStorage`. Build a reference from a basket, tenant and relative path.
+The in-memory example below uses the default basket `share`.
 
 ```csharp
-var docs = storage.GetBasket("docs").ForTenant(42);
+var docs = storage.GetBasket("share").ForTenant(42);
 var file = docs.Folder("reports").File("report.pdf");
-var uploaded = await file.UploadAsync(source, ct);
-var id = FileId.Parse(uploaded.Id.ToString());
-await storage.DownloadToAsync(id, destination, ct);
-bool deleted = await storage.TryDeleteAsync(id, ct);
+await file.UploadAsync(source, ct);
+await file.DownloadAsync(destination, ct);
+
+string saved = file.Address.ToString(); // share/42/reports/report.pdf
 ```
+
+In another request, bind the saved [logical address](Baskets.md) to the current storage scope.
+
+```csharp
+var restored = storage.File(FilePath.Parse(saved));
+var info = await restored.GetInfoAsync(ct);
+await restored.DeleteAsync(ct);
+```
+
+A path selects the current file. Multiple matches throw `InvalidOperationException`. Use a specific `FileId` to disambiguate.
 
 [Examples of copy and move with progress](Operations.md#copy-and-move-with-progress)
 
@@ -62,7 +52,40 @@ using Sa.HybridFileStorage;
 builder.Services.AddSaHybridFileStorage(h => h.AddSaInMemoryFileStorage());
 ```
 
-Inject `IHybridFileStorage`. Keep the ID returned by upload for subsequent reads. A basket is a logical destination that maps to one or more physical stores.
+Inject `IHybridFileStorage`. A basket is a logical destination that maps to one or more physical stores.
+
+## Advanced access by FileId
+
+Use the provider key when you need direct routing. Obtain it from an upload result or resolve a unique path.
+
+```csharp
+FileId id = await file.ResolveAsync(ct);
+string key = id.ToString();
+await storage.DownloadToAsync(FileId.Parse(key), destination, ct);
+```
+
+## Migrating to 0.23
+
+Replace `result.FileId` with `result.Id`. For direct access, persist `result.Id.ToString()` and restore with
+`FileId.Parse(key)`. PostgreSQL keys now omit the date. Use `FileIdFormat.WithTimestamp`
+when migrating legacy PostgreSQL IDs. Use `LocalPath` for local paths and `DownloadUrl` for HTTP addresses.
+
+The default mode is `MultiTenant`. For per-request isolation configure [tenants](Registration.md#tenants) with `StrictMultiTenant` and `ITenantContext`.
+
+Inject any of the four interfaces below. They resolve to the same `IHybridFileStorage` instance within a scope.
+Strict methods throw `FileNotFoundException` on a miss.
+
+| Contract | Operations | On a miss |
+|---|---|---|
+| `IFileReader` | `DownloadAsync`, `TryDownloadAsync`, stream and memory helpers | `TryDownloadAsync` returns false |
+| `IFileWriter` | `GetBasket`, uploads and deletion | `TryDeleteAsync` returns false |
+| `IFileInfoProvider` | `GetInfoAsync`, `TryGetInfoAsync`, `ExistsAsync` | null or false for probes |
+| `IFileCopier` | `CopyAsync`, `CopyToBasketAsync`, `MoveAsync`, batch copy and move | Batches capture individual failures |
+
+`Try` preserves cancellation and provider failures when no provider answers. An unavailable route throws
+`HybridFileStorageNoAvailableException`. The low-level `IFileStorage` and interceptors still use raw keys.
+Check effective operations via `Capabilities`. The chain selects a `CreateNew` provider before opening
+the stream. S3 now issues HEAD before DELETE and requires permission to check the object.
 
 ## Supported Storage Providers
 

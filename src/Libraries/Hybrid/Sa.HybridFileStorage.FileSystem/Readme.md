@@ -4,7 +4,7 @@
 
 Local filesystem provider for `Sa.HybridFileStorage`. Stores files as physical files on disk, delegating every read, write and delete to a `Sa.Data.TempFolder` instance that owns the root, the path guard, the cleanup activity and the retry policy.
 
-Start with a dedicated writable root. Keep the storage key stable and save the returned file ID for reading the file back.
+Start with a dedicated writable root. Keep the storage key stable and use [logical paths](../Sa.HybridFileStorage/Baskets.md) through Hybrid.
 
 ## Installation
 

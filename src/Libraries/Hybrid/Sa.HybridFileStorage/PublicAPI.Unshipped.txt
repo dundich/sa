@@ -787,3 +787,19 @@ static Sa.HybridFileStorage.FileLocator.operator !=(Sa.HybridFileStorage.FileLoc
 static Sa.HybridFileStorage.FileLocator.operator ==(Sa.HybridFileStorage.FileLocator? left, Sa.HybridFileStorage.FileLocator? right) -> bool
 static Sa.HybridFileStorage.FileReferenceDownloads.DownloadAsync(this Sa.HybridFileStorage.FileReference! file, System.IO.Stream! destination, Sa.HybridFileStorage.DownloadOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static Sa.HybridFileStorage.FileReferenceDownloads.GetInfoAsync(this Sa.HybridFileStorage.FileReference! file, Sa.HybridFileStorage.DownloadOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.HybridFileStorage.FileMetadata!>!
+Sa.HybridFileStorage.FilePath
+Sa.HybridFileStorage.FilePath.FilePath() -> void
+static Sa.HybridFileStorage.FilePath.operator !=(Sa.HybridFileStorage.FilePath left, Sa.HybridFileStorage.FilePath right) -> bool
+static Sa.HybridFileStorage.FilePath.operator ==(Sa.HybridFileStorage.FilePath left, Sa.HybridFileStorage.FilePath right) -> bool
+override Sa.HybridFileStorage.FilePath.GetHashCode() -> int
+~override Sa.HybridFileStorage.FilePath.Equals(object obj) -> bool
+Sa.HybridFileStorage.FilePath.Equals(Sa.HybridFileStorage.FilePath other) -> bool
+Sa.HybridFileStorage.FileReference.Address.get -> Sa.HybridFileStorage.FilePath
+Sa.HybridFileStorage.FilePath.FilePath(string! basket, int tenantId, string! path) -> void
+static Sa.HybridFileStorage.FileOperations.File(this Sa.HybridFileStorage.IHybridFileStorage! storage, Sa.HybridFileStorage.FilePath address) -> Sa.HybridFileStorage.FileReference!
+Sa.HybridFileStorage.FilePath.Basket.get -> string!
+Sa.HybridFileStorage.FilePath.TenantId.get -> int
+Sa.HybridFileStorage.FilePath.Path.get -> string!
+override Sa.HybridFileStorage.FilePath.ToString() -> string!
+static Sa.HybridFileStorage.FilePath.Parse(string! value) -> Sa.HybridFileStorage.FilePath
+static Sa.HybridFileStorage.FilePath.TryParse(string? value, out Sa.HybridFileStorage.FilePath address) -> bool

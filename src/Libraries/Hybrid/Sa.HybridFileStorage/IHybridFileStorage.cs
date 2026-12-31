@@ -2,7 +2,7 @@ using Sa.HybridFileStorage.Domain;
 
 namespace Sa.HybridFileStorage;
 
-/// <summary>Logical file operations. Store the exact key with FileId.ToString and restore it with FileId.Parse.</summary>
+/// <summary>Logical file operations. Use GetBasket for files and folders, or bind a saved FilePath with File.</summary>
 public interface IHybridFileStorage : IFileReader, IFileWriter, IFileInfoProvider, IFileCopier
 {
     /// <summary>Raw providers in registration order. Throws UnauthorizedAccessException on a tenant-restricted facade.</summary>

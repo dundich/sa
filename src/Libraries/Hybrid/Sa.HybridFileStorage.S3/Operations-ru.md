@@ -2,6 +2,20 @@
 
 [← Sa.HybridFileStorage.S3](Readme-ru.md) · [English](Operations.md)
 
+## Логический путь через Hybrid
+
+Получите `IHybridFileStorage` через DI и укажите имя настроенной корзины вместо `documents`.
+
+```csharp
+var file = hybridStorage.GetBasket("documents").ForTenant(42).Folder("reports").File("report.pdf");
+await file.UploadAsync(source, ct);
+FilePath address = file.Address;
+await hybridStorage.File(address).DownloadAsync(destination, ct);
+```
+
+Как сохранить [логический адрес](../Sa.HybridFileStorage/Baskets-ru.md) между запросами.
+Ниже приведены формат ключа и операции самого провайдера.
+
 ## Обзор
 
 `S3FileStorage` реализует `IFileStorage` поверх S3-совместимых хранилищ (AWS S3, MinIO, DigitalOcean Spaces и др.). Файлы хранятся в бакете по структуре:

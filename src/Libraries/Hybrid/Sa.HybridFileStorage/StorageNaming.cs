@@ -51,27 +51,18 @@ public static class StorageNaming
     /// </remarks>
     public static void ValidateBasket([NotNull] string? basket, string paramName)
     {
-        if (string.IsNullOrWhiteSpace(basket))
-        {
-            throw new ArgumentException("Basket cannot be empty.", paramName);
-        }
+        var error = BasketError(basket);
+        if (basket is null || error is not null) throw new ArgumentException(error, paramName);
+    }
 
-        if (basket.Length > BasketMaxLength || basket.Length < BasketMinLength)
-        {
-            throw new ArgumentException(
-                $"Basket must be between {BasketMinLength} and {BasketMaxLength} characters long, but was {basket.Length}.",
-                paramName);
-        }
-
+    internal static string? BasketError(ReadOnlySpan<char> basket)
+    {
+        if (basket.IsWhiteSpace()) return "Basket cannot be empty.";
+        if (basket.Length is > BasketMaxLength or < BasketMinLength)
+            return $"Basket must be between {BasketMinLength} and {BasketMaxLength} characters long, but was {basket.Length}.";
         if (!char.IsLetter(basket[0]) && basket[0] != '_')
-        {
-            throw new ArgumentException("Basket must start with a letter or an underscore.", paramName);
-        }
-
-        if (basket.Contains('/') || basket.Contains('\\'))
-        {
-            throw new ArgumentException("Basket must not contain a path separator.", paramName);
-        }
+            return "Basket must start with a letter or an underscore.";
+        return basket.ContainsAny('/', '\\') ? "Basket must not contain a path separator." : null;
     }
 
     /// <summary>

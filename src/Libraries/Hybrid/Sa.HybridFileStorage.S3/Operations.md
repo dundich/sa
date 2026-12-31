@@ -2,6 +2,20 @@
 
 [← Sa.HybridFileStorage.S3](Readme.md) · [Русский](Operations-ru.md)
 
+## Logical paths through Hybrid
+
+Inject `IHybridFileStorage` and replace `documents` with the configured basket name.
+
+```csharp
+var file = hybridStorage.GetBasket("documents").ForTenant(42).Folder("reports").File("report.pdf");
+await file.UploadAsync(source, ct);
+FilePath address = file.Address;
+await hybridStorage.File(address).DownloadAsync(destination, ct);
+```
+
+See [logical addresses](../Sa.HybridFileStorage/Baskets.md) for persistence between requests.
+The following sections cover provider keys and direct operations.
+
 ## Overview
 
 `S3FileStorage` implements `IFileStorage` backed by any S3-compatible service (AWS S3, MinIO, DigitalOcean Spaces, etc.). Key characteristics:

@@ -33,18 +33,33 @@ public sealed partial class FileBasket
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string normalized = path.Replace('\\', '/');
-        if (normalized.Split('/').Any(static part => part is "" or "." or ".." || part.EndsWith('.')
-            || part.Trim() != part || part.Contains(':') || part.IndexOfAny(InvalidChars) >= 0))
+        if (!IsValidPath(normalized))
         {
             throw new ArgumentException("Expected a relative file path without empty or dot segments.", nameof(path));
         }
         return normalized;
     }
 
-    private static string Prefix(string folder)
+    internal static bool IsValidPath(ReadOnlySpan<char> path)
+    {
+        foreach (var range in path.Split('/'))
+        {
+            var part = path[range];
+            if (part.IsEmpty || part[^1] == '.' || char.IsWhiteSpace(part[0]) || char.IsWhiteSpace(part[^1])
+                || part.Contains(':') || part.IndexOfAny(InvalidChars) >= 0)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static string Prefix(string folder) => folder is "" ? "" : NormalizeFolder(folder) + "/";
+
+    private static string NormalizeFolder(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        return folder.Length == 0 ? "" : Normalize(folder.TrimEnd('/', '\\')) + "/";
+        return folder.Length == 0 ? "" : Normalize(folder.TrimEnd('/', '\\'));
     }
 
     private bool SharesScope(FileBasket target)

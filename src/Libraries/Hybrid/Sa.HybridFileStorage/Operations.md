@@ -10,10 +10,10 @@ var archive = storage.GetBasket("archive").ForTenant(42);
 var reports = docs.Folder("reports");
 var file = reports.File("annual.pdf");
 
-var upload = await file.UploadAsync(source, ct);
-FileId id = upload.Id;
+await file.UploadAsync(source, ct);
+FilePath address = file.Address;
 var info = await file.GetInfoAsync(ct);
-await file.DownloadAsync(destination, ct);
+await storage.File(address).DownloadAsync(destination, ct);
 
 var copy = await file.CopyToAsync(archive, ct);
 var moved = await file.MoveToAsync(docs.File("sent/annual.pdf"), ct);
@@ -31,7 +31,7 @@ in `UploadAsync`, `DownloadAsync`, `GetInfoAsync`, `ExistsAsync` and `DeleteAsyn
 Paths cannot contain empty segments, `.` or `..`.
 
 A reference keeps its path after a move. A future upload can reuse that path.
-Keep `upload.Id` or call `await file.ResolveAsync(ct)` before moving to obtain the exact key.
+Keep `StorageResult.Id` or call `await file.ResolveAsync(ct)` before moving to obtain the exact key.
 For missing paths `ExistsAsync` returns false, while reading, deleting and resolving throw
 `FileNotFoundException`. If multiple keys match,
 select a key from `SearchStreamAsync` and use the storage methods that accept `FileId`.
@@ -43,10 +43,11 @@ or `BatchOptions` for a folder before the cancellation token.
 
 ## Location hints and expiry
 
-Keep `StorageResult.Id` as the file address. Upload, copy and move may also return the destination's
+For direct access use `StorageResult.Id`. Upload, copy and move may also return the destination's
 `Locator`, `ExpiresAt` and `MetadataExpiresAt`. All three are optional. Pass the locator back unchanged.
 
 ```csharp
+var id = await docs.File("sent/annual.pdf").ResolveAsync(ct);
 var copy = await storage.CopyAsync(id, "archive", ct);
 var hints = new DownloadOptions { Locator = copy.Locator };
 await storage.DownloadToAsync(copy.Id, hints, destination, ct);

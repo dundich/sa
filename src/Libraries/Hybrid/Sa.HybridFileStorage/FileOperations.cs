@@ -6,6 +6,20 @@ namespace Sa.HybridFileStorage;
 /// <summary>Stream-oriented operations over the hybrid provider chain.</summary>
 public static class FileOperations
 {
+    /// <summary>Binds a logical address to the current tenant policy without contacting providers.</summary>
+    public static FileReference File(this IHybridFileStorage storage, FilePath address)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        if (address.Path is null) throw new ArgumentException("Uninitialized file path.", nameof(address));
+        if (storage is not HybridFileStorage hybrid)
+            return storage.GetBasket(address.Basket).ForTenant(address.TenantId).File(address.Path);
+
+        // The address is already normalized. Avoid creating a temporary default-tenant basket.
+        hybrid.CheckTenant(address.TenantId);
+        hybrid.Access?.EnsureActive();
+        return new(new FileBasket(hybrid, address.Basket, address.TenantId), address.Path);
+    }
+
     /// <summary>Copies to the current position without closing the destination. Returns false on a miss.</summary>
     public static Task<bool> TryDownloadToAsync(this IFileReader storage, FileId fileId, Stream destination, CancellationToken cancellationToken = default)
     {

@@ -2,6 +2,29 @@
 
 [← Sa.HybridFileStorage](Readme.md) · [Русский](Baskets-ru.md)
 
+## Logical address
+
+`FilePath` is an immutable value containing `Basket`, `TenantId` and `Path`. Store the value as fields
+or persist its canonical string `basket/tenant/path`. A path carries no permissions. Binding it to
+the current storage checks tenant policy. Each read resolves the current file again.
+
+```csharp
+var address = new FilePath("documents", 42, "reports/2026/report.pdf");
+var file = storage.File(address);
+string saved = file.Address.ToString(); // documents/42/reports/2026/report.pdf
+if (FilePath.TryParse(saved, out var parsed))
+    await storage.File(parsed).DownloadAsync(destination, ct);
+```
+
+Use decimal tenant IDs from 0 to 2147483647 without signs or leading zeros. An empty basket gives
+`/0/file.txt`. The constructor normalizes backslashes. Parsing requires forward slashes.
+Empty segments, dot segments and provider URIs are invalid. `Parse` throws `FormatException` on malformed text.
+`default(FilePath)` cannot be bound. Reuse `file.Address` in memory to avoid formatting and parsing.
+
+Path lookup requires listing support from each provider in the basket. If multiple keys match,
+use `SearchStreamAsync` to select a `FileId` for direct access. A move changes the address.
+An overwrite can change the content behind an existing address.
+
 ## Virtual Folders (Baskets) Concept
 
 **Sa.HybridFileStorage** operates on the idea of **virtual folders** — called **baskets**. A basket is a logical, string-named scope that sits above physical storage backends. From your application's perspective, you work with simple folder names like `"drafts"`, `"documents"`, or `"archive"`. Behind each basket name lies a storage provider (or a list of providers) that organise data differently.
@@ -15,8 +38,6 @@ Each basket is backed by one or more `IFileStorage` providers. The same basket n
 | `drafts` | **FileSystem** (`fs://`) | Plain directory tree on disk | `fs://drafts/42/notes.txt` |
 | `documents` | **PostgreSQL** (`pg://`) | Relational table with tenant partitions | `pg://documents/42/contract.pdf` |
 | `archive` | **S3 / MinIO** (`s3://`) | Cloud bucket with flat namespace | `s3://archive/42/old-report.zip` |
-
-Behind every basket may hide **a single storage or a list of stores** — the hybrid layer manages failover transparently. You never need to know which physical system holds your file; you only reference it by its File ID.
 
 ### Configuring baskets to backends
 
@@ -59,18 +80,13 @@ Every `Add...` call registers one storage, and the container collects all of the
 baskets (and several storages in one basket) can be wired before a single `AddSaHybridFileStorage`
 call. `ConfigureStorage` is only needed for a custom `IFileStorage` implementation.
 
-Once configured, all CRUD operations use basket names — not provider specifics:
-
 ```csharp
-// Upload to the "drafts" virtual folder — goes to the filesystem automatically
-var result = await storage.UploadAsync("drafts", input, stream, ct);
-// File ID: fs://drafts/42/my-notes.txt
-
-// Download from "documents" — routed to PostgreSQL transparently
-await storage.DownloadAsync(result.Id, processStream, ct);
-
-// Copy from "drafts" to "archive" — crosses FS → S3 boundary seamlessly
-await storage.CopyToBasketAsync(result.Id, "archive", ct: ct);
+var drafts = storage.GetBasket("drafts").ForTenant(42);
+var archive = storage.GetBasket("archive").ForTenant(42);
+var file = drafts.File("notes.txt");
+await file.UploadAsync(stream, ct);
+await file.DownloadAsync(destination, ct);
+await file.CopyToAsync(archive, ct);
 ```
 
 ## File ID Format
