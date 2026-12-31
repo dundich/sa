@@ -83,17 +83,17 @@ internal sealed class OutboxCursorManager(IPgDataSource source, PgOutboxSettings
         cmd.Parameters.AddWithValue("dates", routes.Select(r => Math.Max(
             new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).ToUnixTimeSeconds() - (long)r.Lookback.TotalSeconds,
             consume.TryGetDateFloor(r.Group, out var date) ? date.ToUnixTimeSeconds() : long.MinValue)).ToArray());
-        cmd.Parameters.AddWithValue("root", _tables.GetQualifiedMsgTableName());
         var ty = _tables.Type.Fields;
         return $"""
             WITH route AS (
                 SELECT a.grp,a.part,a.since,t.{ty.TypeId} AS typ
                 FROM unnest(@groups,@parts,@types,@dates) a(grp,part,name,since)
                 JOIN {_tables.GetQualifiedTypeTableName()} t ON t.{ty.TypeName}=a.name)
-            SELECT o.*,m.lo,m.hi,m.pending,t.pending,m.oldest,t.oldest
+            SELECT o.*,min(m.lo),max(m.hi),sum(m.pending)::bigint,sum(t.pending)::bigint,min(m.oldest),min(t.oldest)
             FROM ({offsets}) o LEFT JOIN route r ON o.grp=r.grp
             LEFT JOIN LATERAL ({Messages(q)}) m ON r.typ IS NOT NULL
             LEFT JOIN LATERAL ({Tasks(q)}) t ON r.typ IS NOT NULL
+            GROUP BY o.tenant,o.grp,o.pos,o.updated
             """;
     }
 

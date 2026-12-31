@@ -6,6 +6,7 @@ using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Partitional;
 using Sa.Outbox.PostgreSql.Tracking;
 using Sa.Partitional.PostgreSql;
+using System.Diagnostics.Metrics;
 
 namespace Sa.Outbox.PostgreSqlTests;
 
@@ -100,6 +101,23 @@ public sealed class CursorTests(PgDataSourceFixture fixture) : IClassFixture<PgD
         var g2 = Assert.Single(page, x => x.ConsumerGroup == "g2");
         Assert.Equal(0, g2.PendingMessageCount);
         Assert.Null(g2.OldestPendingTaskAge);
+        await Execute($"""
+            INSERT INTO {types} VALUES(43,'Other');
+            INSERT INTO {messages} VALUES(1,'other',1704067210,110,43);
+            INSERT INTO {tasks} SELECT m.*,'g1',104,1,1704067210 FROM {messages} m WHERE msg_seq=110;
+            """);
+        IOutboxCursorManager multi = new OutboxCursorManager(fixture.DataSource, settings,
+            [.. routes, new("other", "Other", "g1")], new Clock());
+        var details = q with { IncludeTaskCount = true, IncludeLagAge = true };
+        var combined = Assert.Single(await multi.EnumerateAsync(details, Ct).ToListAsync(Ct), x => x.ConsumerGroup == "g1");
+        Assert.Equal(combined, await multi.GetAsync(1, "g1", details, Ct));
+        Assert.Equal(2, combined.PendingMessageCount);
+        Assert.Equal(2, combined.PendingTaskCount);
+        Assert.Equal(3, combined.FirstAvailableSequence);
+        Assert.Equal(110, combined.LastAvailableSequence);
+        Assert.Equal(TimeSpan.FromSeconds(100), combined.OldestPendingMessageAge);
+        Assert.Equal(TimeSpan.FromSeconds(90), combined.OldestPendingTaskAge);
+        await Execute($"DELETE FROM {tasks} WHERE msg_seq=110; DELETE FROM {messages} WHERE msg_seq=110");
         var part = new PartByRangeInfo
         {
             Id = messages,
@@ -115,7 +133,29 @@ public sealed class CursorTests(PgDataSourceFixture fixture) : IClassFixture<PgD
             var result = await guard.EvaluateAsync(new(tx, messages, part, plan), Ct);
             return result.Reason;
         }
-        Assert.Equal("unfinished_task", await Check(true));
+        using (var listener = new MeterListener())
+        {
+            int durations = 0, skips = 0;
+            listener.InstrumentPublished = (instrument, current) =>
+            {
+                if (instrument.Meter.Name == PgOutboxMetrics.RetentionMeterName)
+                    current.EnableMeasurementEvents(instrument);
+            };
+            listener.SetMeasurementEventCallback<double>((_, _, _, _) =>
+            {
+                Interlocked.Increment(ref durations);
+                throw new IOException("duration");
+            });
+            listener.SetMeasurementEventCallback<long>((_, _, _, _) =>
+            {
+                Interlocked.Increment(ref skips);
+                throw new IOException("skipped");
+            });
+            listener.Start();
+            Assert.Equal("unfinished_task", await Check(true));
+            Assert.True(durations > 0);
+            Assert.True(skips > 0);
+        }
         await Execute($"UPDATE {tasks} SET delivery_status_code=200");
         Assert.Equal("missing_route_or_offset", await Check(false));
         await Execute($"UPDATE {offsets} SET group_offset_seq=99 WHERE tenant_id=1");

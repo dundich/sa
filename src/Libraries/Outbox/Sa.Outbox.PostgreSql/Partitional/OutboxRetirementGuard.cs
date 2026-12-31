@@ -55,8 +55,13 @@ internal sealed partial class OutboxRetirementGuard(PgOutboxTableSettings settin
         finally
         {
             var tag = new KeyValuePair<string, object?>("reason", result);
-            Duration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds, tag);
-            if (result is not ("complete" or "cached")) Skipped.Add(1, tag);
+            try { Duration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds, tag); }
+            catch (Exception) { /* Preserve the retention decision and any database failure. */ }
+            if (result is not ("complete" or "cached"))
+            {
+                try { Skipped.Add(1, tag); }
+                catch (Exception) { /* Listeners must not affect cleanup. */ }
+            }
         }
     }
 
