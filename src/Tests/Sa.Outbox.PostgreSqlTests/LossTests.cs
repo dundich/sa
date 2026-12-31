@@ -127,6 +127,54 @@ public sealed class LossTests(PgDataSourceFixture fixture) : IClassFixture<PgDat
     }
 
     [Fact]
+    public async Task FractionalLookbackUsesTheSameSecondForLoadingCursorsAndLosses()
+    {
+        var midnight = new DateTimeOffset(2026, 8, 15, 0, 0, 0, TimeSpan.Zero);
+        var clock = new FixedTimeProvider(midnight.AddHours(1));
+        var lookback = TimeSpan.FromMilliseconds(1500);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddSaOutboxUsingPostgreSql(pg => pg.WithConnectionString(fixture.ConnectionString)
+            .WithSchema("fractional_lookback")
+            .WithMessageSerializer(_ => OutboxMessageSerializer.Instance)
+            .WithPartitions(p => p.Message.TrackLosses().DropAfter(TimeSpan.Zero)),
+            b => b.WithTenants((_, tenants) => tenants.WithTenantIds(1))
+                .WithDeliveries(d => d
+                    .AddReader<TestMessage>("load", (_, s) => s.WithLookbackInterval(lookback))
+                    .AddReader<TestMessage>("pending", (_, s) => s.WithLookbackInterval(lookback))));
+        await using var provider = services.BuildServiceProvider();
+        var delivery = provider.GetRequiredService<IOutboxDeliveryManager>();
+        var buffer = new IOutboxContextOperations<TestMessage>[2];
+        var pending = TestOutboxHost.Filter("pending", "initialize", clock.Now, part: "root", lookback: lookback);
+        Assert.Equal(0, await delivery.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), pending, Ct));
+
+        // The loader stores the lower bound 23:59:58.500 as Unix second 23:59:58.
+        foreach (int seconds in new[] { 3, 2 })
+        {
+            await TestOutboxHost.PublishAsync(provider, new[] { new TestMessage { PayloadId = $"t{seconds}", TenantId = 1 } },
+                m => m.PayloadId, 1, "root", midnight.AddSeconds(-seconds), Ct);
+        }
+        var load = TestOutboxHost.Filter("load", "read", clock.Now, part: "root", lookback: lookback);
+        Assert.Equal(1, await delivery.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1), load, Ct));
+        Assert.Equal("t2", buffer[0].PayloadId);
+
+        var cursors = provider.GetRequiredKeyedService<IOutboxCursorManager>(OutboxScope.DefaultKey);
+        var query = new OutboxCursorQuery { IncludeMessageCount = true, IncludeLagAge = true };
+        var cursor = TestValue.Required(await cursors.GetAsync(1, "pending", query, Ct));
+        Assert.Equal(1L, cursor.PendingMessageCount);
+        Assert.Equal(clock.Now - midnight.AddSeconds(-2), cursor.OldestPendingMessageAge);
+
+        var partitions = provider.GetRequiredKeyedService<IPartitionManager>(OutboxScope.DefaultKey);
+        var tables = provider.GetRequiredService<PgOutboxTableSettings>();
+        Assert.True((await partitions.CleanAsync(tables.Message.TableName, Ct)).Dropped > 0);
+        var reader = provider.GetRequiredKeyedService<IOutboxLossReader>(OutboxScope.DefaultKey);
+        var losses = await reader.EnumerateAsync(new(ConsumerGroup: "pending"), Ct).ToListAsync(Ct);
+        Assert.Equal(1L, Assert.Single(losses, row => row.Reason == "not_created").LostCount);
+        Assert.Equal(1L, Assert.Single(losses, row => row.Reason == "outside_lookback").LostCount);
+    }
+
+    [Fact]
     public async Task OnlyProtectionOrLossTrackingRegistersRoutes()
     {
         await using var db = await fixture.DataSource.OpenDbConnectionAsync(Ct);

@@ -1,5 +1,6 @@
 using Npgsql;
 using Sa.Data.PostgreSql;
+using Sa.Extensions;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Partitional;
 using System.Runtime.CompilerServices;
@@ -83,11 +84,12 @@ internal sealed class OutboxCursorManager(IPgDataSource source, PgOutboxSettings
     private string Statistics(NpgsqlCommand cmd, string offsets, OutboxCursorQuery q, DateTimeOffset now, bool? sampleTaskAge)
     {
         var consume = settings.ConsumeSettings;
+        var day = now.StartOfDay();
         cmd.Parameters.AddWithValue("groups", routes.Select(r => r.Group).ToArray());
         cmd.Parameters.AddWithValue("parts", routes.Select(r => r.Part).ToArray());
         cmd.Parameters.AddWithValue("types", routes.Select(r => r.Type).ToArray());
         cmd.Parameters.AddWithValue("dates", routes.Select(r => Math.Max(
-            new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).ToUnixTimeSeconds() - (long)r.Lookback.TotalSeconds,
+            (day - r.Lookback).ToUnixTimeSeconds(),
             consume.TryGetDateFloor(r.Group, out var date) ? date.ToUnixTimeSeconds() : long.MinValue)).ToArray());
         var ty = _tables.Type.Fields;
         string taskJoin = sampleTaskAge == true

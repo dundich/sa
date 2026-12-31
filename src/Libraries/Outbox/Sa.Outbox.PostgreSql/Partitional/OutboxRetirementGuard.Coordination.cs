@@ -1,4 +1,5 @@
 using Npgsql;
+using Sa.Extensions;
 using Sa.Outbox.PostgreSql.Configuration;
 using Sa.Outbox.PostgreSql.Services;
 using Sa.Partitional.PostgreSql;
@@ -31,8 +32,8 @@ internal sealed partial class OutboxRetirementGuard
     internal async Task<bool> BindLossRoutesAsync(NpgsqlCommand cmd, PgOutboxSettings options, DateTimeOffset now, CancellationToken ct)
     {
         var consume = options.ConsumeSettings;
-        long day = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).ToUnixTimeSeconds();
-        cmd.Parameters.AddWithValue("dates", routes.Select(r => day - (long)r.Lookback.TotalSeconds).ToArray());
+        var day = now.StartOfDay();
+        cmd.Parameters.AddWithValue("dates", routes.Select(r => (day - r.Lookback).ToUnixTimeSeconds()).ToArray());
         cmd.Parameters.AddWithValue("floors", routes.Select(r => consume.TryGetDateFloor(r.Group, out var date)
             ? date.ToUnixTimeSeconds() : long.MinValue).ToArray());
         return await SealAsync(cmd, ct).ConfigureAwait(false);
