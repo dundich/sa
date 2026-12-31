@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Options;
 
-namespace Sa.Media.Speakers.Onix;
+namespace Sa.Media.Speakers.Onix.Configuration;
 
 /// <summary>Fluent configuration for one Speaker registration.</summary>
 internal sealed class SpeakerBuilder

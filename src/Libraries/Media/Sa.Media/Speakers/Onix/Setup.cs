@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers.Onix.Configuration;
 
 namespace Sa.Media.Speakers.Onix;
 
