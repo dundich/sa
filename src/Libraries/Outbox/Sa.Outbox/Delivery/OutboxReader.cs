@@ -25,15 +25,22 @@ internal sealed class OutboxReader<TMessage>(IServiceProvider services, OutboxGr
     private async ValueTask<IOutboxBatch<TMessage>> ReadCoreAsync(int tenantId, int limit,
         OutboxConsumerSettings settings, CancellationToken cancellationToken)
     {
-        // The reader is bound to one provider. Only cache successful shared warm-up.
-        if (!_initialized)
+        try
         {
-            await _initialization.EnsureAsync(key.ProviderKey, cancellationToken).ConfigureAwait(false);
-            _initialized = true;
+            // The reader is bound to one provider. Only cache successful shared warm-up.
+            if (!_initialized)
+            {
+                await _initialization.EnsureAsync(key.ProviderKey, cancellationToken).ConfigureAwait(false);
+                _initialized = true;
+            }
+            var batch = await _reader.ReadAsync<TMessage>(tenantId, settings, limit, _manager, cancellationToken)
+                .ConfigureAwait(false);
+            return batch is null ? EmptyBatch.Instance : batch;
         }
-        var batch = await _reader.ReadAsync<TMessage>(tenantId, settings, limit, _manager, cancellationToken)
-            .ConfigureAwait(false);
-        return batch is null ? EmptyBatch.Instance : batch;
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested && ex.CancellationToken != cancellationToken)
+        {
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+        }
     }
 
     private sealed class EmptyBatch : IOutboxBatch<TMessage>

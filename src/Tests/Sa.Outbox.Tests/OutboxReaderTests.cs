@@ -10,7 +10,7 @@ public sealed class OutboxReaderTests
 {
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
-    private static ServiceProvider Build(TestClock clock, Manager? manager = null)
+    private static ServiceProvider Build(TestClock clock, Manager? manager = null, IDeliveryBatcher? batcher = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
@@ -19,8 +19,44 @@ public sealed class OutboxReaderTests
             .WithDeliveries(d => d.AddReader<TestMessage>("manual", (_, s) => s
                 .WithMaxBatchSize(1).WithLockDuration(TimeSpan.FromSeconds(10))
                 .WithLockRenewal(TimeSpan.FromMilliseconds(manager == null ? 5000 : 20)))));
+        if (batcher != null) services.AddSingleton(batcher);
         if (manager != null) services.AddKeyedSingleton<IOutboxDeliveryManager>(OutboxScope.DefaultKey, manager);
         return services.BuildServiceProvider();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Read_NormalizesOnlyCallerCancellation(bool duringSizing, bool cancelCaller)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
+        var failure = new OperationCanceledException(linked.Token);
+        void Cancel()
+        {
+            if (cancelCaller) caller.Cancel();
+            else linked.Cancel();
+            throw failure;
+        }
+
+        Manager manager = new() { OnRent = duringSizing ? null : Cancel };
+        await using var provider = Build(new(InMemoryTestHost.Start), manager, duringSizing ? new CancelBatcher(Cancel) : null);
+        var reader = provider.GetRequiredService<IOutboxReader<TestMessage>>();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => reader.ReadAsync(1, cancellationToken: caller.Token).AsTask());
+        Assert.Equal(cancelCaller ? caller.Token : linked.Token, error.CancellationToken);
+        Assert.Same(failure, cancelCaller ? error.InnerException : error);
+    }
+
+    private sealed class CancelBatcher(Action cancel) : IDeliveryBatcher
+    {
+        public ValueTask<int> CalculateBatchSizeAsync(int maxBatchSize, OutboxMessageFilter filter, CancellationToken cancellationToken)
+        {
+            cancel();
+            return new(maxBatchSize);
+        }
     }
 
     [Fact]
@@ -260,6 +296,7 @@ public sealed class OutboxReaderTests
         public TaskCompletionSource<int> Renewed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<int> Written { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Action? OnRent { get; init; }
         public int Writes { get; private set; }
         public int Discards { get; private set; }
 
@@ -272,6 +309,7 @@ public sealed class OutboxReaderTests
         public Task<int> RentDelivery<T>(Memory<IOutboxContextOperations<T>> writeBuffer, TimeSpan lockDuration,
             OutboxMessageFilter filter, CancellationToken cancellationToken)
         {
+            OnRent?.Invoke();
             foreach (ref var item in writeBuffer.Span) item = new FakeOutboxContext<T>();
             return Task.FromResult(writeBuffer.Length);
         }
