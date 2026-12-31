@@ -3,6 +3,7 @@ using Sa.Media;
 using Sa.Media.FFmpeg;
 using Sa.Media.Speakers;
 using Sa.Media.Speakers.Onix;
+using System.Diagnostics;
 using System.Globalization;
 
 namespace SpeakerSplit.Tests;
@@ -34,11 +35,11 @@ public sealed class CallTests
         Assert.True(File.Exists(decoded.WavePath));
     }
 
-    [Fact]
+    [Fact(Explicit = true)]
+    [Trait("kind", "live")]
     public async Task SeparateCall_WithLocalModels_ProducesTwoAlignedTracks()
     {
-        string? models = Environment.GetEnvironmentVariable("SA_SPEAKER_MODELS");
-        if (string.IsNullOrEmpty(models)) Assert.Skip("Set SA_SPEAKER_MODELS to run local CPU inference.");
+        string models = await PrepareModelsAsync(TestToken);
         using var input = await InputAudio.OpenAsync(Call, TestToken);
         string? cache = Environment.GetEnvironmentVariable("SA_SPEAKER_CACHE");
         using var provider = new ServiceCollection()
@@ -60,6 +61,33 @@ public sealed class CallTests
         Assert.True(Energy(b, offset, 27, 31) > 100 * Energy(a, offset, 27, 31));
         Assert.True(Energy(a, offset, 261, 263) > 0);
         Assert.True(Energy(b, offset, 261, 263) > 0);
+    }
+
+    private static async Task<string> PrepareModelsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string directory = SplitOptions.DefaultModels();
+        string? custom = Environment.GetEnvironmentVariable("SA_SPEAKER_MODELS");
+        string models = string.IsNullOrWhiteSpace(custom) ? directory : Path.GetFullPath(custom);
+        var start = new ProcessStartInfo("bash")
+        {
+            WorkingDirectory = directory,
+            UseShellExecute = false,
+            ArgumentList = { "./download-models.sh", models }
+        };
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Unable to start Bash.");
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            throw;
+        }
+
+        Assert.True(process.ExitCode == 0, $"download-models.sh failed with exit code {process.ExitCode}.");
+        return models;
     }
 
     private static double Energy(string path, long offset, int from, int to)

@@ -12,7 +12,7 @@ internal sealed record SplitOptions(string Input, string? Models, string Output,
           --stats       Report elapsed time, managed allocations and peak working set
           -h, --help    Show this help
 
-        Uses local weights from the sample's models/ directory by default.
+        Uses local weights from Speakers/Onix/models by default.
         A fourth positional argument is also accepted as the cache directory.
         Creates speaker-1.wav and speaker-2.wav without overwriting existing files.
         """;
@@ -58,8 +58,8 @@ internal sealed record SplitOptions(string Input, string? Models, string Output,
     {
         // Repository builds live in src/artifacts/bin/<project>/<configuration>.
         // A standalone deployment keeps models beside the executable.
-        string project = Path.GetFullPath("../../../../Samples/SpeakerSplit", AppContext.BaseDirectory);
-        return Path.Combine(File.Exists(Path.Combine(project, "SpeakerSplit.csproj"))
-            ? project : AppContext.BaseDirectory, "models");
+        string directory = Path.GetFullPath("../../../../Libraries/Media/Sa.Media/Speakers/Onix/models", AppContext.BaseDirectory);
+        return File.Exists(Path.Combine(directory, "download-models.sh"))
+            ? directory : Path.Combine(AppContext.BaseDirectory, "models");
     }
 }

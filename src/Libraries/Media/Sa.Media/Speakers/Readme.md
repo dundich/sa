@@ -25,12 +25,12 @@
 Для готового моно WAV конвертация пропускается.
 
 ```bash
-models=src/Samples/SpeakerSplit/models
+models=src/Libraries/Media/Sa.Media/Speakers/Onix/models
 out=src/artifacts/SpeakerSplit/demo
 sample=src/Tests/SpeakerSplit.Tests/data/call.mp3
 
 # Выполните вручную один раз, если весов ещё нет
-bash src/Samples/SpeakerSplit/models/download-models.sh
+bash src/Libraries/Media/Sa.Media/Speakers/Onix/models/download-models.sh
 dotnet run -c Release --project src/Samples/SpeakerSplit -- --help
 dotnet run -c Release --project src/Samples/SpeakerSplit -- \
   "$sample" "$out" --stats
@@ -54,7 +54,7 @@ SpeakerSplit <input.mp3|mono.wav> [model-directory] <output-directory> [options]
 | Аргумент или флаг | Что делает | По умолчанию |
 |---|---|---|
 | `input.mp3` или `mono.wav` | Читает файл. Для MP3 выбирает первый аудиопоток, сводит в моно и сохраняет частоту | Обязательный |
-| `model-directory` | Каталог с локальными весами ONNX | `src/Samples/SpeakerSplit/models` в репозитории или `models` рядом с приложением при автономном развёртывании |
+| `model-directory` | Каталог с локальными весами ONNX | `src/Libraries/Media/Sa.Media/Speakers/Onix/models` в репозитории или `models` рядом с приложением при автономном развёртывании |
 | `output-directory` | Создаёт каталог, если его ещё нет | Обязательный |
 | `--threads N` | Число потоков внутри операции ONNX Runtime. Допустимо целое от 1 до `Environment.ProcessorCount` | Меньшее из 2 и числа доступных логических процессоров |
 | `--cache DIR` | Сохраняет результаты вызовов моделей на диске для повторных прогонов | Выключен |
@@ -82,7 +82,7 @@ ONNX хранит граф вычислений и обученные веса. 
 в Sa.Media открывает их через [ONNX Runtime для C#](https://onnxruntime.ai/docs/get-started/with-csharp.html).
 Пакет `Sa.Media` включает зависимость от Microsoft.ML.OnnxRuntime.
 Для своего движка можно реализовать [ISpeakerModel](ISpeakerModel.cs).
-Заранее положите веса в [папку models](../../../../Samples/SpeakerSplit/models/Readme.md).
+Заранее положите веса в [папку models](Onix/models/Readme.md).
 Пример работает локально и ничего не скачивает. Скрипт запускается вручную.
 
 **Нужны ли все три модели для 16 кГц?** Частота записи и число моделей независимы.
@@ -96,8 +96,8 @@ ONNX хранит граф вычислений и обученные веса. 
 | [ReDimNet2 B3](https://huggingface.co/ne0xlabs/redimnet2-onnx) | `embedding.onnx` | 17,21 МиБ | Отрезок речи при 16 кГц, `[1,T]` → вектор из 192 признаков голоса |
 | [SepFormer Libri2Mix](https://huggingface.co/codebucketsolutions/sepformer-libri2mix-onnx) | `sepformer.onnx` | 101,15 МиБ | Смесь при 8 кГц, `[1,T]` → `[1,T,2]` с чередующимися отсчётами. Вход дополняется до кратности 8 |
 
-`T` обозначает число входных отсчётов модели. [Скрипт загрузки](../../../../Samples/SpeakerSplit/models/download-models.sh)
-читает [URL и SHA-256](../../../../Samples/SpeakerSplit/models/manifest.txt). Он пропускает проверенные файлы и переименовывает
+`T` обозначает число входных отсчётов модели. [Скрипт загрузки](Onix/models/download-models.sh)
+читает [URL и SHA-256](Onix/models/manifest.txt). Он пропускает проверенные файлы и переименовывает
 `.part` только после сверки контрольной суммы. Для переноса на автономную машину
 скопируйте готовый каталог моделей. Используйте именно эти варианты экспорта и
 проверьте условия использования в карточках моделей.
@@ -147,6 +147,11 @@ ONNX хранит граф вычислений и обученные веса. 
 - На одну обработку выделяется общий входной тензор до 160 000 `float` (625 КиБ).
   [Адаптер](Onix/CpuModel.cs) передаёт `Memory<float>`
   в ONNX Runtime без копии входа. На выходе модели создаётся отдельный массив.
+  [CreateTensorValueFromMemory](https://onnxruntime.ai/docs/api/csharp/api/Microsoft.ML.OnnxRuntime.OrtValue.html)
+  закрепляет память до освобождения `OrtValue`. Передать `Stream` напрямую нельзя.
+  Размер блока чтения можно выбирать независимо от окна модели. Для Pyannote
+  из блоков собирается окно 10 с при 16 кГц, затем оно сдвигается на 2 с.
+  Уменьшение блока чтения не меняет размер этого тензора.
 - Для каждой выходной дорожки файловый и потоковый методы держат блок
   8192 отсчёта плюс два участка сглаживания. На наложении повторно используются
   два буфера по 52 000 `double`. Разметка и векторы голосов растут с длительностью.
@@ -286,7 +291,7 @@ using Sa.Media.Speakers.Onix;
 using var provider = new ServiceCollection()
     .AddSaOnixSpeakers(b => b.Configure(o =>
     {
-        o.ModelsDirectory = "src/Samples/SpeakerSplit/models";
+        o.ModelsDirectory = "src/Libraries/Media/Sa.Media/Speakers/Onix/models";
         o.Threads = 1;
     }))
     .BuildServiceProvider();
@@ -383,9 +388,8 @@ done
 dotnet test --project src/Tests/Sa.MediaTests -c Release
 dotnet test --project src/Tests/SpeakerSplit.Tests -c Release
 
-# Полный разговор с установленными моделями на .NET 10
-SA_SPEAKER_MODELS="$PWD/src/Samples/SpeakerSplit/models" \
-  dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0
+# Только по отдельному запросу, с проверкой и загрузкой недостающих весов
+dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"
 ```
 
 - [Тесты разделителя](../../../../Tests/Sa.MediaTests/Speakers/TwoSpeakerSeparatorTests.cs)
@@ -395,7 +399,9 @@ SA_SPEAKER_MODELS="$PWD/src/Samples/SpeakerSplit/models" \
   `Sa.Media.FFmpeg` создают во временной папке PCM16 при 8 кГц, PCM24 при
   16 кГц, Float32 при 44,1 кГц и Float64 при 48 кГц. Фиксированная разметка
   позволяет проверить преобразование вне зависимости от наличия весов.
-- `SA_SPEAKER_MODELS` включает дополнительный тест реальных моделей.
+- Обычный запуск пропускает тест `kind=live`. Только отдельная команда запускает
+  [скрипт](Onix/models/download-models.sh) и проверяет разделение всей записи.
+  `SA_SPEAKER_MODELS` позволяет сменить каталог весов.
   `SA_SPEAKER_CACHE` задаёт необязательный приватный каталог кэша теста.
   Эти переменные относятся к тестам. В CLI путь и `--cache` задаются аргументами.
   На одиночных фрагментах тест сравнивает энергии с порогом 100:1, на наложении
@@ -412,4 +418,4 @@ SA_SPEAKER_MODELS="$PWD/src/Samples/SpeakerSplit/models" \
 | Шум, эхо, музыка, похожие голоса, короткие ответы | Возможны пропуски и переход реплики на другую дорожку. Отдельного шумоподавления нет |
 | Перекрытие голосов | SepFormer разделяет полосу до 4 кГц. При 16, 44,1 или 48 кГц остаток выше этой границы делится поровну. На одиночной речи сохраняется исходная полоса |
 | Сумма выходов | Тишина, сглаживание, ограничение амплитуды и погрешность моделей могут менять сигнал. Побитовое восстановление оригинала не гарантируется |
-| Нет файла ONNX | Пример сообщает путь. Выполните [скрипт загрузки](../../../../Samples/SpeakerSplit/models/download-models.sh) вручную. При ошибке SHA-256 проверьте файл и перенесите повреждённую копию перед повторным запуском |
+| Нет файла ONNX | Пример сообщает путь. Выполните [скрипт загрузки](Onix/models/download-models.sh) вручную. При ошибке SHA-256 проверьте файл и перенесите повреждённую копию перед повторным запуском |

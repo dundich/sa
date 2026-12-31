@@ -11,6 +11,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <None Remove="Speakers/Onix/models/**" />
         <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
         <PackageReference Include="Microsoft.ML.OnnxRuntime" />
         <InternalsVisibleTo Include="SpeakerSplit.Tests" />

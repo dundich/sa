@@ -9,13 +9,13 @@
 [Руководство по разделению голосов](../../Libraries/Media/Sa.Media/Speakers/Readme.md)
 содержит характеристики CPU, замеры памяти, расчёт места на диске,
 примеры C# и контрольные интервалы разговора.
-[Файлы моделей и прямые ссылки](models/Readme.md) собраны отдельно.
+[Файлы моделей и прямые ссылки](../../Libraries/Media/Sa.Media/Speakers/Onix/models/Readme.md) собраны отдельно.
 
 ## Запуск из корня репозитория
 
-Пример читает установленные веса из `src/Samples/SpeakerSplit/models/`.
+Пример читает установленные веса из `src/Libraries/Media/Sa.Media/Speakers/Onix/models/`.
 Если весов ещё нет, один раз вручную выполните
-`bash src/Samples/SpeakerSplit/models/download-models.sh`.
+`bash src/Libraries/Media/Sa.Media/Speakers/Onix/models/download-models.sh`.
 Скрипт скачивает 124,1 МиБ и сверяет SHA-256. Ему нужны Bash, curl и sha256sum.
 Для программы достаточно обычного CPU. Сеть и GPU для разделения не требуются.
 
@@ -61,7 +61,7 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
       "Onix": {
         "Threads": 1,
         "MaxConcurrentSeparations": 1,
-        "ModelsDirectory": "src/Samples/SpeakerSplit/models",
+        "ModelsDirectory": "src/Libraries/Media/Sa.Media/Speakers/Onix/models",
         "CacheDirectory": null
       }
     }
@@ -74,8 +74,8 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
 Без `IConfiguration` используйте настройки из кода и не указывайте явную секцию.
 
 Относительные пути вычисляются от рабочего каталога. Здесь предполагается запуск
-из корня репозитория. Если `ModelsDirectory` пропустить, пример найдёт `models`
-в папке проекта. Явно переданные параметры CLI имеют приоритет над JSON.
+из корня репозитория. Если `ModelsDirectory` пропустить, пример найдёт `Speakers/Onix/models`
+в Sa.Media. Явно переданные параметры CLI имеют приоритет над JSON.
 
 [Регистрация Onix](../../Libraries/Media/Sa.Media/Speakers/Onix/Setup.cs)
 создаёт три адаптера CPU из библиотеки Sa.Media. Пример для приложения
@@ -179,14 +179,14 @@ SepFormer разделяет сигнал в полосе до 4 кГц. Ост�
 удаляется. Если на входе готовый WAV, он остаётся на месте.
 Тесты с FFmpeg преобразуют фрагмент MP3 в PCM16, PCM24, Float32 и Float64 на
 8, 16, 44,1 и 48 кГц. Для проверки форматов используются фиксированные границы реплик.
-Для теста всей записи с реальными моделями задайте `SA_SPEAKER_MODELS`.
-Опциональная переменная `SA_SPEAKER_CACHE` задаёт каталог кэша теста.
+Обычный запуск обходится без загрузки моделей. Отдельный тест `kind=live` запускает
+скрипт проверки и загрузки отсутствующих весов, затем обрабатывает всю запись.
+`SA_SPEAKER_MODELS` меняет каталог моделей, `SA_SPEAKER_CACHE` задаёт кэш теста.
 
 ```bash
 dotnet test --project src/Tests/SpeakerSplit.Tests
-# Дополнительно прогнать полную запись с локальными моделями на одной платформе
-SA_SPEAKER_MODELS="$PWD/src/Samples/SpeakerSplit/models" \
-    dotnet run --project src/Tests/SpeakerSplit.Tests -f net10.0 -c Release
+# Только тест с моделями
+dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"
 ```
 
 Для кэша укажите `--cache DIR`. При явном пути к моделям можно также

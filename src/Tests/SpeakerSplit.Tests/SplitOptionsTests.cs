@@ -12,7 +12,7 @@ public sealed class SplitOptionsTests
         Assert.True(options.Stats);
         Assert.Equal("out", options.Output);
         Assert.Equal("models", Path.GetFileName(SplitOptions.DefaultModels()));
-        Assert.Equal("SpeakerSplit", Directory.GetParent(SplitOptions.DefaultModels())!.Name);
+        Assert.Equal("Onix", Directory.GetParent(SplitOptions.DefaultModels())!.Name);
     }
 
     [Fact]

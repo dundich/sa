@@ -10,7 +10,7 @@
 Из корня репозитория запустите в Bash с установленными `curl` и `sha256sum`.
 
 ```bash
-bash src/Samples/SpeakerSplit/models/download-models.sh
+bash src/Libraries/Media/Sa.Media/Speakers/Onix/models/download-models.sh
 ```
 
 Из этой папки достаточно `bash ./download-models.sh`.
@@ -45,5 +45,18 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
   src/artifacts/SpeakerSplit/demo --stats
 ```
 
-[Параметры запуска](../Readme.md) ·
-[Требования к CPU, памяти и диску, алгоритм и примеры C#](../../../Libraries/Media/Sa.Media/Speakers/Readme.md)
+### Отдельный тест с моделями
+
+Обычный `dotnet test` пропускает тест `kind=live`. Для проверки всей записи
+нужны FFmpeg и зависимости скрипта. Из корня репозитория запустите
+
+```bash
+dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"
+```
+
+Тест вызывает скрипт из этой папки. При наличии всех трёх файлов с верными
+SHA-256 сеть не нужна. Переменная `SA_SPEAKER_MODELS` меняет папку назначения,
+`SA_SPEAKER_CACHE` задаёт необязательный кэш. Сами переменные тест не включают.
+
+[Параметры запуска](../../../../../../Samples/SpeakerSplit/Readme.md) ·
+[Требования к CPU, памяти и диску, алгоритм и примеры C#](../../Readme.md)

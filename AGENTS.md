@@ -141,6 +141,19 @@ Dependency graph (who references whom): `Sa.Utils.WorkQueue` → `Sa.Schedule` �
 - `.opencode/skills` and `.secrets/` are git-ignored. `opencode.jsonc` also wires a local **postgres MCP server** whose connection string is read from `.secrets/postgres-uri` (local dev database, never the shared/production one).
 
 ## Tests
+
+**Local verification by default.** Run only affected local tests. Run the full solution gate,
+Docker or external infrastructure suites, model downloads and live tests only when explicitly
+requested. The full-gate commands above are for CI and on-demand verification. Leave CI unchanged.
+
+SpeakerSplit model inference uses xUnit `[Fact(Explicit = true)]` and `[Trait("kind", "live")]`.
+An ordinary test run must never invoke the download script, even with `SA_SPEAKER_MODELS` set.
+For an explicitly requested live run, use this command from the repository root. It runs the
+script in `src/Libraries/Media/Sa.Media/Speakers/Onix/models` to verify or download weights.
+
+```bash
+dotnet run --project src/Tests/SpeakerSplit.Tests -c Release -f net10.0 -- -explicit only -trait "kind=live"
+```
 - **xUnit v3** on Microsoft.Testing.Platform (test projects are executables). Not classic xUnit: `Assert.Skip(...)` replaces `Skip=`, and the v3 API differs from v2 — check the xUnit v3 docs (or the v3 migration guide) before porting test code.
 - Cancellation token comes from **`TestContext.Current.CancellationToken`** (house pattern: a static `TestToken` property on the test class).
 - Integration tests use **Testcontainers** (PostgreSQL + SeaweedFS + Redis) via fixtures in `src/Tests/` — **Docker must be running** for those suites. One container per test class, so concurrency is deliberately throttled — see *Test load is capped on purpose* above.
@@ -188,10 +201,10 @@ or allocations to per-message loops, or rebuild SQL templates per call. Cache st
 (machine name, logger, reloader, keyed provider manager). Public API changes need
 `PublicAPI.Unshipped.txt`, a version/baseline decision and `dotnet pack`; internal splits do not.
 
-**Verify/commit.** Add a regression test for every fix (both path-dependent branches). Run the
-affected test project, then the full gate described in *The full gate must build the configuration
-it tests*; also run `dotnet format src/Sa.slnx --no-restore --verify-no-changes` and `dotnet pack`
-for public/package changes. Integration suites need Docker. One logical conventional commit per
+**Verify/commit.** Add a regression test for every fix (both path-dependent branches). Build and
+test only the affected local projects as described under Tests. Check formatting with
+`dotnet format <project> --no-restore --verify-no-changes` and pack the affected library
+for public/package changes. One logical conventional commit per
 change; the body states failure mode, fix and tests; keep SRP splits separate from behavior fixes;
 no generated artifacts.
 

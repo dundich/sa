@@ -820,10 +820,10 @@ src/.vscode/
 /opencode.json
 /src/Libraries/Media/Sa.Media.FFmpeg/sa/native/
 /src/Tests/Sa.MediaTests/data/pcm_s16le.wav
-/src/Samples/SpeakerSplit/models/*
-!/src/Samples/SpeakerSplit/models/Readme.md
-!/src/Samples/SpeakerSplit/models/download-models.sh
-!/src/Samples/SpeakerSplit/models/manifest.txt
+/src/Libraries/Media/Sa.Media/Speakers/Onix/models/*
+!/src/Libraries/Media/Sa.Media/Speakers/Onix/models/Readme.md
+!/src/Libraries/Media/Sa.Media/Speakers/Onix/models/download-models.sh
+!/src/Libraries/Media/Sa.Media/Speakers/Onix/models/manifest.txt
 /src/Libraries/Media/Sa.Media/Echo/output.wav
 src/Libraries/Media/Sa.Media/Echo/data/pcm_s16le.wav
 /src/.nuget
