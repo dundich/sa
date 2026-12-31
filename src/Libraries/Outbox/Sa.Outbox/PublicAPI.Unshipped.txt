@@ -274,6 +274,7 @@ override Sa.Outbox.Telemetry.OutboxMetricPolicy.GetHashCode() -> int
 override Sa.Outbox.Telemetry.OutboxMetricPolicy.ToString() -> string!
 static Sa.Outbox.PlugServices.OutboxProviderContext.GetAutomaticTenantDetector(System.IServiceProvider! services, string! providerKey) -> Sa.Outbox.PlugServices.IOutboxTenantDetector?
 static Sa.Outbox.PlugServices.OutboxProviderContext.GetRoutes(System.IServiceProvider! services, string! providerKey) -> System.Collections.Generic.IReadOnlyList<(string! Part, string! MessageType, string! Group)>!
+static Sa.Outbox.PlugServices.OutboxProviderContext.GetTypedRoutes(System.IServiceProvider! services, string! providerKey) -> System.Collections.Generic.IReadOnlyList<(string! Part, System.Type! MessageType, string! Group)>!
 static Sa.Outbox.Telemetry.OutboxMetricPolicy.operator !=(Sa.Outbox.Telemetry.OutboxMetricPolicy? left, Sa.Outbox.Telemetry.OutboxMetricPolicy? right) -> bool
 static Sa.Outbox.Telemetry.OutboxMetricPolicy.operator ==(Sa.Outbox.Telemetry.OutboxMetricPolicy? left, Sa.Outbox.Telemetry.OutboxMetricPolicy? right) -> bool
 static Sa.Outbox.Telemetry.OutboxTelemetryExtensions.AddSaOutboxProviderTelemetry(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<System.IServiceProvider!, Sa.Outbox.Telemetry.OutboxTelemetryOptions?>! factory) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

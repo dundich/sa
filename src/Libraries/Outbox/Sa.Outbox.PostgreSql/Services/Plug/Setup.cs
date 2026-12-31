@@ -23,6 +23,8 @@ internal static class Setup
         // prefers the keyed registration.
         services.TryAddSingleton<IPgOutboxPoisonHandler, NoOpPgOutboxPoisonHandler>();
 
+        services.TryAddKeyedSingleton<PgOutboxRoutes>(providerKey, (sp, _) => new PgOutboxRoutes(sp, providerKey));
+
         services.TryAddKeyedSingleton<OutboxMetricPolicy>(providerKey, (sp, _) =>
         {
             var m = sp.GetRequiredKeyedService<PgOutboxSettings>(providerKey).Metrics;
@@ -117,6 +119,7 @@ internal static class Setup
                     sp.GetRequiredKeyedService<IOutboxPartRepository>(providerKey),
                     sp.GetRequiredKeyedService<IPgOutboxDatabaseGuard>(providerKey),
                     sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey),
+                    sp.GetRequiredKeyedService<PgOutboxRoutes>(providerKey),
                     sp.GetService<TimeProvider>() ?? TimeProvider.System))
                 .WithDeliveryManager(sp => new OutboxDeliveryManager(
                     sp.GetRequiredKeyedService<IStartDeliveryCommand>(providerKey),
@@ -131,6 +134,7 @@ internal static class Setup
                             ?? sp.GetRequiredService<IPgOutboxPoisonHandler>(),
                         sp.GetRequiredKeyedService<IFailRentedCommand>(providerKey),
                         sp.GetRequiredKeyedService<PgOutboxSchema>(providerKey),
+                        sp.GetRequiredKeyedService<PgOutboxRoutes>(providerKey),
                         OutboxProviderMetrics.Resolve(sp, providerKey) ?? throw new InvalidOperationException("Missing outbox telemetry."),
                         sp.GetService<Microsoft.Extensions.Logging.ILogger<OutboxDeliveryManager>>())))
                 .WithTenantDetector(sp => new OutboxTenantDetector(

@@ -1,8 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Sa.Outbox.Delivery;
-using Sa.Outbox.PlugServices;
 using Sa.Outbox.PostgreSql.Configuration;
+using Sa.Outbox.PostgreSql.Services.Plug;
 using Sa.Partitional.PostgreSql;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
@@ -18,30 +18,7 @@ internal sealed partial class OutboxRetirementGuard(PgOutboxTableSettings settin
     private const string Success = "200,201,202,203,204";
 
     internal static OutboxRoute[] Routes(IServiceProvider services, string key)
-    {
-        var routes = OutboxProviderContext.GetRoutes(services, key)
-            .Select(route => new OutboxRoute(route.Part, route.MessageType, route.Group, services, key))
-            .OrderBy(x => x.Group, StringComparer.Ordinal).ToArray();
-
-        // The loader filters by part and type, but advances one cursor per tenant and group.
-        // A second route could advance past messages that the first route has not loaded yet.
-        for (int i = 1; i < routes.Length; i++)
-        {
-            var previous = routes[i - 1];
-            var current = routes[i];
-            if (previous.Group != current.Group) continue;
-            if (previous == current)
-            {
-                throw new InvalidOperationException(
-                    $"PostgreSQL outbox provider '{key}' has multiple consumers for group '{current.Group}' " +
-                    $"and route '{current.Part}/{current.Type}'. Register each group only once.");
-            }
-            throw new InvalidOperationException(
-                $"PostgreSQL outbox provider '{key}' has one cursor per tenant for group '{current.Group}'. " +
-                $"Use separate group IDs for '{previous.Part}/{previous.Type}' and '{current.Part}/{current.Type}'.");
-        }
-        return routes;
-    }
+        => services.GetRequiredKeyedService<PgOutboxRoutes>(key).Routes;
 
     internal static string Incomplete(PgOutboxTableSettings settings, string alias)
     {

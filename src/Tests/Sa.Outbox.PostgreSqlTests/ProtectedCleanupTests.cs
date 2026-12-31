@@ -106,7 +106,7 @@ public sealed class ProtectedCleanupTests(ProtectedCleanupTests.Fixture fixture)
         var delivery = provider.GetRequiredService<IOutboxDeliveryManager>();
         var filter = TestOutboxHost.Filter("g1", "expired", TimeProvider.System.GetUtcNow(), part: "root");
         var buffer = new IOutboxContextOperations<TestMessage>[1];
-        Assert.Equal(0, await delivery.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1),
+        await Assert.ThrowsAsync<ArgumentException>(() => delivery.RentDelivery<TestMessage>(buffer, TimeSpan.FromMinutes(1),
             filter with { Part = "other" }, Ct));
         // A missing payload column must abort the statement, not classify a missing payload.
         await Execute($"ALTER TABLE {tables.GetQualifiedMsgTableName()} RENAME COLUMN msg_payload TO unavailable_payload");

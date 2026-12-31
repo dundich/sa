@@ -7,6 +7,17 @@ per group. Several groups can receive the same message type. Assign different `p
 to distinct CLR types with the same short name because delivery filters omit the namespace.
 Startup rejects conflicting routes. Independent providers can reuse a group ID.
 
+Before writing, the provider checks the CLR type against the local consumer registered
+for the same `part` and short name. A mismatch throws `ArgumentException` on ordinary
+publishes and returns `Rejected` from `PublishBatchDetailedAsync`. This also applies
+inside caller-owned transactions. If the consumer only runs in another process,
+coordinate the types and `part` values across applications.
+
+For registered groups, `RentDelivery<TMessage>` checks the part, short name and CLR
+type before loading tasks. A mismatch throws `ArgumentException` and leaves the cursor
+unchanged. This also applies to `ProcessMessages<TMessage>`. For groups without a
+local registration, the low-level API uses the supplied filter.
+
 ## Per-group Settings from Configuration (`configurationKey`)
 
 The explicit-`consumerGroupId` overloads of `AddBatchConsumerSingleton` / `AddBatchConsumer` take an optional `configurationKey` — the path of an `IConfiguration` section holding that group's settings (bound to `PgOutboxDeliveryOptions`; see [Configuration/Readme.md](../Configuration/Delivery.md#pgoutboxdeliveryoptions)):

@@ -20,11 +20,19 @@ public static class OutboxProviderContext
     /// <exception cref="InvalidOperationException">Two CLR types share a part and a short type name in this provider.</exception>
     public static IReadOnlyList<(string Part, string MessageType, string Group)> GetRoutes(IServiceProvider services, string providerKey)
     {
+        return GetTypedRoutes(services, providerKey)
+            .Select(route => (route.Part, route.MessageType.Name, route.Group)).ToArray();
+    }
+
+    /// <summary>Get registered routes with their CLR types. An incomplete mapping yields an empty snapshot.</summary>
+    /// <exception cref="InvalidOperationException">Two CLR types share a part and a short type name in this provider.</exception>
+    public static IReadOnlyList<(string Part, Type MessageType, string Group)> GetTypedRoutes(IServiceProvider services, string providerKey)
+    {
         ArgumentNullException.ThrowIfNull(services);
         OutboxScope.EnsureValid(providerKey);
         var metadata = services.GetService<IOutboxMessageMetadataProvider>();
         if (metadata == null) return [];
-        List<(string, string, string)> result = [];
+        List<(string, Type, string)> routes = [];
         Dictionary<(string Part, string Name), Type> types = [];
         foreach (var registration in services.GetServices<DeliveryGroupSettingsRegistration>())
         {
@@ -39,8 +47,8 @@ public static class OutboxProviderContext
                     "Assign different message parts to these types.");
             }
             types[(part, type.Name)] = type;
-            result.Add((part, type.Name, registration.ConsumerGroupId));
+            routes.Add((part, type, registration.ConsumerGroupId));
         }
-        return result;
+        return routes;
     }
 }

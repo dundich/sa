@@ -24,6 +24,7 @@ internal sealed partial class OutboxDeliveryManager(
 ) : IOutboxDeliveryManager, IBatchLeaseRenewer
 {
     private readonly TimeProvider _clock = environment.Clock;
+    private readonly PgOutboxRoutes _routes = environment.Routes;
     private readonly PgOutboxSchema _schema = environment.Schema;
     // Weak keys cover failed rents. Recycled contexts stay rooted by the pool, so both
     // successful returns and abandoned reader batches must explicitly drop their originals.
@@ -45,6 +46,7 @@ internal sealed partial class OutboxDeliveryManager(
         cancellationToken.ThrowIfCancellationRequested();
         if (batchSize == 0) return 0;
 
+        _routes.ValidateDelivery<TMessage>(filter);
         await _schema.EnsureAsync(cancellationToken).ConfigureAwait(false);
         filter = filter with { NowDate = _clock.GetUtcNow() };
         await EnsurePartsAsync(filter, cancellationToken);
@@ -360,6 +362,7 @@ internal sealed partial class OutboxDeliveryManager(
 /// <param name="PoisonHandler">Sink consulted before a permanent failure is finalized.</param>
 /// <param name="FailRentedCommand">Command that finalizes a task whose payload could not be materialized.</param>
 /// <param name="Schema">Provider readiness shared with the publisher.</param>
+/// <param name="Routes">Registered routes for this provider.</param>
 /// <param name="Metrics">The shared delivery counters.</param>
 /// <param name="Logger">Logger of the manager; <see langword="null"/> keeps logging off for this instance.</param>
 internal sealed record OutboxDeliveryEnvironment(
@@ -367,5 +370,6 @@ internal sealed record OutboxDeliveryEnvironment(
     IPgOutboxPoisonHandler PoisonHandler,
     IFailRentedCommand FailRentedCommand,
     PgOutboxSchema Schema,
+    PgOutboxRoutes Routes,
     OutboxProviderMetrics Metrics,
     ILogger<OutboxDeliveryManager>? Logger = null);

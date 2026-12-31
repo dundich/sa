@@ -8,7 +8,9 @@ internal sealed class OutboxBulkWriter(
     IBulkInsertMsgCommand bulkCmd,
     IOutboxPartRepository partRepository,
     IPgOutboxDatabaseGuard databaseGuard,
-    PgOutboxSchema schema, TimeProvider clock) : IOutboxBulkWriter
+    PgOutboxSchema schema,
+    PgOutboxRoutes routes,
+    TimeProvider clock) : IOutboxBulkWriter
 {
     public async ValueTask<ulong> InsertBulk<TMessage>(
         OutboxMessageBatch<TMessage> batch,
@@ -42,6 +44,8 @@ internal sealed class OutboxBulkWriter(
         // Reject foreign transactions before creating partitions in the Outbox database.
         if (transaction is not null) databaseGuard.EnsureSameDatabase(transaction);
         if (batch.IsEmpty) return 0;
+        cancellationToken.ThrowIfCancellationRequested();
+        routes.ValidatePublish<TMessage>(batch.PartInfo.Part);
 
         await schema.EnsureAsync(cancellationToken).ConfigureAwait(false);
 
