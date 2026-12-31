@@ -70,6 +70,10 @@ Use `TimeSpan.Zero` to drop immediately after detach. Archives and ranges with a
 local or module-wide `IPartitionCleanupGuard` keep their existing transactional
 checks and DDL. The standalone `PartitionDdl.DropRangeSql` generator is unchanged.
 
+For standalone RANGE tables without a guard or retention policy, call
+`PartitionDdl.DetachCompletedRangesAsync(database, cutoff, limit, dropDelay, cancellationToken)`.
+Supply the UTC cutoff and drop limit. The method opens its own sessions and resumes interrupted work.
+
 Use PostgreSQL 14+, a session-affine connection outside an ambient transaction,
 DDL privileges and permission to create a journal table in the schema. A DEFAULT
 partition on the parent produces `Blocked` with reason `default_partition`.

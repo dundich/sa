@@ -12,15 +12,18 @@ internal sealed partial class PartRepository : IMaintenanceStore
 {
     private readonly IPartitionCleanupGuard[] _guards = guards?.ToArray() ?? [];
 
-    public async IAsyncEnumerable<PartByRangeInfo> Candidates(ITableSettings table, DateTimeOffset until,
-        [EnumeratorCancellation] CancellationToken ct)
+    public IAsyncEnumerable<PartByRangeInfo> Candidates(ITableSettings table, DateTimeOffset until, CancellationToken ct)
+        => ReadCandidatesAsync(dataSource, table, until, Concurrent(table), ct);
+
+    internal static async IAsyncEnumerable<PartByRangeInfo> ReadCandidatesAsync(IPgDataSource database,
+        ITableSettings table, DateTimeOffset until, bool concurrent, [EnumeratorCancellation] CancellationToken ct)
     {
         if (table.Layout.Range == null) yield break;
         long from = long.MinValue;
         string after = "";
         // The live view intentionally excludes pending and detached leaves. The concurrent
         // path also needs their registry rows, but never trusts a row as proof of ownership.
-        string source = Concurrent(table) ? await ConcurrentSourceAsync(table, ct).ConfigureAwait(false) : table.Leaves();
+        string source = concurrent ? await ConcurrentSourceAsync(database, table, ct).ConfigureAwait(false) : table.Leaves();
         string sql = $"""
             SELECT id,root,part_values,part_by,from_date,leaf_oid FROM {source} m
             WHERE root=@root AND from_date<@until AND to_date<=@until AND (from_date,id)>(@from,@after)
@@ -32,7 +35,7 @@ internal sealed partial class PartRepository : IMaintenanceStore
             List<PartByRangeInfo> page;
             try
             {
-                page = await dataSource.ExecuteReaderListAsync(sql, ReadPartInfo,
+                page = await database.ExecuteReaderListAsync(sql, ReadPartInfo,
                     [new NpgsqlParameter<string>("root", table.FullName), new NpgsqlParameter<long>("until", until.ToUnixTimeSeconds()),
                      new NpgsqlParameter<long>("from", from), new NpgsqlParameter<string>("after", after)], ct).ConfigureAwait(false);
             }

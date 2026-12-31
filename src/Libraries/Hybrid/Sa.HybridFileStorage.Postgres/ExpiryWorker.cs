@@ -22,7 +22,7 @@ internal sealed partial class ExpiryWorker(IPgDataSource db, PostgresFileStorage
     {
         if (options.IsReadOnly || !await _table.OwnsTableAsync(ct).ConfigureAwait(false)) return 0;
         var now = clock.GetUtcNow();
-        if (options.Indexed) return await _table.SweepIndexedAsync(now, ct).ConfigureAwait(false);
+        if (options.Indexed) return await _table.SweepIndexedAsync(now, logger, ct).ConfigureAwait(false);
         int deleted = await db.ExecuteNonQueryAsync(_sql,
             [new NpgsqlParameter<DateTimeOffset>("now", now), new NpgsqlParameter<int>("batch", options.CleanupBatchSize)], ct).ConfigureAwait(false);
         if (options.Split && deleted < options.CleanupBatchSize) await _table.PruneAsync(now, ct).ConfigureAwait(false);

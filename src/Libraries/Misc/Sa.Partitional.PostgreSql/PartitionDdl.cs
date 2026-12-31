@@ -1,4 +1,8 @@
+using Npgsql;
+using Sa.Data.PostgreSql;
+using Sa.Partitional.PostgreSql.Cleaning;
 using Sa.Partitional.PostgreSql.Configuration.Builder;
+using Sa.Partitional.PostgreSql.Repositories;
 using Sa.Partitional.PostgreSql.SqlBuilder;
 
 namespace Sa.Partitional.PostgreSql;
@@ -41,6 +45,62 @@ public sealed class PartitionDdl
             WHERE root={SqlTemplate.QuoteLiteral(_settings.FullName)} AND to_date <= @cutoff
             ORDER BY from_date LIMIT @limit
             """;
+    }
+
+    /// <summary>Detach and drop completed standalone ranges, resuming interrupted retirements.
+    /// Uses dedicated sessions outside caller transactions. The caller supplies the UTC retention cutoff.
+    /// A null delay uses the cleanup default of five seconds. The limit counts committed drops.</summary>
+    public Task<PartitionCleanupResult> DetachCompletedRangesAsync(IPgDataSource database, DateTimeOffset cutoff,
+        int limit, TimeSpan? dropDelay = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        if (_settings.Layout.RequireRange().Guard != null || _settings.Retention != null)
+            throw new NotSupportedException("Use the partition manager for guarded ranges or configured retention policies.");
+        var settings = new PartitionCleanupSettings
+        {
+            RetirementStrategy = PartitionRetirementStrategy.DetachConcurrently,
+            MaxPartitionsPerRun = limit
+        };
+        if (dropDelay.HasValue) settings.DropDelay = dropDelay.Value;
+        settings.ValidateModes();
+        return DetachCompletedCoreAsync(database, cutoff, settings, cancellationToken);
+    }
+
+    private async Task<PartitionCleanupResult> DetachCompletedCoreAsync(IPgDataSource database, DateTimeOffset cutoff,
+        PartitionCleanupSettings settings, CancellationToken ct)
+    {
+        var run = new CleanupRun(settings, false);
+        try
+        {
+            await foreach (var part in PartRepository.ReadCandidatesAsync(database, _settings, cutoff, true, ct).ConfigureAwait(false))
+            {
+                var item = await RetireAsync(database, part, run, settings.DropDelay, ct).ConfigureAwait(false);
+                run.Record(item);
+                if (run.Finished || item.Reason == "retirement_busy") break;
+            }
+            ct.ThrowIfCancellationRequested();
+            return run.Report;
+        }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested) run.Failed++;
+            ex.Data[nameof(PartitionCleanupResult)] = run.Report;
+            throw;
+        }
+    }
+
+    private async Task<PartitionCleanupItem> RetireAsync(IPgDataSource database, PartByRangeInfo part,
+        CleanupRun run, TimeSpan delay, CancellationToken ct)
+    {
+        try
+        {
+            return await PartRepository.RetireRangeAsync(database, _settings, part, run, delay, null, ct).ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (!ct.IsCancellationRequested && ex.SqlState is "55P03" or "40P01" or "42P01")
+        {
+            return new(_settings.FullName, part.Id, null, PartitionCleanupAction.Blocked, ex.SqlState);
+        }
     }
 
     /// <summary>Drop a range only after locking and verifying its root, parent link, OID and bound.

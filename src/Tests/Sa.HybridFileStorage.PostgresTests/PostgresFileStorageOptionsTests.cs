@@ -1,4 +1,5 @@
 using Sa.HybridFileStorage.Postgres;
+using Sa.Partitional.PostgreSql;
 
 namespace Sa.HybridFileStorage.PostgresTests;
 
@@ -10,6 +11,26 @@ namespace Sa.HybridFileStorage.PostgresTests;
 public sealed class PostgresFileStorageOptionsTests
 {
     private static PostgresFileStorageOptions ValidOptions() => new() { TableName = "files" };
+
+    [Fact]
+    public void RetirementIsOptInAndCopiedWithoutChangingTheLayout()
+    {
+        var settings = ValidOptions() with { PartitionMode = FilePartitionMode.Indexed };
+        Assert.Equal(PartitionRetirementStrategy.Drop, settings.RetirementStrategy);
+        Assert.Equal(TimeSpan.FromSeconds(5), settings.DropDelay);
+        var original = IndexedLayout.Identity(settings);
+        settings.RetirementStrategy = PartitionRetirementStrategy.DetachConcurrently;
+        settings.DropDelay = TimeSpan.Zero;
+        var copy = new PostgresFileStorageOptions();
+        settings.Copy().CopyTo(copy);
+        copy.Validate();
+        Assert.Equal(settings, copy);
+        Assert.Equal(original, IndexedLayout.Identity(copy));
+        Assert.Throws<ArgumentException>(() => (copy with { PartitionMode = FilePartitionMode.TenantOnly }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (copy with { RetirementStrategy = (PartitionRetirementStrategy)42 }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (copy with { DropDelay = TimeSpan.FromTicks(-1) }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (copy with { DropDelay = TimeSpan.MaxValue }).Validate());
+    }
 
     [Fact]
     public void Validate_Accepts_Defaults()

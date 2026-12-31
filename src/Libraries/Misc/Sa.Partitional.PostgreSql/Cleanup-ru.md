@@ -70,6 +70,10 @@ pg.WithCleanup(c =>
 с локальным или глобальным `IPartitionCleanupGuard` сохраняют транзакционные проверки
 и прежнюю DDL. Режим не меняет отдельный генератор `PartitionDdl.DropRangeSql`.
 
+Для самостоятельных RANGE без Guard и политики хранения вызовите
+`PartitionDdl.DetachCompletedRangesAsync(database, cutoff, limit, dropDelay, cancellationToken)`.
+Передайте границу UTC и лимит удалений. Метод сам открывает сеансы и возобновляет прерванные операции.
+
 Нужны PostgreSQL 14+, соединение с закреплённой сессией вне внешней транзакции,
 право на DDL и создание служебной таблицы в схеме. При DEFAULT у родителя
 очистка возвращает `Blocked` с причиной `default_partition`. Ограничения описаны

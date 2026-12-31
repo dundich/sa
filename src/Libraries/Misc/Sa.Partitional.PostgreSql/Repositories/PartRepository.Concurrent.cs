@@ -1,4 +1,5 @@
 using Npgsql;
+using Sa.Data.PostgreSql;
 using Sa.Partitional.PostgreSql.Cleaning;
 using Sa.Partitional.PostgreSql.SqlBuilder;
 using System.Data;
@@ -16,11 +17,11 @@ internal sealed partial class PartRepository
     private static string Journal(ITableSettings table)
         => SqlTemplate.QualifiedName(table.DatabaseSchemaName, "__sa_partition_retirements");
 
-    private async Task<string> ConcurrentSourceAsync(ITableSettings table, CancellationToken ct)
+    private static async Task<string> ConcurrentSourceAsync(IPgDataSource database, ITableSettings table, CancellationToken ct)
     {
         string journal = Journal(table);
         string exists = $"SELECT to_regclass({SqlTemplate.QuoteLiteral(journal)}) IS NOT NULL";
-        if (await dataSource.ExecuteScalarAsync(exists, ct).ConfigureAwait(false) is not true) return table.Registry();
+        if (await database.ExecuteScalarAsync(exists, ct).ConfigureAwait(false) is not true) return table.Registry();
         // Discovery can rebuild the registry without pending or detached leaves. The durable
         // intent takes precedence over a stale row or a new object with the same name.
         return $"""
@@ -37,13 +38,22 @@ internal sealed partial class PartRepository
     private async Task<PartitionCleanupItem> InspectConcurrentAsync(ITableSettings table, PartByRangeInfo part,
         CleanupRun run, CancellationToken ct)
     {
+        var result = await RetireRangeAsync(dataSource, table, part, run, limits!.DropDelay, Invalidate, ct).ConfigureAwait(false);
+        if (!run.Planning && result.Action == PartitionCleanupAction.Drop)
+            LogRetired(result.Action, part.Id, null, result.Bytes!.Value);
+        return result;
+    }
+
+    internal static async Task<PartitionCleanupItem> RetireRangeAsync(IPgDataSource database, ITableSettings table,
+        PartByRangeInfo part, CleanupRun run, TimeSpan delay, Action<string>? invalidate, CancellationToken ct)
+    {
         if (table.DefaultPartition)
             return new(table.FullName, part.Id, null, PartitionCleanupAction.Blocked, "default_partition");
         if (run.TimedOut) return new(table.FullName, part.Id, null, PartitionCleanupAction.Skip, "time_limit");
         if (System.Transactions.Transaction.Current != null && !run.Planning)
             throw new InvalidOperationException("Concurrent detach requires a connection outside an ambient transaction.");
 
-        await using var db = await dataSource.OpenDbConnectionAsync(ct).ConfigureAwait(false);
+        await using var db = await database.OpenDbConnectionAsync(ct).ConfigureAwait(false);
         var operation = new ConcurrentRetirement(db, table, part, run);
         if (run.Planning) return await operation.InspectAsync(ct).ConfigureAwait(false);
 
@@ -63,14 +73,10 @@ internal sealed partial class PartRepository
             finally
             {
                 // A cancelled command may already have committed its first phase.
-                Invalidate(table.FullName);
+                invalidate?.Invoke(table.FullName);
             }
-            var result = await operation.DropAsync(limits!.DropDelay, ct).ConfigureAwait(false);
-            if (result.Action == PartitionCleanupAction.Drop)
-            {
-                Invalidate(table.FullName);
-                LogRetired(result.Action, part.Id, null, result.Bytes!.Value);
-            }
+            var result = await operation.DropAsync(delay, ct).ConfigureAwait(false);
+            if (result.Action == PartitionCleanupAction.Drop) invalidate?.Invoke(table.FullName);
             return result;
         }
         finally

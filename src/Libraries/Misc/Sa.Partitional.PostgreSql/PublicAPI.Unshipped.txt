@@ -593,3 +593,4 @@ Sa.Partitional.PostgreSql.PartitionCleanupSettings.RetirementStrategy.get -> Sa.
 Sa.Partitional.PostgreSql.PartitionCleanupSettings.RetirementStrategy.set -> void
 Sa.Partitional.PostgreSql.PartitionCleanupSettings.DropDelay.get -> System.TimeSpan
 Sa.Partitional.PostgreSql.PartitionCleanupSettings.DropDelay.set -> void
+Sa.Partitional.PostgreSql.PartitionDdl.DetachCompletedRangesAsync(Sa.Data.PostgreSql.IPgDataSource! database, System.DateTimeOffset cutoff, int limit, System.TimeSpan? dropDelay = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Sa.Partitional.PostgreSql.PartitionCleanupResult!>!

@@ -40,6 +40,26 @@ public sealed class PartitionDdlTests(PartitionDdlTests.Fixture fixture) : IClas
     }
 
     [Fact]
+    public async Task StandaloneRetirementRejectsBypassingRetentionAndChecksRealBounds()
+    {
+        var db = fixture.DataSource;
+        var day = DateTimeOffset.UnixEpoch;
+        var managed = new PartitionDdl("public", "managed", t => t.AddFields("id int", "day date")
+            .PartitionByRange("day", PgPartBy.Day).WithRangeKey(RangeKeyType.Date).DropAfter(TimeSpan.FromDays(10)));
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            managed.DetachCompletedRangesAsync(db, day, 1, TimeSpan.Zero, TestToken));
+        var ddl = new PartitionDdl("public", "standalone", t => t.AddFields("id int", "day date")
+            .PartitionByRange("day", PgPartBy.Day).WithRangeKey(RangeKeyType.Date));
+        await db.ExecuteNonQueryAsync(ddl.CreateRootSql() + ddl.CreateRangeSql(day), TestToken);
+        await db.ExecuteNonQueryAsync("UPDATE public.__sa_partitions SET to_date=1 WHERE root='public.standalone' AND from_date=0", TestToken);
+        Assert.Equal(0, (await ddl.DetachCompletedRangesAsync(db, day.AddHours(12), 1, TimeSpan.Zero, TestToken)).Dropped);
+        var result = await ddl.DetachCompletedRangesAsync(db, day.AddDays(1), 1, TimeSpan.Zero, TestToken);
+        Assert.Equal(1, result.Dropped);
+        Assert.True(result.LimitReached);
+        Assert.Equal(0, (await ddl.DetachCompletedRangesAsync(db, day.AddDays(1), 1, TimeSpan.Zero, TestToken)).Dropped);
+    }
+
+    [Fact]
     public async Task FixedHashRootIncludesAllLeaves()
     {
         var hash = new PartitionDdl("public", "hashed", t => t.AddFields("tenant int", "path text")

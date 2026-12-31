@@ -54,8 +54,26 @@ Content expiry raises `FileExpiredException` while metadata remains. Metadata ex
 invisible even without cleanup. Run a Generic Host with `CleanupInterval` for physical removal.
 Completed days or months are dropped as units, permanent rows have separate leaves and `None`
 uses row batches. After each UTC day the worker sweeps expired catalog entries in batches with
-`FOR UPDATE SKIP LOCKED` and checks version and deadline again. Dropping a leaf briefly takes an
+`FOR UPDATE SKIP LOCKED` and checks version and deadline again. By default, dropping a leaf takes an
 exclusive lock. A timeout defers work to the next run.
+
+## Detach before dropping
+
+Indexed baskets on PostgreSQL 14+ can use one strategy for both data and metadata.
+Transactional `Drop` remains the default. Switching requires no file migration.
+
+```csharp
+options.RetirementStrategy = Sa.Partitional.PostgreSql.PartitionRetirementStrategy.DetachConcurrently;
+options.DropDelay = TimeSpan.FromSeconds(5);
+```
+
+Each sweep drops up to 16 data partitions, then up to 16 metadata partitions.
+After each `DETACH PARTITION CONCURRENTLY` the worker waits for `DropDelay` (default 5 seconds)
+and drops the table before proceeding. Batch cleanup still applies to `None` and `files_index`.
+
+Keep the strategy enabled after interruption. On the next sweep the worker reads
+`__sa_partition_retirements`, runs `FINALIZE` for a pending detach or waits out the remaining
+delay before dropping an already detached table.
 
 ## Payload placement
 

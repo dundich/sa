@@ -1,3 +1,5 @@
+using Sa.Partitional.PostgreSql;
+
 namespace Sa.HybridFileStorage.Postgres;
 
 /// <summary>Physical placement of PostgreSQL file contents. The logical key is always tenant and path.</summary>
@@ -28,6 +30,10 @@ public sealed record PostgresFileStorageOptions
     public FilePartitionPeriod DataPartition { get; set; } = FilePartitionPeriod.Day;
     /// <summary>Indexed metadata partition granularity.</summary>
     public FilePartitionPeriod MetadataPartition { get; set; } = FilePartitionPeriod.Month;
+    /// <summary>Retirement of completed Indexed data and metadata ranges. Defaults to transactional drop.</summary>
+    public PartitionRetirementStrategy RetirementStrategy { get; set; }
+    /// <summary>Wait after each concurrent detach before physical removal. Defaults to five seconds.</summary>
+    public TimeSpan DropDelay { get; set; } = TimeSpan.FromSeconds(5);
     /// <summary>Fixed HASH leaf count for the indexed catalog. Zero keeps a plain catalog.</summary>
     public int IndexPartitions { get; set; }
 
@@ -113,8 +119,13 @@ public sealed record PostgresFileStorageOptions
 
     private void ValidateLayout()
     {
+        if (!Enum.IsDefined(RetirementStrategy)) throw new ArgumentOutOfRangeException(nameof(RetirementStrategy));
+        if (DropDelay < TimeSpan.Zero || DropDelay.TotalMilliseconds > uint.MaxValue - 1)
+            throw new ArgumentOutOfRangeException(nameof(DropDelay));
         if (!Indexed)
         {
+            if (RetirementStrategy != PartitionRetirementStrategy.Drop)
+                throw new ArgumentException("Concurrent range retirement requires Indexed mode.", nameof(RetirementStrategy));
             if (IndexPartitions != 0 || MetadataRetention != null || DataRetention != null)
                 throw new ArgumentException("Independent retention and HASH require Indexed mode.");
             return;
@@ -156,6 +167,8 @@ public sealed record PostgresFileStorageOptions
         target.MetadataRetention = MetadataRetention is null ? null : MetadataRetention with { };
         target.DataPartition = DataPartition;
         target.MetadataPartition = MetadataPartition;
+        target.RetirementStrategy = RetirementStrategy;
+        target.DropDelay = DropDelay;
         target.IndexPartitions = IndexPartitions;
         target.PartitionMode = PartitionMode;
         target.PartitionByTenant = PartitionByTenant;

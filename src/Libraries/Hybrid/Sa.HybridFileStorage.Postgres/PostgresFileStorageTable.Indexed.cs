@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Sa.Partitional.PostgreSql;
 
@@ -65,10 +66,10 @@ internal sealed partial class PostgresFileStorageTable
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    internal async Task<int> SweepIndexedAsync(DateTimeOffset now, CancellationToken ct)
+    internal async Task<int> SweepIndexedAsync(DateTimeOffset now, ILogger? logger, CancellationToken ct)
     {
-        int data = await RetireAsync(Layout.Data, "_data", now, ct).ConfigureAwait(false);
-        int meta = await RetireAsync(Layout.Meta, "_meta", now, ct).ConfigureAwait(false);
+        int data = await RetireAsync(Layout.Data, "_data", now, logger, ct).ConfigureAwait(false);
+        int meta = await RetireAsync(Layout.Meta, "_meta", now, logger, ct).ConfigureAwait(false);
         string index = IndexedLayout.Name(options, "_index");
         // Avoid rescanning today's still-live keys in every batch. Reads enforce the exact deadline.
         int removed = await DeleteBatchAsync($"""
@@ -86,7 +87,10 @@ internal sealed partial class PostgresFileStorageTable
         => database.ExecuteNonQueryAsync(sql,
             [new NpgsqlParameter<DateTimeOffset>("now", now), new NpgsqlParameter<int>("batch", options.CleanupBatchSize)], ct);
 
-    private async Task<int> RetireAsync(PartitionDdl? ddl, string suffix, DateTimeOffset now, CancellationToken ct)
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Deferred cleanup of {Count} partition(s) on {Table}")]
+    private static partial void LogBlockedRanges(ILogger logger, int count, string table);
+
+    private async Task<int> RetireAsync(PartitionDdl? ddl, string suffix, DateTimeOffset now, ILogger? logger, CancellationToken ct)
     {
         if (ddl == null)
         {
@@ -98,9 +102,17 @@ internal sealed partial class PostgresFileStorageTable
                 ) DELETE FROM {table} t USING expired e WHERE t.file_key=e.file_key AND t.expires_at<=@now
                 """, now, ct).ConfigureAwait(false);
         }
+        const int rangeLimit = 16;
+        if (options.RetirementStrategy == PartitionRetirementStrategy.DetachConcurrently)
+        {
+            var result = await ddl.DetachCompletedRangesAsync(database, now, rangeLimit, options.DropDelay, ct).ConfigureAwait(false);
+            if (result.Blocked > 0 && logger != null)
+                LogBlockedRanges(logger, result.Blocked, IndexedLayout.Name(options, suffix));
+            return result.LimitReached ? options.CleanupBatchSize : 0;
+        }
         var dates = await database.ExecuteReaderListAsync(ddl.CompletedRangesSql(),
             static row => DateTimeOffset.FromUnixTimeSeconds(row.GetInt64(0)),
-            [new NpgsqlParameter<long>("cutoff", now.ToUnixTimeSeconds()), new NpgsqlParameter<int>("limit", 16)], ct).ConfigureAwait(false);
+            [new NpgsqlParameter<long>("cutoff", now.ToUnixTimeSeconds()), new NpgsqlParameter<int>("limit", rangeLimit)], ct).ConfigureAwait(false);
         foreach (var date in dates)
         {
             await using var tx = await database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -108,6 +120,6 @@ internal sealed partial class PostgresFileStorageTable
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }
-        return dates.Count == 16 ? options.CleanupBatchSize : 0;
+        return dates.Count == rangeLimit ? options.CleanupBatchSize : 0;
     }
 }

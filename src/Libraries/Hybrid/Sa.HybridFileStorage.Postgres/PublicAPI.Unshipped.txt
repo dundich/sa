@@ -56,3 +56,7 @@ override Sa.HybridFileStorage.Postgres.FileRetention.GetHashCode() -> int
 override Sa.HybridFileStorage.Postgres.FileRetention.ToString() -> string!
 static Sa.HybridFileStorage.Postgres.FileRetention.operator !=(Sa.HybridFileStorage.Postgres.FileRetention? left, Sa.HybridFileStorage.Postgres.FileRetention? right) -> bool
 static Sa.HybridFileStorage.Postgres.FileRetention.operator ==(Sa.HybridFileStorage.Postgres.FileRetention? left, Sa.HybridFileStorage.Postgres.FileRetention? right) -> bool
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.RetirementStrategy.get -> Sa.Partitional.PostgreSql.PartitionRetirementStrategy
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.RetirementStrategy.set -> void
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.DropDelay.get -> System.TimeSpan
+Sa.HybridFileStorage.Postgres.PostgresFileStorageOptions.DropDelay.set -> void
