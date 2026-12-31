@@ -158,15 +158,18 @@ public sealed class PublicContractTests : IDisposable
         var folder = Assert.IsType<Sa.Data.TempFolder.TempFolder>(_folder);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
         await using var source = new PausedFileStream(file.AbsolutePath);
-        var staging = Path.Combine(_folder.RootPath, "partial.tmp");
-        var copy = folder.StageCopyAsync(source, staging, cancel.Token);
-        await source.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestToken);
-        Assert.True(File.Exists(staging));
-        Assert.False(copy.IsCompleted);
-        cancel.Cancel();
-        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => copy.WaitAsync(TimeSpan.FromSeconds(10), TestToken));
-        Assert.Equal(cancel.Token, error.CancellationToken);
-        Assert.False(File.Exists(staging));
+        var staging = new Sa.Data.TempFolder.TempFolder.StagedFile(folder, _folder.RootPath);
+        using (staging)
+        {
+            var copy = staging.CopyAsync(source, cancel.Token);
+            await source.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestToken);
+            Assert.True(File.Exists(staging.FilePath));
+            Assert.False(copy.IsCompleted);
+            cancel.Cancel();
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => copy.WaitAsync(TimeSpan.FromSeconds(10), TestToken));
+            Assert.Equal(cancel.Token, error.CancellationToken);
+        }
+        Assert.False(File.Exists(staging.FilePath));
         Assert.True(File.Exists(file.AbsolutePath));
     }
 

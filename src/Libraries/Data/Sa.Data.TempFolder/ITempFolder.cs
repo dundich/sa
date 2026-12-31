@@ -188,8 +188,9 @@ public interface ITempFolder : IDisposable
     /// <summary>
     /// Asynchronously enumerates files matching <paramref name="pattern"/> and returns their
     /// absolute paths. The whole enumeration is one activity against the cleanup pass: a pass
-    /// cannot start or keep deleting while the walk is in flight, so the caller sees a consistent
-    /// snapshot of the tree (see <see cref="CleanupExpiredAsync"/>).
+    /// cannot start or keep deleting while the walk is in flight (see <see cref="CleanupExpiredAsync"/>).
+    /// Other file operations can run concurrently. Active sibling files being staged by this
+    /// library in the current process are omitted. User-created temporary files remain visible.
     /// </summary>
     /// <remarks>
     /// Symbolic links and junctions are skipped — neither reported nor descended into — so every

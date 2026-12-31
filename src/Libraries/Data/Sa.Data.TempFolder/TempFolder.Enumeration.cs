@@ -63,6 +63,7 @@ internal sealed partial class TempFolder
         foreach (var file in Directory.EnumerateFiles(directory, pattern, enumerationOptions))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (StagedFile.ShouldSkip(file)) continue;
             yield return file;
             await Task.Yield();
         }

@@ -38,15 +38,12 @@ internal sealed partial class VolumeScanner : IDisposable
 {
     private const int CancellationCheckInterval = 256;
 
-    /// <summary>Cache key for the loose files lying directly in the root.</summary>
-    private const string RootFilesCacheKey = " root";
-
     private readonly string _name;
     private readonly string _rootPath;
     private readonly ILogger _logger;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, CachedFolder> _cache = new(StringComparer.Ordinal);
+    private readonly VolumeCache _cache = new();
 
     /// <summary>
     /// Serialises the walks: the pre-cleanup scan and the independent interval loop are triggered
@@ -115,7 +112,7 @@ internal sealed partial class VolumeScanner : IDisposable
             total += MeasureRootFiles(cancellationToken);
         }
 
-        PruneCache(seen);
+        _cache.Prune(seen);
 
         EvaluateTransition(options, total);
         return total;
@@ -124,7 +121,7 @@ internal sealed partial class VolumeScanner : IDisposable
     /// <summary>Walks one top-level subfolder, reusing the cache while its stamp is unchanged.</summary>
     private long MeasureFolder(string dir, CancellationToken cancellationToken)
     {
-        DateTimeOffset stamp;
+        DateTime stamp;
         try
         {
             stamp = Directory.GetLastWriteTimeUtc(dir);
@@ -134,15 +131,8 @@ internal sealed partial class VolumeScanner : IDisposable
             return 0;
         }
 
-        lock (_gate)
-        {
-            if (_cache.TryGetValue(dir, out var cached) && cached.Stamp == stamp)
-            {
-                return cached.Size;
-            }
-        }
+        if (_cache.TryGet(dir, stamp, out var size, out var generation)) return size;
 
-        long size;
         try
         {
             size = WalkTree(dir, cancellationToken);
@@ -158,10 +148,7 @@ internal sealed partial class VolumeScanner : IDisposable
         // Only cache a completed walk: a cancelled pass must be redone in full.
         if (!cancellationToken.IsCancellationRequested)
         {
-            lock (_gate)
-            {
-                _cache[dir] = new CachedFolder(stamp, size);
-            }
+            _cache.Store(dir, stamp, size, generation);
         }
 
         return size;
@@ -171,15 +158,8 @@ internal sealed partial class VolumeScanner : IDisposable
     {
         var rootStamp = Directory.GetLastWriteTimeUtc(_rootPath);
 
-        lock (_gate)
-        {
-            if (_cache.TryGetValue(RootFilesCacheKey, out var cached) && cached.Stamp == rootStamp)
-            {
-                return cached.Size;
-            }
-        }
+        if (_cache.TryGet(VolumeCache.RootFiles, rootStamp, out var size, out var generation)) return size;
 
-        var size = 0L;
         var index = 0;
         try
         {
@@ -190,6 +170,7 @@ internal sealed partial class VolumeScanner : IDisposable
                     cancellationToken.ThrowIfCancellationRequested();
                 }
 
+                if (TempFolder.StagedFile.ShouldSkip(file)) continue;
                 try
                 {
                     size += new FileInfo(file).Length;
@@ -207,10 +188,7 @@ internal sealed partial class VolumeScanner : IDisposable
 
         if (!cancellationToken.IsCancellationRequested)
         {
-            lock (_gate)
-            {
-                _cache[RootFilesCacheKey] = new CachedFolder(rootStamp, size);
-            }
+            _cache.Store(VolumeCache.RootFiles, rootStamp, size, generation);
         }
 
         return size;
@@ -228,6 +206,7 @@ internal sealed partial class VolumeScanner : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
+            if (TempFolder.StagedFile.ShouldSkip(file)) continue;
             try
             {
                 total += new FileInfo(file).Length;
@@ -255,33 +234,7 @@ internal sealed partial class VolumeScanner : IDisposable
     {
         var top = PathGuard.TopSegment(_rootPath, absolutePath);
 
-        lock (_gate)
-        {
-            if (top is null)
-            {
-                _cache.Remove(RootFilesCacheKey);
-                return;
-            }
-
-            // Same construction as Directory.EnumerateDirectories(_rootPath) uses for its results,
-            // so the key matches the cache textually.
-            _cache.Remove(Path.Combine(_rootPath, top));
-        }
-    }
-
-    private void PruneCache(HashSet<string> seenFolders)
-    {
-        lock (_gate)
-        {
-            var stale = _cache.Keys
-                .Where(key => key != RootFilesCacheKey && !seenFolders.Contains(key))
-                .ToList();
-
-            foreach (var key in stale)
-            {
-                _cache.Remove(key);
-            }
-        }
+        _cache.Invalidate(top is null ? VolumeCache.RootFiles : Path.Combine(_rootPath, top));
     }
 
     /// <summary>Fires <see cref="TempFolderOptions.OnVolumeExceeded"/> on state transitions only.</summary>
@@ -409,9 +362,7 @@ internal sealed partial class VolumeScanner : IDisposable
         AttributesToSkip = FileAttributes.ReparsePoint,
     };
 
-    private readonly record struct CachedFolder(DateTimeOffset Stamp, long Size);
-
-    /// <summary>Releases the scan semaphore.</summary>
+    /// <summary>Closes admission to new scans.</summary>
     // A queued scan must still acquire and release the gate after the active walk exits.
     public void Dispose() => _disposed = true;
 

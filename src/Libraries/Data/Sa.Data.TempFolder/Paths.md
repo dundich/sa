@@ -16,6 +16,8 @@
 | `CleanupExpiredAsync(ct)` | Runs one cleanup pass; returns the number of folders actually deleted (always 0 for a read-only instance; a candidate that vanished out-of-band is not counted). Yields to reads, writes, deletes and enumerations: cancelled (0) while one is in flight, interrupted when one starts mid-pass, folders with a pending activity touch skipped. |
 | `EnsureAccessAsync(ct)` | Verifies the root: creates it when missing (read-write only), lists it, and runs a write/create/delete probe. |
 
+Writes and copies stage content beside the destination. While a transfer is active, `EnumerateFilesAsync` and volume scans in this process omit its staging path. User files, including `*.tmp` and names like `.sa-<guid>.tmp`, remain visible. The active registry is local to this process and does not survive a crash.
+
 ## Path rules
 
 Every path argument (`rel`, `path`, `subfolder`, `path`) goes through `PathGuard` before touching the filesystem:

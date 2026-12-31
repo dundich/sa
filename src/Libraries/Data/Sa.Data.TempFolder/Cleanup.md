@@ -40,6 +40,7 @@ If timer creation fails, the library logs a warning and refreshes synchronously.
 
 Off by default: with `TrackVolume=false` the volume is never computed and `MaxTotalSize` is inert. When on (and `MaxTotalSize > 0`):
 
+- Scans exclude staging files owned by active operations in this process. User files with similar names count normally. If a publication or deletion invalidates a measurement during the walk, the old measurement cannot repopulate the cache. The next pass measures the changed directory again.
 - The measurement runs on a dedicated background thread at `ThreadPriority.BelowNormal`, so walking a large tree never preempts request work.
 - Per-folder sizes are cached by the folder's last write time; only touched or modified folders are re-walked. Symbolic links are never followed or counted — top-level or nested — so a planted link cannot inflate the total with someone else's bytes, and a link cycle cannot spin the walk.
 - The scan runs **before every cleanup pass**, plus its own interval when `VolumeScanInterval > 0` (default `0` = scan only before cleanup).

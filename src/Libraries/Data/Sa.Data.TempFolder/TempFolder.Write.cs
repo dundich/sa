@@ -186,60 +186,13 @@ internal sealed partial class TempFolder
             Directory.CreateDirectory(parent);
         }
 
-        // Smart preallocation: an already-sized source reserves its length up front so the file
-        // never grows in chunks while the copy runs; a stream of unknown length writes through
-        // the normal buffered path (the copy is going to fill it anyway).
-        var targetOptions = new FileStreamOptions
+        using var staging = new StagedFile(this, parent ?? RootPath);
+        await staging.WriteAsync(source, cancellationToken).ConfigureAwait(false);
+        lock (Publication)
         {
-            // The staging name is unique, so it is always created fresh; the overwrite policy is
-            // enforced by the rename below (and by the pre-check above, for a friendly message).
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            BufferSize = CopyBufferSize,
-            Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
-        };
-
-        if (source.CanSeek)
-        {
-            // The copy writes from the current position to the end — reserve exactly what will
-            // land, or a partially-advanced source would leave zero padding at the tail.
-            var remaining = source.Length - source.Position;
-            if (remaining > 0 && remaining <= int.MaxValue)
-            {
-                targetOptions.PreallocationSize = (int)remaining;
-            }
-        }
-
-        // The copy lands in a sibling temp file first and is renamed into place only once complete:
-        // a reader never sees a truncated target, and a failed or cancelled copy leaves an
-        // existing file exactly as it was (a plain FileMode.Create would already have destroyed it).
-        var staging = Path.Combine(
-            parent ?? RootPath, $".sa-{Guid.CreateVersion7():N}.tmp");
-
-        try
-        {
-            await using (var target = new FileStream(staging, targetOptions))
-            {
-                await source.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
-            }
-
-            // Same directory → same volume → an atomic rename. OverwriteFiles=false keeps the
-            // no-clobber promise even when the target appeared while the copy was running.
-            lock (Publication)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                PathGuard.AssertNoSymlinkComponents(RootPath, full);
-                if (createOnly) AtomicRename.Publish(staging, full, false);
-                else File.Move(staging, full, overwrite: _options.OverwriteFiles);
-            }
-        }
-        catch
-        {
-            // A failed or cancelled copy must not leave a half-written file behind: a reader
-            // would take it for complete, and a later CreateNew write would trip over the name.
-            DeletePartialWrite(staging);
-            throw;
+            cancellationToken.ThrowIfCancellationRequested();
+            PathGuard.AssertNoSymlinkComponents(RootPath, full);
+            staging.Publish(full, !createOnly && _options.OverwriteFiles, native: createOnly);
         }
 
         FilePublished(full);

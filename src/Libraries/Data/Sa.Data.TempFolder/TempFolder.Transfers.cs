@@ -43,7 +43,7 @@ internal sealed partial class TempFolder
         Directory.CreateDirectory(parent);
         if (options.Mode == FileTransferMode.Move)
         {
-            PublishTransfer(from, target, to, from, options, cancellationToken);
+            PublishTransfer(from, target, to, null, options, cancellationToken);
             _volumeScanner.Invalidate(from);
         }
         else
@@ -55,71 +55,16 @@ internal sealed partial class TempFolder
                 VerifySource(from, options.ExpectedSource);
                 PathGuard.AssertNoSymlinkComponents(target.RootPath, to);
             }
-            await CopyAndPublishAsync(from, target, to, parent, options, cancellationToken).ConfigureAwait(false);
+            using var staging = new StagedFile(target, parent);
+            await using (var sourceStream = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read,
+                CopyBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                await staging.CopyAsync(sourceStream, cancellationToken).ConfigureAwait(false);
+            }
+            PublishTransfer(from, target, to, staging, options, cancellationToken);
         }
         target.FilePublished(to);
         return (Path.GetRelativePath(target.RootPath, to), to);
-    }
-
-    private async Task CopyAndPublishAsync(string from, TempFolder target, string to, string parent,
-        FileTransferOptions options, CancellationToken cancellationToken)
-    {
-        string staging = Path.Combine(parent, $".sa-{Guid.CreateVersion7():N}.tmp");
-        await using (var source = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read,
-            CopyBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
-        {
-            await target.StageCopyAsync(source, staging, cancellationToken).ConfigureAwait(false);
-        }
-
-        try
-        {
-            PublishTransfer(from, target, to, staging, options, cancellationToken);
-        }
-        catch
-        {
-            target.DeletePartialWrite(staging);
-            throw;
-        }
-    }
-
-    internal async Task StageCopyAsync(FileStream source, string staging, CancellationToken cancellationToken)
-    {
-        var settings = new FileStreamOptions
-        {
-            Access = FileAccess.Write,
-            Mode = FileMode.CreateNew,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
-            BufferSize = CopyBufferSize
-        };
-        if (!OperatingSystem.IsWindows())
-        {
-            // Create with source permissions subject to umask. Do not copy special mode bits.
-            settings.UnixCreateMode = File.GetUnixFileMode(source.SafeFileHandle) & (UnixFileMode)0x1FF;
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        var output = new FileStream(staging, settings);
-        try
-        {
-            await using (output.ConfigureAwait(false))
-            {
-                await source.CopyToAsync(output, CopyBufferSize, cancellationToken).ConfigureAwait(false);
-                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                File.SetLastWriteTimeUtc(output.SafeFileHandle, File.GetLastWriteTimeUtc(source.SafeFileHandle));
-                if (OperatingSystem.IsWindows())
-                {
-                    const FileAttributes preserved = FileAttributes.ReadOnly | FileAttributes.Hidden |
-                        FileAttributes.Archive | FileAttributes.System;
-                    File.SetAttributes(output.SafeFileHandle, File.GetAttributes(source.SafeFileHandle) & preserved);
-                }
-            }
-        }
-        catch
-        {
-            DeletePartialWrite(staging);
-            throw;
-        }
     }
 
     private static void CheckAccess(FileTransferOptions options, CancellationToken cancellationToken)
@@ -129,7 +74,7 @@ internal sealed partial class TempFolder
         cancellationToken.ThrowIfCancellationRequested();
     }
 
-    private void PublishTransfer(string from, TempFolder target, string to, string candidate,
+    private void PublishTransfer(string from, TempFolder target, string to, StagedFile? staging,
         FileTransferOptions options, CancellationToken cancellationToken)
     {
         CheckAccess(options, cancellationToken);
@@ -139,15 +84,16 @@ internal sealed partial class TempFolder
             target.ThrowIfDisposed();
             VerifySource(from, options.ExpectedSource);
             PathGuard.AssertNoSymlinkComponents(target.RootPath, to);
-            if (candidate != from)
+            if (staging is not null)
             {
-                PathGuard.AssertNoSymlinkComponents(target.RootPath, candidate);
-                if (options.ExpectedSource is { } expected && new FileInfo(candidate).Length != expected.Size)
+                PathGuard.AssertNoSymlinkComponents(target.RootPath, staging.FilePath);
+                if (options.ExpectedSource is { } expected && new FileInfo(staging.FilePath).Length != expected.Size)
                     throw new IOException("File size changed.");
             }
             cancellationToken.ThrowIfCancellationRequested();
             bool overwrite = options.WriteMode == FileTransferWriteMode.Default && target._options.OverwriteFiles;
-            AtomicRename.Publish(candidate, to, overwrite);
+            if (staging is not null) staging.Publish(to, overwrite, native: true);
+            else AtomicRename.Publish(from, to, overwrite);
             // POSIX rename can succeed without removing the source when both names
             // identify the same file. Never unlink a surviving (possibly replaced) path.
             if (options.Mode == FileTransferMode.Move && overwrite && File.Exists(from))
