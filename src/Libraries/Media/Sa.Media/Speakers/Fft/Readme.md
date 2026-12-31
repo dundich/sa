@@ -1,6 +1,6 @@
 # Sa.Media.Speakers.Fft · разделение двух голосов на CPU
 
-[IAcousticSeparator](IAcousticSeparator.cs) делит монофоническую запись двух голосов
+[ISpeakerSeparator](../ISpeakerSeparator.cs) делит монофоническую запись двух голосов
 на два синхронных WAV. Работает локально на CPU. Признаки обоих голосов рассчитываются
 из самого разговора. Веса, ONNX Runtime, словари и образцы речи для запуска не нужны.
 
@@ -11,17 +11,18 @@
 
 ## Быстрый запуск
 
-[Setup.cs](Setup.cs) регистрирует `IAcousticSeparator`.
+[Setup.cs](Setup.cs) регистрирует `ISpeakerSeparator`.
 Контейнер передаёт [внутренней реализации](AcousticSeparator.cs) настройки `IOptions<FftOptions>`.
 Минимальный пример с `Microsoft.Extensions.DependencyInjection` без файла конфигурации
 создаёт разделитель со стандартными параметрами.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
 
 using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
-var separator = provider.GetRequiredService<IAcousticSeparator>();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
@@ -58,6 +59,7 @@ await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -67,8 +69,8 @@ builder.Services
 
 using var host = builder.Build();
 await host.StartAsync(ct);
-var normal = host.Services.GetRequiredService<IAcousticSeparator>();
-var phone = host.Services.GetRequiredKeyedService<IAcousticSeparator>("phone");
+var normal = host.Services.GetRequiredService<ISpeakerSeparator>();
+var phone = host.Services.GetRequiredKeyedService<ISpeakerSeparator>("phone");
 var settings = host.Services.GetRequiredKeyedService<IOptions<FftOptions>>("phone").Value;
 await phone.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 await host.StopAsync(ct);

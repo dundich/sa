@@ -4,7 +4,7 @@ using Sa.Media.Speakers.Shared;
 namespace Sa.Media.Speakers.Fft;
 
 /// <summary>Offline separation of two voices with distinct pitch ranges, using only the supplied audio.</summary>
-internal sealed class AcousticSeparator : IAcousticSeparator
+internal sealed class AcousticSeparator : ISpeakerSeparator
 {
     private readonly FftOptions _options;
     private readonly Action<SampleSource, TrackWriter, CancellationToken> _process;

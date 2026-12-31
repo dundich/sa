@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 namespace Sa.Media.Speakers.Onix;
 
 /// <summary>Lazy CPU session for a single local ONNX waveform model.</summary>
-public sealed class CpuModel : ISpeakerModel, IDisposable
+internal sealed class CpuModel : ISpeakerModel, IDisposable
 {
     private readonly Lazy<InferenceSession> _session;
     private readonly Lazy<string>? _cache;

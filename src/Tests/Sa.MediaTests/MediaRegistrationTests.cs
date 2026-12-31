@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sa.Media.Echo;
 using Sa.Media.Speakers;
+using Sa.Media.Speakers.Fft;
 using Sa.Media.Speakers.Onix;
 
 namespace Sa.MediaTests;
@@ -47,6 +48,18 @@ public sealed class MediaRegistrationTests
         .UseSeparation((_, _) => new Model("split"));
 
     [Fact]
+    public void Speakers_ShareOneServiceAndRequireDistinctKeys()
+    {
+        var services = new ServiceCollection().AddSaFft().AddKeyedSaOnixSpeakers("model");
+        Assert.Throws<InvalidOperationException>(() => services.AddSaOnixSpeakers());
+        Assert.Throws<InvalidOperationException>(() => services.AddKeyedSaFft("model"));
+        using var provider = services.BuildServiceProvider();
+        Assert.IsType<AcousticSeparator>(provider.GetRequiredService<ISpeakerSeparator>());
+        Assert.IsType<TwoSpeakerSeparator>(provider.GetRequiredKeyedService<ISpeakerSeparator>("model"));
+        Assert.Null(provider.GetService<TwoSpeakerSeparator>());
+    }
+
+    [Fact]
     public void NamedOptions_BindBeforeOverridesAndKeepKeysIndependent()
     {
         using var configuration = new ConfigurationManager();
@@ -75,7 +88,7 @@ public sealed class MediaRegistrationTests
         Assert.Equal(0.37, provider.GetRequiredService<IOptionsMonitor<EchoOptions>>().Get("call").MaskFloor);
         Assert.Equal(0.01, provider.GetRequiredService<IOptions<EchoOptions>>().Value.MaskFloor);
         Assert.NotSame(provider.GetRequiredService<EchoSeparator>(), provider.GetRequiredKeyedService<EchoSeparator>("call"));
-        Assert.NotSame(provider.GetRequiredService<TwoSpeakerSeparator>(), provider.GetRequiredKeyedService<TwoSpeakerSeparator>("call"));
+        Assert.NotSame(provider.GetRequiredService<ISpeakerSeparator>(), provider.GetRequiredKeyedService<ISpeakerSeparator>("call"));
     }
 
     [Fact]
@@ -88,8 +101,8 @@ public sealed class MediaRegistrationTests
         using var provider = new ServiceCollection()
             .AddSingleton<IConfiguration>(configuration)
             .AddSaOnixSpeakers()
-            .AddKeyedSaOnixSpeakers("named", b => b.Configure(o => o.CacheDirectory = "override"))
-            .AddKeyedSaOnixSpeakers("other", b => b.FromConfiguration("Other"))
+            .AddKeyedSaOnixSpeakers("named", o => o.CacheDirectory = "override")
+            .AddKeyedSaOnixSpeakers("other", sectionPath: "Other")
             .BuildServiceProvider();
 
         var options = provider.GetRequiredService<IOptionsMonitor<OnixSpeakerOptions>>();
@@ -110,10 +123,10 @@ public sealed class MediaRegistrationTests
         using var provider = new ServiceCollection()
             .AddSingleton<IConfiguration>(configuration)
             .AddSaOnixSpeakers()
-            .AddKeyedSaOnixSpeakers("call", b => b.FromConfiguration("Audio:Calls"))
+            .AddKeyedSaOnixSpeakers("call", sectionPath: "Audio:Calls")
             .BuildServiceProvider();
-        var first = provider.GetRequiredService<TwoSpeakerSeparator>();
-        var second = provider.GetRequiredKeyedService<TwoSpeakerSeparator>("call");
+        var first = Assert.IsType<TwoSpeakerSeparator>(provider.GetRequiredService<ISpeakerSeparator>());
+        var second = Assert.IsType<TwoSpeakerSeparator>(provider.GetRequiredKeyedService<ISpeakerSeparator>("call"));
         Assert.NotSame(first, second);
         Assert.Equal(Path.Combine(root, "segmentation.onnx"),
             Assert.Throws<FileNotFoundException>(() => first.Separate([0], TestToken)).FileName);
@@ -138,8 +151,8 @@ public sealed class MediaRegistrationTests
                 b.Configure(o => o.MaxConcurrentSeparations = 0);
             }).BuildServiceProvider();
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<EchoSeparator>());
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<TwoSpeakerSeparator>());
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<TwoSpeakerSeparator>("broken"));
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<ISpeakerSeparator>());
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<ISpeakerSeparator>("broken"));
     }
 
     [Fact]
@@ -176,8 +189,8 @@ public sealed class MediaRegistrationTests
                 .UseEmbedding((_, o) => Create("embed", o))
                 .UseSeparation((_, o) => Create("split", o))).BuildServiceProvider())
         {
-            var separator = provider.GetRequiredService<TwoSpeakerSeparator>();
-            Assert.Same(separator, provider.GetRequiredService<TwoSpeakerSeparator>());
+            var separator = Assert.IsType<TwoSpeakerSeparator>(provider.GetRequiredService<ISpeakerSeparator>());
+            Assert.Same(separator, provider.GetRequiredService<ISpeakerSeparator>());
             double[] samples = new double[48000];
             for (int i = 0; i < samples.Length; i += 4)
             {
@@ -198,7 +211,7 @@ public sealed class MediaRegistrationTests
     public async Task BusySeparator_PropagatesCancellationAndReleasesPermitAfterFailure()
     {
         using var provider = new ServiceCollection().AddSaSpeakers(Models).BuildServiceProvider();
-        var separator = provider.GetRequiredService<TwoSpeakerSeparator>();
+        var separator = Assert.IsType<TwoSpeakerSeparator>(provider.GetRequiredService<ISpeakerSeparator>());
         using var input = new MemoryStream();
         using var a = new MemoryStream();
         using var b = new MemoryStream();

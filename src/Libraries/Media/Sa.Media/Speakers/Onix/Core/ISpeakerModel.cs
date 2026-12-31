@@ -6,7 +6,7 @@ namespace Sa.Media.Speakers;
 /// A single-input CPU inference adapter for <see cref="TwoSpeakerSeparator"/>.
 /// The caller owns the model and its lifetime. Each invocation operates on one mono waveform.
 /// </summary>
-public interface ISpeakerModel
+internal interface ISpeakerModel
 {
     /// <summary>
     /// Adapter hook for one borrowed window of normalized samples. Do not retain the input.

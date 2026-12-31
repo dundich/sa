@@ -8,7 +8,7 @@ namespace Sa.Media.Speakers.Fft;
 
 /// <summary>
 /// Регистрирует разделитель двух голосов для моно WAV. Каждый профиль получает собственный
-/// <see cref="IAcousticSeparator"/> и настройки <see cref="FftOptions"/>. Модели и GPU не требуются.
+/// <see cref="ISpeakerSeparator"/> и настройки <see cref="FftOptions"/>. Модели и GPU не требуются.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,7 +17,7 @@ namespace Sa.Media.Speakers.Fft;
 /// читает <c>Sa:Media:Speakers:Fft</c>, а <c>AddKeyedSaFft("phone")</c> читает
 /// <c>Sa:Media:Speakers:Fft:phone</c>. Параметр <c>sectionPath</c> заменяет весь путь.
 /// Автоматическая привязка пропускается, если в DI нет <c>IConfiguration</c>.
-/// При явном пути требуется <c>IConfiguration</c>. Реализация <see cref="IAcousticSeparator"/>
+/// При явном пути требуется <c>IConfiguration</c>. Реализация <see cref="ISpeakerSeparator"/>
 /// получает <c>IOptions&lt;FftOptions&gt;</c> своего профиля.
 /// Именованные профили независимы, настройки профиля без ключа в них не копируются.
 /// </para>
@@ -49,8 +49,8 @@ namespace Sa.Media.Speakers.Fft;
 /// <code>
 /// services.AddSaFft();
 /// services.AddKeyedSaFft("phone", o => o.GateDepthDb = 40);
-/// var normal = provider.GetRequiredService&lt;IAcousticSeparator&gt;();
-/// var phone = provider.GetRequiredKeyedService&lt;IAcousticSeparator&gt;("phone");
+/// var normal = provider.GetRequiredService&lt;ISpeakerSeparator&gt;();
+/// var phone = provider.GetRequiredKeyedService&lt;ISpeakerSeparator&gt;("phone");
 /// await phone.SeparateAsync("call.wav", "low.wav", "high.wav", cancellationToken);
 /// </code>
 /// </example>
@@ -58,7 +58,7 @@ public static class Setup
 {
     private const string DefaultSection = "Sa:Media:Speakers:Fft";
 
-    /// <summary>Регистрирует <see cref="IAcousticSeparator"/> и настройки без ключа через <c>IOptions&lt;FftOptions&gt;.Value</c>.</summary>
+    /// <summary>Регистрирует <see cref="ISpeakerSeparator"/> и настройки без ключа через <c>IOptions&lt;FftOptions&gt;.Value</c>.</summary>
     /// <param name="services">Коллекция служб приложения.</param>
     /// <param name="configure">Изменения после привязки секции. По умолчанию отсутствуют.</param>
     /// <param name="sectionPath">Путь в IConfiguration. По умолчанию <c>Sa:Media:Speakers:Fft</c>.</param>
@@ -67,7 +67,7 @@ public static class Setup
         Action<FftOptions>? configure = null, string? sectionPath = null)
         => Register(services, null, configure, sectionPath);
 
-    /// <summary>Регистрирует отдельный <see cref="IAcousticSeparator"/> и <c>IOptions&lt;FftOptions&gt;</c> по ключу.</summary>
+    /// <summary>Регистрирует отдельный <see cref="ISpeakerSeparator"/> и <c>IOptions&lt;FftOptions&gt;</c> по ключу.</summary>
     /// <param name="services">Коллекция служб приложения.</param>
     /// <param name="key">Непустой ключ с учётом регистра. Это также имя для <c>IOptionsMonitor&lt;FftOptions&gt;.Get(key)</c>.</param>
     /// <param name="configure">Изменения только данного профиля после привязки секции.</param>
@@ -84,7 +84,7 @@ public static class Setup
     private static IServiceCollection Register(IServiceCollection services, string? key,
         Action<FftOptions>? configure, string? sectionPath)
     {
-        return MediaRegistration.Register<IAcousticSeparator>(services, key, () =>
+        return MediaRegistration.Register<ISpeakerSeparator>(services, key, () =>
         {
             if (sectionPath is not null) ArgumentException.ThrowIfNullOrWhiteSpace(sectionPath);
             var options = services.AddOptions<FftOptions>(key ?? Options.DefaultName);
@@ -95,13 +95,13 @@ public static class Setup
 
             if (key is null)
             {
-                services.AddSingleton<IAcousticSeparator, AcousticSeparator>();
+                services.AddSingleton<ISpeakerSeparator, AcousticSeparator>();
             }
             else
             {
                 services.AddKeyedSingleton<IOptions<FftOptions>>(key, (sp, _) =>
                     Options.Create(sp.GetRequiredService<IOptionsMonitor<FftOptions>>().Get(key)));
-                services.AddKeyedSingleton<IAcousticSeparator>(key, static (sp, name) =>
+                services.AddKeyedSingleton<ISpeakerSeparator>(key, static (sp, name) =>
                     new AcousticSeparator(sp.GetRequiredKeyedService<IOptions<FftOptions>>(name)));
             }
         });

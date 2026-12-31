@@ -43,7 +43,7 @@ public sealed class CallTests
         string low = Path.ChangeExtension(input.WavePath, "low.wav");
         string high = Path.ChangeExtension(input.WavePath, "high.wav");
         using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
-        var separator = provider.GetRequiredService<IAcousticSeparator>();
+        var separator = provider.GetRequiredService<ISpeakerSeparator>();
         await separator.SeparateAsync(input.WavePath, low, high, TestToken);
         long offset = await CheckWaveAsync(low);
         Assert.Equal(offset, await CheckWaveAsync(high));
@@ -63,13 +63,13 @@ public sealed class CallTests
         using var input = await InputAudio.OpenAsync(Call, TestToken);
         string? cache = Environment.GetEnvironmentVariable("SA_SPEAKER_CACHE");
         using var provider = new ServiceCollection()
-            .AddSaOnixSpeakers(b => b.Configure(o =>
+            .AddSaOnixSpeakers(o =>
             {
                 o.ModelsDirectory = models;
                 o.CacheDirectory = cache;
-            }))
+            })
             .BuildServiceProvider();
-        var separator = provider.GetRequiredService<TwoSpeakerSeparator>();
+        var separator = provider.GetRequiredService<ISpeakerSeparator>();
         string a = Path.ChangeExtension(input.WavePath, "a.wav");
         string b = Path.ChangeExtension(input.WavePath, "b.wav");
         await separator.SeparateAsync(input.WavePath, a, b, TestToken);

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
 
 namespace Sa.MediaTests.Speakers.Fft;
@@ -29,7 +30,7 @@ public sealed class SetupTests
         Assert.Equal(0.30, settings.TimbreWeight);
         Assert.Equal(7, settings.SwitchPenalty);
         Assert.True(settings.SeparateOverlaps);
-        Assert.Same(provider.GetRequiredService<IAcousticSeparator>(), provider.GetRequiredService<IAcousticSeparator>());
+        Assert.Same(provider.GetRequiredService<ISpeakerSeparator>(), provider.GetRequiredService<ISpeakerSeparator>());
     }
 
     [Fact]
@@ -50,8 +51,8 @@ public sealed class SetupTests
             .BuildServiceProvider();
         await ValidateAsync(provider);
 
-        var normal = provider.GetRequiredService<IAcousticSeparator>();
-        var phone = provider.GetRequiredKeyedService<IAcousticSeparator>("phone");
+        var normal = provider.GetRequiredService<ISpeakerSeparator>();
+        var phone = provider.GetRequiredKeyedService<ISpeakerSeparator>("phone");
         Assert.NotSame(normal, phone);
         Assert.Equal(44, provider.GetRequiredService<IOptions<FftOptions>>().Value.GateDepthDb);
         var settings = provider.GetRequiredKeyedService<IOptions<FftOptions>>("phone").Value;
@@ -90,10 +91,10 @@ public sealed class SetupTests
         Assert.Equal(35, settings.GateDepthDb);
         Assert.Equal(33, provider.GetRequiredService<IOptions<FftOptions>>().Value.GateDepthDb);
         Assert.Equal(50, provider.GetRequiredKeyedService<IOptions<FftOptions>>("Phone").Value.GateDepthDb);
-        var phone = provider.GetRequiredKeyedService<IAcousticSeparator>("phone");
-        Assert.Same(phone, provider.GetRequiredKeyedService<IAcousticSeparator>("phone"));
-        Assert.NotSame(phone, provider.GetRequiredKeyedService<IAcousticSeparator>("Phone"));
-        Assert.NotSame(phone, provider.GetRequiredService<IAcousticSeparator>());
+        var phone = provider.GetRequiredKeyedService<ISpeakerSeparator>("phone");
+        Assert.Same(phone, provider.GetRequiredKeyedService<ISpeakerSeparator>("phone"));
+        Assert.NotSame(phone, provider.GetRequiredKeyedService<ISpeakerSeparator>("Phone"));
+        Assert.NotSame(phone, provider.GetRequiredService<ISpeakerSeparator>());
     }
 
     [Fact]
@@ -120,8 +121,8 @@ public sealed class SetupTests
         var error = await Assert.ThrowsAsync<OptionsValidationException>(() => ValidateAsync(provider));
         Assert.Equal("broken", error.OptionsName);
         Assert.Contains(nameof(FftOptions.MinPitchHz), error.Message, StringComparison.Ordinal);
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<IAcousticSeparator>("broken"));
-        Assert.NotNull(provider.GetRequiredService<IAcousticSeparator>());
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<ISpeakerSeparator>("broken"));
+        Assert.NotNull(provider.GetRequiredService<ISpeakerSeparator>());
     }
 
     [Theory]
@@ -151,7 +152,7 @@ public sealed class SetupTests
             .AddSaFft(Configure)
             .AddKeyedSaFft("invalid", Configure)
             .BuildServiceProvider();
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<IAcousticSeparator>("invalid"));
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IAcousticSeparator>());
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredKeyedService<ISpeakerSeparator>("invalid"));
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<ISpeakerSeparator>());
     }
 }

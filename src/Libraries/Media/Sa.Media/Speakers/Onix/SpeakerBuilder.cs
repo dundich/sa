@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 namespace Sa.Media.Speakers.Onix;
 
 /// <summary>Fluent configuration for one Speaker registration.</summary>
-public sealed class SpeakerBuilder
+internal sealed class SpeakerBuilder
 {
     internal SpeakerBuilder() { }
 

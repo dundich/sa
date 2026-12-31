@@ -119,33 +119,37 @@ see the [AddSaOnixSpeakers and AddKeyedSaOnixSpeakers example](https://github.co
 
 ## Two speakers in a mono WAV
 
-For voices with distinct pitch ranges, [IAcousticSeparator](https://github.com/dundich/Sa/blob/main/src/Libraries/Media/Sa.Media/Speakers/Fft/Readme.md)
+For voices with distinct pitch ranges, [FFT](https://github.com/dundich/Sa/blob/main/src/Libraries/Media/Sa.Media/Speakers/Fft/Readme.md)
 uses C# signal processing on the CPU. It requires no trained weights or inference runtime.
 Use `AddSaFft()` or `AddKeyedSaFft("phone")` from `Sa.Media.Speakers.Fft`
 for configurable profiles. The default configuration section is `Sa:Media:Speakers:Fft`.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
 
 using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
-var separator = provider.GetRequiredService<IAcousticSeparator>();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
-`Sa.Media.Speakers.TwoSpeakerSeparator` processes mono WAV files from 4 to 384 kHz in blocks.
-The package depends on Microsoft.ML.OnnxRuntime. Use `services.AddSaOnixSpeakers()`
-from `Sa.Media.Speakers.Onix` with local weights, or supply three `ISpeakerModel` adapters for segmentation, voice embeddings and
-overlap separation. The [SpeakerSplit sample](https://github.com/dundich/Sa/tree/main/src/Samples/SpeakerSplit)
+Onix implements the same `ISpeakerSeparator` and processes mono WAV files from 4 to 384 kHz in blocks.
+To use it alongside FFT, register it under a distinct key with `AddKeyedSaOnixSpeakers("model")`.
+The package depends on Microsoft.ML.OnnxRuntime. The [SpeakerSplit sample](https://github.com/dundich/Sa/tree/main/src/Samples/SpeakerSplit)
 includes a model download script.
 The [speaker separation guide (Russian)](https://github.com/dundich/Sa/blob/main/src/Libraries/Media/Sa.Media/Speakers/Readme.md)
 covers model selection, CLI options, CPU and disk usage, and C# examples.
 
 ```csharp
-var separator = new Sa.Media.Speakers.TwoSpeakerSeparator(segmentation, embedding, separation);
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers;
+using Sa.Media.Speakers.Onix;
+
+using var provider = new ServiceCollection().AddSaOnixSpeakers().BuildServiceProvider();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "first.wav", "second.wav", ct);
 await separator.SeparateAsync(inputStream, firstStream, secondStream, ct);
-// For normalized double[] input use separator.Separate(samples, sampleRate, ct).
 ```
 
 Both tracks are IEEE Float64 WAV files with the original duration. Existing files

@@ -7,7 +7,7 @@ namespace Sa.Media.Speakers;
 /// Offline separation of a mono conversation into two time-aligned tracks.
 /// Both speakers must have some solo speech. Track order is arbitrary.
 /// </summary>
-public sealed class TwoSpeakerSeparator
+internal sealed class TwoSpeakerSeparator : ISpeakerSeparator
 {
     private readonly SemaphoreSlim? _limit;
 
@@ -30,14 +30,14 @@ public sealed class TwoSpeakerSeparator
     }
 
     /// <summary>Separates normalized mono samples at 8 kHz.</summary>
-    public (double[] First, double[] Second) Separate(double[] samples, CancellationToken cancellationToken)
+    internal (double[] First, double[] Second) Separate(double[] samples, CancellationToken cancellationToken)
         => Separate(samples, Wave.Rate, cancellationToken);
 
     /// <summary>
     /// Separates normalized mono samples at 4000–384000 Hz, preserving sample rate and length.
     /// Speech assignment is estimated. Pauses can be silent in both tracks.
     /// </summary>
-    public (double[] First, double[] Second) Separate(double[] samples, int sampleRate, CancellationToken cancellationToken)
+    internal (double[] First, double[] Second) Separate(double[] samples, int sampleRate, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(samples);
         cancellationToken.ThrowIfCancellationRequested();

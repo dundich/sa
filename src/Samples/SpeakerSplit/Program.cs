@@ -43,20 +43,19 @@ var services = new ServiceCollection();
 services.AddSingleton<IConfiguration>(configuration);
 services.AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"));
 services.Configure<OnixSpeakerOptions>(o => o.ModelsDirectory = SplitOptions.DefaultModels());
-services.AddSaOnixSpeakers(b => b
-    // The default section is Media:Speakers:Onix. CLI overrides come last.
-    .Configure(o =>
-    {
-        if (options.Models != null) o.ModelsDirectory = options.Models;
-        if (options.Threads is int threads) o.Threads = threads;
-        if (options.Cache != null) o.CacheDirectory = options.Cache;
-    }));
+// The default section is Media:Speakers:Onix. CLI overrides come last.
+services.AddSaOnixSpeakers(o =>
+{
+    if (options.Models != null) o.ModelsDirectory = options.Models;
+    if (options.Threads is int threads) o.Threads = threads;
+    if (options.Cache != null) o.CacheDirectory = options.Cache;
+});
 
 using var provider = services.BuildServiceProvider();
-TwoSpeakerSeparator separator;
+ISpeakerSeparator separator;
 try
 {
-    separator = provider.GetRequiredService<TwoSpeakerSeparator>();
+    separator = provider.GetRequiredService<ISpeakerSeparator>();
 }
 catch (OptionsValidationException error)
 {

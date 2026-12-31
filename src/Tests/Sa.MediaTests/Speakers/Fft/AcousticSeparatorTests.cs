@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sa.Media;
+using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
 using Sa.Media.Speakers.Shared;
 using System.Runtime.InteropServices;
@@ -53,7 +54,7 @@ public sealed class AcousticSeparatorTests
         using var first = new MemoryStream();
         using var second = new MemoryStream();
         using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
-        var separator = provider.GetRequiredService<IAcousticSeparator>();
+        var separator = provider.GetRequiredService<ISpeakerSeparator>();
         await separator.SeparateAsync(source, first, second, TestToken);
         var a = await ReadAsync(first, rate);
         var b = await ReadAsync(second, rate);
@@ -94,7 +95,7 @@ public sealed class AcousticSeparatorTests
             o.TimbreWeight = 0;
             o.SeparateOverlaps = overlaps;
         }).BuildServiceProvider();
-        var separator = provider.GetRequiredKeyedService<IAcousticSeparator>("solo");
+        var separator = provider.GetRequiredKeyedService<ISpeakerSeparator>("solo");
         provider.GetRequiredKeyedService<IOptions<FftOptions>>("solo").Value.SeparateOverlaps = !overlaps;
         using var source = MakeWave(samples, rate);
         using var first = new MemoryStream();
@@ -113,7 +114,7 @@ public sealed class AcousticSeparatorTests
     public async Task InvalidRecording_DeletesPartialFilesAndProtectsExistingOutputs()
     {
         using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
-        var separator = provider.GetRequiredService<IAcousticSeparator>();
+        var separator = provider.GetRequiredService<ISpeakerSeparator>();
         using TempDirectory folder = new();
         string input = folder.Combine("input.wav"), a = folder.Combine("a.wav"), b = folder.Combine("b.wav");
         using var wave = MakeWave(new double[8000], 8000);
@@ -133,7 +134,7 @@ public sealed class AcousticSeparatorTests
         using var a = new MemoryStream();
         using var b = new MemoryStream();
         using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
-        var separator = provider.GetRequiredService<IAcousticSeparator>();
+        var separator = provider.GetRequiredService<ISpeakerSeparator>();
         using var stop = new CancellationTokenSource();
         stop.Cancel();
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(

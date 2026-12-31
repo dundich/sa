@@ -4,36 +4,37 @@ using Microsoft.Extensions.Options;
 
 namespace Sa.Media.Speakers.Onix;
 
-/// <summary>Registers two-speaker separation with local ONNX models or custom model factories.</summary>
+/// <summary>Registers two-speaker separation with local ONNX models.</summary>
 public static class Setup
 {
     private const string DefaultSection = "Media:Speakers:Onix";
 
     /// <summary>Register the default separator using local ONNX models and Media:Speakers:Onix settings.</summary>
-    public static IServiceCollection AddSaOnixSpeakers(this IServiceCollection services, Action<SpeakerBuilder>? configure = null)
-        => services.AddSaSpeakers(builder => Configure(builder, configure));
+    public static IServiceCollection AddSaOnixSpeakers(this IServiceCollection services, Action<OnixSpeakerOptions>? configure = null, string? sectionPath = null)
+        => services.AddSaSpeakers(builder => Configure(builder, configure, sectionPath));
 
     /// <summary>Register an independent named separator with its own local ONNX sessions.</summary>
-    public static IServiceCollection AddKeyedSaOnixSpeakers(this IServiceCollection services, string key, Action<SpeakerBuilder>? configure = null)
-        => services.AddKeyedSaSpeakers(key, builder => Configure(builder, configure));
+    public static IServiceCollection AddKeyedSaOnixSpeakers(this IServiceCollection services, string key, Action<OnixSpeakerOptions>? configure = null, string? sectionPath = null)
+        => services.AddKeyedSaSpeakers(key, builder => Configure(builder, configure, sectionPath));
 
     /// <summary>Register a singleton separator with custom model factories.</summary>
-    public static IServiceCollection AddSaSpeakers(this IServiceCollection services, Action<SpeakerBuilder> configure)
+    internal static IServiceCollection AddSaSpeakers(this IServiceCollection services, Action<SpeakerBuilder> configure)
         => Register(services, null, configure);
 
     /// <summary>Register an independent singleton whose key is also its options name.</summary>
-    public static IServiceCollection AddKeyedSaSpeakers(this IServiceCollection services, string key, Action<SpeakerBuilder> configure)
+    internal static IServiceCollection AddKeyedSaSpeakers(this IServiceCollection services, string key, Action<SpeakerBuilder> configure)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         return Register(services, key, configure);
     }
 
-    private static void Configure(SpeakerBuilder builder, Action<SpeakerBuilder>? configure)
+    private static void Configure(SpeakerBuilder builder, Action<OnixSpeakerOptions>? configure, string? sectionPath)
     {
         builder.UseSegmentation(static (_, o) => Create(o, "segmentation"))
             .UseEmbedding(static (_, o) => Create(o, "embedding"))
             .UseSeparation(static (_, o) => Create(o, "sepformer"));
-        configure?.Invoke(builder);
+        if (sectionPath != null) builder.FromConfiguration(sectionPath);
+        if (configure != null) builder.Configure(configure);
         if (builder.Section == null)
         {
             // Apply optional configuration before fluent overrides, including for named options.
@@ -49,7 +50,7 @@ public static class Setup
         => new(options.ModelsDirectory, name, options.CacheDirectory, options.Threads);
 
     private static IServiceCollection Register(IServiceCollection services, string? key, Action<SpeakerBuilder> configure)
-        => MediaRegistration.Register<TwoSpeakerSeparator>(services, key, () =>
+        => MediaRegistration.Register<ISpeakerSeparator>(services, key, () =>
         {
             var builder = new SpeakerBuilder();
             ArgumentNullException.ThrowIfNull(configure);
@@ -89,7 +90,7 @@ public static class Setup
         object segmentation = AddModel(builder.Segmentation!);
         object embedding = AddModel(builder.Embedding!);
         object separation = AddModel(builder.Separation!);
-        services.AddKeyedSingleton(key, (sp, _) => new TwoSpeakerSeparator(
+        services.AddKeyedSingleton<ISpeakerSeparator>(key, (sp, _) => new TwoSpeakerSeparator(
             sp.GetRequiredKeyedService<ISpeakerModel>(segmentation),
             sp.GetRequiredKeyedService<ISpeakerModel>(embedding),
             sp.GetRequiredKeyedService<ISpeakerModel>(separation),

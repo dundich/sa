@@ -126,34 +126,38 @@ await echo.ExecuteAsync("stereo.wav", "clean.wav", ct);
 
 ## Два собеседника в монофоническом WAV
 
-Для двух голосов с разной высотой тона есть [IAcousticSeparator](Speakers/Fft/Readme.md)
+Для двух голосов с разной высотой тона есть [FFT](Speakers/Fft/Readme.md)
 на C# без весов и внешних моделей. Для запуска достаточно моно WAV.
 В `Sa.Media.Speakers.Fft` доступны `AddSaFft()` и `AddKeyedSaFft("phone")`.
 Секция по умолчанию — `Sa:Media:Speakers:Fft`.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers;
 using Sa.Media.Speakers.Fft;
 
 using var provider = new ServiceCollection().AddSaFft().BuildServiceProvider();
-var separator = provider.GetRequiredService<IAcousticSeparator>();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "low.wav", "high.wav", ct);
 ```
 
-`Sa.Media.Speakers.TwoSpeakerSeparator` обрабатывает моно WAV от 4 до 384 кГц блоками.
-Вызовите `services.AddSaOnixSpeakers()` из `Sa.Media.Speakers.Onix` для локальных моделей
-или передайте три реализации `ISpeakerModel` для разметки речи, сравнения голосов
-и разделения наложений. [Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme.md)
+Onix реализует тот же `ISpeakerSeparator` и обрабатывает моно WAV от 4 до 384 кГц блоками.
+Для совместного использования с FFT задайте отдельный ключ через `AddKeyedSaOnixSpeakers("model")`.
+[Пример SpeakerSplit](../../../Samples/SpeakerSplit/Readme.md)
 содержит инструкции по загрузке моделей. CPU-адаптер и зависимость от
 Microsoft.ML.OnnxRuntime входят в Sa.Media.
 В [руководстве по разделению голосов](Speakers/Readme.md) приведены примеры
-для файлов, потоков и массивов, параметры запуска и расчёт ресурсов.
+для файлов и потоков, параметры запуска и расчёт ресурсов.
 
 ```csharp
-var separator = new Sa.Media.Speakers.TwoSpeakerSeparator(segmentation, embedding, separation);
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers;
+using Sa.Media.Speakers.Onix;
+
+using var provider = new ServiceCollection().AddSaOnixSpeakers().BuildServiceProvider();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("call.wav", "first.wav", "second.wav", ct);
 await separator.SeparateAsync(inputStream, firstStream, secondStream, ct);
-// Для нормализованного double[] можно вызвать separator.Separate(samples, sampleRate, ct).
 ```
 
 Обе дорожки имеют формат IEEE Float64 и длину исходной записи. Существующие файлы

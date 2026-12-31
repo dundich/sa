@@ -9,6 +9,30 @@
 - [FFT без моделей](Fft/Readme.md) использует высоту тона и спектральные признаки.
   Лучше всего работает при различимых диапазонах голосов.
 
+## Выбор алгоритма
+
+Оба алгоритма реализуют [ISpeakerSeparator](ISpeakerSeparator.cs). В DI можно
+зарегистрировать один алгоритм без ключа и дополнительные профили с разными ключами.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Sa.Media.Speakers;
+using Sa.Media.Speakers.Fft;
+using Sa.Media.Speakers.Onix;
+
+using var provider = new ServiceCollection()
+    .AddSaFft()
+    .AddKeyedSaOnixSpeakers("model", o => o.ModelsDirectory = "models")
+    .BuildServiceProvider();
+
+var fft = provider.GetRequiredService<ISpeakerSeparator>();
+var onix = provider.GetRequiredKeyedService<ISpeakerSeparator>("model");
+```
+
+Обе перегрузки `SeparateAsync` читают частоту дискретизации из заголовка WAV.
+Можно передать три пути к файлам или три потока. Потоки остаются открытыми.
+FFT выводит более низкий голос первым. В Onix порядок голосов произвольный.
+
 ## Общий код
 
 [SeparationIO](Shared/SeparationIO.cs) управляет файлами и потоками.

@@ -81,7 +81,7 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 ONNX хранит граф вычислений и обученные веса. [CPU-адаптер](../CpuModel.cs)
 в Sa.Media открывает их через [ONNX Runtime для C#](https://onnxruntime.ai/docs/get-started/with-csharp.html).
 Пакет `Sa.Media` включает зависимость от Microsoft.ML.OnnxRuntime.
-Для своего движка можно реализовать [ISpeakerModel](ISpeakerModel.cs).
+
 Заранее положите веса в [папку models](../models/Readme.md).
 Пример работает локально и ничего не скачивает. Скрипт запускается вручную.
 
@@ -227,7 +227,7 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 Со стороны C# на пик влияют длина окон, число одновременно открытых сессий
 и параллельность обработки записей. Уменьшение `--threads` управляет нагрузкой
 на CPU и не задаёт лимит RAM. Сессии могут удерживать выделенные буферы для
-следующих вычислений. Освобождайте адаптеры через `Dispose` после последней записи.
+следующих вычислений. Контейнер DI освобождает адаптеры при завершении работы.
 
 ## Диск
 
@@ -267,25 +267,18 @@ dotnet run -c Release --no-build --project src/Samples/SpeakerSplit -- \
 
 ## API
 
-Для регистрации подключите `using Sa.Media.Speakers.Onix;`. Здесь находятся
-[методы регистрации](../Setup.cs), [SpeakerBuilder](../SpeakerBuilder.cs)
-и [OnixSpeakerOptions](../OnixSpeakerOptions.cs). Для `TwoSpeakerSeparator` и
-`ISpeakerModel` используйте `Sa.Media.Speakers`.
-Методы `AddSaOnixSpeakers` и `AddKeyedSaOnixSpeakers` регистрируют три модели CPU.
-Для собственных фабрик доступны `AddSaSpeakers` и `AddKeyedSaSpeakers`.
+[Методы регистрации](../Setup.cs) принимают делегат настройки
+[OnixSpeakerOptions](../OnixSpeakerOptions.cs). `AddSaOnixSpeakers` и
+`AddKeyedSaOnixSpeakers` читают `Media:Speakers:Onix`, если в DI доступен
+`IConfiguration`. Параметр `sectionPath` заменяет путь. Настройки из кода
+применяются после привязки секции.
 См. [полный пример регистрации с appsettings.json](../../../../../../Samples/SpeakerSplit/Readme.md#регистрация-в-di).
-Только регистрации Onix автоматически читают `Media:Speakers:Onix`, если в DI
-доступен `IConfiguration`. Для собственных фабрик привязка секции всегда явная.
-В обоих случаях секцию можно задать
-через `FromConfiguration`, переопределения через `Configure`,
-а стандартный `OptionsBuilder<OnixSpeakerOptions>` доступен в `Options`.
 Проверки выполняются при запуске хоста или первом получении настроек.
-Напрямую созданный разделитель не ограничивает число параллельных операций.
 
 ### Файлы WAV
 
 Для консольного приложения добавьте `Sa.Media` и `Microsoft.Extensions.DependencyInjection`.
-В хосте используйте его коллекцию сервисов и внедрите `TwoSpeakerSeparator`
+В хосте используйте его коллекцию сервисов и внедрите `ISpeakerSeparator`
 через конструктор. В примере `ct` обозначает токен вызывающего кода.
 
 ```csharp
@@ -294,21 +287,20 @@ using Sa.Media.Speakers;
 using Sa.Media.Speakers.Onix;
 
 using var provider = new ServiceCollection()
-    .AddSaOnixSpeakers(b => b.Configure(o =>
+    .AddSaOnixSpeakers(o =>
     {
         o.ModelsDirectory = "src/Libraries/Media/Sa.Media/Speakers/Onix/models";
         o.Threads = 1;
-    }))
+    })
     .BuildServiceProvider();
 
-var separator = provider.GetRequiredService<TwoSpeakerSeparator>();
+var separator = provider.GetRequiredService<ISpeakerSeparator>();
 await separator.SeparateAsync("meeting.wav", "voice-a.wav", "voice-b.wav", ct);
 ```
 
 Каталоги результата должны существовать. Файловый метод создаёт только новые
 файлы и при исключении удаляет создаваемые им выходы. При регистрации через DI
-модели освобождаются вместе с контейнером. При прямом создании разделителя
-их освобождает вызывающий код. Для последовательной
+модели освобождаются вместе с контейнером. Для последовательной
 обработки нескольких записей можно использовать те же сессии.
 
 ### Потоки
@@ -330,69 +322,6 @@ await separator.SeparateAsync(input, a, b, ct);
 **Задержка.** Сначала выполняется анализ всей записи и уточнение границ,
 затем формируются дорожки. Обработка блоками экономит RAM. Этот режим
 предназначен для завершённых записей и не подходит для прямого эфира.
-
-### Массив отсчётов
-
-```csharp
-// samples — уже декодированные моноотсчёты double[] при 16 кГц.
-var (first, second) = separator.Separate(samples, 16_000, ct);
-```
-
-Перегрузка `Separate(samples, ct)` предполагает 8 кГц. Для длинных записей
-выбирайте файловый или потоковый метод. Три массива `double[]` для входа
-и двух выходов требуют около `24 × N` байт ещё до учёта моделей.
-
-### Поток на входе одной модели
-
-`ISpeakerModel.RunStreamAsync` читает с текущей позиции до EOF, в том числе
-из потока без перемотки. На вход подайте **моно Float32 little-endian без
-заголовка** с частотой модели и значениями от −1 до +1. Для MP3 и WAV
-сначала декодируйте звук. Например, для сегментации можно передать
-`StandardOutput.BaseStream` процесса FFmpeg, запущенного с аргументами
-`-v error -i call.mp3 -ac 1 -ar 16000 -f f32le pipe:1`.
-
-```csharp
-using Sa.Media.Speakers;
-using Sa.Media.Speakers.Onix;
-
-static async Task AnalyzeAsync(Stream pcm, string models, CancellationToken token)
-{
-    using var cpu = new CpuModel(Path.Combine(models, "segmentation.onnx"), threads: 1);
-    ISpeakerModel model = cpu;
-    await foreach (float[] scores in model.RunStreamAsync(pcm,
-        windowSamples: 160_000, hopSamples: 32_000, cancellationToken: token))
-    {
-        Console.WriteLine($"Получено оценок {scores.Length}");
-    }
-}
-```
-
-Первый результат появится после 10 с звука или при завершении короткой записи,
-следующие — с шагом 2 с. Размер окна и шаг задаются в отсчётах. Для работы
-без перекрытия укажите одинаковые значения. Если после полного окна пришли
-новые отсчёты, последнее неполное окно дополняется нулями. Обрыв внутри
-четырёхбайтового отсчёта вызывает `InvalidDataException`. Пустой поток не даёт результатов.
-
-Чтение идёт блоками до 16 КиБ. Один буфер окна переиспользуется, результат
-каждого вызова принадлежит потребителю. Обрабатывайте его сразу, чтобы не
-накапливать массивы. Следующее окно читается по запросу потребителя.
-Поток остаётся открытым. Отмена останавливает чтение и запуск следующих
-вычислений. Уже начатый синхронный вызов ONNX завершится самостоятельно.
-
-Это выход **одной** модели. У Pyannote метки локальны для окна. Для двух
-согласованных WAV используйте `TwoSpeakerSeparator`, который сопоставляет
-голоса по всей записи и требует возможности повторного чтения входа.
-
-### Свой адаптер
-
-У [ISpeakerModel](ISpeakerModel.cs) единственный публичный метод запуска —
-`RunStreamAsync`. Для своего адаптера реализуйте
-`float[] ISpeakerModel.InferWindow(Memory<float> input, CancellationToken cancellationToken)`
-явно, как в [CpuModel](../CpuModel.cs). Этот метод доступен внутри библиотеки
-и реализациям интерфейса. Он получает одно окно без копирования и возвращает
-самостоятельный массив результата. Хранить переданную память после возврата нельзя.
-При замене моделей сохраните порядок классов, частоты и раскладку
-отсчётов из таблицы.
 
 ## Проверка результата
 

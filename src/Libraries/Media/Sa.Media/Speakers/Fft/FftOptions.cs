@@ -2,7 +2,7 @@ using Microsoft.Extensions.Options;
 
 namespace Sa.Media.Speakers.Fft;
 
-/// <summary>Параметры разделения двух голосов для <see cref="IAcousticSeparator"/>.</summary>
+/// <summary>Параметры разделения двух голосов для <see cref="ISpeakerSeparator"/>.</summary>
 public sealed class FftOptions
 {
     /// <summary>Нижняя граница основного тона в Гц. По умолчанию 72. Шаг сетки 2 Гц.</summary>

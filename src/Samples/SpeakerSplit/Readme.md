@@ -70,7 +70,7 @@ dotnet run -c Release --project src/Samples/SpeakerSplit -- \
 ```
 
 По умолчанию обе регистрации Speakers читают `Media:Speakers:Onix`.
-Чтобы выбрать другую секцию, добавьте `.FromConfiguration("Audio:Calls")` в цепочку.
+Чтобы выбрать другую секцию, укажите `sectionPath: "Audio:Calls"` при регистрации Onix.
 Без `IConfiguration` используйте настройки из кода и не указывайте явную секцию.
 
 Относительные пути вычисляются от рабочего каталога. Здесь предполагается запуск
@@ -89,13 +89,11 @@ using Sa.Media.Speakers.Onix;
 
 services
     .AddSaFFmpeg(b => b.FromConfiguration("Media:FFmpeg"))
-    .AddSaOnixSpeakers(b => b
-        .Configure(o => o.MaxConcurrentSeparations = 1)
-        .Options(o => o.Validate(x => x.Threads <= 4, "Up to four threads")));
+    .AddSaOnixSpeakers(o => o.MaxConcurrentSeparations = 1);
 ```
 
 ```csharp
-public sealed class CallProcessor(TwoSpeakerSeparator separator)
+public sealed class CallProcessor(ISpeakerSeparator separator)
 {
     public Task SplitAsync(string input, string first, string second, CancellationToken ct)
         => separator.SeparateAsync(input, first, second, ct);
@@ -103,9 +101,9 @@ public sealed class CallProcessor(TwoSpeakerSeparator separator)
 ```
 
 Для отдельного профиля замените `AddSaOnixSpeakers` на `AddKeyedSaOnixSpeakers("calls", b => ...)`
-и используйте `[FromKeyedServices("calls")] TwoSpeakerSeparator separator`.
+и используйте `[FromKeyedServices("calls")] ISpeakerSeparator separator`.
 Ключ DI служит также именем в `IOptionsMonitor<OnixSpeakerOptions>.Get("calls")`.
-Путь секции `FromConfiguration` выбирается независимо от ключа.
+Путь секции `sectionPath` выбирается независимо от ключа.
 Без ключа настройки доступны через `IOptions<OnixSpeakerOptions>.Value`.
 
 Каждый профиль создаёт singleton разделителя и по одному адаптеру на роль.
@@ -162,8 +160,7 @@ await separator.SeparateAsync(inputStream, firstStream, secondStream, ct);
 Длина записи влияет на размер разметки и набора векторов голосов.
 Размер буферов аудио ограничен. Память нативных моделей учитывается отдельно.
 Модель разделения загружается только при обнаружении наложения и отсутствии результата
-в кэше. Потоковый метод `ISpeakerModel.RunStreamAsync` передаёт адаптеру окно без копии.
-Переданный буфер действителен только во время вызова.
+в кэше.
 
 При частотах выше 8 кГц одиночная речь сохраняет исходную полосу. На наложениях
 SepFormer разделяет сигнал в полосе до 4 кГц. Остаток, включая верхние частоты,
