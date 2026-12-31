@@ -51,6 +51,10 @@ internal sealed class PgOutboxBacklogProbe(
     PgOutboxBacklogSettings? backlogSettings = null,
     TimeProvider? timeProvider = null) : IOutboxBacklogProbe
 {
+    internal bool DetectTenantsFromMessages { get; init; }
+    internal IReadOnlyDictionary<string, (string[] Parts, string[] Types)> Routes { get; init; }
+        = new Dictionary<string, (string[], string[])>();
+
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly TimeSpan? _maxTaskAge = backlogSettings?.MaxTaskAge;
 
@@ -123,7 +127,7 @@ internal sealed class PgOutboxBacklogProbe(
             foreach (var target in targets)
             {
                 entries.Clear();
-                await using var command = CreateCommand(connection, target, tenants, now, sql.SqlTrackBacklogByTenant);
+                await using var command = CreateCommand(connection, target, tenants, now, byTenant: true);
                 await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
                 while (await reader.ReadAsync(token).ConfigureAwait(false))
                     entries.Add(reader.GetInt32(0), ReadEntry(reader, target, now));
@@ -165,7 +169,7 @@ internal sealed class PgOutboxBacklogProbe(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        await using var command = CreateCommand(connection, target, tenantIds, now, sql.SqlTrackBacklog);
+        await using var command = CreateCommand(connection, target, tenantIds, now, byTenant: false);
         await using NpgsqlDataReader reader = await command
             .ExecuteReaderAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -179,7 +183,7 @@ internal sealed class PgOutboxBacklogProbe(
     }
 
     private NpgsqlCommand CreateCommand(NpgsqlConnection connection, OutboxBacklogTarget target,
-        int[] tenantIds, DateTimeOffset now, string template)
+        int[] tenantIds, DateTimeOffset now, bool byTenant)
     {
         // Same window arithmetic as FilterFactory.CreateFilter: the rent query looks back from
         // the start of the day, and a task becomes rentable only after `now - BatchingWindow`.
@@ -188,7 +192,18 @@ internal sealed class PgOutboxBacklogProbe(
 
         // Replays bypass the rental lookback, but the explicit measurement cap applies to all tasks.
         long backlogFrom = _maxTaskAge is { } age ? (now - age).ToUnixTimeSeconds() : long.MinValue;
-        var command = new NpgsqlCommand(template, connection);
+        var command = new NpgsqlCommand { Connection = connection };
+        if (Routes.TryGetValue(target.ConsumerGroup, out var route))
+        {
+            command.CommandText = byTenant ? sql.SqlRoutedBacklogByTenant : sql.SqlRoutedBacklog;
+            command.Parameters.AddWithValue("parts", route.Parts);
+            command.Parameters.AddWithValue("types", route.Types);
+        }
+        else
+        {
+            // Direct probe callers may query a group without a local subscription.
+            command.CommandText = byTenant ? sql.SqlTrackBacklogByTenant : sql.SqlTrackBacklog;
+        }
         command.Parameters.AddWithValue(SqlParam.BacklogFrom, backlogFrom);
         command
             .AddParamTenantIds(tenantIds)
@@ -236,6 +251,11 @@ internal sealed class PgOutboxBacklogProbe(
 
     private async ValueTask<int[]> GetTenantIdsAsync(CancellationToken cancellationToken)
     {
+        if (DetectTenantsFromMessages)
+        {
+            return [.. await dataSource.ExecuteReaderListAsync(sql.SqlSelectTenantForMetrics,
+                static reader => reader.GetInt32(0), cancellationToken).ConfigureAwait(false)];
+        }
         if (partitionalSupport is null) return [];
 
         return await partitionalSupport

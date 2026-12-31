@@ -68,7 +68,13 @@ internal static class Setup
                 sp.GetRequiredKeyedService<PgOutboxStorageTablesProbe>(providerKey),
                 sp.GetKeyedService<IOutboxPartitionalSupport>(providerKey),
                 sp.GetRequiredKeyedService<PgOutboxBacklogSettings>(providerKey),
-                sp.GetService<TimeProvider>()));
+                sp.GetService<TimeProvider>())
+            {
+                DetectTenantsFromMessages = UsesBuiltInDetection(sp, providerKey),
+                Routes = Partitional.OutboxRetirementGuard.Routes(sp, providerKey)
+                    .GroupBy(r => r.Group)
+                    .ToDictionary(g => g.Key, g => (g.Select(r => r.Part).ToArray(), g.Select(r => r.Type).ToArray()))
+            });
 
         services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(sp =>
             new MissingOriginalWorker(sp, providerKey, sp.GetService<TimeProvider>() ?? TimeProvider.System));
@@ -131,5 +137,13 @@ internal static class Setup
                     sp.GetRequiredKeyedService<ISelectTenantCommand>(providerKey))));
 
         return services;
+    }
+
+    private static bool UsesBuiltInDetection(IServiceProvider services, string key)
+    {
+        var settings = services.GetKeyedService<TenantSettings>(key) ?? services.GetService<TenantSettings>();
+        return settings?.AutoDetect == true
+            && (services.GetService<IOutboxTenantDetector>() ?? services.GetKeyedService<IOutboxTenantDetector>(key))
+                is OutboxTenantDetector;
     }
 }

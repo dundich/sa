@@ -26,14 +26,22 @@ All tasks receive positive `task_id` values from one sequence. Rental uses ascen
 ## Backlog metrics
 
 The provider registers `IOutboxBacklogProbe` under its key, so the core's `outbox.backlog.messages`
-and `outbox.delivery.age` gauges have data. The probe runs one `SqlTrackBacklog` statement per
+and `outbox.delivery.age` gauges have data. The probe runs one task query per
 consumer group, aggregating every tenant through `tenant_id = ANY(...)`; the predicates mirror
 `SqlLockAndSelect` — the five rentable statuses, the group's lookback (from the start of the day) and
-the batching window. Terminal tasks, and tasks older than the group's lookback (or than `MaxTaskAge`,
+the batching window. For registered routes the probe also matches the message part and payload type.
+A direct query for a group without a local route uses the group alone. Terminal tasks, and tasks older than the group's lookback (or than `MaxTaskAge`,
 when it is set), are not backlog.
 
 By default the probe reads committed data once a minute without locking rows. PostgreSQL takes
 an ACCESS SHARE table lock. A 1 ms lock timeout limits waits behind conflicting DDL.
+This timeout also covers built-in tenant discovery for metrics.
+
+AutoDetect reads the first-level LIST bounds and checks for one visible message per tenant
+through the parent table. Empty partitions contribute no tenants. Both delivery and metrics
+fall back to `SELECT DISTINCT` for a DEFAULT child at the tenant level, unrecognized bounds,
+or disabled partition pruning. Explicit tenant lists bypass discovery.
+
 The rent query reads one tenant and stops
 at `max_batch_size`, while the probe counts every row of the group's lookback for **every** tenant of
 the provider, and a `COUNT(*)` cannot stop early — the cost grows with your tenant count, your

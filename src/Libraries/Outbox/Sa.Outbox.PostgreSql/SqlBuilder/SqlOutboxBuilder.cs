@@ -245,19 +245,39 @@ WHERE {settings.TaskQueue.Fields.ConsumerGroup}=ANY(@groups)
   AND {settings.TaskQueue.Fields.TaskLockExpiresOn}<{SqlParam.CreatedAt}
 """;
 
-    // NB: `DISTINCT`, not a window function. The `ROW_NUMBER() OVER (PARTITION BY tenant_id)`
-    // version had to materialize and sort one row per message before the outer filter threw
-    // all but one away, so this query was the one place in the module where the *server's*
-    // memory grew with the size of the outbox rather than with the number of tenants. The
-    // message table is LIST-partitioned by (tenant_id, msg_part), so the aggregate collapses
-    // over the partition key. No ORDER BY is promised by either form, and none is relied on:
-    // DeliveryProcessor iterates the tenant set in whatever order it arrives.
-    public readonly string SqlSelectTenant =
-$"""
-SELECT DISTINCT {settings.Message.Fields.TenantId}
-FROM {settings.GetQualifiedMsgTableName()}
-""";
+    public readonly string SqlSelectTenantForMetrics = PgSampler.ReadPrefix + BuildSelectTenant(settings);
+    public readonly string SqlSelectTenant = BuildSelectTenant(settings);
 
+    // Every standard first-level LIST child covers one tenant. Probe the parent to respect
+    // MVCC and row policies and to skip empty pre-created partitions. Fall back as a whole
+    // for DEFAULT, unrecognized bounds, nonpartitioned tables or disabled runtime pruning.
+    private static string BuildSelectTenant(PgOutboxTableSettings settings)
+    {
+        string table = settings.GetQualifiedMsgTableName();
+        string tenant = settings.Message.Fields.TenantId;
+        return $"""
+            WITH bounds AS MATERIALIZED (
+              SELECT substring(pg_get_expr(c.relpartbound, c.oid) FROM '^FOR VALUES IN [(]([0-9]+)[)]$') AS id
+              FROM pg_catalog.pg_inherits i
+              JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
+              JOIN pg_catalog.pg_partitioned_table p ON p.partrelid = i.inhparent
+              JOIN pg_catalog.pg_attribute a ON a.attrelid = p.partrelid AND a.attnum = p.partattrs[0]
+              WHERE i.inhparent = '{QuoteLiteral(table)}'::regclass
+                AND p.partstrat = 'l' AND a.attname = (parse_ident('{QuoteLiteral(tenant)}'))[1]
+                AND a.atttypid = 'int4'::regtype AND current_setting('enable_partition_pruning') = 'on'
+            ), strategy AS (
+              SELECT coalesce(bool_and(id IS NOT NULL), false) AS probe FROM bounds
+            )
+            SELECT m.{tenant}
+            FROM bounds b
+            CROSS JOIN LATERAL (
+              SELECT {tenant} FROM {table} WHERE {tenant} = b.id::int LIMIT 1
+            ) m
+            WHERE (SELECT probe FROM strategy)
+            UNION ALL
+            SELECT DISTINCT {tenant} FROM {table} WHERE NOT (SELECT probe FROM strategy)
+            """;
+    }
 
     public readonly string SqlInsertType =
 $"""
@@ -629,7 +649,21 @@ ORDER BY {settings.TaskQueue.Fields.ConsumerGroup}, {settings.TaskQueue.Fields.D
     public readonly string SqlTrackBacklog = BuildBacklog(settings, settings.TaskQueue.Fields.ConsumerGroup);
     public readonly string SqlTrackBacklogByTenant = BuildBacklog(settings, settings.TaskQueue.Fields.TenantId);
 
-    private static string BuildBacklog(PgOutboxTableSettings settings, string dimension) => $"""
+    public readonly string SqlRoutedBacklog = BuildBacklog(settings, settings.TaskQueue.Fields.ConsumerGroup, true);
+    public readonly string SqlRoutedBacklogByTenant = BuildBacklog(settings, settings.TaskQueue.Fields.TenantId, true);
+
+    private static string BuildBacklog(PgOutboxTableSettings settings, string dimension, bool routed = false)
+    {
+        var t = settings.TaskQueue.Fields;
+        var ty = settings.Type.Fields;
+        string route = routed ? $"""
+          AND EXISTS (
+            SELECT FROM unnest(@parts, @types) AS r(part, name)
+            JOIN {settings.GetQualifiedTypeTableName()} ty ON ty.{ty.TypeName} = r.name
+            WHERE t.{t.MsgPart} = r.part AND t.{t.MsgPayloadType} = ty.{ty.TypeId}
+          )
+        """ : "";
+        return $"""
 {PgSampler.ReadPrefix}
 SELECT
   t.{dimension},
@@ -639,6 +673,7 @@ FROM {settings.GetQualifiedTaskTableName()} t
 WHERE
   t.{settings.TaskQueue.Fields.TenantId}=ANY({SqlParam.TenantIds})
   AND t.{settings.TaskQueue.Fields.ConsumerGroup}={SqlParam.ConsumerGroupId}
+{route}
   AND {RentalWindow(settings, SqlParam.WindowFrom)}
   AND t.{settings.TaskQueue.Fields.MsgCreatedAt}>={SqlParam.BacklogFrom}
   AND t.{settings.TaskQueue.Fields.TaskCreatedAt}>={SqlParam.BacklogFrom}
@@ -648,6 +683,7 @@ WHERE
 GROUP BY t.{dimension}
 ;
 """;
+    }
 
 
     // Search over the task table alone: every column a dashboard needs (part, payload id, message

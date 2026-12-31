@@ -107,6 +107,49 @@ public class PgOutboxBacklogProbeTests(PgOutboxBacklogProbeTests.Fixture fixture
     private string TaskTable => TableSettings.GetQualifiedTaskTableName();
 
     [Fact]
+    public async Task BacklogCountsOnlyTheRegisteredPartAndType()
+    {
+        await ClearTasksAsync();
+        await PublishAsync("route-ok", "route-part", "route-type");
+        await ProcessAsync();
+        await SetTasksAsync(0, 120, "route-");
+        var t = TableSettings.TaskQueue.Fields;
+        await fixture.DataSource.ExecuteNonQueryAsync($"""
+            UPDATE {TaskTable} SET {t.MsgPart} = 'previous' WHERE {t.MsgPayloadId} = 'route-part';
+            UPDATE {TaskTable} SET {t.MsgPayloadType} = {t.MsgPayloadType} + 1 WHERE {t.MsgPayloadId} = 'route-type';
+            """, Ct);
+
+        var probe = Assert.IsType<PgOutboxBacklogProbe>(Probe);
+        Assert.False(probe.DetectTenantsFromMessages);
+        Assert.Equal(1, Assert.Single(await probe.GetBacklogAsync([Target()], Ct)).ReadyCount);
+        Assert.Equal(1, Assert.Single(await probe.ByTenantAsync([Target()], Ct)).Entry.ReadyCount);
+        Assert.Equal(3, Assert.Single(await ProbeWith(new FixedTenants(TenantId)).GetBacklogAsync([Target()], Ct)).ReadyCount);
+    }
+
+    [Fact]
+    public async Task AutomaticTenantDiscoverySkipsConflictingMessageDdl()
+    {
+        await using var services = TestOutboxHost.Build(fixture.ConnectionString, Schema);
+        var probe = Assert.IsType<PgOutboxBacklogProbe>(
+            services.GetRequiredKeyedService<IOutboxBacklogProbe>(OutboxScope.DefaultKey));
+        await ClearTasksAsync();
+        await PublishAsync("detect-ready");
+        await ProcessAsync();
+        await SetTasksAsync(0, 120, "detect-");
+        await using var tx = await fixture.DataSource.BeginTransactionAsync(Ct);
+        await using var cmd = new NpgsqlCommand(
+            $"LOCK TABLE {TableSettings.GetQualifiedMsgTableName()} IN ACCESS EXCLUSIVE MODE", tx.Connection, tx.Transaction);
+        await cmd.ExecuteNonQueryAsync(Ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        var error = await Assert.ThrowsAsync<PostgresException>(
+            () => probe.GetBacklogAsync([Target()], limit.Token).AsTask());
+        Assert.Equal(PostgresErrorCodes.LockNotAvailable, error.SqlState);
+        await tx.RollbackAsync(Ct);
+        Assert.Equal(1, Assert.Single(await probe.ByTenantAsync([Target()], Ct)).Entry.ReadyCount);
+    }
+
+    [Fact]
     public async Task ReportsReadyTasksAndTheOldestAge()
     {
         await ClearTasksAsync();
