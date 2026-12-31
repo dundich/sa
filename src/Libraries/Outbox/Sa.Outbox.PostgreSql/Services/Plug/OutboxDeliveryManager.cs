@@ -53,12 +53,20 @@ internal sealed partial class OutboxDeliveryManager(
         using (_metrics.Database("load"))
             load = await loader.LoadNewTasksAsync(filter, batchSize, cancellationToken);
 
-        // новых заданий может и не быть... продолжаем обработку старых
+        if (load.KnownEmpty)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _metrics.Empty();
+            return 0;
+        }
+
+        // A load alone cannot tell whether old work is due.
         var state = new RentState(_clock, _originals) { Cursor = load.Cursor };
         var started = _clock.GetUtcNow();
         int rented;
         using (_metrics.Database("rent"))
             rented = await startCmd.ExecuteFill(writeBuffer, lockDuration, filter, state, cancellationToken);
+        load.Entry?.ReportRent(rented == 0 && state.Failures is null);
         if (rented == 0) _metrics.Empty();
         var interval = TimeSpan.FromMilliseconds(Math.Clamp(lockDuration.TotalMilliseconds / 3, 1, int.MaxValue));
 

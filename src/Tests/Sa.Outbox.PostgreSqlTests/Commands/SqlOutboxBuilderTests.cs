@@ -372,6 +372,7 @@ public class SqlOutboxBuilderTests
             (builder.SqlLockAndSelect, 10),
             (builder.SqlLockAndSelectWithRetries, 11),
             (builder.SqlTaskFloor, 6),
+            (builder.SqlCheckIdle, 10),
             (builder.SqlLoadConsumerGroup, 10)
         })
         {
@@ -504,6 +505,7 @@ public class SqlOutboxBuilderTests
     [
         (nameof(b.SqlBulkMsgCopy), b.SqlBulkMsgCopy),
         (nameof(b.SqlLockAndSelect), b.SqlLockAndSelect),
+        (nameof(b.SqlCheckIdle), b.SqlCheckIdle),
         (nameof(b.SqlExtendDelivery), b.SqlExtendDelivery),
         (nameof(b.SqlCreateTypeTable), b.SqlCreateTypeTable),
         (nameof(b.SqlSelectType), b.SqlSelectType),

@@ -49,6 +49,8 @@ internal sealed class ConsumerGroupLockKeys(int maxKeys = ConsumerGroupLockKeys.
         }
     }
 
+    internal readonly record struct IdleProbe(TaskCursor Cursor, uint Generation, long Offset);
+
     // Shares the loader's bounded LRU. An evicted entry can finish an in-flight load
     // without repopulating the cache or changing its replacement.
     internal sealed class Entry(OutboxTaskLoader.ConsumerGroupIdentifier group, Lock sync, TimeProvider clock)
@@ -56,12 +58,48 @@ internal sealed class ConsumerGroupLockKeys(int maxKeys = ConsumerGroupLockKeys.
         internal readonly int Key = OutboxTaskLoader.CalculateLockKey(group);
         internal readonly LinkedListNode<OutboxTaskLoader.ConsumerGroupIdentifier> Node = new(group);
         private const int RefreshInterval = 8;
+        private const int IdleThreshold = 3;
         private static readonly TimeSpan SafetyInterval = TimeSpan.FromSeconds(30);
         private uint _generation;
         private TaskCursor _cursor;
         private int _remaining;
         private long? _offsetAtRefresh;
         private long _refreshedAt;
+        private int _emptyPolls;
+        private long _lastHigh;
+        private long _lastOffset;
+
+        internal void ReportRent(bool empty)
+        {
+            lock (sync)
+            {
+                _emptyPolls = empty ? Math.Min(_emptyPolls + 1, IdleThreshold) : 0;
+            }
+        }
+
+        private bool CanProbe => _emptyPolls == IdleThreshold && _generation != 0
+            && _cursor.Floor > 0 && _cursor.Floor == _lastHigh && _offsetAtRefresh == _lastOffset
+            && clock.GetElapsedTime(_refreshedAt) < SafetyInterval;
+
+        internal bool TryGetIdleProbe(out IdleProbe probe)
+        {
+            lock (sync)
+            {
+                probe = new(_cursor, _generation, _lastOffset);
+                return CanProbe;
+            }
+        }
+
+        internal bool ConfirmIdle(IdleProbe probe)
+        {
+            lock (sync)
+            {
+                // Another poll may have replaced the cursor or rented work during the SELECT.
+                if (!CanProbe || probe != new IdleProbe(_cursor, _generation, _lastOffset)) return false;
+                if (_remaining > 0) _remaining--;
+                return true;
+            }
+        }
 
         internal (TaskCursor Cursor, bool Refresh) BeginPoll(uint generation, long high, bool replaying, long offset)
         {
@@ -73,14 +111,17 @@ internal sealed class ConsumerGroupLockKeys(int maxKeys = ConsumerGroupLockKeys.
                 {
                     _generation = generation;
                     _cursor = default;
+                    _emptyPolls = 0;
                     _offsetAtRefresh = null;
                     _remaining = 0;
                 }
 
-                // Another instance can finish retries without moving the group offset.
-                // Check elapsed time on demand, even if fewer than eight polls have run.
+                _lastHigh = high;
+                _lastOffset = offset;
+                // Reconfirm even an unchanged, retry-free head. Otherwise the idle probe
+                // would stay disabled after the first safety interval until new work arrived.
                 bool progressed = _remaining == 0 && (_offsetAtRefresh is null || offset > _offsetAtRefresh);
-                bool refresh = !replaying && (high > _cursor.Floor || _cursor.RetryIds is not null)
+                bool refresh = !replaying && high > 0
                     && (progressed || clock.GetElapsedTime(_refreshedAt) >= SafetyInterval);
                 if (_remaining > 0) _remaining--;
                 return (_cursor, refresh);

@@ -105,11 +105,16 @@ internal sealed partial class OutboxTaskLoader(
 
         await using var conn = await pg.OpenDbConnectionAsync(cancellationToken);
 
-        await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-
         ConsumerGroupIdentifier consumerGroup = new(filter.ConsumerGroupId, filter.TenantId);
-
         var entry = _lockKeys.Get(consumerGroup);
+        if (entry.TryGetIdleProbe(out var probe)
+            && await IsIdleAsync(conn, filter, typeCode, probe, cancellationToken)
+            && entry.ConfirmIdle(probe))
+        {
+            return new LoadGroupResult { KnownEmpty = true, Cursor = probe.Cursor };
+        }
+
+        await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         var window = await GetCurrentOffsetAsync(consumerGroup, entry.Key, filter.Part, conn, tx, cancellationToken);
         var tasks = window.Tasks;
         var (cursor, refresh) = entry.BeginPoll(tasks.Generation, tasks.High, tasks.Replaying, window.Offset);
@@ -129,7 +134,27 @@ internal sealed partial class OutboxTaskLoader(
         await tx.CommitAsync(cancellationToken);
         // The probe ran before this load. Its new tasks must count as progress on a later poll.
         if (refresh) entry.Advance(tasks.Generation, cursor, window.Offset);
-        return batchResult with { Cursor = cursor };
+        return batchResult with { Cursor = cursor, Entry = entry };
+    }
+
+    private async Task<bool> IsIdleAsync(
+        NpgsqlConnection conn, OutboxMessageFilter filter, long typeCode,
+        ConsumerGroupLockKeys.IdleProbe probe, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(sql.SqlCheckIdle, conn);
+        command.AddPositional(filter.TenantId);
+        command.AddPositional(filter.ConsumerGroupId);
+        command.AddPositional(filter.Part);
+        command.AddPositional(typeCode);
+        command.AddPositional(filter.FromDate.ToUnixTimeSeconds());
+        command.AddPositional(filter.ToDate.ToUnixTimeSeconds());
+        command.AddPositional(probe.Cursor.Floor);
+        command.AddPositional(probe.Cursor.RetryIds ?? Array.Empty<long>());
+        command.Parameters.Add(new NpgsqlParameter<uint> { NpgsqlDbType = NpgsqlDbType.Oid, TypedValue = probe.Generation });
+        command.AddPositional(probe.Offset);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) && !reader.GetBoolean(0);
     }
 
     // The group lock serializes normal loads. Replay takes its shared lock before

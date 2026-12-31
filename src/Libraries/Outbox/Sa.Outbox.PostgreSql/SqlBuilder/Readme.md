@@ -43,6 +43,7 @@ All templates are built at construction time using column/table names resolved f
 | `SqlSelectOffset` / `SqlUpdateOffset` / `SqlInitOffset` | Read, advance and initialize the cursor. |
 | `SqlLockOffset` | Locks the group cursor and reads the sequence and active publisher bounds. |
 | `SqlSharedPublish` / `SqlLockPublishPart` | Register a pre-COPY mark or lock the part exclusively for an external transaction. |
+| `SqlCheckIdle` | Checks for messages and rentable tasks after three empty rents. Verifies the cached bound and group offset without advancing either. |
 | `SqlTaskFloor` | Refreshes the group bound and checks cached IDs up to `MaxCachedRetryIds` (default 64). |
 | `SqlLockAndSelectWithRetries` | Checks old IDs and fills the remaining slots from the main range. |
 | `SqlLockAndSelect` | CTE-based lock-and-fetch: selects pending/recoverable tasks, marks them `Processing`, joins with the message table, and returns payloads. Uses `FOR UPDATE SKIP LOCKED` for safe concurrent consumption. Selects and returns available tasks in ascending `task_id` order within each batch. |
@@ -65,6 +66,7 @@ The error insert uses a `StringBuilder` with initial capacity `count * 48`. The 
 Five queries use PostgreSQL positional parameters. Commands add unnamed, typed parameters in numeric order.
 
 - `SqlLoadConsumerGroup` — `$1`…`$10` (the optional date floor in `$10` is typed as `bigint` even when null).
+- `SqlCheckIdle` — `$1`…`$10` (`$8` — `bigint[]`, `$9` — `oid`).
 - `SqlTaskFloor` — `$1`…`$6`.
 - `SqlLockAndSelectWithRetries` — `$1`…`$11` (`$11` — `bigint[]`).
 - `SqlLockAndSelect` — `$1`…`$10` (`$10` sets the lower bound on `task_id`).

@@ -135,8 +135,42 @@ public class ConsumerGroupLockKeysTests
         entry.Advance(1, new TaskCursor(100), 10);
         Assert.False(entry.BeginPoll(1, 101, false, 10).Refresh);
         clock.Now += TimeSpan.FromSeconds(30);
-        Assert.False(entry.BeginPoll(1, 100, false, 10).Refresh);
+        Assert.True(entry.BeginPoll(1, 100, false, 10).Refresh);
         Assert.True(entry.BeginPoll(1, 101, false, 10).Refresh);
+    }
+
+    [Fact]
+    public void IdleProbe_RequiresThreeEmptyRentsAndRejectsAnInFlightStaleResult()
+    {
+        var clock = new FixedTimeProvider(DateTimeOffset.UnixEpoch);
+        var entry = new ConsumerGroupLockKeys(timeProvider: clock).Get(new("orders", 1));
+        Assert.True(entry.BeginPoll(1, 100, false, 10).Refresh);
+        entry.Advance(1, new TaskCursor(100), 10);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.False(entry.TryGetIdleProbe(out _));
+            entry.ReportRent(empty: true);
+        }
+        Assert.True(entry.TryGetIdleProbe(out var probe));
+        entry.ReportRent(empty: false);
+        Assert.False(entry.ConfirmIdle(probe));
+        Assert.False(entry.TryGetIdleProbe(out _));
+
+        for (int i = 0; i < 3; i++) entry.ReportRent(empty: true);
+        Assert.True(entry.TryGetIdleProbe(out probe));
+        clock.Now += TimeSpan.FromSeconds(30);
+        Assert.False(entry.ConfirmIdle(probe));
+        Assert.False(entry.BeginPoll(1, 100, true, 10).Refresh);
+        Assert.True(entry.BeginPoll(1, 100, false, 10).Refresh);
+        Assert.False(entry.TryGetIdleProbe(out _));
+        entry.Advance(1, new TaskCursor(100), 10);
+        Assert.True(entry.TryGetIdleProbe(out probe));
+        entry.BeginPoll(1, 101, false, 10);
+        Assert.False(entry.ConfirmIdle(probe));
+        Assert.False(entry.TryGetIdleProbe(out _));
+        entry.BeginPoll(2, 101, false, 10);
+        entry.Advance(2, new TaskCursor(101), 10);
+        Assert.False(entry.TryGetIdleProbe(out _));
     }
 
     [Fact]

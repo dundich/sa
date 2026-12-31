@@ -61,12 +61,8 @@ FROM STDIN (FORMAT BINARY)
     public readonly string SqlLockAndSelect = BuildRent(settings, withRetries: false);
     public readonly string SqlLockAndSelectWithRetries = BuildRent(settings, withRetries: true);
 
-    private static string RentCandidates(PgOutboxTableSettings settings, string predicate, string limit) => $"""
-  SELECT
-    t.{settings.TaskQueue.Fields.TaskId},
-    t.{settings.TaskQueue.Fields.TenantId},
-    t.{settings.TaskQueue.Fields.ConsumerGroup},
-    t.{settings.TaskQueue.Fields.TaskCreatedAt}
+    // Both the read-only idle check and the locking rent use the same $1..$6 filters.
+    private static string RentableTasks(PgOutboxTableSettings settings, string predicate) => $"""
   FROM {settings.GetQualifiedTaskTableName()} t
   WHERE
     t.{settings.TaskQueue.Fields.TenantId} = $1
@@ -80,6 +76,15 @@ FROM STDIN (FORMAT BINARY)
     AND t.{settings.TaskQueue.Fields.TaskLockExpiresOn} < $6
     AND t.{settings.TaskQueue.Fields.MsgPart} = $3
     AND t.{settings.TaskQueue.Fields.MsgPayloadType}=$4
+""";
+
+    private static string RentCandidates(PgOutboxTableSettings settings, string predicate, string limit) => $"""
+  SELECT
+    t.{settings.TaskQueue.Fields.TaskId},
+    t.{settings.TaskQueue.Fields.TenantId},
+    t.{settings.TaskQueue.Fields.ConsumerGroup},
+    t.{settings.TaskQueue.Fields.TaskCreatedAt}
+{RentableTasks(settings, predicate)}
   ORDER BY t.{settings.TaskQueue.Fields.TaskId} ASC
   LIMIT {limit}
   FOR UPDATE SKIP LOCKED
@@ -353,6 +358,42 @@ FROM boundary
 """;
     }
 
+    private static string TaskSequenceFilter(PgOutboxTableSettings settings) => $"""
+t.seqrelid = pg_get_serial_sequence('{QuoteLiteral(settings.GetQualifiedTaskTableName())}',
+       (parse_ident('{QuoteLiteral(settings.TaskQueue.Fields.TaskId)}'))[1])::regclass
+  AND t.seqcache = 1 AND t.seqincrement > 0 AND t.seqmin > 0 AND NOT t.seqcycle
+  AND has_sequence_privilege(t.seqrelid, 'USAGE, SELECT')
+""";
+
+    // A missing row invalidates the hint. Only a negative result can skip work.
+    // The full loader still computes the safe publication cap and advances the offset.
+    internal readonly string SqlCheckIdle = BuildCheckIdle(settings);
+
+    private static string BuildCheckIdle(PgOutboxTableSettings settings)
+    {
+        var m = settings.Message.Fields;
+        var o = settings.Offset.Fields;
+        string id = $"t.{settings.TaskQueue.Fields.TaskId}";
+        return $"""
+SELECT EXISTS (
+  SELECT FROM {settings.GetQualifiedMsgTableName()} m
+  WHERE m.{m.TenantId} = $1 AND m.{m.MsgPart} = $3 AND m.{m.MsgPayloadType} = $4
+    AND m.{m.MsgCreatedAt} >= $5 AND m.{m.MsgSeq} > o.{o.GroupOffsetSeq}
+) OR EXISTS (
+  SELECT
+{RentableTasks(settings, $"{id} >= $7")}
+) OR EXISTS (
+  SELECT
+{RentableTasks(settings, $"{id} < $7 AND {id} = ANY($8)")}
+) AS has_work
+FROM {settings.GetQualifiedOffsetTableName()} o CROSS JOIN pg_catalog.pg_sequence t
+WHERE o.{o.TenantId} = $1 AND o.{o.ConsumerGroup} = $2
+  AND {TaskSequenceFilter(settings)}
+  AND pg_relation_filenode(t.seqrelid) = $9 AND o.{o.GroupOffsetSeq} = $10
+  AND pg_sequence_last_value(t.seqrelid) = $7
+""";
+    }
+
     // Capture H before sampling locks. A publisher registering after the snapshot
     // cannot have allocated a number <= H. Read messages in a fresh READ COMMITTED
     // statement so publishers whose marks disappeared at commit are visible.
@@ -362,10 +403,7 @@ SELECT COALESCE(pg_sequence_last_value(m.seqrelid), 0),
        COALESCE(pg_sequence_last_value(t.seqrelid), 0), pg_relation_filenode(t.seqrelid)
 FROM pg_catalog.pg_sequence m
 LEFT JOIN pg_catalog.pg_sequence t
-  ON t.seqrelid = pg_get_serial_sequence('{QuoteLiteral(settings.GetQualifiedTaskTableName())}',
-       (parse_ident('{QuoteLiteral(settings.TaskQueue.Fields.TaskId)}'))[1])::regclass
-  AND t.seqcache = 1 AND t.seqincrement > 0 AND t.seqmin > 0 AND NOT t.seqcycle
-  AND has_sequence_privilege(t.seqrelid, 'USAGE, SELECT')
+  ON {TaskSequenceFilter(settings)}
 WHERE m.seqrelid = {MessageSequence(settings)}
   AND m.seqcache = 1 AND m.seqincrement > 0 AND m.seqmin > 0 AND NOT m.seqcycle;
 WITH held AS MATERIALIZED (

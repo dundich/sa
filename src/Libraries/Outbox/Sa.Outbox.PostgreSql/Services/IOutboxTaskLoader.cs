@@ -9,6 +9,8 @@ internal readonly record struct TaskCursor(long Floor, long[]? RetryIds = null);
 internal readonly record struct LoadGroupResult
 {
     internal TaskCursor Cursor { get; init; }
+    internal ConsumerGroupLockKeys.Entry? Entry { get; init; }
+    internal bool KnownEmpty { get; init; }
 
     /// <summary>Rows copied into the queue by the load.</summary>
     public int CopiedRows { get; init; }

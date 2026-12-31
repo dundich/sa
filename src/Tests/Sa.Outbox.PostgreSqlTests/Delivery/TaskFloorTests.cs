@@ -27,10 +27,111 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
     private async Task<long> PollAsync(IServiceProvider services)
         => (await CursorAsync(services)).Floor;
 
-    private async Task<TaskCursor> CursorAsync(IServiceProvider services)
+    private async Task<TaskCursor> CursorAsync(IServiceProvider services) => (await LoadAsync(services)).Cursor;
+
+    private Task<LoadGroupResult> LoadAsync(IServiceProvider services)
     {
         var loader = services.GetRequiredKeyedService<IOutboxTaskLoader>(OutboxScope.DefaultKey);
-        return (await loader.LoadNewTasksAsync(Filter("poll"), 16, Ct)).Cursor;
+        return loader.LoadNewTasksAsync(Filter("poll"), 16, Ct);
+    }
+
+    private async Task EnterIdleAsync(IServiceProvider services)
+    {
+        var manager = services.GetRequiredService<IOutboxDeliveryManager>();
+        var batch = new IOutboxContextOperations<TestMessage>[1];
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.False((await LoadAsync(services)).KnownEmpty);
+            Assert.Equal(0, await manager.RentDelivery<TestMessage>(batch, Lease, Filter("idle"), Ct));
+        }
+        Assert.True((await LoadAsync(services)).KnownEmpty);
+    }
+
+    [Fact]
+    public async Task Idle_NoRetries_ReconfirmsEveryThirtySecondsAndImmediatelySeesPublication()
+    {
+        await using var a = TestOutboxHost.Build(fixture.ConnectionString, "idle_refresh", _clock);
+        var manager = a.GetRequiredService<IOutboxDeliveryManager>();
+        var batch = new IOutboxContextOperations<TestMessage>[1];
+        await PublishAsync(a, "old");
+        var owner = Filter("initial");
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
+        batch[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(batch, owner, Ct));
+        await EnterIdleAsync(a);
+
+        for (int cycle = 0; cycle < 3; cycle++)
+        {
+            _clock.Now += TimeSpan.FromMilliseconds(29_999);
+            Assert.True((await LoadAsync(a)).KnownEmpty);
+            _clock.Now += TimeSpan.FromMilliseconds(1);
+            var refresh = await LoadAsync(a);
+            Assert.False(refresh.KnownEmpty);
+            Assert.Null(refresh.Cursor.RetryIds);
+            Assert.True((await LoadAsync(a)).KnownEmpty);
+        }
+
+        await PublishAsync(a, "wake");
+        var wake = Filter("wake");
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(batch, Lease, wake, Ct));
+        Assert.Equal("wake", batch[0].PayloadId);
+        batch[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(batch, wake, Ct));
+        Assert.False((await LoadAsync(a)).KnownEmpty);
+    }
+
+    [Fact]
+    public async Task Idle_DueRetryBelowBoundIsRentedAndOtherInstanceObservesCompletion()
+    {
+        await using var a = TestOutboxHost.Build(fixture.ConnectionString, "idle_retry", _clock);
+        await using var b = TestOutboxHost.Build(fixture.ConnectionString, "idle_retry", _clock);
+        var manager = a.GetRequiredService<IOutboxDeliveryManager>();
+        var batch = new IOutboxContextOperations<TestMessage>[2];
+        await PublishAsync(a, "delayed", "done");
+        var owner = Filter("initial");
+        Assert.Equal(2, await manager.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
+        long old = batch[0].DeliveryInfo.TaskId;
+        batch[0].Retry(TimeSpan.FromSeconds(10));
+        batch[1].Ok();
+        Assert.Equal(2, await manager.ReturnDelivery<TestMessage>(batch, owner, Ct));
+        await EnterIdleAsync(a);
+        await EnterIdleAsync(b);
+        Assert.Equal(old, Assert.Single((await CursorAsync(b)).RetryIds!));
+
+        _clock.Now += TimeSpan.FromSeconds(11);
+        var due = Filter("due");
+        Assert.Equal(1, await manager.RentDelivery<TestMessage>(batch, Lease, due, Ct));
+        Assert.Equal(old, batch[0].DeliveryInfo.TaskId);
+        batch[0].Ok();
+        Assert.Equal(1, await manager.ReturnDelivery<TestMessage>(batch.AsMemory(0, 1), due, Ct));
+        Assert.True((await LoadAsync(b)).KnownEmpty);
+        _clock.Now += TimeSpan.FromSeconds(19);
+        Assert.Null((await CursorAsync(b)).RetryIds);
+        Assert.True((await LoadAsync(b)).KnownEmpty);
+    }
+
+    [Fact]
+    public async Task Idle_AnotherInstanceLoadsAndAdvancesOffset_FirstInstanceRentsPendingTask()
+    {
+        await using var a = TestOutboxHost.Build(fixture.ConnectionString, "idle_offset", _clock);
+        await using var b = TestOutboxHost.Build(fixture.ConnectionString, "idle_offset", _clock);
+        var first = a.GetRequiredService<IOutboxDeliveryManager>();
+        var second = b.GetRequiredService<IOutboxDeliveryManager>();
+        var batch = new IOutboxContextOperations<TestMessage>[1];
+        await PublishAsync(b, "seed");
+        var owner = Filter("seed");
+        Assert.Equal(1, await second.RentDelivery<TestMessage>(batch, Lease, owner, Ct));
+        batch[0].Ok();
+        Assert.Equal(1, await second.ReturnDelivery<TestMessage>(batch, owner, Ct));
+        await EnterIdleAsync(a);
+        await PublishAsync(b, "pending");
+        Assert.Equal(1, (await LoadAsync(b)).CopiedRows);
+        var wake = Filter("wake");
+        Assert.Equal(1, await first.RentDelivery<TestMessage>(batch, Lease, wake, Ct));
+        Assert.Equal("pending", batch[0].PayloadId);
+        batch[0].Ok();
+        Assert.Equal(1, await first.ReturnDelivery<TestMessage>(batch, wake, Ct));
+        Assert.Equal(0, await second.RentDelivery<TestMessage>(batch, Lease, Filter("empty"), Ct));
     }
 
     [Theory]
@@ -155,6 +256,7 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
         Assert.Equal(2, await manager.ReturnDelivery<TestMessage>(batch.AsMemory(0, 2), first, Ct));
         long oldFloor = await PollAsync(a);
         Assert.Equal(batch[1].DeliveryInfo.TaskId, oldFloor);
+        await EnterIdleAsync(a);
 
         await using var db = new NpgsqlConnection(fixture.ConnectionString);
         await db.OpenAsync(Ct);
@@ -194,7 +296,7 @@ public sealed class TaskFloorTests(PgDataSourceFixture fixture) : IClassFixture<
         batch[0].Retry(Lease);
         batch[1].Ok();
         Assert.Equal(2, await first.ReturnDelivery<TestMessage>(batch, owner, Ct));
-        Assert.Equal(0, await second.RentDelivery<TestMessage>(batch, Lease, Filter("warm"), Ct));
+        await EnterIdleAsync(b);
 
         Assert.Equal(delayed, Assert.Single((await CursorAsync(b)).RetryIds!));
         await PublishAsync(a, "later");

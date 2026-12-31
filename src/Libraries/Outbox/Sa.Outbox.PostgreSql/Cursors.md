@@ -50,7 +50,9 @@ Each PostgreSQL provider instance keeps a local `task_id` bound in the lock key 
 
 The loader calculates the bound on the first eligible poll. It then refreshes the bound when the group's stored `msg_seq` has advanced since the last calculation, at most once every eight polls. Progress by another instance counts. Changes to the global task sequence alone do not trigger this refresh.
 
-After 30 seconds the next eligible poll can refresh the bound even if the offset is unchanged or fewer than eight polls have run. This removes stale IDs when another instance completes tasks. The loader skips the query when the bound already covers the sampled high and there are no cached IDs. There is no background timer or delay in `IOutboxReader`. Each rent still checks due retries and expired leases.
+After 30 seconds the next eligible poll reconfirms the bound, even if it is at the head, the offset is unchanged and no delayed retries remain. This also removes stale IDs when another instance completes tasks. The refreshed bound becomes available after commit. There is no background timer or delay in `IOutboxReader`.
+
+After three consecutive empty rents for a tenant and group, the provider can check for work with one read-only query. This requires a positive bound at the last observed task sequence value and an unchanged group offset. PostgreSQL verifies the sequence generation, value and offset, then checks for new messages, rentable tasks at or above the bound and any cached IDs below it. The same rent filters cover due retries, replay and expired leases. The provider skips loading and renting only if the query returns a row confirming there is no work and the local checks still hold. Otherwise the same poll uses the regular loader and rent. Renting work resets the count.
 
 By default, up to 64 delayed `Retry` IDs can stay below it. The first ID that does not fit remains in the inclusive main range. Other unfinished tasks (`Pending`, `Processing`, `Postpone`, `Warn` and due retries) stop further advancement.
 
@@ -68,7 +70,7 @@ Loaders serialize on the group key. The loader samples the task sequence before 
 
 The optimization assumes provider-managed inserts and an increasing sequence with `CACHE 1 NO CYCLE`. Unsupported sequence settings disable the optimization. Use replay to allocate a new ID for redelivery. Manual inserts with old IDs, resetting the sequence with `setval` and directly reopening completed rows in SQL bypass this protection.
 
-## Task floor benchmark with a fixed delay
+## Task floor benchmark before the idle check
 
 A is `4efd5521`, B is `b484dc3b`. Both clients waited 10 ms after empty reads. PostgreSQL 15.19, 2 million historical tasks, 2 tenants × 2 parts, 4 readers and 3 concurrent publishers. Each run sent 120,000 JSON messages of 3,000 bytes in 144 COPY batches of 1–5,000, reading up to 4,096 at a time. The 64 deferred retries across the queue used three pairs AB, BA, AB. The 256 retries used one pair BA. Rates use total elapsed time and p95 pools all nonempty batches. SQL counts average pg_stat_statements calls per run excluding the observer, session and transaction control.
 
