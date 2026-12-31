@@ -876,6 +876,13 @@ internal sealed partial class TempFolder : ITempFolderTransfers
     {
         try
         {
+            // A native transfer may have copied a Windows read-only attribute before a veto.
+            if (OperatingSystem.IsWindows() && File.Exists(stagingPath))
+            {
+                var attributes = File.GetAttributes(stagingPath);
+                if ((attributes & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) == FileAttributes.ReadOnly)
+                    File.SetAttributes(stagingPath, attributes & ~FileAttributes.ReadOnly);
+            }
             File.Delete(stagingPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)

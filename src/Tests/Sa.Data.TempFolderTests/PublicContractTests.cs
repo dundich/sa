@@ -150,4 +150,77 @@ public sealed class PublicContractTests : IDisposable
         await _target.TransferAsync("target", _folder, "source", new(), TestToken);
         Assert.True(File.Exists(existing.AbsolutePath));
     }
+
+    [Fact]
+    public async Task Copy_CancellationDuringDataTransfer_RemovesPartialStagingFile()
+    {
+        var file = await _folder.CreateNewAsync(Stream.Null, "source", TestToken);
+        var folder = Assert.IsType<Sa.Data.TempFolder.TempFolder>(_folder);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        await using var source = new PausedFileStream(file.AbsolutePath);
+        var staging = Path.Combine(_folder.RootPath, "partial.tmp");
+        var copy = folder.StageCopyAsync(source, staging, cancel.Token);
+        await source.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestToken);
+        Assert.True(File.Exists(staging));
+        Assert.False(copy.IsCompleted);
+        cancel.Cancel();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => copy.WaitAsync(TimeSpan.FromSeconds(10), TestToken));
+        Assert.Equal(cancel.Token, error.CancellationToken);
+        Assert.False(File.Exists(staging));
+        Assert.True(File.Exists(file.AbsolutePath));
+    }
+
+    private sealed class PausedFileStream(string path) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+        {
+            await destination.WriteAsync(new byte[] { 42 }, cancellationToken);
+            Entered.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Copy_PreservesDataAndFileMetadata_AndCleansUpAfterFinalVeto()
+    {
+        var bytes = new byte[200_000];
+        Random.Shared.NextBytes(bytes);
+        using var stream = new MemoryStream(bytes);
+        var file = await _folder.CreateNewAsync(stream, "source", TestToken);
+        var path = file.AbsolutePath;
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+        var modified = File.GetLastWriteTimeUtc(path);
+        if (OperatingSystem.IsWindows()) File.SetAttributes(path, FileAttributes.ReadOnly);
+        else File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var destination = Path.Combine(_target.RootPath, "copy");
+        try
+        {
+            int calls = 0;
+            var options = new FileTransferOptions
+            {
+                CheckAccess = () =>
+                {
+                    if (++calls == 2) throw new InvalidOperationException("veto publication");
+                }
+            };
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                _folder.TransferAsync("source", _target, "copy", options, TestToken).AsTask());
+            Assert.Empty(Directory.GetFiles(_target.RootPath));
+            await _folder.TransferAsync("source", _target, "copy", new(), TestToken);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(destination, TestToken));
+            Assert.Equal(modified, File.GetLastWriteTimeUtc(destination));
+            if (OperatingSystem.IsWindows()) Assert.True(File.GetAttributes(destination).HasFlag(FileAttributes.ReadOnly));
+            else Assert.Equal(File.GetUnixFileMode(path), File.GetUnixFileMode(destination));
+        }
+        finally
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+                if (File.Exists(destination)) File.SetAttributes(destination, FileAttributes.Normal);
+            }
+        }
+    }
 }

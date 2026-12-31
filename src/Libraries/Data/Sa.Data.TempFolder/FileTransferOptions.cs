@@ -38,6 +38,8 @@ public sealed record FileTransferOptions
     /// <summary>
     /// Called outside the publication lock before copying and before final validation and rename.
     /// Throw to veto publication. The check must tolerate repeated calls.
+    /// Access checks and the filesystem rename are separate operations. Source metadata
+    /// is rechecked under the publication lock when an expected stamp is supplied.
     /// </summary>
     public Action? CheckAccess { get; init; }
 }

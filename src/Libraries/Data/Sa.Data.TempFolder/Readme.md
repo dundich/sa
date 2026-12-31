@@ -61,6 +61,10 @@ The default operation copies using the target folder's overwrite policy. If over
 
 The optional `CheckAccess` callback runs before copying and before final validation and publication, outside the publication lock. It may run more than once. Throw to veto publication. When supplied, `ExpectedSource` checks the length and UTC modification time again before rename. Changes preserving both values are undetectable by this check.
 
+Copies use cancellable asynchronous I/O into a sibling temporary file. The copy keeps the last write time, Unix permissions subject to the process umask, and the Windows read-only, hidden, archive and system attributes. Cancelling before publication leaves the existing destination intact.
+
+The access check and the atomic rename are separate operations. After an overwrite move, a surviving source path causes an `IOException`. This includes the case where two hard links refer to one file. The library never attempts a second deletion, since another process may have recreated the source.
+
 ## Guides
 
 [Browse the guides on GitHub](https://github.com/dundich/Sa/tree/main/src/Libraries/Data/Sa.Data.TempFolder)
